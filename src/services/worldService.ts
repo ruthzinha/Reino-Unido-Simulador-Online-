@@ -18,6 +18,7 @@ import type {
   SabatinaEntry,
 } from '../types/game';
 import { isFirebaseConnected, connectFirebaseWithConfig, getDefaultAppletFirebaseConfig } from './firebaseCdn';
+import { defaultWorldState } from './firestoreSync';
 import {
   fsAdvanceElectionPhase,
   fsAddPoliceInquiryNote,
@@ -129,36 +130,8 @@ import {
   writeStoredPlayerUid,
 } from './firestoreSync';
 
-async function apiRequest<T>(
-  path: string,
-  method: 'GET' | 'POST' | 'DELETE',
-  token?: string | null,
-  body?: unknown
-): Promise<T> {
-  const headers: Record<string, string> = {
-    'X-Requested-With': 'XMLHttpRequest',
-  };
-  if (body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-  }
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-
-  const res = await fetch(path, {
-    method,
-    headers,
-    credentials: 'include',
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
-
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(
-      typeof data?.error === 'string' ? data.error : `Erro no servidor (${res.status}).`
-    );
-  }
-  return data as T;
+async function apiRequest<T>(_path: string, _method: string, _token?: any, _body?: any): Promise<T> {
+  throw new Error('Operação sem suporte em modo 100% client-side Firebase.');
 }
 
 async function ensureFirebase() {
@@ -173,12 +146,39 @@ async function ensureFirebase() {
 
 export async function fetchWorldState(token?: string | null): Promise<GameSnapshot> {
   await ensureFirebase();
-  if (!isFirebaseConnected()) {
-    throw new Error('Não foi possível conectar ao Firebase. Verifique a conexão ou a configuração.');
+  if (isFirebaseConnected()) {
+    const cached = getLatestFirestoreSnapshot();
+    if (cached) return cached;
+    return fetchFirestoreSnapshotOnce(() => readStoredPlayerUid());
   }
-  const cached = getLatestFirestoreSnapshot();
-  if (cached) return cached;
-  return fetchFirestoreSnapshotOnce(() => readStoredPlayerUid());
+  const localRaw = window.localStorage.getItem('reino_unido_local_citizen_v1');
+  if (localRaw) {
+    try {
+      const localCitizen = JSON.parse(localRaw);
+      return {
+        adminClaimed: true,
+        currentUser: localCitizen,
+        citizens: [localCitizen],
+        world: defaultWorldState(),
+        bills: [],
+        cpis: [],
+        elections: [],
+        gazette: [],
+        posts: [],
+        chats: {},
+        courtCases: [],
+        companies: [],
+        transactions: [],
+        notaryDocs: [],
+        approvals: [],
+        polls: [],
+        lotteryTickets: [],
+        claims: [],
+        notifications: [],
+      };
+    } catch {}
+  }
+  throw new Error('Não foi possível conectar ao Firebase. Verifique a conexão com a internet.');
 }
 
 export interface RegisterPayload {
