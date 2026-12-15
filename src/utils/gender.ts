@@ -116,11 +116,14 @@ export function getGenderedOfficeString(rawTitle: string, gender?: string | null
     .replace(/Cidadão\(ã\) Eleitor\(a\)|Cidadão Eleitor/g, `${getGenderedCitizenNoun(g)} ${inflectGender(g, 'Eleitor', 'Eleitora', 'Eleitore')}`)
     .replace(/Filho\(a\) da Coroa/g, `${inflectGender(g, 'Filho', 'Filha', 'Filhe')} da Coroa`)
     .replace(/Príncipe \/ Princesa Real/g, inflectGender(g, 'Príncipe Real', 'Princesa Real', 'Alteza Real'))
-    .replace(/Barão \/ Baronesa/g, inflectGender(g, 'Barão', 'Baronesa', 'Par do Reino'))
-    .replace(/Visconde \/ Viscondessa/g, inflectGender(g, 'Visconde', 'Viscondessa', 'Visconde(ssa)'))
-    .replace(/Conde \/ Condessa/g, inflectGender(g, 'Conde', 'Condessa', 'Conde(ssa)'))
-    .replace(/Marquês \/ Marquesa/g, inflectGender(g, 'Marquês', 'Marquesa', 'Marquês(a)'))
-    .replace(/Duque \/ Duquesa/g, inflectGender(g, 'Duque', 'Duquesa', 'Duque(sa)'))
+    .replace(/Lady \/ Lorde da Casa Real/g, inflectGender(g, 'Lorde da Casa Real', 'Lady da Casa Real', 'Lady / Lorde da Casa Real'))
+    .replace(/Par do Reino \(Barão\/Baronesa\)/g, inflectGender(g, 'Par do Reino (Barão)', 'Par do Reino (Baronesa)', 'Par do Reino'))
+    .replace(/Barão \/ Baronesa|Barão\/Baronesa/g, inflectGender(g, 'Barão', 'Baronesa', 'Par do Reino'))
+    .replace(/Visconde \/ Viscondessa|Visconde\/Viscondessa/g, inflectGender(g, 'Visconde', 'Viscondessa', 'Visconde(ssa)'))
+    .replace(/Conde \/ Condessa|Conde\/Condessa/g, inflectGender(g, 'Conde', 'Condessa', 'Conde(ssa)'))
+    .replace(/Marquês \/ Marquesa|Marquês\/Marquesa/g, inflectGender(g, 'Marquês', 'Marquesa', 'Marquês(a)'))
+    .replace(/Duque \/ Duquesa|Duque\/Duquesa/g, inflectGender(g, 'Duque', 'Duquesa', 'Duque(sa)'))
+    .replace(/Cavaleiro\/Dama \(Sir\/Dame\)/g, inflectGender(g, 'Cavaleiro (Sir)', 'Dama (Dame)', 'Cavaleiro / Dama'))
     .replace(/Cavaleiro \/ Dama/g, inflectGender(g, 'Cavaleiro', 'Dama', 'Cavaleiro / Dama'));
 }
 

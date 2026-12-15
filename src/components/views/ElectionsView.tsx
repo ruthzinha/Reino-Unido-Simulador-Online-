@@ -396,20 +396,9 @@ export function ElectionsView({
     if (isImprisoned) {
       candidacyBlockReason =
         'Você cumpre pena no Sistema Penitenciário e está suspenso(a) de concorrer a eleições.';
-    } else if (
-      isLordOrPeer &&
-      (activeElection.office === 'commons_mps' ||
-        activeElection.office === 'pm_commons' ||
-        activeElection.office === 'fm_scotland' ||
-        activeElection.office === 'fm_wales' ||
-        activeElection.office === 'fm_ni' ||
-        activeElection.office === 'mayor_london')
-    ) {
-      candidacyBlockReason =
-        'Membros da Câmara dos Lordes (Casa Alta) ou detentores de título de nobreza não podem disputar eleições na Casa Baixa ou Executivos durante o mandato.';
     } else if (activeElection.office === 'lords_peers' && !isLordOrPeer) {
       candidacyBlockReason =
-        'Apenas jogadores agraciados pela Família Real com título de nobreza (Barão/Visconde/Conde/Marquês/Duque) integram a Casa Alta.';
+        'Apenas jogadores agraciados pelo Monarca com o título temporário de "Par do Reino (Barão/Baronesa)" podem concorrer à Câmara dos Lordes.';
     } else {
       const scopeCheck = canPartyRunInScope(me.party, activeElection.nationScope);
       if (!scopeCheck.ok && activeElection.office !== 'lords_peers') {

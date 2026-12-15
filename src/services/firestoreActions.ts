@@ -14,6 +14,7 @@ import {
   getParty,
   getSectorLabel,
   isPeerageTitle,
+  isRoyalExclusiveTitle,
   type NationId,
   type UniversityDiscipline,
 } from '../data/ukData';
@@ -149,11 +150,7 @@ function isCommonsMember(world: WorldState, uid: string): boolean {
 }
 
 function isLordsMember(world: WorldState, me: Citizen): boolean {
-  return (
-    (world.lordsSeats || []).some((s) => s.userId === me.userId) ||
-    isPeerageTitle(me.royalTitle) ||
-    Boolean(me.lordsMandateCycle && me.lordsMandateCycle >= world.cycle)
-  );
+  return (world.lordsSeats || []).some((s) => s.userId === me.userId);
 }
 
 function getHouseMeta(world: WorldState, house: LegislativeHouseId) {
@@ -814,10 +811,12 @@ export async function fsResignOffice(): Promise<GameSnapshot> {
     throw new Error('Você não possui cargos públicos ou diretivos ativos para renunciar.');
   }
 
+  const lostTemporaryPeerage = isPeerageTitle(me.royalTitle);
   const updatedMe: Citizen = {
     ...me,
     roleBadge: me.isRoyalty ? me.roleBadge : 'Cidadão Eleitor',
     lordsMandateCycle: undefined,
+    royalTitle: lostTemporaryPeerage ? '' : me.royalTitle,
     updatedAt: Date.now(),
   };
 
@@ -837,6 +836,7 @@ export async function fsResignOffice(): Promise<GameSnapshot> {
   await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
     roleBadge: updatedMe.roleBadge,
     lordsMandateCycle: 0,
+    ...(lostTemporaryPeerage ? { royalTitle: '' } : {}),
     updatedAt: firestoreMod.serverTimestamp(),
   });
 
@@ -1395,11 +1395,8 @@ export async function fsRegisterAsCandidate(electionId: string, manifesto: strin
   if (!elec) throw new Error('Eleição não encontrada.');
   if (elec.status !== 'candidacy') throw new Error('Período de candidaturas encerrado.');
 
-  if (elec.office === 'lords_peers' && !isPeerageTitle(me.royalTitle)) {
-    throw new Error('Apenas cidadãos com Título de Nobreza concedido pela Família Real podem concorrer ou ocupar assento na Câmara dos Lordes.');
-  }
-  if (elec.office !== 'lords_peers' && isLordsMember(snap.world, me)) {
-    throw new Error('Membros da Câmara dos Lordes (Casa Alta) ou detentores de título nobiliárquico não podem se candidatar durante o mandato vigente.');
+  if (elec.office === 'lords_peers' && !isPeerageTitle(me.royalTitle) && !isLordsMember(snap.world, me)) {
+    throw new Error('Apenas jogadores agraciados pelo Monarca com o título temporário de "Par do Reino (Barão/Baronesa)" podem concorrer à Câmara dos Lordes.');
   }
   const scopeCheck = canPartyRunInScope(me.party, elec.nationScope);
   if (!scopeCheck.ok) {
@@ -1596,12 +1593,35 @@ export async function fsAdvanceElectionPhase(
         };
       }
     } else if (elec.office === 'lords_peers') {
+      const prevLordsIds = (snap.world.lordsSeats || []).map((s) => s.userId);
+      const electedIds = new Set(elected.map((c) => c.userId));
       updatedWorld.lordsSeats = elected.map((c) => toSeat(c, 'Par dos Lordes'));
       for (const c of elected) {
         await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', c.userId), {
           lordsMandateCycle: updatedWorld.cycle,
           updatedAt: firestoreMod.serverTimestamp(),
         }).catch(() => {});
+      }
+      // Remove temporary Par do Reino title from losing candidates or unseated prior Lords
+      const revokeIds = new Set<string>([
+        ...(elec.candidates || []).map((c) => c.userId).filter((uid) => !electedIds.has(uid)),
+        ...prevLordsIds.filter((uid) => !electedIds.has(uid)),
+      ]);
+      for (const uid of revokeIds) {
+        const cit = (snap.citizens || []).find((x) => x.userId === uid);
+        if (cit && isPeerageTitle(cit.royalTitle)) {
+          await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', uid), {
+            royalTitle: '',
+            lordsMandateCycle: 0,
+            updatedAt: firestoreMod.serverTimestamp(),
+          }).catch(() => {});
+          await pushNotificationDoc(
+            uid,
+            'Título Temporário dos Lordes Encerrado',
+            'Como você não foi eleito(a) ou seu mandato na Câmara dos Lordes terminou neste pleito, o título temporário de "Par do Reino (Barão/Baronesa)" foi encerrado automaticamente.',
+            'powers'
+          );
+        }
       }
     } else if ((elec.office === 'fm_scotland' || elec.office === 'fm_wales' || elec.office === 'fm_ni') && updatedWorld.nations) {
       const nat: NationId =
@@ -1637,6 +1657,22 @@ export async function fsAdvanceElectionPhase(
       authorName: me.politicalName,
       createdAt: Date.now(),
     });
+  } else if (status === 'finished' && elec.office === 'lords_peers') {
+    updatedWorld.lordsSeats = [];
+    for (const cit of snap.citizens || []) {
+      if (isPeerageTitle(cit.royalTitle) || (cit.lordsMandateCycle && cit.lordsMandateCycle > 0)) {
+        await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', cit.userId), {
+          royalTitle: isPeerageTitle(cit.royalTitle) ? '' : cit.royalTitle || '',
+          lordsMandateCycle: 0,
+          updatedAt: firestoreMod.serverTimestamp(),
+        }).catch(() => {});
+      }
+    }
+    await firestoreMod.setDoc(
+      firestoreMod.doc(db, 'cargos', 'westminster'),
+      { ...buildCargosDocFromWorld(updatedWorld), updatedAt: firestoreMod.serverTimestamp() },
+      { merge: true }
+    );
   }
 
   try {
@@ -1649,8 +1685,27 @@ export async function fsAdvanceElectionPhase(
     handleFirestoreError(err, OperationType.UPDATE, `eleicoes/${electionId}`);
   }
 
+  const nextCitizensAfterElec =
+    status === 'finished' && elec.office === 'lords_peers'
+      ? (snap.citizens || []).map((cit) => {
+          const isWinner = sortedCands.slice(0, elec.seatsCount || 1).some((w) => w.userId === cit.userId);
+          if (isWinner) {
+            return { ...cit, lordsMandateCycle: updatedWorld.cycle };
+          }
+          if (isPeerageTitle(cit.royalTitle) || (cit.lordsMandateCycle && cit.lordsMandateCycle > 0)) {
+            return {
+              ...cit,
+              lordsMandateCycle: undefined,
+              royalTitle: isPeerageTitle(cit.royalTitle) ? '' : cit.royalTitle,
+            };
+          }
+          return cit;
+        })
+      : snap.citizens;
+
   return buildUpdatedSnapshot({
     world: updatedWorld,
+    citizens: nextCitizensAfterElec,
     elections: (snap.elections || []).map((e) => (e.id === electionId ? { ...e, ...electionPatch } : e)),
   });
 }
@@ -2130,7 +2185,7 @@ export async function fsRoyalUpdateWorld(patch: {
   if (typeof patch.cycle === 'number' && patch.cycle > (snap.world.cycle || 1)) {
     world.lordsSeats = [];
     for (const cit of nextCitizens) {
-      if (cit.lordsMandateCycle && cit.lordsMandateCycle < patch.cycle) {
+      if ((cit.lordsMandateCycle && cit.lordsMandateCycle < patch.cycle) || isPeerageTitle(cit.royalTitle)) {
         const nextTitle = isPeerageTitle(cit.royalTitle) ? '' : cit.royalTitle;
         await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', cit.userId), {
           lordsMandateCycle: 0,
@@ -2140,7 +2195,7 @@ export async function fsRoyalUpdateWorld(patch: {
       }
     }
     nextCitizens = nextCitizens.map((cit) =>
-      cit.lordsMandateCycle && cit.lordsMandateCycle < patch.cycle!
+      (cit.lordsMandateCycle && cit.lordsMandateCycle < patch.cycle!) || isPeerageTitle(cit.royalTitle)
         ? { ...cit, lordsMandateCycle: undefined, royalTitle: isPeerageTitle(cit.royalTitle) ? '' : cit.royalTitle }
         : cit
     );
@@ -2180,35 +2235,40 @@ export async function fsRoyalUpdateCitizen(payload: {
   const updated: Citizen = { ...target, updatedAt: Date.now() };
   const world = { ...snap.world };
   if (payload.royalTitle !== undefined) {
-    updated.royalTitle = payload.royalTitle;
-    if (isPeerageTitle(payload.royalTitle)) {
-      updated.lordsMandateCycle = world.cycle;
-      if (!(world.lordsSeats || []).some((s) => s.userId === target.userId)) {
-        world.lordsSeats = [
-          ...(world.lordsSeats || []),
-          {
-            userId: target.userId,
-            nome: target.politicalName,
-            party: target.party,
-            nation: target.nation,
-            constituency: target.constituency,
-            roleTitle: payload.royalTitle,
-            appointedDay: world.day,
-          },
-        ];
-      }
-    } else {
-      updated.lordsMandateCycle = undefined;
-      world.lordsSeats = (world.lordsSeats || []).filter((s) => !(s.userId === target.userId && s.roleTitle));
+    const nextTitle = payload.royalTitle;
+    if ((isRoyalExclusiveTitle(nextTitle) || isPeerageTitle(nextTitle)) && !me.isRoyalty) {
+      throw new Error('Apenas o Monarca pode conceder títulos exclusivos da Família Real ou o título temporário de Par do Reino (Barão/Baronesa).');
     }
-    await firestoreMod.setDoc(
-      firestoreMod.doc(db, 'cargos', 'westminster'),
-      { ...buildCargosDocFromWorld(world), updatedAt: firestoreMod.serverTimestamp() },
-      { merge: true }
-    );
+    updated.royalTitle = nextTitle;
+    if (isRoyalExclusiveTitle(nextTitle) && !target.isRoyalty) {
+      updated.isRoyalMember = true;
+      updated.royalHouseRole = nextTitle;
+    }
+    if (!nextTitle) {
+      updated.lordsMandateCycle = undefined;
+      if ((world.lordsSeats || []).some((s) => s.userId === target.userId)) {
+        world.lordsSeats = (world.lordsSeats || []).filter((s) => s.userId !== target.userId);
+        await firestoreMod.setDoc(
+          firestoreMod.doc(db, 'cargos', 'westminster'),
+          { ...buildCargosDocFromWorld(world), updatedAt: firestoreMod.serverTimestamp() },
+          { merge: true }
+        );
+      }
+    }
   }
   if (payload.isRoyalMember !== undefined) updated.isRoyalMember = payload.isRoyalMember;
-  if (payload.royalHouseRole !== undefined) updated.royalHouseRole = payload.royalHouseRole;
+  if (payload.royalHouseRole !== undefined) {
+    if (payload.royalHouseRole && !me.isRoyalty) {
+      throw new Error('Apenas o Monarca define papéis oficiais da Família Real.');
+    }
+    updated.royalHouseRole = payload.royalHouseRole;
+    if (payload.royalHouseRole && !target.isRoyalty) {
+      updated.isRoyalMember = true;
+      if (!updated.royalTitle || isRoyalExclusiveTitle(payload.royalHouseRole)) {
+        updated.royalTitle = payload.royalHouseRole;
+      }
+    }
+  }
   if (payload.verified !== undefined) updated.verified = payload.verified;
   if (payload.suspended !== undefined) updated.suspended = payload.suspended;
   if (typeof payload.grantGBP === 'number' && payload.grantGBP > 0) {
@@ -5092,9 +5152,11 @@ export async function fsSupremeCourtRevokeMandate(
     { ...buildMundoDocFromWorld(cleanedWorld), updatedAt: firestoreMod.serverTimestamp() },
     { merge: true }
   );
+  const targetHadTempPeerage = isPeerageTitle(target.royalTitle);
   await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', targetUserId), {
     roleBadge: 'Cidadão Eleitor',
     lordsMandateCycle: 0,
+    ...(targetHadTempPeerage ? { royalTitle: '' } : {}),
     updatedAt: firestoreMod.serverTimestamp(),
   });
 
@@ -5117,7 +5179,14 @@ export async function fsSupremeCourtRevokeMandate(
   );
 
   const nextCitizens = (snap.citizens || []).map((c) =>
-    c.userId === targetUserId ? { ...c, roleBadge: 'Cidadão Eleitor', lordsMandateCycle: undefined } : c
+    c.userId === targetUserId
+      ? {
+          ...c,
+          roleBadge: 'Cidadão Eleitor',
+          lordsMandateCycle: undefined,
+          ...(targetHadTempPeerage ? { royalTitle: '' } : {}),
+        }
+      : c
   );
   return buildUpdatedSnapshot({ world: cleanedWorld, citizens: nextCitizens });
 }

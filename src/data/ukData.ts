@@ -195,29 +195,126 @@ export const UK_MINISTRIES: UKMinistry[] = [
   { id: 'trade', title: 'Secretário(a) de Negócios, Comércio & Habitação', department: 'Secretaria de Negócios, Comércio & Habitação', color: '#0F766E' },
 ];
 
-export const ROYAL_TITLES = [
-  '',
-  'Cavaleiro / Dama (Ordem do Império Britânico)',
-  'Barão / Baronesa (Par do Reino)',
-  'Visconde / Viscondessa (Viscondado)',
-  'Conde / Condessa (Condado Real)',
-  'Marquês / Marquesa (Marquesado)',
-  'Duque / Duquesa (Ducado da Coroa)',
-  'Príncipe / Princesa Real',
+export interface CrownTitleOption {
+  title: string;
+  category: 'royal_family' | 'general_nobility' | 'temporary_lords';
+  successionOrder?: number;
+  successionLabel?: string;
+  description: string;
+}
+
+export const ROYAL_FAMILY_EXCLUSIVE_TITLES: CrownTitleOption[] = [
+  {
+    title: 'Príncipe Consorte & Duque de Edimburgo',
+    category: 'royal_family',
+    successionLabel: 'Consorte Real',
+    description: 'Título exclusivo concedido pelo Monarca ao Consorte da Coroa.',
+  },
+  {
+    title: 'Príncipe de Gales & Duque da Cornualha',
+    category: 'royal_family',
+    successionOrder: 1,
+    successionLabel: '1º na Linha de Sucessão',
+    description: 'Herdeiro(a) imediato(a) ao Trono Britânico.',
+  },
+  {
+    title: 'Príncipe & Duque de York',
+    category: 'royal_family',
+    successionOrder: 2,
+    successionLabel: '2º na Linha de Sucessão',
+    description: 'Segundo lugar na Linha de Sucessão Oficial da Coroa.',
+  },
+  {
+    title: 'Príncipe & Duque de Sussex',
+    category: 'royal_family',
+    successionOrder: 3,
+    successionLabel: '3º na Linha de Sucessão',
+    description: 'Terceiro lugar na Linha de Sucessão Oficial da Coroa.',
+  },
+  {
+    title: 'Duque de Windsor',
+    category: 'royal_family',
+    successionLabel: 'Título Paterno Real',
+    description: 'Título dinástico reservado ao Patriarca / Pai Real.',
+  },
+  {
+    title: 'Lady / Lorde da Casa Real',
+    category: 'royal_family',
+    successionLabel: 'Filhos Adotivos / Nobreza Real',
+    description: 'Título da Família Real destinado a Filhos Adotivos e membros da Casa Real.',
+  },
 ];
 
-export function isPeerageTitle(title?: string): boolean {
+export const GENERAL_NOBILITY_TITLES: CrownTitleOption[] = [
+  {
+    title: 'Duque/Duquesa',
+    category: 'general_nobility',
+    description: 'Mais alta dignidade honorífica da nobreza britânica geral.',
+  },
+  {
+    title: 'Marquês/Marquesa',
+    category: 'general_nobility',
+    description: 'Título honorífico de Marquesado do Reino Unido.',
+  },
+  {
+    title: 'Conde/Condessa',
+    category: 'general_nobility',
+    description: 'Título honorífico de Condado Britânico.',
+  },
+  {
+    title: 'Visconde/Viscondessa',
+    category: 'general_nobility',
+    description: 'Título honorífico de Viscondado.',
+  },
+  {
+    title: 'Cavaleiro/Dama (Sir/Dame)',
+    category: 'general_nobility',
+    description: 'Honraria da Ordem do Império Britânico (Sir/Dame).',
+  },
+];
+
+export const TEMPORARY_LORDS_TITLE = 'Par do Reino (Barão/Baronesa)';
+
+export const TEMPORARY_LORDS_OPTION: CrownTitleOption = {
+  title: TEMPORARY_LORDS_TITLE,
+  category: 'temporary_lords',
+  description:
+    'Título temporário para disputar a Câmara dos Lordes. Desaparece automaticamente ao perder a eleição ou ao fim do mandato nos Lordes.',
+};
+
+export const ALL_CROWN_TITLE_OPTIONS: CrownTitleOption[] = [
+  ...ROYAL_FAMILY_EXCLUSIVE_TITLES,
+  ...GENERAL_NOBILITY_TITLES,
+  TEMPORARY_LORDS_OPTION,
+];
+
+export const ROYAL_TITLES = [
+  '',
+  ...ALL_CROWN_TITLE_OPTIONS.map((t) => t.title),
+];
+
+export function isRoyalExclusiveTitle(title?: string): boolean {
   if (!title) return false;
-  return /Barão|Baronesa|Visconde|Viscondessa|Conde|Condessa|Marquês|Marquesa|Duque|Duquesa|Par do Reino/i.test(title);
+  return ROYAL_FAMILY_EXCLUSIVE_TITLES.some((t) => t.title === title);
+}
+
+export function isTemporaryLordsPeerageTitle(title?: string): boolean {
+  if (!title || isRoyalExclusiveTitle(title)) return false;
+  return /Par do Reino|Barão|Baronesa/i.test(title);
+}
+
+export function isPeerageTitle(title?: string): boolean {
+  return isTemporaryLordsPeerageTitle(title);
+}
+
+export function getCrownTitleMeta(title?: string): CrownTitleOption | undefined {
+  if (!title) return undefined;
+  return ALL_CROWN_TITLE_OPTIONS.find((t) => t.title === title);
 }
 
 export const ROYAL_HOUSE_ROLES = [
   '',
-  'Príncipe / Princesa Real',
-  'Filho(a) da Coroa · Família Real',
-  'Duque / Duquesa da Casa Real',
-  'Consorte Real · Casa Real',
-  'Membro Honorário da Família Real',
+  ...ROYAL_FAMILY_EXCLUSIVE_TITLES.map((t) => t.title),
 ];
 
 export const MINUTA_TYPES = [
