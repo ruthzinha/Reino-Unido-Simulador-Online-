@@ -173,12 +173,12 @@ async function ensureFirebase() {
 
 export async function fetchWorldState(token?: string | null): Promise<GameSnapshot> {
   await ensureFirebase();
-  if (isFirebaseConnected()) {
-    const cached = getLatestFirestoreSnapshot();
-    if (cached) return cached;
-    return fetchFirestoreSnapshotOnce(() => readStoredPlayerUid());
+  if (!isFirebaseConnected()) {
+    throw new Error('Não foi possível conectar ao Firebase. Verifique a conexão ou a configuração.');
   }
-  return apiRequest<GameSnapshot>('/api/state', 'GET', token);
+  const cached = getLatestFirestoreSnapshot();
+  if (cached) return cached;
+  return fetchFirestoreSnapshotOnce(() => readStoredPlayerUid());
 }
 
 export interface RegisterPayload {
@@ -197,10 +197,10 @@ export interface RegisterPayload {
 
 export async function registerCitizen(payload: RegisterPayload, token?: string | null): Promise<GameSnapshot> {
   await ensureFirebase();
-  if (isFirebaseConnected()) {
-    return fsRegisterCitizen(payload);
+  if (!isFirebaseConnected()) {
+    throw new Error('Não foi possível conectar ao Firebase. Verifique a configuração.');
   }
-  return apiRequest<GameSnapshot>('/api/register', 'POST', token, payload);
+  return fsRegisterCitizen(payload);
 }
 
 export async function checkPlayerApproval(
@@ -209,11 +209,10 @@ export async function checkPlayerApproval(
   token?: string | null
 ): Promise<GameSnapshot | null> {
   await ensureFirebase();
-  if (isFirebaseConnected()) {
-    const res = await fsCheckPlayerApproval(userId, email);
-    if (res) return res;
+  if (!isFirebaseConnected()) {
+    return null;
   }
-  return apiRequest<GameSnapshot>('/api/citizens/check-status', 'POST', token, { userId, email }).catch(() => null);
+  return fsCheckPlayerApproval(userId, email);
 }
 
 export async function logoutSession(token?: string | null): Promise<{ ok: boolean }> {
