@@ -1,4 +1,4 @@
-import type { NationId } from '../data/ukData';
+import type { NationId, UniversityDiscipline } from '../data/ukData';
 import type { GenderType } from '../utils/gender';
 import type {
   AgoraPost,
@@ -23,6 +23,7 @@ import {
   fsAddPoliceInquiryNote,
   fsApplyForOrgan,
   fsAppointCabinetMinister,
+  fsAppointUniversityStaff,
   fsAuthorizeCompany,
   fsAwardPublicTender,
   fsBankLoanAction,
@@ -115,12 +116,18 @@ import {
   fsUpdateCompanyRecord,
   fsUpdateElectionCalendar,
   fsUpdateMyProfile,
+  fsUpdateUniversitySettings,
   fsVoteBudget,
   fsVoteOnBill,
   fsVoteOpinionPoll,
   fsVoteSabatina,
 } from './firestoreActions';
-import { getLatestFirestoreSnapshot, writeStoredPlayerUid } from './firestoreSync';
+import {
+  fetchFirestoreSnapshotOnce,
+  getLatestFirestoreSnapshot,
+  readStoredPlayerUid,
+  writeStoredPlayerUid,
+} from './firestoreSync';
 
 async function apiRequest<T>(
   path: string,
@@ -158,6 +165,7 @@ export async function fetchWorldState(token?: string | null): Promise<GameSnapsh
   if (isFirebaseConnected()) {
     const cached = getLatestFirestoreSnapshot();
     if (cached) return cached;
+    return fetchFirestoreSnapshotOnce(() => readStoredPlayerUid());
   }
   return apiRequest<GameSnapshot>('/api/state', 'GET', token);
 }
@@ -173,6 +181,7 @@ export interface RegisterPayload {
   avatarUrl?: string;
   slogan?: string;
   adminPasscode?: string;
+  claimRoyalAdmin?: boolean;
 }
 
 export function registerCitizen(payload: RegisterPayload, token?: string | null): Promise<GameSnapshot> {
@@ -1211,10 +1220,40 @@ export function payBudgetPayroll(budgetId: string, token?: string | null): Promi
   return apiRequest<GameSnapshot>(`/api/budgets/${budgetId}/pay`, 'POST', token, {});
 }
 
+export function updateUniversitySettings(
+  compId: string,
+  payload: {
+    universityEnrollmentFeeGBP?: number;
+    defaultCourseFeeGBP?: number;
+    regulationMinuta?: string;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsUpdateUniversitySettings(compId, payload);
+  return apiRequest<GameSnapshot>(`/api/universities/${compId}/settings`, 'POST', token, payload);
+}
+
+export function appointUniversityStaff(
+  compId: string,
+  userId: string,
+  role: 'reitor' | 'professor' | 'remover',
+  salaryGBP = 0,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsAppointUniversityStaff(compId, userId, role, salaryGBP);
+  return apiRequest<GameSnapshot>(`/api/universities/${compId}/staff`, 'POST', token, {
+    userId,
+    role,
+    salaryGBP,
+  });
+}
+
 export function createUniversityCourse(
   compId: string,
   payload: {
     title: string;
+    area?: UniversityDiscipline;
+    durationHours?: number;
     durationLabel?: string;
     enrollmentFeeGBP?: number;
     tuitionFeeGBP?: number;

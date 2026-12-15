@@ -26,6 +26,12 @@ export function getDefaultAppletFirebaseConfig(): FirebaseRuntimeConfig {
   };
 }
 
+export function getNormalizedDefaultAppletConfig(): FirebaseRuntimeConfig | null {
+  const def = getDefaultAppletFirebaseConfig();
+  if (!def.apiKey || !def.projectId || !def.appId) return null;
+  return normalizeConfig(def);
+}
+
 export enum OperationType {
   CREATE = 'create',
   UPDATE = 'update',
@@ -402,18 +408,19 @@ export function isFirebaseConnected(): boolean {
 export async function fetchServerFirebaseConfig(): Promise<FirebaseRuntimeConfig | null> {
   try {
     const res = await fetch('/api/firebase-config', { credentials: 'include' });
-    if (!res.ok) return readLocalFirebaseConfig();
-    const data = (await res.json()) as { configured?: boolean; config?: FirebaseRuntimeConfig | null };
-    if (data?.configured && data.config) {
-      const normalized = normalizeConfig(data.config);
-      writeLocalFirebaseConfig(normalized);
-      return normalized;
+    const contentType = res.headers.get('content-type') || '';
+    if (res.ok && contentType.includes('application/json')) {
+      const data = (await res.json()) as { configured?: boolean; config?: FirebaseRuntimeConfig | null };
+      if (data?.configured && data.config?.apiKey && data.config?.projectId && data.config?.appId) {
+        const normalized = normalizeConfig(data.config);
+        writeLocalFirebaseConfig(normalized);
+        return normalized;
+      }
     }
-    writeLocalFirebaseConfig(null);
-    return null;
   } catch {
-    return readLocalFirebaseConfig();
+    // Sem backend local (ex: hospedagem estática na Vercel): prosseguir para fallback local/applet
   }
+  return readLocalFirebaseConfig() || getNormalizedDefaultAppletConfig();
 }
 
 export async function saveServerFirebaseConfig(
@@ -421,23 +428,37 @@ export async function saveServerFirebaseConfig(
   sessionToken?: string | null
 ): Promise<FirebaseRuntimeConfig> {
   const normalized = normalizeConfig(cfg);
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'X-Requested-With': 'XMLHttpRequest',
-  };
-  if (sessionToken) headers['Authorization'] = `Bearer ${sessionToken}`;
+  writeLocalFirebaseConfig(normalized);
 
-  const res = await fetch('/api/firebase-config', {
-    method: 'POST',
-    headers,
-    credentials: 'include',
-    body: JSON.stringify(normalized),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(typeof data?.error === 'string' ? data.error : 'Erro ao salvar configuração no servidor.');
+  try {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
+    };
+    if (sessionToken) headers['Authorization'] = `Bearer ${sessionToken}`;
+
+    const res = await fetch('/api/firebase-config', {
+      method: 'POST',
+      headers,
+      credentials: 'include',
+      body: JSON.stringify(normalized),
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return normalized;
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (res.status === 404) return normalized;
+      throw new Error(typeof data?.error === 'string' ? data.error : 'Erro ao salvar configuração no servidor.');
+    }
+    return (data.config || normalized) as FirebaseRuntimeConfig;
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('Erro ao salvar configuração')) {
+      throw err;
+    }
+    return normalized;
   }
-  return (data.config || normalized) as FirebaseRuntimeConfig;
 }
 
 export async function clearServerFirebaseConfig(sessionToken?: string | null): Promise<void> {

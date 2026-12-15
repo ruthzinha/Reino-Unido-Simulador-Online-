@@ -29,8 +29,6 @@ import {
 import {
   BAR_EXAM_QUESTIONS,
   COMPANY_SECTORS,
-  OXFORD_COURSES,
-  PUBLIC_UNIVERSITIES_UK,
   UK_AVATARS,
   UK_NATIONS,
   UK_PARTIES,
@@ -66,21 +64,16 @@ import {
   closePartyBoardElection,
   collectPropertyRent,
   companySaleAction,
-  completeAcademicCourse,
   createCompany,
   requestIncorporationCertificate,
   authorizeIncorporationCertificate,
   createNotaryDoc,
   createOpinionPoll,
-  createUniversityCourse,
   deleteMyAccount,
   depositCompanyCash,
   distributeCompanyDividends,
   divorceCivilMarriage,
-  enrollUniversityCourse,
   executeCompanyAction,
-  finalizeUniversityCourse,
-  gradeUniversityStudent,
   launchCompanyIPO,
   manageCompanyEmployee,
   moveSavingsGilts,
@@ -117,9 +110,10 @@ import {
 } from '../../utils/gender';
 import { resizeImageToDataUrl } from '../../utils/imageUpload';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
-import { BritishDiplomaCard, OfficialCertificateModal, UkIdentityCard } from '../UkIdentityCard';
+import { BritishDiplomaCard, CompaniesHouseCertificateCard, OfficialCertificateModal, UkIdentityCard } from '../UkIdentityCard';
 import { CitizenAvatar, CrownSvg, GiftBoxSvg } from '../UkSymbols';
 import { RoyalAdminView } from './RoyalAdminView';
+import { UniversitiesPanel } from './UniversitiesPanel';
 
 interface MoreViewProps {
   initialSub?: string;
@@ -277,7 +271,7 @@ export function MoreView({
   const myApprovedCerts = myCerts.filter((c) => c.status === 'approved');
   const pendingCerts = incorporationCerts.filter((c) => c.status === 'pending');
   const isTradeMinister = world.cabinet?.trade?.userId === me.userId;
-  const canAuthorizeCerts = isTradeMinister || me.isRoyalty;
+  const canAuthorizeCerts = isTradeMinister || (!world.cabinet?.trade?.userId && me.isRoyalty);
   const [cashDrafts, setCashDrafts] = useState<Record<string, string>>({});
   const [divDrafts, setDivDrafts] = useState<Record<string, string>>({});
   const [saleDrafts, setSaleDrafts] = useState<Record<string, string>>({});
@@ -293,12 +287,6 @@ export function MoreView({
   >({});
   const [serviceActionDrafts, setServiceActionDrafts] = useState<
     Record<string, { title: string; amount: string }>
-  >({});
-  const [courseDrafts, setCourseDrafts] = useState<
-    Record<
-      string,
-      { title: string; duration: string; enrollFee: string; tuitionFee: string; endsAt: string; pop: string }
-    >
   >({});
 
   // Parties state
@@ -396,10 +384,6 @@ export function MoreView({
         (c) => c.ownerId !== me.userId && (c.employees || []).some((e) => e.userId === me.userId)
       ),
     [authorizedCompanies, me.userId]
-  );
-  const privateUniversities = useMemo(
-    () => authorizedCompanies.filter((c) => c.sector === 'education'),
-    [authorizedCompanies]
   );
   const openTenders = (world.tenders || []).filter((t) => t.status === 'open');
   const marketFacts = world.marketFacts || [];
@@ -730,88 +714,6 @@ export function MoreView({
       onNotify(`Operação "${title}" registrada com sucesso!`);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao executar operação empresarial.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleCreateUniversityCourse(compId: string) {
-    const d = courseDrafts[compId] || {
-      title: '',
-      duration: 'Formação Superior',
-      enrollFee: '50',
-      tuitionFee: '150',
-      endsAt: '',
-      pop: '15',
-    };
-    if (!d.title.trim()) return;
-    const endsAtTs = d.endsAt ? new Date(d.endsAt).getTime() : undefined;
-    setBusy(true);
-    try {
-      const next = await createUniversityCourse(
-        compId,
-        {
-          title: d.title.trim(),
-          durationLabel: d.duration.trim() || 'Curso Privado',
-          enrollmentFeeGBP: Math.max(0, Number(d.enrollFee) || 0),
-          tuitionFeeGBP: Math.max(0, Number(d.tuitionFee) || 0),
-          endsAt: endsAtTs && Number.isFinite(endsAtTs) ? endsAtTs : undefined,
-          bonusPopularity: Math.max(5, Math.min(40, Number(d.pop) || 15)),
-        },
-        sessionToken
-      );
-      onSnapshot(next);
-      setCourseDrafts((p) => ({
-        ...p,
-        [compId]: { title: '', duration: 'Formação Superior', enrollFee: '50', tuitionFee: '150', endsAt: '', pop: '15' },
-      }));
-      onNotify('Novo curso lançado na Universidade Privada!');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao criar curso universitário.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleEnrollUniversityCourse(compId: string, courseId: string) {
-    setBusy(true);
-    try {
-      const next = await enrollUniversityCourse(compId, courseId, sessionToken);
-      onSnapshot(next);
-      onNotify('Matrícula efetuada! Aguarde a avaliação e finalização da turma para receber seu certificado.');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao matricular no curso.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleGradeStudent(
-    compId: string,
-    courseId: string,
-    studentUid: string,
-    grade: 'aprovado' | 'reprovado'
-  ) {
-    setBusy(true);
-    try {
-      const next = await gradeUniversityStudent(compId, courseId, studentUid, grade, sessionToken);
-      onSnapshot(next);
-      onNotify(`Aluno marcado como ${grade}.`);
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao avaliar aluno.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleFinalizeCourse(compId: string, courseId: string) {
-    setBusy(true);
-    try {
-      const next = await finalizeUniversityCourse(compId, courseId, sessionToken);
-      onSnapshot(next);
-      onNotify('Turma finalizada e Certificados Acadêmicos emitidos aos aprovados!');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao finalizar turma.');
     } finally {
       setBusy(false);
     }
@@ -1261,19 +1163,6 @@ export function MoreView({
       onNotify('Documento lavrado no Cartório Real!');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao lavrar documento.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleCourse(courseId: string) {
-    setBusy(true);
-    try {
-      const next = await completeAcademicCourse(courseId, sessionToken);
-      onSnapshot(next);
-      onNotify('Diploma registrado no seu currículo político!');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro no curso.');
     } finally {
       setBusy(false);
     }
@@ -2264,6 +2153,11 @@ export function MoreView({
                                 {cert.status === 'approved' && (
                                   <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[10px] font-bold">
                                     Aprovado ✓
+                                  </span>
+                                )}
+                                {cert.status === 'used' && (
+                                  <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-200 text-[10px] font-bold">
+                                    Utilizado · {cert.companyName || 'Empresa Fundada'}
                                   </span>
                                 )}
                                 {cert.status === 'pending' && (
@@ -3739,313 +3633,21 @@ export function MoreView({
 
       {/* UNIVERSIDADES PÚBLICAS, PRIVADAS & ORDEM DOS ADVOGADOS */}
       {sub === 'education' && (
-        <div className="space-y-5">
-          {/* Public UK Universities Overview */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {PUBLIC_UNIVERSITIES_UK.map((uni) => (
-              <div key={uni.id} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-4 space-y-1">
-                <div className="text-[11px] font-bold text-amber-300">{uni.city} · {getNation(uni.nation).name}</div>
-                <div className="font-display text-sm font-bold">{uni.name}</div>
-                <div className="text-[11px] text-[var(--ink-soft)]">{uni.prestige}</div>
-              </div>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <div className="lg:col-span-6 space-y-4">
-              <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
-                <h3 className="font-display text-lg font-bold">Cursos das Universidades Públicas do Reino Unido</h3>
-                {OXFORD_COURSES.map((c) => {
-                  const done = me.coursesCompleted?.includes(c.id);
-                  return (
-                    <div key={c.id} className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex items-center justify-between gap-3">
-                      <div>
-                        <div className="text-[10px] font-bold text-sky-300">{c.universityName}</div>
-                        <div className="font-bold text-xs">{c.title}</div>
-                        <div className="text-[11px] text-[var(--ink-soft)]">
-                          {c.durationLabel} · +{c.bonusPopularity} popularidade
-                        </div>
-                      </div>
-                      {done ? (
-                        <span className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold">Concluído</span>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => handleCourse(c.id)}
-                          className="px-3 py-1.5 rounded-xl bg-[#012169] text-white text-xs font-bold whitespace-nowrap"
-                        >
-                          Cursar ({formatGBP(c.costGBP)})
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Private Player-Owned Universities */}
-              <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-display text-lg font-bold">
-                    Universidades Privadas ({privateUniversities.length})
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => setSub('companies')}
-                    className="text-[11px] font-bold text-amber-300 hover:underline"
-                  >
-                    Fundar Universidade →
-                  </button>
-                </div>
-
-                {privateUniversities.length === 0 ? (
-                  <p className="text-xs text-[var(--ink-soft)]">
-                    Nenhuma universidade privada registrada ainda. Abra uma empresa no setor Educação & Universidade Privada em Empresas.
-                  </p>
-                ) : (
-                  <div className="space-y-3">
-                    {privateUniversities.map((uni) => {
-                      const canManage =
-                        uni.ownerId === me.userId ||
-                        (uni.employees || []).some((e) => e.userId === me.userId);
-                      const cDraft = courseDrafts[uni.id] || {
-                        title: '',
-                        duration: 'Formação Superior',
-                        enrollFee: '50',
-                        tuitionFee: '150',
-                        endsAt: '',
-                        pop: '15',
-                      };
-                      return (
-                        <div key={uni.id} className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2.5 text-xs">
-                          <div className="flex items-center justify-between">
-                            <div>
-                              <div className="font-bold text-sm">{uni.name}</div>
-                              <div className="text-[11px] text-[var(--ink-soft)]">Reitoria: {uni.ownerName}</div>
-                            </div>
-                            <span className="font-mono-num text-[11px] text-emerald-300">
-                              {(uni.courses || []).length} curso(s)
-                            </span>
-                          </div>
-
-                          {(uni.courses || []).map((course) => {
-                            const enrolled = course.enrolledUserIds?.includes(me.userId);
-                            const myGrade = course.studentGrades?.[me.userId];
-                            const totalFee =
-                              (course.enrollmentFeeGBP || 0) + (course.tuitionFeeGBP || 0) || course.costGBP;
-                            return (
-                              <div key={course.id} className="p-3 rounded-lg bg-[var(--card)] border border-[var(--line)] space-y-2">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <div>
-                                    <div className="font-bold">{course.title}</div>
-                                    <div className="text-[11px] text-[var(--ink-soft)]">
-                                      {course.durationLabel} · Matrícula {formatGBP(course.enrollmentFeeGBP || 0)} + Mensalidade {formatGBP(course.tuitionFeeGBP ?? course.costGBP)} · {course.enrolledUserIds.length} aluno(s)
-                                    </div>
-                                    {course.endsAt && (
-                                      <div className="text-[10px] text-amber-200">
-                                        Encerramento: {new Date(course.endsAt).toLocaleString('pt-BR')} {course.finalized ? '· Turma Finalizada' : ''}
-                                      </div>
-                                    )}
-                                  </div>
-                                  {enrolled ? (
-                                    <span
-                                      className={`px-2 py-1 rounded text-white text-[10px] font-bold ${
-                                        myGrade === 'aprovado'
-                                          ? 'bg-emerald-600'
-                                          : myGrade === 'reprovado'
-                                          ? 'bg-rose-600'
-                                          : 'bg-sky-600'
-                                      }`}
-                                    >
-                                      {myGrade === 'aprovado'
-                                        ? 'Aprovado(a)'
-                                        : myGrade === 'reprovado'
-                                        ? 'Reprovado(a)'
-                                        : 'Cursando'}
-                                    </span>
-                                  ) : course.finalized ? (
-                                    <span className="px-2 py-1 rounded bg-slate-700 text-slate-200 text-[10px] font-bold">
-                                      Encerrado
-                                    </span>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      disabled={busy}
-                                      onClick={() => handleEnrollUniversityCourse(uni.id, course.id)}
-                                      className="px-3 py-1 rounded-lg bg-indigo-600 text-white font-bold"
-                                    >
-                                      Matricular ({formatGBP(totalFee)})
-                                    </button>
-                                  )}
-                                </div>
-
-                                {canManage && course.enrolledUserIds.length > 0 && !course.finalized && (
-                                  <div className="pt-2 border-t border-[var(--line)] space-y-1.5">
-                                    <div className="text-[11px] font-bold text-amber-300">
-                                      Avaliar Alunos & Emitir Certificados:
-                                    </div>
-                                    {course.enrolledUserIds.map((uid) => {
-                                      const stu = citizens.find((c) => c.userId === uid);
-                                      const stGrade = course.studentGrades?.[uid] || 'cursando';
-                                      return (
-                                        <div key={uid} className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                                          <span>
-                                            {stu?.politicalName || uid} ({stGrade})
-                                          </span>
-                                          <div className="flex gap-1">
-                                            <button
-                                              type="button"
-                                              disabled={busy}
-                                              onClick={() => handleGradeStudent(uni.id, course.id, uid, 'aprovado')}
-                                              className="px-2 py-0.5 rounded bg-emerald-600 text-white font-bold"
-                                            >
-                                              Aprovar
-                                            </button>
-                                            <button
-                                              type="button"
-                                              disabled={busy}
-                                              onClick={() => handleGradeStudent(uni.id, course.id, uid, 'reprovado')}
-                                              className="px-2 py-0.5 rounded bg-rose-600 text-white font-bold"
-                                            >
-                                              Reprovar
-                                            </button>
-                                          </div>
-                                        </div>
-                                      );
-                                    })}
-                                    <button
-                                      type="button"
-                                      disabled={busy}
-                                      onClick={() => handleFinalizeCourse(uni.id, course.id)}
-                                      className="w-full py-1.5 rounded-lg bg-emerald-600 text-white font-bold text-[11px]"
-                                    >
-                                      Finalizar Turma & Emitir Certificados
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })}
-
-                          {canManage && (
-                            <div className="pt-2 border-t border-[var(--line)] space-y-2">
-                              <div className="font-bold text-indigo-300">Lançar Novo Curso (Direção / Docente)</div>
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                <input
-                                  type="text"
-                                  value={cDraft.title}
-                                  onChange={(e) =>
-                                    setCourseDrafts((p) => ({
-                                      ...p,
-                                      [uni.id]: { ...cDraft, title: e.target.value },
-                                    }))
-                                  }
-                                  placeholder="Nome do curso"
-                                  className="sm:col-span-2 px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--line)]"
-                                />
-                                <input
-                                  type="number"
-                                  min={0}
-                                  value={cDraft.enrollFee}
-                                  onChange={(e) =>
-                                    setCourseDrafts((p) => ({
-                                      ...p,
-                                      [uni.id]: { ...cDraft, enrollFee: e.target.value },
-                                    }))
-                                  }
-                                  placeholder="Matrícula £"
-                                  className="px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--line)] font-mono-num"
-                                />
-                                <input
-                                  type="number"
-                                  min={0}
-                                  value={cDraft.tuitionFee}
-                                  onChange={(e) =>
-                                    setCourseDrafts((p) => ({
-                                      ...p,
-                                      [uni.id]: { ...cDraft, tuitionFee: e.target.value },
-                                    }))
-                                  }
-                                  placeholder="Mensalidade £"
-                                  className="px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--line)] font-mono-num"
-                                />
-                                <input
-                                  type="datetime-local"
-                                  value={cDraft.endsAt}
-                                  onChange={(e) =>
-                                    setCourseDrafts((p) => ({
-                                      ...p,
-                                      [uni.id]: { ...cDraft, endsAt: e.target.value },
-                                    }))
-                                  }
-                                  className="sm:col-span-2 px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--line)] text-[11px] text-white"
-                                />
-                              </div>
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => handleCreateUniversityCourse(uni.id)}
-                                className="w-full py-1.5 rounded-lg bg-indigo-600 text-white font-bold"
-                              >
-                                Publicar Curso na Universidade
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="lg:col-span-6 space-y-4">
-              {(me.universityDiplomas || []).length > 0 && (
-                <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
-                  <h3 className="font-display text-lg font-bold">
-                    Meus Certificados Acadêmicos Britânicos ({(me.universityDiplomas || []).length})
-                  </h3>
-                  <div className="space-y-2.5">
-                    {(me.universityDiplomas || []).map((dip) => (
-                      <BritishDiplomaCard key={dip.id} diploma={dip} citizen={me} />
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <form onSubmit={handleBarSubmit} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4 h-fit">
-                <h3 className="font-display text-lg font-bold">Exame da Ordem dos Advogados</h3>
-                {me.approvedBar ? (
-                  <div className="p-4 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-xs font-bold text-emerald-200">
-                    Você está habilitado(a) na Ordem dos Advogados do Reino Unido e pode atuar como advogado(a) de acusação ou defesa na Suprema Corte e impetrar Habeas Corpus!
-                  </div>
-                ) : (
-                  <>
-                    {BAR_EXAM_QUESTIONS.map((q, qIdx) => (
-                      <div key={qIdx} className="space-y-1.5 text-xs">
-                        <div className="font-bold">{qIdx + 1}. {q.q}</div>
-                        {q.options.map((opt, oIdx) => (
-                          <label key={oIdx} className="flex items-center gap-2 cursor-pointer">
-                            <input
-                              type="radio"
-                              name={`bar_${qIdx}`}
-                              checked={barAnswers[qIdx] === oIdx}
-                              onChange={() => setBarAnswers((p) => ({ ...p, [qIdx]: oIdx }))}
-                            />
-                            <span>{opt}</span>
-                          </label>
-                        ))}
-                      </div>
-                    ))}
-                    <button type="submit" disabled={busy} className="w-full py-2.5 rounded-xl bg-indigo-700 text-white text-xs font-bold">
-                      Enviar Exame da Ordem
-                    </button>
-                  </>
-                )}
-              </form>
-            </div>
-          </div>
-        </div>
+        <UniversitiesPanel
+          world={world}
+          me={me}
+          citizens={citizens}
+          companies={companies}
+          busy={busy}
+          setBusy={setBusy}
+          sessionToken={sessionToken}
+          onSnapshot={onSnapshot}
+          onNotify={onNotify}
+          onOpenCompanies={() => setSub('companies')}
+          barAnswers={barAnswers}
+          setBarAnswers={setBarAnswers}
+          onBarSubmit={handleBarSubmit}
+        />
       )}
 
       {/* APROVAÇÃO & PESQUISAS DE OPINIÃO */}
@@ -4437,6 +4039,17 @@ export function MoreView({
                 <div className="space-y-2">
                   {(me.universityDiplomas || []).slice(0, 2).map((dip) => (
                     <BritishDiplomaCard key={dip.id} diploma={dip} citizen={me} />
+                  ))}
+                </div>
+              )}
+
+              {myCerts.length > 0 && (
+                <div className="space-y-2 pt-2 border-t border-[var(--line)]">
+                  <div className="text-xs font-bold text-amber-300">
+                    Certificados de Incorporação · Companies House ({myCerts.length})
+                  </div>
+                  {myCerts.map((cert) => (
+                    <CompaniesHouseCertificateCard key={cert.id} cert={cert} citizen={me} />
                   ))}
                 </div>
               )}

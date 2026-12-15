@@ -1,6 +1,6 @@
 import React from 'react';
 import { Award, BadgeCheck, Heart, Lock, MapPin, ScrollText, UserCheck, UserPlus, Users, X } from 'lucide-react';
-import { formatGBP, getNation, getParty } from '../data/ukData';
+import { formatGBP, getNation, getParty, getUniversityDisciplineLabel } from '../data/ukData';
 import type { Bill, Citizen, WorldState } from '../types/game';
 import { getCitizenOffices } from '../utils/citizenOffices';
 import {
@@ -10,6 +10,7 @@ import {
   getGenderedFamilyRole,
   getGenderedMaritalStatus,
 } from '../utils/gender';
+import { inferDiplomaDiscipline } from '../utils/universityHelpers';
 import { CitizenAvatar, CrownSvg } from './UkSymbols';
 
 interface PublicProfileModalProps {
@@ -203,7 +204,7 @@ export function PublicProfileModal({
               <div className="pt-1 border-t border-white/10 flex flex-wrap gap-1.5">
                 {(citizen.universityDiplomas || []).map((dip) => (
                   <span key={dip.id} className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[10px] font-semibold">
-                    Diploma: {dip.courseTitle} ({dip.universityName})
+                    Diploma ({getUniversityDisciplineLabel(inferDiplomaDiscipline(dip))}): {dip.courseTitle} ({dip.universityName})
                   </span>
                 ))}
               </div>

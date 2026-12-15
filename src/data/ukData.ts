@@ -74,11 +74,40 @@ export function canPartyRunInScope(partyCode: string | undefined, nationScope: '
   return { ok: true };
 }
 
+export const UK_ASSETS = {
+  christmasLoadingHero: '/src/assets/images/uk_christmas_loading_hero_1797075355978.jpg',
+  royalCrest: '/src/assets/images/uk_royal_crest_1797039865158.jpg',
+  westminster: '/src/assets/images/uk_palace_westminster_1797039866374.jpg',
+  downingStreet: '/src/assets/images/uk_downing_street_1797039867134.jpg',
+  buckingham: '/src/assets/images/uk_buckingham_crown_1797039867516.jpg',
+  supremeCourt: '/src/assets/images/uk_supreme_court_1797039866697.jpg',
+  crownProsecution: '/src/assets/images/uk_crown_prosecution_1797249873946.jpg',
+  metropolitanPolice: '/src/assets/images/uk_metropolitan_police_1797249873168.jpg',
+  electoralCommission: '/src/assets/images/uk_electoral_commission_1797249872889.jpg',
+  nationalAudit: '/src/assets/images/uk_national_audit_1797249871951.jpg',
+  hmTreasury: '/src/assets/images/uk_hm_treasury_1797254249614.jpg',
+  bankEngland: '/src/assets/images/uk_bank_england_1797254249515.jpg',
+  royalCourts: '/src/assets/images/uk_royal_courts_1797254247794.jpg',
+  pressCrest: '/src/assets/images/uk_press_crest_1797254248155.jpg',
+  scotlandHolyrood: '/src/assets/images/scotland_holyrood_parliament_1797326713571.jpg',
+  scotlandButeHouse: '/src/assets/images/scotland_bute_house_1797326713474.jpg',
+  walesSenedd: '/src/assets/images/wales_senedd_parliament_1797326713345.jpg',
+  walesCrownBuildings: '/src/assets/images/wales_crown_buildings_1797326713913.jpg',
+  niStormontAssembly: '/src/assets/images/ni_stormont_assembly_1797326714052.jpg',
+  niStormontCastle: '/src/assets/images/ni_stormont_castle_1797326716007.jpg',
+};
+
 export interface UKNation {
   id: NationId;
   name: string;
   capital: string;
   assemblyName: string;
+  legislatureName: string;
+  legislatureSeat: string;
+  legislatureBanner: string;
+  executiveName: string;
+  executiveSeat: string;
+  executiveBanner: string;
   defaultConstituencies: string[];
   symbol: string;
   color: string;
@@ -90,6 +119,12 @@ export const UK_NATIONS: UKNation[] = [
     name: 'Inglaterra',
     capital: 'Londres',
     assemblyName: 'Assembleia da Grande Londres & Inglaterra',
+    legislatureName: 'Assembleia da Grande Londres & Inglaterra',
+    legislatureSeat: 'Londres · Palácio de Westminster / City Hall',
+    legislatureBanner: UK_ASSETS.westminster,
+    executiveName: 'Governo da União & Prefeitura da Grande Londres',
+    executiveSeat: '10 Downing Street / City Hall · Londres',
+    executiveBanner: UK_ASSETS.downingStreet,
     defaultConstituencies: ['Westminster & Londres', 'Manchester Central', 'Birmingham Sul', 'Oxford Leste', 'Liverpool'],
     symbol: 'Rosa Inglesa',
     color: '#C8102E',
@@ -98,7 +133,13 @@ export const UK_NATIONS: UKNation[] = [
     id: 'scotland',
     name: 'Escócia',
     capital: 'Edimburgo',
-    assemblyName: 'Parlamento da Escócia (Edimburgo)',
+    assemblyName: 'Parlamento da Escócia (Edifício Holyrood)',
+    legislatureName: 'Parlamento da Escócia (Edifício Holyrood)',
+    legislatureSeat: 'Edifício Holyrood · Edimburgo',
+    legislatureBanner: UK_ASSETS.scotlandHolyrood,
+    executiveName: 'Governo Escocês (Bute House)',
+    executiveSeat: 'Bute House · Charlotte Square, Edimburgo',
+    executiveBanner: UK_ASSETS.scotlandButeHouse,
     defaultConstituencies: ['Edimburgo Central', 'Glasgow Norte', 'Aberdeen', 'Terras Altas'],
     symbol: 'Cardo Escocês',
     color: '#005EB8',
@@ -107,7 +148,13 @@ export const UK_NATIONS: UKNation[] = [
     id: 'wales',
     name: 'País de Gales',
     capital: 'Cardiff',
-    assemblyName: 'Parlamento do País de Gales (Cardiff)',
+    assemblyName: 'Parlamento do País de Gales (Edifício Senedd)',
+    legislatureName: 'Parlamento do País de Gales (Edifício Senedd)',
+    legislatureSeat: 'Edifício Senedd · Baía de Cardiff',
+    legislatureBanner: UK_ASSETS.walesSenedd,
+    executiveName: 'Governo Galês (Tŷ Hywel / Crown Buildings)',
+    executiveSeat: 'Tŷ Hywel / Crown Buildings · Cardiff',
+    executiveBanner: UK_ASSETS.walesCrownBuildings,
     defaultConstituencies: ['Cardiff Central', 'Swansea Oeste', 'Bangor', 'Newport'],
     symbol: 'Dragão Vermelho',
     color: '#00843D',
@@ -116,7 +163,13 @@ export const UK_NATIONS: UKNation[] = [
     id: 'northern_ireland',
     name: 'Irlanda do Norte',
     capital: 'Belfast',
-    assemblyName: 'Assembleia da Irlanda do Norte (Belfast)',
+    assemblyName: 'Assembleia da Irlanda do Norte (Stormont)',
+    legislatureName: 'Assembleia da Irlanda do Norte (Stormont)',
+    legislatureSeat: 'Edifício do Parlamento (Stormont) · Belfast',
+    legislatureBanner: UK_ASSETS.niStormontAssembly,
+    executiveName: 'Executivo da Irlanda do Norte (Castelo de Stormont)',
+    executiveSeat: 'Castelo de Stormont · Stormont Estate, Belfast',
+    executiveBanner: UK_ASSETS.niStormontCastle,
     defaultConstituencies: ['Belfast Sul', 'Derry Norte', 'Vale do Lagan', 'Antrim Norte'],
     symbol: 'Trevo Real',
     color: '#0D9488',
@@ -181,23 +234,6 @@ export const SOCIAL_NETWORK_NAME = 'Rede Britânia';
 
 export const UK_AVATARS = ['👑', '🦁', '🎩', '🏛️', '⚖️', '🌹', '🏴󠁧󠁢󠁳󠁣󠁴󠁿', '🐉', '☘️', '🫖', '📜', '🇬🇧'];
 
-export const UK_ASSETS = {
-  christmasLoadingHero: '/src/assets/images/uk_christmas_loading_hero_1797075355978.jpg',
-  royalCrest: '/src/assets/images/uk_royal_crest_1797039865158.jpg',
-  westminster: '/src/assets/images/uk_palace_westminster_1797039866374.jpg',
-  downingStreet: '/src/assets/images/uk_downing_street_1797039867134.jpg',
-  buckingham: '/src/assets/images/uk_buckingham_crown_1797039867516.jpg',
-  supremeCourt: '/src/assets/images/uk_supreme_court_1797039866697.jpg',
-  crownProsecution: '/src/assets/images/uk_crown_prosecution_1797249873946.jpg',
-  metropolitanPolice: '/src/assets/images/uk_metropolitan_police_1797249873168.jpg',
-  electoralCommission: '/src/assets/images/uk_electoral_commission_1797249872889.jpg',
-  nationalAudit: '/src/assets/images/uk_national_audit_1797249871951.jpg',
-  hmTreasury: '/src/assets/images/uk_hm_treasury_1797254249614.jpg',
-  bankEngland: '/src/assets/images/uk_bank_england_1797254249515.jpg',
-  royalCourts: '/src/assets/images/uk_royal_courts_1797254247794.jpg',
-  pressCrest: '/src/assets/images/uk_press_crest_1797254248155.jpg',
-};
-
 export const UK_TRIVIA = [
   'Na Câmara dos Comuns são debatidas e votadas as propostas de lei; em seguida, a Câmara dos Lordes revisa cada matéria antes da Sanção Real.',
   'O Discurso do Trono abre oficialmente a sessão do Parlamento em Westminster, definindo as prioridades legislativas do Governo.',
@@ -226,27 +262,109 @@ export const UK_PROPERTIES_CATALOG: UKProperty[] = [
   { id: 'prop_highlands', name: 'Castelo das Terras Altas', location: 'Inverness · Escócia', nation: 'scotland', priceGBP: 9500, dailyRentGBP: 400, tier: 'Real' },
 ];
 
+export type UniversityDiscipline =
+  | 'direito'
+  | 'economia'
+  | 'ciencias_politicas'
+  | 'administracao'
+  | 'financas'
+  | 'comunicacao'
+  | 'geral';
+
+export const UNIVERSITY_DISCIPLINES: {
+  id: UniversityDiscipline;
+  label: string;
+  unlocks: string;
+}[] = [
+  { id: 'direito', label: 'Direito', unlocks: 'Judiciário (Suprema Corte & Promotoria) e Tribunal de Contas' },
+  { id: 'economia', label: 'Economia', unlocks: 'Banco Central (Comitê Monetário) e Tribunal de Contas' },
+  { id: 'financas', label: 'Finanças Públicas & Contabilidade', unlocks: 'Banco Central (Comitê Monetário) e Tribunal de Contas' },
+  { id: 'ciencias_politicas', label: 'Ciências Políticas & Governança', unlocks: 'Tribunal de Contas e Carreira Pública' },
+  { id: 'administracao', label: 'Administração Pública & Gestão', unlocks: 'Tribunal de Contas e Gestão Executiva' },
+  { id: 'comunicacao', label: 'Comunicação & Imprensa', unlocks: 'Carreira Jornalística e Imprensa' },
+  { id: 'geral', label: 'Formação Geral', unlocks: 'Formação Acadêmica Geral' },
+];
+
+export function getUniversityDisciplineLabel(area?: string): string {
+  return UNIVERSITY_DISCIPLINES.find((d) => d.id === area)?.label || 'Formação Geral';
+}
+
 export interface PublicUniversityUK {
   id: string;
+  companyId: string;
+  companyNumber: string;
   name: string;
   city: string;
   nation: NationId;
   prestige: string;
+  defaultEnrollmentFeeGBP: number;
+  defaultCourseFeeGBP: number;
 }
 
 export const PUBLIC_UNIVERSITIES_UK: PublicUniversityUK[] = [
-  { id: 'oxford', name: 'Universidade de Oxford', city: 'Oxford', nation: 'england', prestige: 'Política, Filosofia, Economia e Direito' },
-  { id: 'cambridge', name: 'Universidade de Cambridge', city: 'Cambridge', nation: 'england', prestige: 'Finanças Públicas & Economia' },
-  { id: 'lse', name: 'Escola de Economia de Londres', city: 'Londres', nation: 'england', prestige: 'Política Comparada & Imprensa' },
-  { id: 'edinburgh', name: 'Universidade de Edimburgo', city: 'Edimburgo', nation: 'scotland', prestige: 'Direito Escocês & Governança' },
+  {
+    id: 'oxford',
+    companyId: 'univ_oxford',
+    companyNumber: 'UNI-PUB-OXF',
+    name: 'Universidade de Oxford',
+    city: 'Oxford',
+    nation: 'england',
+    prestige: 'Política, Filosofia, Economia e Direito',
+    defaultEnrollmentFeeGBP: 100,
+    defaultCourseFeeGBP: 250,
+  },
+  {
+    id: 'cambridge',
+    companyId: 'univ_cambridge',
+    companyNumber: 'UNI-PUB-CAM',
+    name: 'Universidade de Cambridge',
+    city: 'Cambridge',
+    nation: 'england',
+    prestige: 'Finanças Públicas, Economia & Administração',
+    defaultEnrollmentFeeGBP: 100,
+    defaultCourseFeeGBP: 300,
+  },
+  {
+    id: 'lse',
+    companyId: 'univ_lse',
+    companyNumber: 'UNI-PUB-LSE',
+    name: 'Escola de Economia de Londres',
+    city: 'Londres',
+    nation: 'england',
+    prestige: 'Economia, Ciências Políticas & Imprensa',
+    defaultEnrollmentFeeGBP: 80,
+    defaultCourseFeeGBP: 200,
+  },
+  {
+    id: 'edinburgh',
+    companyId: 'univ_edinburgh',
+    companyNumber: 'UNI-PUB-EDI',
+    name: 'Universidade de Edimburgo',
+    city: 'Edimburgo',
+    nation: 'scotland',
+    prestige: 'Direito Escocês, Ciências Políticas & Governança',
+    defaultEnrollmentFeeGBP: 80,
+    defaultCourseFeeGBP: 220,
+  },
 ];
 
-export const OXFORD_COURSES = [
-  { id: 'ppe', universityId: 'oxford', universityName: 'Universidade de Oxford', title: 'Política, Filosofia e Economia', durationLabel: 'Formação Superior', costGBP: 250, bonusPopularity: 25 },
-  { id: 'law', universityId: 'oxford', universityName: 'Universidade de Oxford', title: 'Direito Constitucional Britânico', durationLabel: 'Bacharelado em Direito', costGBP: 300, bonusPopularity: 20 },
-  { id: 'finance', universityId: 'cambridge', universityName: 'Universidade de Cambridge', title: 'Finanças Públicas & Tesouro Real', durationLabel: 'Pós-Graduação', costGBP: 350, bonusPopularity: 30 },
-  { id: 'journalism', universityId: 'lse', universityName: 'Escola de Economia de Londres', title: 'Comunicação Política & Imprensa Livre', durationLabel: 'Especialização', costGBP: 200, bonusPopularity: 15 },
-  { id: 'devolution', universityId: 'edinburgh', universityName: 'Universidade de Edimburgo', title: 'Governança Regional & Autonomia Parlamentar', durationLabel: 'Mestrado Executivo', costGBP: 240, bonusPopularity: 20 },
+export const OXFORD_COURSES: {
+  id: string;
+  universityId: string;
+  universityName: string;
+  title: string;
+  area: UniversityDiscipline;
+  durationHours: number;
+  durationLabel: string;
+  costGBP: number;
+  bonusPopularity: number;
+}[] = [
+  { id: 'ppe', universityId: 'oxford', universityName: 'Universidade de Oxford', title: 'Política, Filosofia e Economia', area: 'economia', durationHours: 24, durationLabel: '24 horas · Formação Superior', costGBP: 250, bonusPopularity: 25 },
+  { id: 'law', universityId: 'oxford', universityName: 'Universidade de Oxford', title: 'Direito Constitucional Britânico', area: 'direito', durationHours: 48, durationLabel: '48 horas · Bacharelado em Direito', costGBP: 300, bonusPopularity: 25 },
+  { id: 'finance', universityId: 'cambridge', universityName: 'Universidade de Cambridge', title: 'Finanças Públicas & Economia Monetária', area: 'financas', durationHours: 36, durationLabel: '36 horas · Pós-Graduação', costGBP: 350, bonusPopularity: 30 },
+  { id: 'admin_cam', universityId: 'cambridge', universityName: 'Universidade de Cambridge', title: 'Administração Pública & Auditoria', area: 'administracao', durationHours: 24, durationLabel: '24 horas · Formação Superior', costGBP: 260, bonusPopularity: 20 },
+  { id: 'journalism', universityId: 'lse', universityName: 'Escola de Economia de Londres', title: 'Comunicação Política & Imprensa Livre', area: 'comunicacao', durationHours: 24, durationLabel: '24 horas · Especialização', costGBP: 200, bonusPopularity: 15 },
+  { id: 'devolution', universityId: 'edinburgh', universityName: 'Universidade de Edimburgo', title: 'Ciências Políticas & Governança Regional', area: 'ciencias_politicas', durationHours: 24, durationLabel: '24 horas · Mestrado Executivo', costGBP: 240, bonusPopularity: 20 },
 ];
 
 export const BAR_EXAM_QUESTIONS = [

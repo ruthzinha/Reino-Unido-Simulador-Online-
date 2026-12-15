@@ -56,6 +56,7 @@ import {
   voteSabatina,
 } from '../../services/worldService';
 import { getCitizenOffices } from '../../utils/citizenOffices';
+import { getSabatinaDiplomaRequirement, hasRequiredUniversityDiploma } from '../../utils/universityHelpers';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
 import { GiftBoxSvg, InstitutionBanner } from '../UkSymbols';
 
@@ -366,36 +367,60 @@ export function JudiciaryOrgansPanel({
           <h3 className="font-display text-base font-bold">
             Indicação & Sabatina ({organSabatinas.length})
           </h3>
-          {canNominate ? (
-            <div className="flex flex-wrap gap-2">
-              <select
-                value={nomCandidateUid}
-                onChange={(e) => setNomCandidateUid(e.target.value)}
-                className="flex-1 min-w-[180px] px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-              >
-                <option value="">Selecionar cidadão para indicar...</option>
-                {nonRoyaltyCitizens
-                  .filter((c) => (!requiresInd || c.party === 'IND') && !members.some((m) => m.userId === c.userId))
-                  .map((c) => (
-                    <option key={c.userId} value={c.userId}>
-                      {c.politicalName} ({c.party === 'IND' ? 'Sem Partido' : c.party})
-                    </option>
-                  ))}
-              </select>
-              <button
-                type="button"
-                disabled={busy || !nomCandidateUid}
-                onClick={() => handleNominate(organKey)}
-                className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold disabled:opacity-50"
-              >
-                Indicar à Sabatina
-              </button>
-            </div>
-          ) : (
-            <div className="text-xs text-[var(--ink-soft)]">
-              O Primeiro-Ministro ou a Família Real indicam nomes para votação em Sabatina pelo Parlamento.
-            </div>
-          )}
+          {(() => {
+            const dipReq = getSabatinaDiplomaRequirement(organKey);
+            const eligibleCandidates = nonRoyaltyCitizens.filter(
+              (c) =>
+                (!requiresInd || c.party === 'IND') &&
+                !members.some((m) => m.userId === c.userId) &&
+                (!dipReq.required || hasRequiredUniversityDiploma(c, organKey).ok)
+            );
+            return (
+              <>
+                {dipReq.required && (
+                  <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-[11px] text-amber-200">
+                    <strong>Requisito de Concurso/Sabatina:</strong> exige <strong>{dipReq.label}</strong> emitido por universidade britânica.
+                  </div>
+                )}
+                {canNominate ? (
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap gap-2">
+                      <select
+                        value={nomCandidateUid}
+                        onChange={(e) => setNomCandidateUid(e.target.value)}
+                        className="flex-1 min-w-[180px] px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                      >
+                        <option value="">Selecionar cidadão habilitado...</option>
+                        {eligibleCandidates.map((c) => (
+                          <option key={c.userId} value={c.userId}>
+                            {c.politicalName} ({c.party === 'IND' ? 'Sem Partido' : c.party})
+                            {dipReq.required ? ' · Diplomado ✓' : ''}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={busy || !nomCandidateUid}
+                        onClick={() => handleNominate(organKey)}
+                        className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold disabled:opacity-50"
+                      >
+                        Indicar à Sabatina
+                      </button>
+                    </div>
+                    {eligibleCandidates.length === 0 && (
+                      <p className="text-[11px] text-rose-300">
+                        Nenhum cidadão atende aos requisitos atuais ({dipReq.required ? dipReq.label : 'vagas/partido'}). Conclua o curso correspondente em Universidades.
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div className="text-xs text-[var(--ink-soft)]">
+                    O Primeiro-Ministro ou a Família Real indicam nomes para votação em Sabatina pelo Parlamento.
+                  </div>
+                )}
+              </>
+            );
+          })()}
 
           {organSabatinas.length === 0 ? (
             <p className="text-xs text-[var(--ink-soft)]">Nenhuma sabatina registrada para este órgão.</p>

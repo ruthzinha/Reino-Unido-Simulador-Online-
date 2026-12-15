@@ -75,6 +75,7 @@ import {
 import { getResignableOffices } from '../../utils/citizenOffices';
 import { getGenderedMinistryTitle } from '../../utils/gender';
 import { formatLegalDocumentText } from '../../utils/legalDocument';
+import { getSabatinaDiplomaRequirement, hasRequiredUniversityDiploma } from '../../utils/universityHelpers';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
 import { HemicycleBar } from '../HemicycleBar';
 import { LegalDocumentEditor, LegalDocumentView } from '../LegalDocumentEditor';
@@ -211,6 +212,7 @@ export function PowersView({
   const [sessPdfName, setSessPdfName] = useState('');
   const [sessPdfDataUrl, setSessPdfDataUrl] = useState('');
   const [devolvedHousePick, setDevolvedHousePick] = useState<NationId>('scotland');
+  const [devolvedBranchTab, setDevolvedBranchTab] = useState<'legislative' | 'executive'>('legislative');
 
   // CPI state
   const [cpiTitle, setCpiTitle] = useState('');
@@ -602,15 +604,16 @@ export function PowersView({
     }
   }
 
-  async function handleCreateDecree(e: React.FormEvent) {
+  async function handleCreateDecree(e: React.FormEvent, overrideScope?: 'uk' | NationId) {
     e.preventDefault();
     if (!decTitle.trim() || !decBody.trim()) return;
     setBusy(true);
     try {
       const effectiveScope =
-        !isPM && myFirstMinisterNations.length > 0 && decScope === 'uk'
+        overrideScope ??
+        (!isPM && myFirstMinisterNations.length > 0 && decScope === 'uk'
           ? myFirstMinisterNations[0].id
-          : decScope;
+          : decScope);
       const scopeLabel = effectiveScope === 'uk' ? 'Reino Unido' : getNation(effectiveScope).name;
       const formattedText =
         decArticles.length > 0
@@ -1865,6 +1868,12 @@ export function PowersView({
                     <div className="text-xs font-bold text-amber-300">
                       Indicar para Sabatina · Banco Central & Estatais
                     </div>
+                    {sabatinaOrgan === 'monetaryCommittee' && (
+                      <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-[11px] text-amber-200">
+                        <strong>Requisito:</strong> Sem Partido (IND) +{' '}
+                        <strong>{getSabatinaDiplomaRequirement('monetaryCommittee').label}</strong> emitido por universidade britânica.
+                      </div>
+                    )}
                     {isPM || isRoyalAdmin ? (
                       <form onSubmit={handleNominateSabatina} className="space-y-2">
                         <select
@@ -1875,7 +1884,7 @@ export function PowersView({
                           className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
                         >
                           <option value="monetaryCommittee">
-                            Banco Central · Comitê Monetário (Exige Sem Partido)
+                            Banco Central · Comitê Monetário (IND + Diploma Economia/Finanças)
                           </option>
                           <option value="stateCompanyPresident">Presidência de Empresa Estatal</option>
                         </select>
@@ -1896,21 +1905,36 @@ export function PowersView({
                           </select>
                         )}
 
-                        <select
-                          required
-                          value={sabatinaCandidateUid}
-                          onChange={(e) => setSabatinaCandidateUid(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
-                        >
-                          <option value="">Selecionar cidadão indicado...</option>
-                          {nonRoyaltyCitizens
-                            .filter((c) => sabatinaOrgan !== 'monetaryCommittee' || c.party === 'IND')
-                            .map((c) => (
-                              <option key={c.userId} value={c.userId}>
-                                {c.politicalName} ({c.party === 'IND' ? 'Sem Partido' : c.party})
-                              </option>
-                            ))}
-                        </select>
+                        {(() => {
+                          const eligible = nonRoyaltyCitizens.filter(
+                            (c) =>
+                              sabatinaOrgan !== 'monetaryCommittee' ||
+                              (c.party === 'IND' && hasRequiredUniversityDiploma(c, 'monetaryCommittee').ok)
+                          );
+                          return (
+                            <>
+                              <select
+                                required
+                                value={sabatinaCandidateUid}
+                                onChange={(e) => setSabatinaCandidateUid(e.target.value)}
+                                className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
+                              >
+                                <option value="">Selecionar cidadão indicado...</option>
+                                {eligible.map((c) => (
+                                  <option key={c.userId} value={c.userId}>
+                                    {c.politicalName} ({c.party === 'IND' ? 'Sem Partido' : c.party})
+                                    {sabatinaOrgan === 'monetaryCommittee' ? ' · Diplomado ✓' : ''}
+                                  </option>
+                                ))}
+                              </select>
+                              {sabatinaOrgan === 'monetaryCommittee' && eligible.length === 0 && (
+                                <p className="text-[11px] text-rose-300">
+                                  Nenhum cidadão Sem Partido possui Diploma em Economia ou Finanças no momento.
+                                </p>
+                              )}
+                            </>
+                          );
+                        })()}
 
                         <button
                           type="submit"
@@ -3237,13 +3261,13 @@ export function PowersView({
           <div className="p-5 rounded-3xl bg-gradient-to-r from-[#07142E] via-[#0B2358] to-[#1E3A8A] border border-amber-300/25 text-white flex flex-wrap items-center justify-between gap-4">
             <div className="space-y-1">
               <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                Casas Legislativas Regionais do Reino Unido
+                Poderes Regionais do Reino Unido
               </div>
               <h3 className="font-display text-xl font-bold">
-                Inglaterra, Escócia, País de Gales & Irlanda do Norte
+                Escócia, País de Gales, Irlanda do Norte & Inglaterra
               </h3>
               <p className="text-xs text-blue-100/85">
-                Veja as bancadas, tesouros regionais e convoque sessões legislativas das Assembleias Regionais.
+                Explore as sedes históricas oficiais do Legislativo Regional e do Executivo Regional, acompanhe bancadas, sessões, decretos e tesouros regionais.
               </p>
             </div>
             {onNavigate && (
@@ -3258,72 +3282,355 @@ export function PowersView({
             )}
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {UK_NATIONS.map((n) => {
-              const natState = world.nations?.[n.id];
-              const seats = world.devolvedSeats?.[n.id] || [];
-              return (
-                <div key={n.id} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 shadow-xs">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <span
-                        className="inline-block px-2 py-0.5 rounded text-[10px] font-bold text-white"
-                        style={{ backgroundColor: n.color }}
-                      >
-                        {n.symbol}
-                      </span>
-                      <h3 className="font-display text-lg font-bold mt-1">{n.assemblyName}</h3>
-                      <p className="text-xs text-[var(--ink-soft)]">
-                        {n.name} · Capital: <strong>{n.capital}</strong> · Líder: <strong>{n.id === 'england' ? world.pmName || 'Governo da União' : natState?.firstMinisterName || 'Vago'}</strong>
-                      </p>
-                    </div>
-                    <div className="text-right font-mono-num text-xs">
-                      <div className="text-[var(--ink-soft)]">Tesouro Regional</div>
-                      <div className="font-bold">{formatGBP(natState?.treasuryBalance || 0)}</div>
-                    </div>
-                  </div>
-                  {n.id !== 'england' && (
-                    <HemicycleBar
-                      title="Bancada Regional"
-                      capacity={DEVOLVED_SEATS_CAPACITY}
-                      seats={seats}
-                      accentColor={n.color}
-                    />
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold text-[var(--ink-soft)]">Selecionar Casa Regional para Sessões e Atas:</span>
-            {UK_NATIONS.map((n) => (
+          {/* Sub-abas: Legislativo Regional & Executivo Regional + Seletor de Região */}
+          <div className="flex flex-wrap items-center justify-between gap-3 p-2 rounded-2xl bg-[var(--card)] border border-[var(--line)]">
+            <div className="flex flex-wrap gap-1.5">
               <button
-                key={n.id}
                 type="button"
-                onClick={() => setDevolvedHousePick(n.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold ${
-                  devolvedHousePick === n.id
-                    ? 'bg-amber-400 text-slate-950'
-                    : 'bg-[var(--card)] border border-[var(--line)] text-[var(--ink-soft)]'
+                onClick={() => setDevolvedBranchTab('legislative')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
+                  devolvedBranchTab === 'legislative'
+                    ? 'bg-gradient-to-r from-[#012169] to-[#1E3A8A] text-white shadow-xs'
+                    : 'text-[var(--ink-soft)] hover:text-[var(--ink)] hover:bg-[var(--paper-2)]'
                 }`}
               >
-                {n.name}
+                <Landmark className="w-4 h-4" />
+                <span>Legislativo Regional</span>
               </button>
-            ))}
+              <button
+                type="button"
+                onClick={() => setDevolvedBranchTab('executive')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
+                  devolvedBranchTab === 'executive'
+                    ? 'bg-gradient-to-r from-[#012169] to-[#1E3A8A] text-white shadow-xs'
+                    : 'text-[var(--ink-soft)] hover:text-[var(--ink)] hover:bg-[var(--paper-2)]'
+                }`}
+              >
+                <Building2 className="w-4 h-4" />
+                <span>Executivo Regional</span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(['scotland', 'wales', 'northern_ireland', 'england'] as NationId[]).map((nId) => {
+                const nObj = getNation(nId);
+                return (
+                  <button
+                    key={nId}
+                    type="button"
+                    onClick={() => setDevolvedHousePick(nId)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                      devolvedHousePick === nId
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-[var(--paper)] border border-[var(--line)] text-[var(--ink-soft)] hover:text-white'
+                    }`}
+                  >
+                    {nObj.name}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {(() => {
-            const natObj = getNation(devolvedHousePick);
-            const natSeats = world.devolvedSeats?.[devolvedHousePick] || [];
-            const isFm = world.nations?.[devolvedHousePick]?.firstMinisterId === me.userId;
-            const isRegMember = natSeats.some((s) => s.userId === me.userId) || isFm;
-            return renderSessionPanel(
-              devolvedHousePick,
-              natObj.assemblyName,
-              bills.filter((b) => b.nationScope === devolvedHousePick && b.status !== 'royal_assent_granted'),
-              !isRoyalAdmin && (isFm || isPM || isRegMember),
-              isRegMember
+            const orderedNations = (['scotland', 'wales', 'northern_ireland', 'england'] as NationId[]).map((id) =>
+              getNation(id)
+            );
+            const selectedNat = getNation(devolvedHousePick);
+            const selectedNatState = world.nations?.[selectedNat.id];
+            const selectedSeats = world.devolvedSeats?.[selectedNat.id] || [];
+            const isFm = selectedNatState?.firstMinisterId === me.userId;
+            const isRegMember = selectedSeats.some((s) => s.userId === me.userId) || isFm;
+
+            if (devolvedBranchTab === 'legislative') {
+              const regionalBills = bills.filter(
+                (b) => b.nationScope === selectedNat.id && b.status !== 'royal_assent_granted'
+              );
+              return (
+                <div className="space-y-5">
+                  <InstitutionBanner
+                    src={selectedNat.legislatureBanner}
+                    alt={`${selectedNat.legislatureName} — ${selectedNat.legislatureSeat}`}
+                    subtitle={`Legislativo Regional · ${selectedNat.legislatureSeat}`}
+                    title={selectedNat.legislatureName}
+                    heightClass="h-48 sm:h-56"
+                    badge={
+                      <span
+                        className="px-3 py-1.5 rounded-xl text-white text-xs font-bold shadow-xs"
+                        style={{ backgroundColor: selectedNat.color }}
+                      >
+                        {selectedNat.symbol} · {selectedSeats.length}/{DEVOLVED_SEATS_CAPACITY} cadeiras
+                      </span>
+                    }
+                  />
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {orderedNations.map((n) => {
+                      const natState = world.nations?.[n.id];
+                      const seats = world.devolvedSeats?.[n.id] || [];
+                      const isSelected = devolvedHousePick === n.id;
+                      return (
+                        <div
+                          key={n.id}
+                          className={`bg-[var(--card)] border rounded-2xl p-4 space-y-3 shadow-xs transition-all ${
+                            isSelected ? 'border-amber-400/70 ring-1 ring-amber-400/30' : 'border-[var(--line)]'
+                          }`}
+                        >
+                          <InstitutionBanner
+                            src={n.legislatureBanner}
+                            alt={n.legislatureName}
+                            subtitle={n.legislatureSeat}
+                            title={n.legislatureName}
+                            heightClass="h-40 sm:h-44"
+                            badge={
+                              <span
+                                className="px-2.5 py-1 rounded-lg text-[10px] font-bold text-white"
+                                style={{ backgroundColor: n.color }}
+                              >
+                                {n.symbol}
+                              </span>
+                            }
+                          />
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <div className="text-[var(--ink-soft)]">
+                              {n.name} · Capital: <strong className="text-white">{n.capital}</strong> · Tesouro:{' '}
+                              <strong className="font-mono-num text-emerald-300">
+                                {formatGBP(natState?.treasuryBalance || 0)}
+                              </strong>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setDevolvedHousePick(n.id)}
+                              className={`px-3 py-1 rounded-lg font-bold text-[11px] ${
+                                isSelected
+                                  ? 'bg-amber-400 text-slate-950'
+                                  : 'bg-[var(--paper)] border border-[var(--line)] text-white hover:border-amber-400/50'
+                              }`}
+                            >
+                              {isSelected ? 'Sede Selecionada' : 'Abrir Sessões'}
+                            </button>
+                          </div>
+
+                          {n.id !== 'england' && (
+                            <HemicycleBar
+                              title={`Bancada · ${n.legislatureName}`}
+                              capacity={DEVOLVED_SEATS_CAPACITY}
+                              seats={seats}
+                              accentColor={n.color}
+                            />
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {renderSessionPanel(
+                    selectedNat.id,
+                    selectedNat.legislatureName,
+                    regionalBills,
+                    !isRoyalAdmin && (isFm || isPM || isRegMember),
+                    isRegMember
+                  )}
+                </div>
+              );
+            }
+
+            // Executivo Regional
+            const regionalDecrees = (world.decrees || []).filter((d) => d.scope === selectedNat.id);
+            const canIssueRegionalDecree = !isRoyalAdmin && (isPM || isFm);
+
+            return (
+              <div className="space-y-5">
+                <InstitutionBanner
+                  src={selectedNat.executiveBanner}
+                  alt={`${selectedNat.executiveName} — ${selectedNat.executiveSeat}`}
+                  subtitle={`Executivo Regional · ${selectedNat.executiveSeat}`}
+                  title={selectedNat.executiveName}
+                  heightClass="h-48 sm:h-56"
+                  badge={
+                    <span className="px-3 py-1.5 rounded-xl bg-black/60 border border-amber-300/40 text-amber-200 text-xs font-bold">
+                      {selectedNat.id === 'england'
+                        ? `Líder: ${world.pmName || 'Governo da União'}`
+                        : `Primeiro-Ministro Regional: ${selectedNatState?.firstMinisterName || 'Vago'}`}
+                    </span>
+                  }
+                />
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {orderedNations.map((n) => {
+                    const natState = world.nations?.[n.id];
+                    const isSelected = devolvedHousePick === n.id;
+                    const leaderName =
+                      n.id === 'england'
+                        ? world.pmName || 'Governo da União'
+                        : natState?.firstMinisterName || 'Vago (Aguardando Eleição)';
+                    return (
+                      <div
+                        key={n.id}
+                        className={`bg-[var(--card)] border rounded-2xl p-4 space-y-3 shadow-xs transition-all ${
+                          isSelected ? 'border-amber-400/70 ring-1 ring-amber-400/30' : 'border-[var(--line)]'
+                        }`}
+                      >
+                        <InstitutionBanner
+                          src={n.executiveBanner}
+                          alt={n.executiveName}
+                          subtitle={n.executiveSeat}
+                          title={n.executiveName}
+                          heightClass="h-40 sm:h-44"
+                          badge={
+                            <span
+                              className="px-2.5 py-1 rounded-lg text-[10px] font-bold text-white"
+                              style={{ backgroundColor: n.color }}
+                            >
+                              {n.symbol}
+                            </span>
+                          }
+                        />
+
+                        <div className="grid grid-cols-2 gap-2 text-xs">
+                          <div className="p-2.5 rounded-xl bg-[var(--paper)] border border-[var(--line)]">
+                            <div className="text-[10px] text-[var(--ink-soft)]">Chefe do Executivo Regional</div>
+                            <div className="font-bold text-white truncate">{leaderName}</div>
+                          </div>
+                          <div className="p-2.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-right">
+                            <div className="text-[10px] text-[var(--ink-soft)]">Tesouro Regional</div>
+                            <div className="font-bold font-mono-num text-emerald-300">
+                              {formatGBP(natState?.treasuryBalance || 0)}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between text-[11px] text-[var(--ink-soft)]">
+                          <span>
+                            Legislativo vinculado: <strong className="text-white">{n.legislatureName}</strong>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setDevolvedHousePick(n.id)}
+                            className={`px-3 py-1 rounded-lg font-bold ${
+                              isSelected
+                                ? 'bg-amber-400 text-slate-950'
+                                : 'bg-[var(--paper)] border border-[var(--line)] text-white hover:border-amber-400/50'
+                            }`}
+                          >
+                            {isSelected ? 'Governo Selecionado' : 'Gerir Região'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                  <div className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h3 className="font-display text-lg font-bold">
+                          Decretos do Executivo · {selectedNat.executiveName}
+                        </h3>
+                        <p className="text-xs text-[var(--ink-soft)]">
+                          Atos administrativos expedidos pela Chefia de Governo em {selectedNat.executiveSeat}.
+                        </p>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-full bg-[var(--paper)] border border-[var(--line)] font-mono-num text-[11px]">
+                        {regionalDecrees.length} ato(s)
+                      </span>
+                    </div>
+
+                    {canIssueRegionalDecree ? (
+                      <form
+                        onSubmit={(e) => void handleCreateDecree(e, selectedNat.id)}
+                        className="space-y-3 pt-2 border-t border-[var(--line)]"
+                      >
+                        <LegalDocumentEditor
+                          kind="decree"
+                          title={decTitle}
+                          onChangeTitle={setDecTitle}
+                          summary={decBody}
+                          onChangeSummary={setDecBody}
+                          articles={decArticles}
+                          onChangeArticles={setDecArticles}
+                          scopeLabel={selectedNat.name}
+                          titlePlaceholder={`Título do Decreto Regional (${selectedNat.name})`}
+                          summaryPlaceholder="Ementa e objeto do ato executivo regional..."
+                          summaryLabel="Ementa / Objeto do Decreto Regional"
+                        />
+                        <AttachmentPicker
+                          compact
+                          docUrl={decDocUrl}
+                          pdfName={decPdfName}
+                          pdfDataUrl={decPdfDataUrl}
+                          onChangeDocUrl={setDecDocUrl}
+                          onChangePdf={(n, d) => {
+                            setDecPdfName(n);
+                            setDecPdfDataUrl(d);
+                          }}
+                          onError={onNotify}
+                        />
+                        <button
+                          type="submit"
+                          disabled={busy}
+                          className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold"
+                        >
+                          Publicar Decreto Executivo · {selectedNat.name}
+                        </button>
+                      </form>
+                    ) : (
+                      <div className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs text-[var(--ink-soft)]">
+                        Apenas o(a) Chefe do Executivo de {selectedNat.name} ou o(a) Primeiro-Ministro(a) da União pode assinar decretos regionais desta sede.
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
+                    <h3 className="font-display text-lg font-bold">
+                      Atos & Decretos Publicados · {selectedNat.name} ({regionalDecrees.length})
+                    </h3>
+                    {regionalDecrees.length === 0 ? (
+                      <p className="text-xs text-[var(--ink-soft)]">
+                        Nenhum decreto regional publicado para {selectedNat.name} até o momento.
+                      </p>
+                    ) : (
+                      <div className="space-y-2.5 max-h-[420px] overflow-y-auto">
+                        {regionalDecrees.map((dec) => (
+                          <div
+                            key={dec.id}
+                            className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs space-y-2"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-amber-200">
+                                {dec.number} · {dec.title}
+                              </span>
+                              {dec.revoked && (
+                                <span className="px-2 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold">
+                                  Revogado
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[var(--ink-soft)] whitespace-pre-line">{dec.body}</p>
+                            <LegalDocumentView
+                              articles={dec.articles}
+                              formattedText={dec.formattedText}
+                              electronicSignature={dec.electronicSignature}
+                              royalSeal={dec.royalSeal}
+                              compact
+                            />
+                            <AttachmentBadges
+                              docUrl={dec.docUrl}
+                              pdfName={dec.pdfName}
+                              pdfDataUrl={dec.pdfDataUrl}
+                            />
+                            <div className="text-[11px] text-[var(--ink-soft)]">
+                              Assinado por <strong>{dec.authorName}</strong>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
             );
           })()}
         </div>

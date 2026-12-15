@@ -12,8 +12,10 @@ import {
   canPartyRunInScope,
   getNation,
   getParty,
+  getSectorLabel,
   isPeerageTitle,
   type NationId,
+  type UniversityDiscipline,
 } from '../data/ukData';
 import type {
   AgoraPost,
@@ -67,6 +69,13 @@ import {
   formatLegalDocumentText,
   sanitizeLegalArticles,
 } from '../utils/legalDocument';
+import {
+  canAppointUniversityRector,
+  ensurePublicUniversitiesInList,
+  hasRequiredUniversityDiploma,
+  isUniversityExecutive,
+  isUniversityProfessorOrExecutive,
+} from '../utils/universityHelpers';
 import {
   formatUkIdNumber,
   getGenderedMinistryTitle,
@@ -314,6 +323,7 @@ export async function fsRegisterCitizen(payload: {
   avatarUrl?: string;
   slogan?: string;
   adminPasscode?: string;
+  claimRoyalAdmin?: boolean;
 }): Promise<GameSnapshot> {
   const { firestoreMod, db } = getActiveBundleOrThrow();
   const { collection, doc, getDoc, getDocs, setDoc, serverTimestamp } = firestoreMod;
@@ -336,19 +346,22 @@ export async function fsRegisterCitizen(payload: {
   const royalAdmin = allCitizens.find((c) => c.isRoyalty);
   const mundoSnap = await getDoc(doc(db, 'mundo_estado', 'reino_unido')).catch(() => null);
   const mundoData = mundoSnap && mundoSnap.exists() ? (mundoSnap.data() as Record<string, unknown>) : {};
-  const adminEmail = typeof mundoData.adminEmail === 'string' ? mundoData.adminEmail.toLowerCase() : 'ruthzinha2002@gmail.com';
+  const adminEmail = typeof mundoData.adminEmail === 'string' && mundoData.adminEmail
+    ? mundoData.adminEmail.toLowerCase()
+    : 'ruthzinha2002@gmail.com';
+  const wantsRoyalAdminClaim = Boolean(payload.claimRoyalAdmin) || (rawEmail !== '' && rawEmail === adminEmail);
 
   const nation: NationId = UK_NATIONS.some((n) => n.id === payload.nation) ? (payload.nation as NationId) : 'england';
   const gender = normalizeGender(payload.gender);
   const party = 'IND';
   const constituency = (payload.constituency || '').trim().slice(0, 80) || 'Westminster & Londres';
-  const avatar = (payload.avatar || '').trim().slice(0, 16) || (!royalAdmin ? '👑' : '🇬🇧');
+  const avatar = (payload.avatar || '').trim().slice(0, 16) || (!royalAdmin && wantsRoyalAdminClaim ? '👑' : '🇬🇧');
   const avatarUrl = (payload.avatarUrl || '').trim();
   const slogan = (payload.slogan || '').trim().slice(0, 140) || 'A serviço do Reino Unido';
   const now = Date.now();
 
-  // First user claims Royal Admin if none exists yet in Firestore
-  if (!royalAdmin) {
+  // Only claim Royal Admin when explicitly requested via Admin flow or matching adminEmail
+  if (!royalAdmin && wantsRoyalAdminClaim) {
     const displayName = rawName.length >= 2 ? rawName.slice(0, 60) : 'Família Real';
     const uid = genId('royal');
     const ownerEmail = rawEmail || adminEmail;
@@ -427,7 +440,7 @@ export async function fsRegisterCitizen(payload: {
         const matched = docToCitizen(d.id, data);
         writeStoredPlayerUid(matched.userId);
         return buildUpdatedSnapshot({
-          adminClaimed: true,
+          adminClaimed: Boolean(royalAdmin || matched.isRoyalty),
           currentUser: matched,
           citizens: allCitizens,
         });
@@ -449,7 +462,7 @@ export async function fsRegisterCitizen(payload: {
     if (byEmail) {
       writeStoredPlayerUid(byEmail.userId);
       return buildUpdatedSnapshot({
-        adminClaimed: true,
+        adminClaimed: Boolean(royalAdmin),
         currentUser: byEmail,
         citizens: allCitizens,
       });
@@ -472,7 +485,7 @@ export async function fsRegisterCitizen(payload: {
     }
     writeStoredPlayerUid(byName.userId);
     return buildUpdatedSnapshot({
-      adminClaimed: true,
+      adminClaimed: Boolean(royalAdmin),
       currentUser: byName,
       citizens: allCitizens,
     });
@@ -541,7 +554,7 @@ export async function fsRegisterCitizen(payload: {
 
   writeStoredPlayerUid(uid);
   return buildUpdatedSnapshot({
-    adminClaimed: true,
+    adminClaimed: Boolean(royalAdmin),
     currentUser: newCitizen,
     citizens: [...allCitizens, newCitizen],
   });
@@ -2967,6 +2980,19 @@ export async function fsRequestIncorporationCertificate(sector: CompanySector): 
 
   const next = [cert, ...certs];
   await setExtrasArray('incorporation_certificates', next);
+
+  const reviewerId =
+    snap.world.cabinet?.trade?.userId ||
+    snap.citizens?.find((c) => c.isRoyalty)?.userId;
+  if (reviewerId && reviewerId !== me.userId) {
+    await pushNotificationDoc(
+      reviewerId,
+      'Novo Pedido na Companies House',
+      `${me.politicalName} solicitou Certificado de Incorporação (${crn}) no setor ${getSectorLabel(sector)}.`,
+      'more'
+    );
+  }
+
   const updatedMe = { ...me, balanceGBP: me.balanceGBP - fee };
   return buildUpdatedSnapshot({
     currentUser: updatedMe,
@@ -2976,9 +3002,15 @@ export async function fsRequestIncorporationCertificate(sector: CompanySector): 
 
 export async function fsAuthorizeIncorporationCertificate(certId: string, decision: 'approve' | 'reject'): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
-  const isTradeMinister = snap.world.cabinet?.trade?.userId === me.userId;
-  if (!isTradeMinister && !me.isRoyalty) {
-    throw new Error('Apenas o(a) Secretário(a) de Negócios, Comércio & Habitação, a Coroa ou o Administrador podem autorizar Certificados de Incorporação.');
+  const tradeUserId = snap.world.cabinet?.trade?.userId;
+  const isTradeMinister = tradeUserId === me.userId;
+  const canAdminFallback = !tradeUserId && me.isRoyalty;
+  if (!isTradeMinister && !canAdminFallback) {
+    throw new Error(
+      tradeUserId
+        ? 'Apenas o(a) Secretário(a) de Negócios, Comércio & Habitação pode aprovar Certificados de Incorporação.'
+        : 'Apenas o Administrador da Família Real (enquanto o cargo ministerial estiver vago) pode aprovar Certificados de Incorporação.'
+    );
   }
 
   const certs = await getExtrasArray<IncorporationCertificate>('incorporation_certificates');
@@ -3010,6 +3042,19 @@ export async function fsAuthorizeIncorporationCertificate(certId: string, decisi
     } catch {
       // ignore
     }
+    await pushNotificationDoc(
+      cert.userId,
+      'Certificado Companies House Recusado',
+      `Seu pedido (${cert.crn}) foi recusado por ${me.politicalName}. A taxa de £150 foi estornada.`,
+      'more'
+    );
+  } else {
+    await pushNotificationDoc(
+      cert.userId,
+      'Certificado Companies House Aprovado',
+      `Seu Certificado de Incorporação (${cert.crn}) foi emitido! Acesse a aba Empresas para fundar sua companhia.`,
+      'more'
+    );
   }
 
   return buildUpdatedSnapshot({
@@ -3030,7 +3075,7 @@ export async function fsCreateCompany(name: string, certificateId: string): Prom
 
   const fee = snap.world.companyFoundationFeeGBP || 500;
   if (me.balanceGBP < fee) throw new Error(`Saldo insuficiente para taxa de fundação da empresa (£${fee}).`);
-  
+
   const { firestoreMod, db } = getActiveBundleOrThrow();
   await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
     balanceGBP: me.balanceGBP - fee,
@@ -3039,14 +3084,25 @@ export async function fsCreateCompany(name: string, certificateId: string): Prom
 
   const isStateOwned = Boolean(me.isRoyalty || snap.world.pmUserId === me.userId);
   const list = await getExtrasArray<Company>('companies');
-  
-  const nextCerts = certs.filter((c) => c.id !== certificateId);
+  const compId = genId('comp');
+  const cleanCompName = name.trim().slice(0, 80);
+
+  const nextCerts = certs.map((c) =>
+    c.id === certificateId
+      ? {
+          ...c,
+          status: 'used' as const,
+          companyId: compId,
+          companyName: cleanCompName,
+        }
+      : c
+  );
   await setExtrasArray('incorporation_certificates', nextCerts);
 
   const comp: Company = {
-    id: genId('comp'),
+    id: compId,
     companyNumber: cert.crn,
-    name: name.trim().slice(0, 80),
+    name: cleanCompName,
     sector,
     ownerId: me.userId,
     ownerName: me.politicalName,
@@ -3064,6 +3120,15 @@ export async function fsCreateCompany(name: string, certificateId: string): Prom
     priceHistory: [{ day: snap.world.day, price: 10, ts: Date.now() }],
     clients: [],
     employees: [],
+    ...(sector === 'education'
+      ? {
+          universityEnrollmentFeeGBP: 50,
+          defaultCourseFeeGBP: 150,
+          enrolledStudentIds: [],
+          regulationMinuta: `Regulamento Acadêmico da ${cleanCompName}: matrícula sujeita às taxas da Reitoria e avaliação pelos professores nomeados.`,
+          courses: [],
+        }
+      : {}),
     nation: me.nation,
     createdAt: Date.now(),
     updatedAt: Date.now(),
@@ -3560,9 +3625,16 @@ export async function fsNominateSabatina(
   if (requiresInd && target.party !== 'IND') {
     throw new Error('Cargos da Suprema Corte, Comissão Eleitoral e Banco Central exigem filiação Sem Partido (IND).');
   }
+  const dipCheck = hasRequiredUniversityDiploma(target, organ);
+  if (!dipCheck.ok) {
+    throw new Error(
+      `Exigência acadêmica não atendida: ${target.politicalName} precisa possuir ${dipCheck.requirementLabel} emitido por universidade britânica.`
+    );
+  }
   let companyName: string | undefined;
   if (organ === 'stateCompanyPresident') {
-    const comp = snap.companies?.find((c) => c.id === companyId && c.isStateOwned);
+    const comps = ensurePublicUniversitiesInList(snap.companies || []);
+    const comp = comps.find((c) => c.id === companyId && c.isStateOwned);
     if (!comp) throw new Error('Selecione uma empresa estatal válida.');
     companyName = comp.name;
   }
@@ -3671,7 +3743,8 @@ export async function fsUpdateCompanyRecord(
   updater: (c: Company, snap: GameSnapshot, me: Citizen) => { comp: Company; mePatch?: Partial<Citizen> }
 ): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
-  const list = await getExtrasArray<Company>('companies');
+  const rawList = await getExtrasArray<Company>('companies');
+  const list = ensurePublicUniversitiesInList(rawList);
   const idx = list.findIndex((c) => c.id === compId);
   if (idx === -1) throw new Error('Empresa não encontrada.');
   const { comp, mePatch } = updater(list[idx], snap, me);
@@ -4179,11 +4252,122 @@ export async function fsPayBudgetPayroll(budgetId: string): Promise<GameSnapshot
   });
 }
 
-// Private Universities & Functional Sector Services
+// Public & Private Universities Management, Courses, Grading & Diplomas
+export async function fsUpdateUniversitySettings(
+  compId: string,
+  payload: {
+    universityEnrollmentFeeGBP?: number;
+    defaultCourseFeeGBP?: number;
+    regulationMinuta?: string;
+  }
+): Promise<GameSnapshot> {
+  return fsUpdateCompanyRecord(compId, (c, snap, me) => {
+    if (c.sector !== 'education' || !isUniversityExecutive(c, snap.world, me)) {
+      throw new Error('Apenas o Dono, Reitor (Vice-Chanceler) ou Educação pode editar taxas e regulamento da universidade.');
+    }
+    const nextEnrollmentFee =
+      typeof payload.universityEnrollmentFeeGBP === 'number'
+        ? Math.min(5000, Math.max(0, Math.round(payload.universityEnrollmentFeeGBP)))
+        : (c.universityEnrollmentFeeGBP ?? 50);
+    const nextCourseFee =
+      typeof payload.defaultCourseFeeGBP === 'number'
+        ? Math.min(5000, Math.max(0, Math.round(payload.defaultCourseFeeGBP)))
+        : (c.defaultCourseFeeGBP ?? 150);
+    const nextMinuta =
+      typeof payload.regulationMinuta === 'string'
+        ? payload.regulationMinuta.trim().slice(0, 2000)
+        : c.regulationMinuta;
+    return {
+      comp: {
+        ...c,
+        universityEnrollmentFeeGBP: nextEnrollmentFee,
+        defaultCourseFeeGBP: nextCourseFee,
+        regulationMinuta: nextMinuta,
+        regulationUpdatedAt: Date.now(),
+        regulationUpdatedBy: me.politicalName,
+      },
+    };
+  });
+}
+
+export async function fsAppointUniversityStaff(
+  compId: string,
+  targetUserId: string,
+  role: 'reitor' | 'professor' | 'remover',
+  salaryGBP = 0
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const rawList = await getExtrasArray<Company>('companies');
+  const list = ensurePublicUniversitiesInList(rawList);
+  const idx = list.findIndex((c) => c.id === compId && c.sector === 'education');
+  if (idx === -1) throw new Error('Universidade não encontrada.');
+  const comp = list[idx];
+
+  if (role === 'reitor') {
+    if (!canAppointUniversityRector(comp, snap.world, me)) {
+      throw new Error('Sem autorização para nomear o(a) Reitor(a) / Vice-Chanceler desta universidade.');
+    }
+    const target = snap.citizens?.find((c) => c.userId === targetUserId && !c.isRoyalty);
+    if (!target) throw new Error('Cidadão inválido para o cargo de Reitor(a).');
+    const updated: Company = {
+      ...comp,
+      presidentId: target.userId,
+      presidentName: target.politicalName,
+      updatedAt: Date.now(),
+    };
+    const nextList = [...list];
+    nextList[idx] = updated;
+    await setExtrasArray('companies', nextList);
+    await pushNotificationDoc(
+      target.userId,
+      'Nomeação como Reitor(a) (Vice-Chanceler)',
+      `${me.politicalName} nomeou você para a Reitoria de ${comp.name}.`,
+      'more'
+    );
+    return buildUpdatedSnapshot({ companies: nextList });
+  }
+
+  if (!isUniversityExecutive(comp, snap.world, me)) {
+    throw new Error('Apenas o Dono ou Reitor(a) (Vice-Chanceler) nomeia ou remove professores.');
+  }
+
+  const currentEmps = comp.employees || [];
+  let nextEmps = [...currentEmps];
+  if (role === 'remover') {
+    nextEmps = nextEmps.filter((e) => e.userId !== targetUserId);
+  } else {
+    const target = snap.citizens?.find((c) => c.userId === targetUserId && !c.isRoyalty);
+    if (!target) throw new Error('Cidadão inválido para nomeação docente.');
+    const safeSalary = Math.min(2000, Math.max(0, Math.round(Number(salaryGBP) || 0)));
+    const empIdx = nextEmps.findIndex((e) => e.userId === target.userId);
+    const entry = {
+      userId: target.userId,
+      nome: target.politicalName,
+      role: 'Professor(a)',
+      salaryGBP: safeSalary,
+    };
+    if (empIdx >= 0) nextEmps[empIdx] = entry;
+    else nextEmps.push(entry);
+    await pushNotificationDoc(
+      target.userId,
+      'Nomeação como Professor(a)',
+      `Você foi nomeado(a) Professor(a) em ${comp.name} por ${me.politicalName}.`,
+      'more'
+    );
+  }
+
+  const nextList = [...list];
+  nextList[idx] = { ...comp, employees: nextEmps, updatedAt: Date.now() };
+  await setExtrasArray('companies', nextList);
+  return buildUpdatedSnapshot({ companies: nextList });
+}
+
 export async function fsCreateUniversityCourse(
   compId: string,
   payload: {
     title: string;
+    area?: UniversityDiscipline;
+    durationHours?: number;
     durationLabel?: string;
     enrollmentFeeGBP?: number;
     tuitionFeeGBP?: number;
@@ -4192,26 +4376,50 @@ export async function fsCreateUniversityCourse(
     bonusPopularity?: number;
   }
 ): Promise<GameSnapshot> {
-  return fsUpdateCompanyRecord(compId, (c, _snap, me) => {
-    const isStaff = c.ownerId === me.userId || (c.employees || []).some((e) => e.userId === me.userId);
+  return fsUpdateCompanyRecord(compId, (c, snap, me) => {
+    const isStaff = isUniversityProfessorOrExecutive(c, snap.world, me);
     if (!isStaff || c.sector !== 'education' || !c.authorized) {
-      throw new Error('Apenas reitor ou professor contratado desta universidade cria cursos.');
+      throw new Error('Apenas Dono, Reitor (Vice-Chanceler) ou Professor nomeado desta universidade cria cursos.');
     }
-    const enrollmentFeeGBP = Math.min(2000, Math.max(0, Math.round(payload.enrollmentFeeGBP ?? 50)));
-    const tuitionFeeGBP = Math.min(2000, Math.max(0, Math.round(payload.tuitionFeeGBP ?? payload.costGBP ?? 150)));
+    const cleanTitle = payload.title.trim().slice(0, 100);
+    if (cleanTitle.length < 3) throw new Error('Informe o nome do curso.');
+    const durationHours = Math.min(720, Math.max(1, Math.round(payload.durationHours || 24)));
+    const tuitionFeeGBP = Math.min(
+      5000,
+      Math.max(0, Math.round(payload.tuitionFeeGBP ?? payload.costGBP ?? c.defaultCourseFeeGBP ?? 150))
+    );
+    const enrollmentFeeGBP = Math.min(5000, Math.max(0, Math.round(payload.enrollmentFeeGBP ?? 0)));
+    const endsAt =
+      payload.endsAt && Number.isFinite(payload.endsAt) && payload.endsAt > Date.now()
+        ? payload.endsAt
+        : Date.now() + durationHours * 3600 * 1000;
+    const durationLabel = (payload.durationLabel || `${durationHours} horas`).slice(0, 48);
+    const validAreas: UniversityDiscipline[] = [
+      'direito',
+      'economia',
+      'ciencias_politicas',
+      'administracao',
+      'financas',
+      'comunicacao',
+      'geral',
+    ];
+    const area: UniversityDiscipline = payload.area && validAreas.includes(payload.area) ? payload.area : 'geral';
+
     const course = {
       id: genId('crs'),
-      title: payload.title.trim().slice(0, 100),
-      durationLabel: (payload.durationLabel || 'Formação Superior').slice(0, 40),
+      title: cleanTitle,
+      area,
+      durationHours,
+      durationLabel,
       enrollmentFeeGBP,
       tuitionFeeGBP,
-      costGBP: enrollmentFeeGBP + tuitionFeeGBP,
-      bonusPopularity: Math.min(40, Math.max(5, Math.round(payload.bonusPopularity || 15))),
+      costGBP: tuitionFeeGBP,
+      bonusPopularity: Math.min(40, Math.max(5, Math.round(payload.bonusPopularity || 20))),
       createdById: me.userId,
       createdByName: me.politicalName,
       enrolledUserIds: [],
       studentGrades: {},
-      endsAt: payload.endsAt || Date.now() + 24 * 3600 * 1000,
+      endsAt,
       finalized: false,
       createdAt: Date.now(),
     };
@@ -4220,37 +4428,90 @@ export async function fsCreateUniversityCourse(
 }
 
 export async function fsEnrollUniversityCourse(compId: string, courseId: string): Promise<GameSnapshot> {
-  return fsUpdateCompanyRecord(compId, (c, _snap, me) => {
-    const course = (c.courses || []).find((cr) => cr.id === courseId);
-    if (!course) throw new Error('Curso não encontrado.');
-    if (course.finalized) throw new Error('Turma já encerrada pela universidade.');
-    if (course.enrolledUserIds.includes(me.userId)) throw new Error('Você já está matriculado(a) neste curso.');
-    if (me.coursesCompleted.includes(course.id)) throw new Error('Curso já concluído.');
-    const totalFee = (course.enrollmentFeeGBP || 0) + (course.tuitionFeeGBP || 0) || course.costGBP;
-    if (me.balanceGBP < totalFee) throw new Error(`Saldo insuficiente (£${totalFee} necessários).`);
-    return {
-      comp: {
-        ...c,
-        cashGBP: (c.cashGBP || 0) + totalFee,
-        capitalGBP: c.capitalGBP + totalFee,
-        courses: (c.courses || []).map((cr) =>
-          cr.id === courseId
-            ? {
-                ...cr,
-                enrolledUserIds: [...cr.enrolledUserIds, me.userId],
-                studentGrades: { ...(cr.studentGrades || {}), [me.userId]: 'cursando' as const },
-              }
-            : cr
-        ),
-        serviceLogs: [
-          { id: genId('svc'), actorId: me.userId, actorName: me.politicalName, title: `Matrícula: ${course.title}`, amountGBP: totalFee, createdAt: Date.now() },
-          ...(c.serviceLogs || []),
-        ].slice(0, 30),
+  const { snap, me } = requireSnapshotAndMe();
+  const rawList = await getExtrasArray<Company>('companies');
+  const list = ensurePublicUniversitiesInList(rawList);
+  const idx = list.findIndex((c) => c.id === compId && c.sector === 'education');
+  if (idx === -1) throw new Error('Universidade não encontrada.');
+  const c = list[idx];
+  const course = (c.courses || []).find((cr) => cr.id === courseId);
+  if (!course) throw new Error('Curso não encontrado.');
+  if (course.finalized) throw new Error('Turma já encerrada pela universidade.');
+  if (course.enrolledUserIds.includes(me.userId)) throw new Error('Você já está matriculado(a) neste curso.');
+  if (me.coursesCompleted.includes(course.id)) throw new Error('Você já obteve diploma neste curso.');
+
+  const alreadyAdmittedToUniversity =
+    (c.enrolledStudentIds || []).includes(me.userId) ||
+    (me.universityDiplomas || []).some((d) => d.universityId === c.id);
+  const entryFee = alreadyAdmittedToUniversity ? 0 : Math.max(0, c.universityEnrollmentFeeGBP ?? 0);
+  const courseFee = Math.max(0, course.tuitionFeeGBP ?? course.costGBP ?? c.defaultCourseFeeGBP ?? 150);
+  const extraCourseFee = Math.max(0, course.enrollmentFeeGBP || 0);
+  const totalFee = entryFee + courseFee + extraCourseFee;
+
+  if (me.balanceGBP < totalFee) {
+    throw new Error(
+      `Saldo insuficiente (£${totalFee} necessários${entryFee > 0 ? `: £${entryFee} matrícula da universidade + £${courseFee + extraCourseFee} do curso` : ''}).`
+    );
+  }
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const nextMe: Citizen = { ...me, balanceGBP: me.balanceGBP - totalFee };
+  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
+    balanceGBP: nextMe.balanceGBP,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+
+  const nextComp: Company = {
+    ...c,
+    cashGBP: (c.cashGBP || 0) + totalFee,
+    capitalGBP: (c.capitalGBP || 0) + totalFee,
+    enrolledStudentIds: Array.from(new Set([...(c.enrolledStudentIds || []), me.userId])),
+    courses: (c.courses || []).map((cr) =>
+      cr.id === courseId
+        ? {
+            ...cr,
+            enrolledUserIds: [...cr.enrolledUserIds, me.userId],
+            studentGrades: { ...(cr.studentGrades || {}), [me.userId]: 'cursando' as const },
+          }
+        : cr
+    ),
+    serviceLogs: [
+      {
+        id: genId('svc'),
+        actorId: me.userId,
+        actorName: me.politicalName,
+        title: entryFee > 0 ? `Matrícula Univ. (£${entryFee}) + Curso: ${course.title}` : `Taxa de Curso: ${course.title}`,
+        amountGBP: totalFee,
+        createdAt: Date.now(),
       },
-      mePatch: {
-        balanceGBP: me.balanceGBP - totalFee,
-      },
-    };
+      ...(c.serviceLogs || []),
+    ].slice(0, 40),
+    updatedAt: Date.now(),
+  };
+
+  const nextList = [...list];
+  nextList[idx] = nextComp;
+  await setExtrasArray('companies', nextList);
+
+  const txList = await getExtrasArray<BankTransaction>('transactions');
+  const nextTx: BankTransaction = {
+    id: genId('tx'),
+    fromId: me.userId,
+    fromName: me.politicalName,
+    toId: c.id,
+    toName: c.name,
+    amountGBP: totalFee,
+    category: 'company',
+    description: entryFee > 0 ? `Matrícula e Curso (${course.title})` : `Taxa do Curso (${course.title})`,
+    claimed: true,
+    createdAt: Date.now(),
+  };
+  await setExtrasArray('transactions', [nextTx, ...txList].slice(0, 200));
+
+  return buildUpdatedSnapshot({
+    currentUser: nextMe,
+    citizens: (snap.citizens || []).map((cit) => (cit.userId === me.userId ? nextMe : cit)),
+    companies: nextList,
   });
 }
 
@@ -4260,29 +4521,101 @@ export async function fsGradeCourseStudent(
   studentUserId: string,
   grade: 'aprovado' | 'reprovado'
 ): Promise<GameSnapshot> {
-  return fsUpdateCompanyRecord(compId, (c, _snap, me) => {
-    const isStaff = c.ownerId === me.userId || (c.employees || []).some((e) => e.userId === me.userId);
-    if (!isStaff || c.sector !== 'education') throw new Error('Apenas reitor ou professor avalia alunos.');
-    return {
-      comp: {
-        ...c,
-        courses: (c.courses || []).map((cr) =>
-          cr.id === courseId
-            ? { ...cr, studentGrades: { ...(cr.studentGrades || {}), [studentUserId]: grade } }
-            : cr
-        ),
-      },
-    };
+  const { snap, me } = requireSnapshotAndMe();
+  const rawList = await getExtrasArray<Company>('companies');
+  const list = ensurePublicUniversitiesInList(rawList);
+  const idx = list.findIndex((c) => c.id === compId && c.sector === 'education');
+  if (idx === -1) throw new Error('Universidade não encontrada.');
+  const comp = list[idx];
+  if (!isUniversityProfessorOrExecutive(comp, snap.world, me)) {
+    throw new Error('Apenas Dono, Reitor (Vice-Chanceler) ou Professor nomeado avalia alunos.');
+  }
+  const course = (comp.courses || []).find((cr) => cr.id === courseId);
+  if (!course) throw new Error('Curso não encontrado.');
+
+  const nextList = list.map((c) =>
+    c.id === compId
+      ? {
+          ...c,
+          courses: (c.courses || []).map((cr) =>
+            cr.id === courseId
+              ? { ...cr, studentGrades: { ...(cr.studentGrades || {}), [studentUserId]: grade } }
+              : cr
+          ),
+          updatedAt: Date.now(),
+        }
+      : c
+  );
+  await setExtrasArray('companies', nextList);
+
+  let nextCitizens = [...(snap.citizens || [])];
+  if (grade === 'aprovado') {
+    const citIdx = nextCitizens.findIndex((c) => c.userId === studentUserId);
+    if (citIdx >= 0) {
+      const cit = nextCitizens[citIdx];
+      const alreadyHasDiploma = (cit.universityDiplomas || []).some((d) => d.courseId === course.id);
+      if (!alreadyHasDiploma) {
+        const { firestoreMod, db } = getActiveBundleOrThrow();
+        const dip: UniversityDiploma = {
+          id: genId('dip'),
+          universityId: comp.id,
+          universityName: comp.name,
+          courseId: course.id,
+          courseTitle: course.title,
+          area: course.area || 'geral',
+          durationLabel: course.durationLabel,
+          issuedByName: me.politicalName,
+          verificationCode: buildVerificationCode('DIP', `${course.id}-${cit.userId}`),
+          graduatedAt: Date.now(),
+        };
+        const updatedCit: Citizen = {
+          ...cit,
+          coursesCompleted: Array.from(new Set([...(cit.coursesCompleted || []), course.id])),
+          universityDegree: `${course.title} (${comp.name})`,
+          universityDiplomas: [dip, ...(cit.universityDiplomas || [])],
+          popularity: cit.popularity + (course.bonusPopularity || 15),
+        };
+        nextCitizens[citIdx] = updatedCit;
+        await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', studentUserId), {
+          coursesCompleted: updatedCit.coursesCompleted,
+          universityDegree: updatedCit.universityDegree,
+          universityDiplomas: updatedCit.universityDiplomas,
+          popularity: updatedCit.popularity,
+          updatedAt: firestoreMod.serverTimestamp(),
+        });
+        await pushNotificationDoc(
+          studentUserId,
+          'Diploma Universitário Emitido!',
+          `Você foi aprovado(a) em ${course.title} (${comp.name}) por ${me.politicalName}. Seu Diploma oficial já consta no seu perfil.`,
+          'more'
+        );
+      }
+    }
+  } else {
+    await pushNotificationDoc(
+      studentUserId,
+      'Resultado de Avaliação Acadêmica',
+      `Você foi reprovado(a) na avaliação de ${course.title} (${comp.name}).`,
+      'more'
+    );
+  }
+
+  return buildUpdatedSnapshot({
+    companies: nextList,
+    citizens: nextCitizens,
+    currentUser: nextCitizens.find((c) => c.userId === me.userId) || me,
   });
 }
 
 export async function fsFinalizeUniversityCourse(compId: string, courseId: string): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
-  const list = await getExtrasArray<Company>('companies');
+  const rawList = await getExtrasArray<Company>('companies');
+  const list = ensurePublicUniversitiesInList(rawList);
   const comp = list.find((c) => c.id === compId && c.sector === 'education');
   if (!comp) throw new Error('Universidade não encontrada.');
-  const isStaff = comp.ownerId === me.userId || (comp.employees || []).some((e) => e.userId === me.userId);
-  if (!isStaff) throw new Error('Apenas reitor ou professor finaliza a turma.');
+  if (!isUniversityProfessorOrExecutive(comp, snap.world, me)) {
+    throw new Error('Apenas Dono, Reitor (Vice-Chanceler) ou Professor finaliza a turma.');
+  }
   const course = (comp.courses || []).find((cr) => cr.id === courseId);
   if (!course || course.finalized) throw new Error('Curso não encontrado ou já finalizado.');
 
@@ -4297,29 +4630,35 @@ export async function fsFinalizeUniversityCourse(compId: string, courseId: strin
       const idx = nextCitizens.findIndex((c) => c.userId === uid);
       if (idx >= 0) {
         const cit = nextCitizens[idx];
-        const dip: UniversityDiploma = {
-          id: genId('dip'),
-          universityId: comp.id,
-          universityName: comp.name,
-          courseId: course.id,
-          courseTitle: course.title,
-          graduatedAt: Date.now(),
-        };
-        const updatedCit: Citizen = {
-          ...cit,
-          coursesCompleted: Array.from(new Set([...(cit.coursesCompleted || []), course.id])),
-          universityDegree: `${course.title} (${comp.name})`,
-          universityDiplomas: [dip, ...(cit.universityDiplomas || [])],
-          popularity: cit.popularity + (course.bonusPopularity || 15),
-        };
-        nextCitizens[idx] = updatedCit;
-        await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', uid), {
-          coursesCompleted: updatedCit.coursesCompleted,
-          universityDegree: updatedCit.universityDegree,
-          universityDiplomas: updatedCit.universityDiplomas,
-          popularity: updatedCit.popularity,
-          updatedAt: firestoreMod.serverTimestamp(),
-        });
+        if (!(cit.universityDiplomas || []).some((d) => d.courseId === course.id)) {
+          const dip: UniversityDiploma = {
+            id: genId('dip'),
+            universityId: comp.id,
+            universityName: comp.name,
+            courseId: course.id,
+            courseTitle: course.title,
+            area: course.area || 'geral',
+            durationLabel: course.durationLabel,
+            issuedByName: me.politicalName,
+            verificationCode: buildVerificationCode('DIP', `${course.id}-${cit.userId}`),
+            graduatedAt: Date.now(),
+          };
+          const updatedCit: Citizen = {
+            ...cit,
+            coursesCompleted: Array.from(new Set([...(cit.coursesCompleted || []), course.id])),
+            universityDegree: `${course.title} (${comp.name})`,
+            universityDiplomas: [dip, ...(cit.universityDiplomas || [])],
+            popularity: cit.popularity + (course.bonusPopularity || 15),
+          };
+          nextCitizens[idx] = updatedCit;
+          await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', uid), {
+            coursesCompleted: updatedCit.coursesCompleted,
+            universityDegree: updatedCit.universityDegree,
+            universityDiplomas: updatedCit.universityDiplomas,
+            popularity: updatedCit.popularity,
+            updatedAt: firestoreMod.serverTimestamp(),
+          });
+        }
       }
     }
   }

@@ -18,6 +18,7 @@ import {
   disconnectFirebase,
   getDefaultAppletFirebaseConfig,
   getFirebaseBundle,
+  getNormalizedDefaultAppletConfig,
   parseFirebaseConfigSnippet,
   readLocalFirebaseConfig,
   saveServerFirebaseConfig,
@@ -68,7 +69,7 @@ export function RoyalAdminView({
   onFirebaseDisconnected,
   onNotify,
 }: RoyalAdminViewProps) {
-  const savedCfg = getFirebaseBundle()?.config || readLocalFirebaseConfig();
+  const savedCfg = getFirebaseBundle()?.config || readLocalFirebaseConfig() || getNormalizedDefaultAppletConfig();
   const [adminTab, setAdminTab] = useState<'panel' | 'firebase'>('panel');
   const [fbPasteRaw, setFbPasteRaw] = useState('');
   const [fbApiKey, setFbApiKey] = useState(savedCfg?.apiKey || '');
@@ -579,6 +580,54 @@ export function RoyalAdminView({
             >
               Preencher Banco do Projeto
             </button>
+          </div>
+
+          {/* Visualizar / Copiar configuração atual */}
+          <div className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-emerald-300">
+                Configuração Ativa Atual (Visualizar / Copiar)
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const snippet = JSON.stringify(
+                    {
+                      apiKey: fbApiKey,
+                      authDomain: fbAuthDomain,
+                      projectId: fbProjectId,
+                      storageBucket: fbStorageBucket,
+                      messagingSenderId: fbMessagingSenderId,
+                      appId: fbAppId,
+                      firestoreDatabaseId: fbDatabaseId || '(default)',
+                    },
+                    null,
+                    2
+                  );
+                  void navigator.clipboard?.writeText(snippet).then(() => {
+                    onNotify('Configuração Firebase copiada!');
+                  });
+                }}
+                className="px-2.5 py-1 rounded-lg bg-emerald-600/25 border border-emerald-400/40 text-emerald-200 text-[11px] font-bold hover:bg-emerald-600/35"
+              >
+                Copiar Código JSON
+              </button>
+            </div>
+            <pre className="text-[11px] font-mono-num text-[var(--ink-soft)] overflow-x-auto select-all whitespace-pre-wrap break-all">
+{JSON.stringify(
+  {
+    apiKey: fbApiKey,
+    authDomain: fbAuthDomain,
+    projectId: fbProjectId,
+    storageBucket: fbStorageBucket,
+    messagingSenderId: fbMessagingSenderId,
+    appId: fbAppId,
+    firestoreDatabaseId: fbDatabaseId || '(default)',
+  },
+  null,
+  2
+)}
+            </pre>
           </div>
 
           {/* Optional Quick-Paste Snippet Box */}

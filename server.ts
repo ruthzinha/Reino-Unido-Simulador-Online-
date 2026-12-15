@@ -214,6 +214,10 @@ interface StoredCitizen {
     universityName: string;
     courseId: string;
     courseTitle: string;
+    area?: string;
+    durationLabel?: string;
+    issuedByName?: string;
+    verificationCode?: string;
     graduatedAt: number;
   }[];
   ownedProperties: string[];
@@ -491,6 +495,8 @@ type CompanySector =
 interface StoredUniversityCourse {
   id: string;
   title: string;
+  area?: string;
+  durationHours?: number;
   durationLabel: string;
   enrollmentFeeGBP?: number;
   tuitionFeeGBP?: number;
@@ -522,6 +528,7 @@ interface StoredCompany {
   ownerId: string;
   ownerName: string;
   isStateOwned?: boolean;
+  isPublicUniversity?: boolean;
   presidentId?: string | null;
   presidentName?: string | null;
   authorized?: boolean;
@@ -538,6 +545,12 @@ interface StoredCompany {
   priceHistory?: { day: number; price: number; ts: number }[];
   commissionPct?: number;
   openingFeeGBP?: number;
+  universityEnrollmentFeeGBP?: number;
+  defaultCourseFeeGBP?: number;
+  enrolledStudentIds?: string[];
+  regulationMinuta?: string;
+  regulationUpdatedAt?: number;
+  regulationUpdatedBy?: string;
   clients?: string[];
   employees?: { userId: string; nome: string; role: string; salaryGBP: number }[];
   courses?: StoredUniversityCourse[];
@@ -861,6 +874,19 @@ interface GameDatabase {
   chats: Record<string, StoredChatMessage[]>;
   courtCases: StoredCourtCase[];
   companies: StoredCompany[];
+  incorporationCertificates?: Array<{
+    id: string;
+    crn: string;
+    userId: string;
+    userName: string;
+    sector: CompanySector;
+    status: 'pending' | 'approved' | 'rejected' | 'used';
+    approvedBy?: string;
+    approvedAt?: number;
+    companyId?: string;
+    companyName?: string;
+    createdAt: number;
+  }>;
   transactions: StoredTransaction[];
   notaryDocs: StoredNotaryDoc[];
   approvals: StoredApproval[];
@@ -868,6 +894,188 @@ interface GameDatabase {
   lotteryTickets: StoredLotteryTicket[];
   christmasClaims: StoredChristmasClaim[];
   notifications?: StoredNotification[];
+}
+
+function buildDefaultPublicUniversitiesServer(now = Date.now()): StoredCompany[] {
+  const defs: {
+    id: string;
+    num: string;
+    name: string;
+    nation: NationId;
+    enrollFee: number;
+    courseFee: number;
+    starter: { id: string; title: string; area: string; hours: number; label: string; cost: number; pop: number }[];
+  }[] = [
+    {
+      id: 'univ_oxford',
+      num: 'UNI-PUB-OXF',
+      name: 'Universidade de Oxford',
+      nation: 'england',
+      enrollFee: 100,
+      courseFee: 250,
+      starter: [
+        { id: 'pub_ppe', title: 'Política, Filosofia e Economia', area: 'economia', hours: 24, label: '24 horas · Formação Superior', cost: 250, pop: 25 },
+        { id: 'pub_law', title: 'Direito Constitucional Britânico', area: 'direito', hours: 48, label: '48 horas · Bacharelado em Direito', cost: 300, pop: 25 },
+      ],
+    },
+    {
+      id: 'univ_cambridge',
+      num: 'UNI-PUB-CAM',
+      name: 'Universidade de Cambridge',
+      nation: 'england',
+      enrollFee: 100,
+      courseFee: 300,
+      starter: [
+        { id: 'pub_finance', title: 'Finanças Públicas & Economia Monetária', area: 'financas', hours: 36, label: '36 horas · Pós-Graduação', cost: 350, pop: 30 },
+        { id: 'pub_admin_cam', title: 'Administração Pública & Auditoria', area: 'administracao', hours: 24, label: '24 horas · Formação Superior', cost: 260, pop: 20 },
+      ],
+    },
+    {
+      id: 'univ_lse',
+      num: 'UNI-PUB-LSE',
+      name: 'Escola de Economia de Londres',
+      nation: 'england',
+      enrollFee: 80,
+      courseFee: 200,
+      starter: [
+        { id: 'pub_journalism', title: 'Comunicação Política & Imprensa Livre', area: 'comunicacao', hours: 24, label: '24 horas · Especialização', cost: 200, pop: 15 },
+      ],
+    },
+    {
+      id: 'univ_edinburgh',
+      num: 'UNI-PUB-EDI',
+      name: 'Universidade de Edimburgo',
+      nation: 'scotland',
+      enrollFee: 80,
+      courseFee: 220,
+      starter: [
+        { id: 'pub_devolution', title: 'Ciências Políticas & Governança Regional', area: 'ciencias_politicas', hours: 24, label: '24 horas · Mestrado Executivo', cost: 240, pop: 20 },
+      ],
+    },
+  ];
+  return defs.map((u) => ({
+    id: u.id,
+    companyNumber: u.num,
+    name: u.name,
+    sector: 'education',
+    ownerId: 'system',
+    ownerName: 'Coroa & Ministério da Educação',
+    isStateOwned: true,
+    isPublicUniversity: true,
+    presidentId: null,
+    presidentName: null,
+    authorized: true,
+    cashGBP: 15000,
+    capitalGBP: 15000,
+    totalShares: 1000,
+    availableShares: 0,
+    sharePriceGBP: 15,
+    shareholders: { system: 1000 },
+    universityEnrollmentFeeGBP: u.enrollFee,
+    defaultCourseFeeGBP: u.courseFee,
+    enrolledStudentIds: [],
+    regulationMinuta: `Estatuto e Minuta Acadêmica da ${u.name}: o ingresso exige pagamento da Taxa de Matrícula/Entrada institucional e inscrição nos cursos ofertados pela Reitoria e Corpo Docente.`,
+    employees: [],
+    courses: u.starter.map((s) => ({
+      id: s.id,
+      title: s.title,
+      area: s.area,
+      durationHours: s.hours,
+      durationLabel: s.label,
+      enrollmentFeeGBP: 0,
+      tuitionFeeGBP: s.cost,
+      costGBP: s.cost,
+      bonusPopularity: s.pop,
+      createdById: 'system',
+      createdByName: `Reitoria · ${u.name}`,
+      enrolledUserIds: [],
+      studentGrades: {},
+      endsAt: now + s.hours * 3600 * 1000,
+      finalized: false,
+      createdAt: now,
+    })),
+    serviceLogs: [],
+    nation: u.nation,
+    createdAt: now,
+    updatedAt: now,
+  }));
+}
+
+function ensurePublicUniversitiesServer(companies: StoredCompany[]): StoredCompany[] {
+  const defs = buildDefaultPublicUniversitiesServer();
+  const byId = new Map(companies.map((c) => [c.id, c]));
+  const next = companies.map((c) => {
+    const def = defs.find((d) => d.id === c.id);
+    if (!def) return c;
+    return {
+      ...def,
+      ...c,
+      isStateOwned: true,
+      isPublicUniversity: true,
+      authorized: true,
+      universityEnrollmentFeeGBP: c.universityEnrollmentFeeGBP ?? def.universityEnrollmentFeeGBP,
+      defaultCourseFeeGBP: c.defaultCourseFeeGBP ?? def.defaultCourseFeeGBP,
+      enrolledStudentIds: Array.isArray(c.enrolledStudentIds) ? c.enrolledStudentIds : [],
+      regulationMinuta: c.regulationMinuta ?? def.regulationMinuta,
+      courses: Array.isArray(c.courses) && c.courses.length > 0 ? c.courses : def.courses,
+      employees: Array.isArray(c.employees) ? c.employees : [],
+    };
+  });
+  for (const d of defs) {
+    if (!byId.has(d.id)) next.push(d);
+  }
+  return next;
+}
+
+function isUnivExecServer(comp: StoredCompany, me: StoredCitizen): boolean {
+  if (comp.sector !== 'education') return false;
+  if (comp.presidentId && comp.presidentId === me.userId && !me.isRoyalty) return true;
+  if (comp.isPublicUniversity || comp.isStateOwned) {
+    const isEduMin = dbState.world.cabinet?.education?.userId === me.userId && !me.isRoyalty;
+    const isPm = dbState.world.pmUserId === me.userId && !me.isRoyalty;
+    return Boolean(isEduMin || isPm || me.isRoyalty);
+  }
+  return comp.ownerId === me.userId;
+}
+
+function isUnivProfOrExecServer(comp: StoredCompany, me: StoredCitizen): boolean {
+  if (isUnivExecServer(comp, me)) return true;
+  return (comp.employees || []).some((e) => e.userId === me.userId);
+}
+
+function checkDiplomaForOrganServer(cit: StoredCitizen, organ: string): { ok: boolean; requirementLabel: string } {
+  const reqMap: Record<string, { areas: string[]; label: string }> = {
+    supremeCourt: { areas: ['direito'], label: 'Diploma em Direito' },
+    cps: { areas: ['direito'], label: 'Diploma em Direito' },
+    monetaryCommittee: { areas: ['economia', 'financas'], label: 'Diploma em Economia ou Finanças' },
+    auditOffice: {
+      areas: ['economia', 'financas', 'administracao', 'ciencias_politicas', 'direito'],
+      label: 'Diploma em Economia, Finanças, Administração, Ciências Políticas ou Direito',
+    },
+  };
+  const cfg = reqMap[organ];
+  if (!cfg) return { ok: true, requirementLabel: '' };
+  for (const d of cit.universityDiplomas || []) {
+    const hay = `${d.courseId || ''} ${d.courseTitle || ''}`.toLowerCase();
+    const inferred =
+      d.area ||
+      (hay.includes('direito') || hay.includes('law')
+        ? 'direito'
+        : hay.includes('finan') || hay.includes('contab')
+        ? 'financas'
+        : hay.includes('econom') || hay.includes('ppe')
+        ? 'economia'
+        : hay.includes('administra') || hay.includes('gest')
+        ? 'administracao'
+        : hay.includes('politic') || hay.includes('polític') || hay.includes('governan') || hay.includes('devolution')
+        ? 'ciencias_politicas'
+        : 'geral');
+    if (cfg.areas.includes(inferred)) return { ok: true, requirementLabel: cfg.label };
+    if ((d.courseId === 'ppe' || d.courseId === 'pub_ppe') && (cfg.areas.includes('economia') || cfg.areas.includes('ciencias_politicas'))) {
+      return { ok: true, requirementLabel: cfg.label };
+    }
+  }
+  return { ok: false, requirementLabel: cfg.label };
 }
 
 function createInitialDb(): GameDatabase {
@@ -1040,7 +1248,9 @@ function createInitialDb(): GameDatabase {
         createdAt: now,
         updatedAt: now,
       },
+      ...buildDefaultPublicUniversitiesServer(now),
     ],
+    incorporationCertificates: [],
     transactions: [],
     notaryDocs: [],
     approvals: [],
@@ -1162,6 +1372,7 @@ function hydrateDb(parsed: Partial<GameDatabase>): GameDatabase {
       }
     }
   }
+  const companiesWithPublicUniversities = ensurePublicUniversitiesServer(companiesHydrated);
   const rawBills = Array.isArray(parsed.bills) ? parsed.bills : [];
   const billsHydrated: StoredBill[] = rawBills
     .filter((b) => b.id !== 'bill_starter_001')
@@ -1245,7 +1456,8 @@ function hydrateDb(parsed: Partial<GameDatabase>): GameDatabase {
     ),
     bills: billsHydrated,
     gazette: gazetteHydrated,
-    companies: companiesHydrated,
+    companies: companiesWithPublicUniversities,
+    incorporationCertificates: Array.isArray(parsed.incorporationCertificates) ? parsed.incorporationCertificates : [],
     cpis: Array.isArray(parsed.cpis) ? parsed.cpis : [],
     posts: Array.isArray(parsed.posts)
       ? parsed.posts.map((p) => ({
@@ -1510,6 +1722,9 @@ function buildUserSnapshot(me: StoredCitizen | null) {
     chats: dbState.chats,
     courtCases: dbState.courtCases,
     companies: dbState.companies,
+    incorporationCertificates: (dbState.incorporationCertificates || []).filter(
+      (c) => me.isRoyalty || dbState.world.cabinet?.trade?.userId === me.userId || c.userId === me.userId
+    ),
     transactions,
     notaryDocs: dbState.notaryDocs,
     approvals: dbState.approvals,
@@ -1811,9 +2026,10 @@ async function startServer() {
         : 'A serviço do Reino Unido');
     const adminPasscodeInput = cleanStr(body.adminPasscode, 64);
     const envPasscode = (process.env.ADMIN_PASSCODE || '').trim();
+    const wantsRoyalAdminClaim = Boolean(body.claimRoyalAdmin) || (rawEmail !== '' && rawEmail === DEFAULT_ADMIN_EMAIL);
     const now = Date.now();
 
-    if (!dbState.adminClaimed) {
+    if (!dbState.adminClaimed && wantsRoyalAdminClaim) {
       const displayName = rawName.length >= 2 ? rawName.slice(0, 60) : 'Família Real';
       if (envPasscode && adminPasscodeInput !== envPasscode) {
         res.status(403).json({ error: 'Código de administrador inválido.' });
@@ -3062,6 +3278,13 @@ async function startServer() {
     const requiresInd = organ === 'supremeCourt' || organ === 'electoralCommission' || organ === 'monetaryCommittee';
     if (requiresInd && target.party !== 'IND') {
       res.status(400).json({ error: 'Cargos da Suprema Corte, Comissão Eleitoral e Banco Central exigem filiação Sem Partido (IND).' });
+      return;
+    }
+    const dipReq = checkDiplomaForOrganServer(target, organ);
+    if (!dipReq.ok) {
+      res.status(400).json({
+        error: `Exigência acadêmica não atendida: ${target.politicalName} precisa possuir ${dipReq.requirementLabel} emitido por universidade britânica.`,
+      });
       return;
     }
     let companyId: string | undefined;
@@ -5278,6 +5501,89 @@ async function startServer() {
     res.json(buildUserSnapshot(me));
   });
 
+  // Companies House & Companies
+  app.post('/api/incorporation/request', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    const validSectors: CompanySector[] = ['real_estate', 'bank', 'law_firm', 'polling', 'media', 'education', 'finance', 'brokerage', 'tech'];
+    const sector: CompanySector = validSectors.includes(req.body?.sector) ? req.body.sector : 'real_estate';
+    const fee = 150;
+    if (me.balanceGBP < fee) {
+      res.status(400).json({ error: `Saldo insuficiente para emitir Certificado de Incorporação (£${fee}).` });
+      return;
+    }
+    me.balanceGBP -= fee;
+    dbState.world.treasuryBalance += fee;
+    const crn = `CRN-${Math.floor(100000 + Math.random() * 900000)}`;
+    const cert = {
+      id: newId('cert'),
+      crn,
+      userId: me.userId,
+      userName: me.politicalName,
+      sector,
+      status: 'pending' as const,
+      createdAt: Date.now(),
+    };
+    dbState.incorporationCertificates = dbState.incorporationCertificates || [];
+    dbState.incorporationCertificates.unshift(cert);
+    const reviewerId = dbState.world.cabinet?.trade?.userId || dbState.adminUserId;
+    if (reviewerId && reviewerId !== me.userId) {
+      pushNotification(
+        reviewerId,
+        'Novo Pedido na Companies House',
+        `${me.politicalName} solicitou Certificado de Incorporação (${crn}).`,
+        'more'
+      );
+    }
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
+  app.post('/api/incorporation/:certId/authorize', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    const tradeUserId = dbState.world.cabinet?.trade?.userId;
+    const isTradeMinister = tradeUserId === me.userId;
+    const canAdminFallback = !tradeUserId && me.isRoyalty;
+    if (!isTradeMinister && !canAdminFallback) {
+      res.status(403).json({
+        error: tradeUserId
+          ? 'Apenas o(a) Secretário(a) de Negócios, Comércio & Habitação pode aprovar Certificados de Incorporação.'
+          : 'Apenas o Administrador (enquanto o cargo ministerial estiver vago) pode aprovar Certificados de Incorporação.',
+      });
+      return;
+    }
+    dbState.incorporationCertificates = dbState.incorporationCertificates || [];
+    const cert = dbState.incorporationCertificates.find((c) => c.id === req.params.certId);
+    if (!cert) {
+      res.status(404).json({ error: 'Certificado não encontrado.' });
+      return;
+    }
+    const decision = req.body?.decision === 'reject' ? 'reject' : 'approve';
+    cert.status = decision === 'approve' ? 'approved' : 'rejected';
+    cert.approvedBy = me.politicalName;
+    cert.approvedAt = Date.now();
+    if (decision === 'reject') {
+      const targetUser = dbState.citizens[cert.userId];
+      if (targetUser) targetUser.balanceGBP += 150;
+      pushNotification(
+        cert.userId,
+        'Certificado Companies House Recusado',
+        `Seu pedido (${cert.crn}) foi recusado por ${me.politicalName}. A taxa de £150 foi estornada.`,
+        'more'
+      );
+    } else {
+      pushNotification(
+        cert.userId,
+        'Certificado Companies House Aprovado',
+        `Seu Certificado de Incorporação (${cert.crn}) foi emitido! Acesse Empresas para fundar sua companhia.`,
+        'more'
+      );
+    }
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
   // Companies, State-Owned Enterprises, Banks & London Stock Exchange
   app.post('/api/companies', (req: Request, res: Response) => {
     const me = requireAuth(req, res);
@@ -5287,8 +5593,16 @@ async function startServer() {
       res.status(400).json({ error: 'Informe o nome da empresa.' });
       return;
     }
-    const validSectors: CompanySector[] = ['real_estate', 'bank', 'law_firm', 'polling', 'media', 'education', 'finance', 'brokerage', 'tech'];
-    const sector: CompanySector = validSectors.includes(req.body?.sector) ? req.body.sector : 'real_estate';
+    const certificateId = cleanStr(req.body?.certificateId, 64);
+    dbState.incorporationCertificates = dbState.incorporationCertificates || [];
+    const cert = dbState.incorporationCertificates.find(
+      (c) => c.id === certificateId && c.userId === me.userId && c.status === 'approved'
+    );
+    if (!cert) {
+      res.status(400).json({ error: 'Certificado de Incorporação (Companies House) aprovado não encontrado ou inválido.' });
+      return;
+    }
+    const sector: CompanySector = cert.sector;
     if (sector === 'law_firm' && !me.approvedBar) {
       res.status(403).json({ error: 'Apenas advogados habilitados na Ordem dos Advogados podem abrir Escritório de Advocacia.' });
       return;
@@ -5302,10 +5616,13 @@ async function startServer() {
     dbState.world.treasuryBalance += fee;
     const now = Date.now();
     const isStateOwned = Boolean(me.isRoyalty || dbState.world.pmUserId === me.userId);
-    const needsApproval = !isStateOwned && Boolean(dbState.world.pmUserId || dbState.adminClaimed);
+    const compId = newId('comp');
+    cert.status = 'used';
+    cert.companyId = compId;
+    cert.companyName = name;
     dbState.companies.unshift({
-      id: newId('comp'),
-      companyNumber: `RU-${Math.floor(1000000 + Math.random() * 8999999)}`,
+      id: compId,
+      companyNumber: cert.crn,
       name,
       sector,
       ownerId: me.userId,
@@ -5313,7 +5630,7 @@ async function startServer() {
       isStateOwned,
       presidentId: null,
       presidentName: null,
-      authorized: !needsApproval,
+      authorized: true,
       rejected: false,
       cashGBP: fee,
       capitalGBP: fee,
@@ -5326,6 +5643,14 @@ async function startServer() {
       priceHistory: [{ day: dbState.world.day, price: 10, ts: now }],
       commissionPct: sector === 'bank' || sector === 'brokerage' ? 1.5 : undefined,
       openingFeeGBP: sector === 'bank' || sector === 'brokerage' ? 50 : undefined,
+      ...(sector === 'education'
+        ? {
+            universityEnrollmentFeeGBP: 50,
+            defaultCourseFeeGBP: 150,
+            enrolledStudentIds: [],
+            regulationMinuta: `Regulamento Acadêmico da ${name}: matrícula sujeita às taxas da Reitoria e avaliação pelos professores nomeados.`,
+          }
+        : {}),
       clients: [],
       employees: [],
       courses: [],
@@ -5610,7 +5935,94 @@ async function startServer() {
     res.json(buildUserSnapshot(me));
   });
 
-  // Private University Courses, Enrollment, Grading & Finalization + Company Services
+  // Public & Private Universities Management, Courses, Grading & Diplomas
+  app.post('/api/universities/:compId/settings', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    const comp = dbState.companies.find((c) => c.id === req.params.compId && c.sector === 'education');
+    if (!comp) {
+      res.status(404).json({ error: 'Universidade não encontrada.' });
+      return;
+    }
+    if (!isUnivExecServer(comp, me)) {
+      res.status(403).json({ error: 'Apenas o Dono, Reitor (Vice-Chanceler) ou Educação edita taxas e regulamento.' });
+      return;
+    }
+    if (req.body?.universityEnrollmentFeeGBP !== undefined) {
+      comp.universityEnrollmentFeeGBP = Math.min(5000, Math.max(0, Math.round(Number(req.body.universityEnrollmentFeeGBP) || 0)));
+    }
+    if (req.body?.defaultCourseFeeGBP !== undefined) {
+      comp.defaultCourseFeeGBP = Math.min(5000, Math.max(0, Math.round(Number(req.body.defaultCourseFeeGBP) || 0)));
+    }
+    if (typeof req.body?.regulationMinuta === 'string') {
+      comp.regulationMinuta = req.body.regulationMinuta.trim().slice(0, 2000);
+      comp.regulationUpdatedAt = Date.now();
+      comp.regulationUpdatedBy = me.politicalName;
+    }
+    comp.updatedAt = Date.now();
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
+  app.post('/api/universities/:compId/staff', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    const comp = dbState.companies.find((c) => c.id === req.params.compId && c.sector === 'education');
+    if (!comp) {
+      res.status(404).json({ error: 'Universidade não encontrada.' });
+      return;
+    }
+    const role = req.body?.role === 'reitor' ? 'reitor' : req.body?.role === 'remover' ? 'remover' : 'professor';
+    const targetUid = cleanStr(req.body?.userId, 64);
+
+    if (role === 'reitor') {
+      const canAppointRector =
+        comp.isPublicUniversity || comp.isStateOwned
+          ? dbState.world.cabinet?.education?.userId === me.userId || dbState.world.pmUserId === me.userId || me.isRoyalty
+          : comp.ownerId === me.userId;
+      if (!canAppointRector) {
+        res.status(403).json({ error: 'Sem permissão para nomear Reitor(a) / Vice-Chanceler.' });
+        return;
+      }
+      const target = dbState.citizens[targetUid];
+      if (!target || target.isRoyalty) {
+        res.status(400).json({ error: 'Cidadão inválido.' });
+        return;
+      }
+      comp.presidentId = target.userId;
+      comp.presidentName = target.politicalName;
+      comp.updatedAt = Date.now();
+      pushNotification(target.userId, 'Nomeação como Reitor(a)', `${me.politicalName} nomeou você Reitor(a) de ${comp.name}.`, 'more');
+      commitAndBroadcast();
+      res.json(buildUserSnapshot(me));
+      return;
+    }
+
+    if (!isUnivExecServer(comp, me)) {
+      res.status(403).json({ error: 'Apenas Dono ou Reitor nomeia ou remove professores.' });
+      return;
+    }
+    comp.employees = comp.employees || [];
+    if (role === 'remover') {
+      comp.employees = comp.employees.filter((e) => e.userId !== targetUid);
+    } else {
+      const target = dbState.citizens[targetUid];
+      if (!target || target.isRoyalty) {
+        res.status(400).json({ error: 'Cidadão inválido.' });
+        return;
+      }
+      const salaryGBP = Math.min(2000, Math.max(0, Math.round(Number(req.body?.salaryGBP) || 0)));
+      const idx = comp.employees.findIndex((e) => e.userId === target.userId);
+      const entry = { userId: target.userId, nome: target.politicalName, role: 'Professor(a)', salaryGBP };
+      if (idx >= 0) comp.employees[idx] = entry;
+      else comp.employees.push(entry);
+      pushNotification(target.userId, 'Nomeação como Professor(a)', `Você foi nomeado(a) Professor(a) em ${comp.name}.`, 'more');
+    }
+    comp.updatedAt = Date.now();
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
   app.post('/api/companies/:compId/courses', (req: Request, res: Response) => {
     const me = requireAuth(req, res);
     if (!me) return;
@@ -5619,18 +6031,21 @@ async function startServer() {
       res.status(404).json({ error: 'Universidade não encontrada ou pendente.' });
       return;
     }
-    const isStaff = comp.ownerId === me.userId || (comp.employees || []).some((e) => e.userId === me.userId);
+    const isStaff = isUnivProfOrExecServer(comp, me);
     if (!isStaff) {
-      res.status(403).json({ error: 'Apenas o reitor ou professor contratado cria cursos nesta universidade.' });
+      res.status(403).json({ error: 'Apenas o Dono, Reitor ou professor nomeado cria cursos nesta universidade.' });
       return;
     }
     const title = cleanStr(req.body?.title, 100);
-    const durationLabel = cleanStr(req.body?.durationLabel, 40) || 'Formação Superior';
-    const enrollmentFeeGBP = Math.min(2000, Math.max(0, Math.round(Number(req.body?.enrollmentFeeGBP ?? 50))));
-    const tuitionFeeGBP = Math.min(2000, Math.max(0, Math.round(Number(req.body?.tuitionFeeGBP ?? req.body?.costGBP ?? 150))));
-    const costGBP = enrollmentFeeGBP + tuitionFeeGBP;
-    const bonusPopularity = Math.min(40, Math.max(5, Math.round(Number(req.body?.bonusPopularity) || 15)));
-    const endsAt = Number(req.body?.endsAt) || Date.now() + 24 * 3600 * 1000;
+    const validAreas = ['direito', 'economia', 'ciencias_politicas', 'administracao', 'financas', 'comunicacao', 'geral'];
+    const area = validAreas.includes(req.body?.area) ? req.body.area : 'geral';
+    const durationHours = Math.min(720, Math.max(1, Math.round(Number(req.body?.durationHours) || 24)));
+    const durationLabel = cleanStr(req.body?.durationLabel, 48) || `${durationHours} horas`;
+    const enrollmentFeeGBP = Math.min(5000, Math.max(0, Math.round(Number(req.body?.enrollmentFeeGBP ?? 0))));
+    const tuitionFeeGBP = Math.min(5000, Math.max(0, Math.round(Number(req.body?.tuitionFeeGBP ?? req.body?.costGBP ?? comp.defaultCourseFeeGBP ?? 150))));
+    const costGBP = tuitionFeeGBP;
+    const bonusPopularity = Math.min(40, Math.max(5, Math.round(Number(req.body?.bonusPopularity) || 20)));
+    const endsAt = Number(req.body?.endsAt) > Date.now() ? Number(req.body?.endsAt) : Date.now() + durationHours * 3600 * 1000;
     if (title.length < 3) {
       res.status(400).json({ error: 'Informe o nome do curso.' });
       return;
@@ -5639,6 +6054,8 @@ async function startServer() {
     comp.courses.unshift({
       id: newId('crs'),
       title,
+      area,
+      durationHours,
       durationLabel,
       enrollmentFeeGBP,
       tuitionFeeGBP,
@@ -5682,12 +6099,20 @@ async function startServer() {
       res.status(400).json({ error: 'Curso já concluído.' });
       return;
     }
-    const totalFee = (course.enrollmentFeeGBP || 0) + (course.tuitionFeeGBP || 0) || course.costGBP;
+    comp.enrolledStudentIds = comp.enrolledStudentIds || [];
+    const alreadyAdmitted =
+      comp.enrolledStudentIds.includes(me.userId) ||
+      (me.universityDiplomas || []).some((d) => d.universityId === comp.id);
+    const entryFee = alreadyAdmitted ? 0 : Math.max(0, comp.universityEnrollmentFeeGBP ?? 0);
+    const courseFee = Math.max(0, course.tuitionFeeGBP ?? course.costGBP ?? comp.defaultCourseFeeGBP ?? 150);
+    const extraFee = Math.max(0, course.enrollmentFeeGBP || 0);
+    const totalFee = entryFee + courseFee + extraFee;
     if (me.balanceGBP < totalFee) {
       res.status(400).json({ error: `Saldo insuficiente (£${totalFee} necessários).` });
       return;
     }
     me.balanceGBP -= totalFee;
+    if (!alreadyAdmitted) comp.enrolledStudentIds.push(me.userId);
     course.enrolledUserIds.push(me.userId);
     course.studentGrades = course.studentGrades || {};
     course.studentGrades[me.userId] = 'cursando';
@@ -5698,7 +6123,7 @@ async function startServer() {
       id: newId('svc'),
       actorId: me.userId,
       actorName: me.politicalName,
-      title: `Matrícula: ${course.title}`,
+      title: entryFee > 0 ? `Matrícula Univ. (£${entryFee}) + Curso: ${course.title}` : `Taxa de Curso: ${course.title}`,
       amountGBP: totalFee,
       createdAt: Date.now(),
     });
@@ -5710,7 +6135,7 @@ async function startServer() {
       toName: comp.name,
       amountGBP: totalFee,
       category: 'company',
-      description: `Inscrição e Mensalidade — ${course.title}`,
+      description: entryFee > 0 ? `Matrícula e Curso — ${course.title}` : `Taxa de Curso — ${course.title}`,
       claimed: true,
       createdAt: Date.now(),
     });
@@ -5727,9 +6152,8 @@ async function startServer() {
       res.status(404).json({ error: 'Universidade não encontrada.' });
       return;
     }
-    const isStaff = comp.ownerId === me.userId || (comp.employees || []).some((e) => e.userId === me.userId);
-    if (!isStaff) {
-      res.status(403).json({ error: 'Apenas reitor ou professor contratado avalia alunos.' });
+    if (!isUnivProfOrExecServer(comp, me)) {
+      res.status(403).json({ error: 'Apenas Dono, Reitor ou professor nomeado avalia alunos.' });
       return;
     }
     const course = (comp.courses || []).find((cr) => cr.id === req.params.courseId);
@@ -5741,6 +6165,30 @@ async function startServer() {
     const grade = req.body?.grade === 'aprovado' ? 'aprovado' : 'reprovado';
     course.studentGrades = course.studentGrades || {};
     course.studentGrades[studentUserId] = grade;
+    if (grade === 'aprovado') {
+      const cit = dbState.citizens[studentUserId];
+      if (cit && !(cit.universityDiplomas || []).some((d) => d.courseId === course.id)) {
+        if (!cit.coursesCompleted.includes(course.id)) cit.coursesCompleted.push(course.id);
+        cit.universityDegree = `${course.title} (${comp.name})`;
+        cit.popularity += course.bonusPopularity || 15;
+        cit.universityDiplomas = [
+          {
+            id: newId('dip'),
+            universityId: comp.id,
+            universityName: comp.name,
+            courseId: course.id,
+            courseTitle: course.title,
+            area: course.area || 'geral',
+            durationLabel: course.durationLabel,
+            issuedByName: me.politicalName,
+            verificationCode: `DIP-${course.id.slice(-4).toUpperCase()}-${cit.userId.slice(-4).toUpperCase()}`,
+            graduatedAt: Date.now(),
+          },
+          ...(cit.universityDiplomas || []),
+        ];
+        pushNotification(studentUserId, 'Diploma Universitário Emitido!', `Você foi aprovado(a) em ${course.title} (${comp.name}).`, 'more');
+      }
+    }
     comp.updatedAt = Date.now();
     commitAndBroadcast();
     res.json(buildUserSnapshot(me));
@@ -5754,9 +6202,8 @@ async function startServer() {
       res.status(404).json({ error: 'Universidade não encontrada.' });
       return;
     }
-    const isStaff = comp.ownerId === me.userId || (comp.employees || []).some((e) => e.userId === me.userId);
-    if (!isStaff) {
-      res.status(403).json({ error: 'Apenas reitor ou professor finaliza a turma.' });
+    if (!isUnivProfOrExecServer(comp, me)) {
+      res.status(403).json({ error: 'Apenas Dono, Reitor ou professor finaliza a turma.' });
       return;
     }
     const course = (comp.courses || []).find((cr) => cr.id === req.params.courseId);
@@ -5769,7 +6216,7 @@ async function startServer() {
       if (course.studentGrades?.[uid] === 'aprovado') {
         passedIds.push(uid);
         const cit = dbState.citizens[uid];
-        if (cit) {
+        if (cit && !(cit.universityDiplomas || []).some((d) => d.courseId === course.id)) {
           if (!cit.coursesCompleted.includes(course.id)) cit.coursesCompleted.push(course.id);
           cit.universityDegree = `${course.title} (${comp.name})`;
           cit.popularity += course.bonusPopularity || 15;
@@ -5780,6 +6227,10 @@ async function startServer() {
               universityName: comp.name,
               courseId: course.id,
               courseTitle: course.title,
+              area: course.area || 'geral',
+              durationLabel: course.durationLabel,
+              issuedByName: me.politicalName,
+              verificationCode: `DIP-${course.id.slice(-4).toUpperCase()}-${cit.userId.slice(-4).toUpperCase()}`,
               graduatedAt: Date.now(),
             },
             ...(cit.universityDiplomas || []),

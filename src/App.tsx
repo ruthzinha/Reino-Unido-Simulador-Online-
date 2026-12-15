@@ -9,6 +9,7 @@ import {
   type FirebaseRuntimeConfig,
 } from './services/firebaseCdn';
 import {
+  fetchFirestoreSnapshotOnce,
   readStoredPlayerUid,
   subscribeToFirestoreWorld,
   writeStoredPlayerUid,
@@ -171,7 +172,12 @@ function ReinoUnidoApp() {
         if (cfg) {
           try {
             await connectFirebaseWithConfig(cfg);
-            if (active) setFirebaseReady(true);
+            if (!active) return;
+            setFirebaseReady(true);
+            const initialSnap = await fetchFirestoreSnapshotOnce(() => readStoredPlayerUid()).catch(() => null);
+            if (active && initialSnap) {
+              setSnapshot(initialSnap);
+            }
             return;
           } catch {
             await disconnectFirebase().catch(() => {});
@@ -236,6 +242,7 @@ function ReinoUnidoApp() {
     let closed = false;
     let ws: WebSocket | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let everOpened = false;
 
     function connect() {
       if (closed) return;
@@ -243,6 +250,9 @@ function ReinoUnidoApp() {
       const url = `${proto}//${window.location.host}/ws`;
       try {
         ws = new WebSocket(url);
+        ws.onopen = () => {
+          everOpened = true;
+        };
         ws.onmessage = async (event) => {
           try {
             const payload = JSON.parse(event.data as string);
@@ -268,12 +278,15 @@ function ReinoUnidoApp() {
           }
         };
         ws.onclose = () => {
-          if (!closed) {
-            retryTimer = setTimeout(connect, 2500);
+          // Em hospedagem estática (Vercel) com Firebase conectado, não insistir em /ws inexistente
+          if (!closed && (everOpened || !firebaseReady)) {
+            retryTimer = setTimeout(connect, 3000);
           }
         };
       } catch {
-        retryTimer = setTimeout(connect, 3000);
+        if (!closed && !firebaseReady) {
+          retryTimer = setTimeout(connect, 3000);
+        }
       }
     }
 
@@ -409,7 +422,7 @@ function ReinoUnidoApp() {
     }
   }
 
-  if (!bootDone) {
+  if (!bootDone || (firebaseReady && !snapshot)) {
     return (
       <ChristmasLoadingScreen
         stepIndex={loadingStep}

@@ -126,10 +126,10 @@ export function resolvePostAuthorVisual(
   if (postAsType === 'regional_gov') {
     const nat = getNation(postAsId);
     return {
-      imageUrl: UK_ASSETS.westminster,
-      title: postAsLabel || `Governo Regional · ${nat.name}`,
-      subtitle: nat.assemblyName,
-      badge: 'Selo Oficial · Regional',
+      imageUrl: nat.executiveBanner,
+      title: postAsLabel || nat.executiveName,
+      subtitle: nat.executiveSeat,
+      badge: 'Selo Oficial · Executivo Regional',
       accentColor: nat.color,
       isOfficial: true,
     };

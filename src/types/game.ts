@@ -1,4 +1,4 @@
-import type { NationId } from '../data/ukData';
+import type { NationId, UniversityDiscipline } from '../data/ukData';
 import type { GenderType } from '../utils/gender';
 
 export interface SeatHolder {
@@ -506,6 +506,10 @@ export interface UniversityDiploma {
   universityName: string;
   courseId: string;
   courseTitle: string;
+  area?: UniversityDiscipline;
+  durationLabel?: string;
+  issuedByName?: string;
+  verificationCode?: string;
   graduatedAt: number;
 }
 
@@ -804,6 +808,8 @@ export interface CompanyEmployee {
 export interface UniversityCourse {
   id: string;
   title: string;
+  area?: UniversityDiscipline;
+  durationHours?: number;
   durationLabel: string;
   enrollmentFeeGBP: number;
   tuitionFeeGBP: number;
@@ -835,6 +841,7 @@ export interface Company {
   ownerId: string;
   ownerName: string;
   isStateOwned?: boolean;
+  isPublicUniversity?: boolean;
   presidentId?: string | null;
   presidentName?: string | null;
   authorized: boolean;
@@ -851,6 +858,12 @@ export interface Company {
   priceHistory?: { day: number; price: number; ts: number }[];
   commissionPct?: number;
   openingFeeGBP?: number;
+  universityEnrollmentFeeGBP?: number;
+  defaultCourseFeeGBP?: number;
+  enrolledStudentIds?: string[];
+  regulationMinuta?: string;
+  regulationUpdatedAt?: number;
+  regulationUpdatedBy?: string;
   clients?: string[];
   employees?: CompanyEmployee[];
   courses?: UniversityCourse[];
@@ -943,9 +956,11 @@ export interface IncorporationCertificate {
   userId: string;
   userName: string;
   sector: CompanySector;
-  status: 'pending' | 'approved' | 'rejected';
+  status: 'pending' | 'approved' | 'rejected' | 'used';
   approvedBy?: string;
   approvedAt?: number;
+  companyId?: string;
+  companyName?: string;
   createdAt: number;
 }
 
