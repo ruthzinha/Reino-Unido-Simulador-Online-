@@ -17,7 +17,7 @@ import type {
   PostAuthorProfileType,
   SabatinaEntry,
 } from '../types/game';
-import { isFirebaseConnected } from './firebaseCdn';
+import { isFirebaseConnected, connectFirebaseWithConfig, getDefaultAppletFirebaseConfig } from './firebaseCdn';
 import {
   fsAdvanceElectionPhase,
   fsAddPoliceInquiryNote,
@@ -161,7 +161,18 @@ async function apiRequest<T>(
   return data as T;
 }
 
+async function ensureFirebase() {
+  if (!isFirebaseConnected()) {
+    try {
+      await connectFirebaseWithConfig(getDefaultAppletFirebaseConfig());
+    } catch {
+      // ignore
+    }
+  }
+}
+
 export async function fetchWorldState(token?: string | null): Promise<GameSnapshot> {
+  await ensureFirebase();
   if (isFirebaseConnected()) {
     const cached = getLatestFirestoreSnapshot();
     if (cached) return cached;
@@ -184,7 +195,8 @@ export interface RegisterPayload {
   claimRoyalAdmin?: boolean;
 }
 
-export function registerCitizen(payload: RegisterPayload, token?: string | null): Promise<GameSnapshot> {
+export async function registerCitizen(payload: RegisterPayload, token?: string | null): Promise<GameSnapshot> {
+  await ensureFirebase();
   if (isFirebaseConnected()) {
     return fsRegisterCitizen(payload);
   }
@@ -196,6 +208,7 @@ export async function checkPlayerApproval(
   email?: string,
   token?: string | null
 ): Promise<GameSnapshot | null> {
+  await ensureFirebase();
   if (isFirebaseConnected()) {
     const res = await fsCheckPlayerApproval(userId, email);
     if (res) return res;

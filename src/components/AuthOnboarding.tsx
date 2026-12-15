@@ -4,7 +4,6 @@ import {
   UK_ASSETS,
   UK_AVATARS,
   UK_NATIONS,
-  UK_PARTIES,
   getNation,
   getParty,
   type NationId,
@@ -14,6 +13,9 @@ import { registerCitizen } from '../services/worldService';
 import { resizeImageToDataUrl } from '../utils/imageUpload';
 import { GENDER_OPTIONS, type GenderType } from '../utils/gender';
 import { CitizenAvatar, CrownSvg, UnionJackSvg } from './UkSymbols';
+import { db } from '../firebase';
+import { collection, getDocs } from 'firebase/firestore';
+import { connectFirebaseWithConfig, getDefaultAppletFirebaseConfig, isFirebaseConnected } from '../services/firebaseCdn';
 
 interface AuthOnboardingProps {
   adminClaimed: boolean;
@@ -21,9 +23,9 @@ interface AuthOnboardingProps {
 }
 
 export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboardingProps) {
-  const [accessMode, setAccessMode] = useState<'player' | 'royal_admin'>('player');
-
   const [email, setEmail] = useState('');
+  const [showRegisterFields, setShowRegisterFields] = useState(false);
+
   const [name, setName] = useState('');
   const [gender, setGender] = useState<GenderType>('masculino');
   const [party] = useState('IND');
@@ -32,14 +34,8 @@ export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboarding
   const [avatar, setAvatar] = useState('🇬🇧');
   const [avatarUrl, setAvatarUrl] = useState('');
   const [slogan, setSlogan] = useState('');
-  const [royalPasscodeMode, setRoyalPasscodeMode] = useState(false);
-  const [adminPasscode, setAdminPasscode] = useState('');
-  const [showOptions, setShowOptions] = useState(true);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-
-  const isRoyalMode = accessMode === 'royal_admin';
-  const isFirstAdminSetup = isRoyalMode && !adminClaimed;
 
   function handleNationChange(nextNation: NationId) {
     setNation(nextNation);
@@ -61,48 +57,96 @@ export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboarding
     }
   }
 
-  async function handleSubmit(e: React.FormEvent) {
+  async function handleEmailSubmit(e: React.FormEvent) {
     e.preventDefault();
     const cleanEmail = email.trim().toLowerCase();
-    const cleanName = name.trim().slice(0, 60);
-
-    if (isRoyalMode && royalPasscodeMode) {
-      if (!adminPasscode.trim()) {
-        setErrorMsg('Informe o Código Real da Administração.');
-        return;
-      }
-    } else if (isRoyalMode && adminClaimed) {
-      if (!cleanEmail) {
-        setErrorMsg('Informe o e-mail da Administração da Família Real ou entre usando o Código Real.');
-        return;
-      }
-    } else if (!cleanEmail && cleanName.length < 2) {
-      setErrorMsg('Digite o seu e-mail (para entrar) ou seu nome político (para cadastrar).');
+    if (!cleanEmail) {
+      setErrorMsg('Informe o seu e-mail para continuar.');
       return;
     }
 
     setErrorMsg('');
     setLoading(true);
+
+    try {
+      if (!isFirebaseConnected()) {
+        await connectFirebaseWithConfig(getDefaultAppletFirebaseConfig()).catch(() => {});
+      }
+
+      // Check if email exists in Firestore or matches Admin email
+      let emailExists = cleanEmail === 'ruthzinha2002@gmail.com';
+      if (!emailExists) {
+        try {
+          const snap = await getDocs(collection(db, 'jogadores'));
+          for (const d of snap.docs) {
+            const data = d.data() as Record<string, unknown>;
+            const docEmail = String(data.email || data.Email || data['e-mail'] || '').trim().toLowerCase();
+            if (docEmail && docEmail === cleanEmail) {
+              emailExists = true;
+              break;
+            }
+          }
+        } catch {
+          // If query fails, let registerCitizen handle it
+        }
+      }
+
+      if (emailExists) {
+        // Existing account login (or admin)
+        const snapshot = await registerCitizen({
+          email: cleanEmail,
+          claimRoyalAdmin: cleanEmail === 'ruthzinha2002@gmail.com',
+        });
+        onAuthenticated(snapshot);
+      } else {
+        // New email: reveal registration fields
+        setShowRegisterFields(true);
+        setLoading(false);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Não foi possível verificar o e-mail.');
+      setLoading(false);
+    }
+  }
+
+  async function handleRegisterSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanName = name.trim().slice(0, 60);
+
+    if (cleanName.length < 2) {
+      setErrorMsg('Informe seu nome político (mínimo 2 caracteres).');
+      return;
+    }
+
+    setErrorMsg('');
+    setLoading(true);
+
     try {
       const snapshot = await registerCitizen({
-        name: isRoyalMode && royalPasscodeMode ? cleanName || 'Família Real' : cleanName,
-        email: cleanEmail || undefined,
+        name: cleanName,
+        email: cleanEmail,
         gender,
         party,
         nation,
         constituency,
-        avatar: isRoyalMode ? '👑' : avatar,
+        avatar: cleanEmail === 'ruthzinha2002@gmail.com' ? '👑' : avatar,
         avatarUrl: avatarUrl || undefined,
         slogan: slogan.trim(),
-        adminPasscode: isRoyalMode && royalPasscodeMode ? adminPasscode.trim() : undefined,
-        claimRoyalAdmin: isFirstAdminSetup,
+        claimRoyalAdmin: cleanEmail === 'ruthzinha2002@gmail.com',
       });
       onAuthenticated(snapshot);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Não foi possível concluir o acesso.');
+      setErrorMsg(err instanceof Error ? err.message : 'Não foi possível concluir o cadastro.');
     } finally {
       setLoading(false);
     }
+  }
+
+  function handleQuickAdminLogin() {
+    setEmail('ruthzinha2002@gmail.com');
+    setShowRegisterFields(false);
+    setErrorMsg('');
   }
 
   const selectedNation = getNation(nation);
@@ -193,324 +237,212 @@ export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboarding
         </div>
 
         {/* Right Form Panel */}
-        <form onSubmit={handleSubmit} className="lg:col-span-7 bg-[var(--card)] p-6 sm:p-8 space-y-4">
-          {isRoyalMode ? (
-            <div className="p-4 rounded-2xl bg-amber-500/15 border border-amber-500/40 flex items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <CrownSvg className="w-6 h-6 shrink-0 mt-0.5" />
-                <div className="text-xs leading-relaxed">
-                  <div className="font-bold text-amber-300">
-                    {isFirstAdminSetup
-                      ? 'Criar Conta da Família Real · Administradora do Jogo'
-                      : royalPasscodeMode
-                      ? 'Acesso da Família Real por Código Real'
-                      : 'Acesso Família Real · Administração do Reino'}
-                  </div>
-                  <div className="text-[var(--ink-soft)] mt-0.5">
-                    {isFirstAdminSetup
-                      ? 'Informe o e-mail de administração e seu nome para assumir a Coroa Britânica e administrar o jogo.'
-                      : royalPasscodeMode
-                      ? 'Informe o Código Real gerado na criação da Família Real.'
-                      : 'Área exclusiva da Administradora. Entre com o e-mail da Família Real ou use o Código Real.'}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setErrorMsg('');
-                  setRoyalPasscodeMode(false);
-                  setAccessMode('player');
-                }}
-                className="text-[11px] font-bold text-amber-200 hover:underline shrink-0"
-              >
-                Voltar
-              </button>
+        <div className="lg:col-span-7 bg-[var(--card)] p-6 sm:p-8 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--line)]">
+            <div>
+              <h2 className="font-display text-2xl font-bold">
+                Entrar ou Criar Conta · Reino Unido
+              </h2>
+              <p className="text-xs text-[var(--ink-soft)] mt-0.5">
+                Digite seu e-mail para entrar na sua conta existente ou preencha o cadastro se for novo(a) cidadão(ã).
+              </p>
             </div>
-          ) : (
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--line)]">
-              <div>
-                <h2 className="font-display text-2xl font-bold">
-                  Entrar ou Criar Conta de Jogador
-                </h2>
-                <p className="text-xs text-[var(--ink-soft)] mt-0.5">
-                  Já tem conta? Digite seu e-mail para entrar direto. Novo(a) cidadão(ã)? Preencha seu e-mail, nome político e perfil abaixo.
-                </p>
-              </div>
-              <ShieldCheck className="w-6 h-6 text-amber-300 shrink-0" />
-            </div>
-          )}
+            <ShieldCheck className="w-6 h-6 text-amber-300 shrink-0" />
+          </div>
 
-          {(!isRoyalMode || !royalPasscodeMode) && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {!showRegisterFields ? (
+            <form onSubmit={handleEmailSubmit} className="space-y-4">
               <label className="block">
-                <span className="text-xs font-semibold text-[var(--ink)]">
-                  E-mail {isRoyalMode ? '(Administração)' : '(Entrar ou cadastrar)'}
-                </span>
+                <span className="text-xs font-semibold text-[var(--ink)]">E-mail de Acesso</span>
                 <input
                   type="email"
+                  required
                   autoFocus
                   maxLength={120}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="seu@email.com"
-                  className="mt-1.5 w-full px-3.5 py-2.5 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-sm focus:outline-none focus:ring-2 focus:ring-[#012169]"
+                  className="mt-1.5 w-full px-3.5 py-3 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-sm focus:outline-none focus:ring-2 focus:ring-[#012169]"
                 />
               </label>
 
-              {(!isRoyalMode || isFirstAdminSetup) && (
+              {errorMsg && (
+                <div className="p-3 rounded-xl border border-rose-400/50 bg-rose-500/20 text-rose-100 text-xs font-medium">
+                  {errorMsg}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-[#012169] via-[#1B3F92] to-[#A0102A] hover:opacity-95 text-white font-bold text-sm transition-all flex items-center justify-center gap-2 shadow-sm disabled:opacity-60"
+              >
+                <UnionJackSvg className="w-5 h-3.5" />
+                <span>{loading ? 'Verificando no Firebase...' : 'Continuar com E-mail'}</span>
+              </button>
+
+              <div className="pt-3 border-t border-[var(--line)] flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={handleQuickAdminLogin}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300 hover:underline"
+                >
+                  <Crown className="w-4 h-4" />
+                  <span>Acesso Rápido Administradora / Monarca</span>
+                </button>
+              </div>
+            </form>
+          ) : (
+            <form onSubmit={handleRegisterSubmit} className="space-y-4">
+              <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-500/40 text-xs text-amber-200">
+                E-mail <strong className="text-white">{email}</strong> não encontrado. Preencha seus dados abaixo para fundar sua cidadania no Reino Unido.
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="block">
-                  <span className="text-xs font-semibold text-[var(--ink)]">
-                    {isFirstAdminSetup ? 'Nome na Família Real' : 'Nome Político (novos jogadores)'}
-                  </span>
+                  <span className="text-xs font-semibold text-[var(--ink)]">Nome Político</span>
                   <input
                     type="text"
+                    required
+                    autoFocus
                     maxLength={60}
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder={isFirstAdminSetup ? 'Ex: Ruth' : 'Seu nome no Parlamento'}
+                    placeholder="Ex: Arthur Wellesley"
                     className="mt-1.5 w-full px-3.5 py-2.5 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-sm focus:outline-none focus:ring-2 focus:ring-[#012169]"
                   />
                 </label>
-              )}
-            </div>
-          )}
 
-          {isRoyalMode && royalPasscodeMode && (
-            <label className="block">
-              <span className="text-xs font-semibold text-[var(--ink)]">Código Real da Coroa</span>
-              <input
-                type="password"
-                required
-                autoFocus
-                maxLength={64}
-                value={adminPasscode}
-                onChange={(e) => setAdminPasscode(e.target.value)}
-                placeholder="Ex: CROWN-XXXXXX"
-                className="mt-1.5 w-full px-3.5 py-2.5 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-sm font-mono-num focus:outline-none focus:ring-2 focus:ring-[#012169]"
-              />
-            </label>
-          )}
+                <label className="block">
+                  <span className="text-xs font-semibold text-[var(--ink)]">Gênero</span>
+                  <select
+                    value={gender}
+                    onChange={(e) => setGender(e.target.value as GenderType)}
+                    className="mt-1.5 w-full px-3.5 py-2.5 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-sm"
+                  >
+                    {GENDER_OPTIONS.map((g) => (
+                      <option key={g.value} value={g.value}>
+                        {g.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
 
-          {!isRoyalMode && (
-            <div className="space-y-3">
-              <button
-                type="button"
-                onClick={() => setShowOptions((v) => !v)}
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300 hover:underline"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>
-                  {showOptions
-                    ? 'Ocultar personalização de perfil, foto e região'
-                    : 'Personalizar foto, região e emblema (para novos cadastros)'}
-                </span>
-              </button>
+                <label className="block">
+                  <span className="text-xs font-semibold text-[var(--ink)]">Região & Capital</span>
+                  <select
+                    value={nation}
+                    onChange={(e) => handleNationChange(e.target.value as NationId)}
+                    className="mt-1.5 w-full px-3.5 py-2.5 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-sm"
+                  >
+                    {UK_NATIONS.map((n) => (
+                      <option key={n.id} value={n.id}>
+                        {n.name} (Capital: {n.capital})
+                      </option>
+                    ))}
+                  </select>
+                </label>
 
-              {showOptions && (
-                <div className="p-4 rounded-2xl bg-[var(--paper)]/85 border border-[var(--line)] space-y-3.5">
-                  {/* Profile Photo + Name Preview */}
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <CitizenAvatar
-                        avatarUrl={avatarUrl}
-                        avatar={avatar}
-                        name={name || 'Cidadão'}
-                        partyColor={selectedParty.color}
-                        sizeClass="w-14 h-14"
-                      />
-                      <div>
-                        <div className="text-xs font-bold">
-                          {name.trim() || 'Novo Cidadão Britânico'}
-                        </div>
-                        <div className="text-[11px] text-[var(--ink-soft)]">
-                          {selectedNation.name} ({selectedNation.capital}) · {selectedParty.shortName}
-                        </div>
-                      </div>
-                    </div>
+                <label className="block">
+                  <span className="text-xs font-semibold text-[var(--ink)]">Distrito / Cidade</span>
+                  <select
+                    value={constituency}
+                    onChange={(e) => setConstituency(e.target.value)}
+                    className="mt-1.5 w-full px-3.5 py-2.5 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-sm"
+                  >
+                    {selectedNation.defaultConstituencies.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </label>
 
-                    <div className="flex items-center gap-2">
-                      <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#012169] text-white text-xs font-bold hover:opacity-95">
-                        <Camera className="w-3.5 h-3.5" />
-                        <span>{avatarUrl ? 'Trocar Foto' : 'Enviar Foto'}</span>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={handlePhotoPick}
-                          className="hidden"
-                        />
-                      </label>
-                      {avatarUrl && (
-                        <button
-                          type="button"
-                          onClick={() => setAvatarUrl('')}
-                          className="px-2.5 py-1.5 rounded-xl border border-[var(--line)] text-[11px] font-semibold"
-                        >
-                          Usar Emblema
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                <label className="block sm:col-span-2">
+                  <span className="text-xs font-semibold text-[var(--ink)]">Slogan (opcional)</span>
+                  <input
+                    type="text"
+                    maxLength={140}
+                    value={slogan}
+                    onChange={(e) => setSlogan(e.target.value)}
+                    placeholder="Pelo futuro do Reino Unido"
+                    className="mt-1.5 w-full px-3.5 py-2.5 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-sm"
+                  />
+                </label>
+              </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <label className="block">
-                      <span className="text-xs font-medium text-[var(--ink-soft)]">Região & Capital</span>
-                      <select
-                        value={nation}
-                        onChange={(e) => handleNationChange(e.target.value as NationId)}
-                        className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
-                      >
-                        {UK_NATIONS.map((n) => (
-                          <option key={n.id} value={n.id}>
-                            {n.name} (Capital: {n.capital})
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label className="block">
-                      <span className="text-xs font-medium text-[var(--ink-soft)]">Distrito / Cidade</span>
-                      <select
-                        value={constituency}
-                        onChange={(e) => setConstituency(e.target.value)}
-                        className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
-                      >
-                        {selectedNation.defaultConstituencies.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label className="block">
-                      <span className="text-xs font-medium text-[var(--ink-soft)]">Gênero (para títulos e certidões)</span>
-                      <select
-                        value={gender}
-                        onChange={(e) => setGender(e.target.value as GenderType)}
-                        className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
-                      >
-                        {GENDER_OPTIONS.map((g) => (
-                          <option key={g.value} value={g.value}>
-                            {g.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label className="block">
-                      <span className="text-xs font-medium text-[var(--ink-soft)]">Slogan (opcional)</span>
-                      <input
-                        type="text"
-                        maxLength={140}
-                        value={slogan}
-                        onChange={(e) => setSlogan(e.target.value)}
-                        placeholder="Pelo futuro do Reino Unido"
-                        className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
-                      />
-                    </label>
-
-                    <div className="sm:col-span-2 p-2.5 rounded-xl bg-[var(--card)] border border-[var(--line)] text-[11px] text-[var(--ink-soft)]">
-                      <strong className="text-amber-300">Filiação Partidária:</strong> todos os novos cidadãos iniciam <strong>Sem Partido</strong> e podem se filiar a partidos da União ou Regionais na aba <strong>Partidos</strong> após entrar.
-                    </div>
-                  </div>
-
-                  {!avatarUrl && (
+              {/* Profile Photo + Emblems */}
+              <div className="p-4 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <CitizenAvatar
+                      avatarUrl={avatarUrl}
+                      avatar={avatar}
+                      name={name || 'Cidadão'}
+                      partyColor={selectedParty.color}
+                      sizeClass="w-12 h-12"
+                    />
                     <div>
-                      <span className="text-xs font-medium text-[var(--ink-soft)] block mb-1.5">Ou escolha um emblema</span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {UK_AVATARS.map((av) => (
-                          <button
-                            key={av}
-                            type="button"
-                            onClick={() => setAvatar(av)}
-                            className={`w-8 h-8 rounded-lg border text-base flex items-center justify-center transition-colors ${
-                              avatar === av
-                                ? 'border-amber-400 bg-amber-400/20'
-                                : 'border-[var(--line)] hover:bg-[var(--paper-2)]'
-                            }`}
-                          >
-                            {av}
-                          </button>
-                        ))}
+                      <div className="text-xs font-bold">{name.trim() || 'Novo Cidadão'}</div>
+                      <div className="text-[11px] text-[var(--ink-soft)]">
+                        {selectedNation.name} · Sem Partido
                       </div>
                     </div>
-                  )}
+                  </div>
+
+                  <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#012169] text-white text-xs font-bold">
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>{avatarUrl ? 'Trocar Foto' : 'Enviar Foto'}</span>
+                    <input type="file" accept="image/*" onChange={handlePhotoPick} className="hidden" />
+                  </label>
+                </div>
+
+                {!avatarUrl && (
+                  <div>
+                    <span className="text-xs text-[var(--ink-soft)] block mb-1">Ou escolha um emblema:</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {UK_AVATARS.map((av) => (
+                        <button
+                          key={av}
+                          type="button"
+                          onClick={() => setAvatar(av)}
+                          className={`w-8 h-8 rounded-lg border text-base flex items-center justify-center ${
+                            avatar === av ? 'border-amber-400 bg-amber-400/20' : 'border-[var(--line)]'
+                          }`}
+                        >
+                          {av}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {errorMsg && (
+                <div className="p-3 rounded-xl border border-rose-400/50 bg-rose-500/20 text-rose-100 text-xs font-medium">
+                  {errorMsg}
                 </div>
               )}
-            </div>
-          )}
 
-          {errorMsg && (
-            <div className="p-3 rounded-xl border border-rose-400/50 bg-rose-500/20 text-rose-100 text-xs font-medium">
-              {errorMsg}
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-[#012169] via-[#1B3F92] to-[#A0102A] hover:opacity-95 text-white font-bold text-sm transition-all flex items-center justify-center gap-2 shadow-sm disabled:opacity-60"
-          >
-            {isRoyalMode ? (
-              <CrownSvg className="w-4 h-4" />
-            ) : (
-              <UnionJackSvg className="w-5 h-3.5" />
-            )}
-            <span>
-              {loading
-                ? 'Conectando...'
-                : isFirstAdminSetup
-                ? 'Criar Conta da Família Real e Entrar'
-                : isRoyalMode
-                ? 'Entrar como Família Real'
-                : 'Entrar ou Criar Conta de Jogador'}
-            </span>
-          </button>
-
-          <div className="pt-2 border-t border-[var(--line)] flex flex-wrap items-center justify-between gap-2 text-xs">
-            {isRoyalMode ? (
-              <>
+              <div className="flex items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="flex-1 py-3 px-4 rounded-xl bg-[#012169] hover:bg-[#081736] text-white font-bold text-sm transition-all shadow-sm"
+                >
+                  {loading ? 'Criando Cidadania...' : 'Criar Conta de Cidadão e Entrar'}
+                </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setErrorMsg('');
-                    setRoyalPasscodeMode(false);
-                    setAccessMode('player');
-                  }}
-                  className="text-[var(--ink-soft)] hover:text-[var(--ink)] underline"
+                  onClick={() => setShowRegisterFields(false)}
+                  className="px-4 py-3 rounded-xl border border-[var(--line)] text-xs font-semibold"
                 >
-                  ← Voltar para Entrar ou Criar Conta de Jogador
+                  Voltar
                 </button>
-                {adminClaimed && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setErrorMsg('');
-                      setRoyalPasscodeMode((v) => !v);
-                    }}
-                    className="text-amber-300 hover:underline font-semibold"
-                  >
-                    {royalPasscodeMode ? 'Entrar por E-mail Admin' : 'Ou entrar usando Código Real'}
-                  </button>
-                )}
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setErrorMsg('');
-                  setRoyalPasscodeMode(false);
-                  setAccessMode('royal_admin');
-                }}
-                className="ml-auto inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-300/85 hover:text-amber-200 underline"
-              >
-                <Crown className="w-3.5 h-3.5" />
-                <span>Acesso Família Real · Administração</span>
-              </button>
-            )}
-          </div>
-        </form>
+              </div>
+            </form>
+          )}
+        </div>
       </div>
     </div>
   );
