@@ -6,9 +6,12 @@ import {
   connectFirebaseWithConfig,
   disconnectFirebase,
   fetchServerFirebaseConfig,
+  getDefaultAppletFirebaseConfig,
+  isFirebaseConnected,
   type FirebaseRuntimeConfig,
 } from './services/firebaseCdn';
 import {
+  docToCitizen,
   fetchFirestoreSnapshotOnce,
   readStoredPlayerUid,
   subscribeToFirestoreWorld,
@@ -20,9 +23,13 @@ import {
   fetchWorldState,
   logoutSession,
   markNotificationsRead,
+  registerCitizen,
   toggleFollowCitizen,
   voteOnBill,
 } from './services/worldService';
+import { auth, db } from './firebase';
+import { onAuthStateChanged } from 'firebase/auth';
+import { collection, getDocs } from 'firebase/firestore';
 import { formatRelativeTime } from './utils/citizenOffices';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ChristmasLoadingScreen } from './components/ChristmasLoadingScreen';
@@ -205,6 +212,65 @@ function ReinoUnidoApp() {
       clearTimeout(t3);
       clearTimeout(t4);
       clearTimeout(tDone);
+    };
+  }, []);
+
+  // Auto-login persistent session across Android, iPhone (Safari/Chrome) and PC via Firebase Auth
+  useEffect(() => {
+    let active = true;
+    const unsub = onAuthStateChanged(auth, async (authUser) => {
+      if (!active) return;
+      if (authUser?.email) {
+        const cleanEmail = authUser.email.trim().toLowerCase();
+        if (snapshotRef.current?.currentUser?.email?.toLowerCase() === cleanEmail) {
+          return;
+        }
+
+        try {
+          if (!isFirebaseConnected()) {
+            await connectFirebaseWithConfig(getDefaultAppletFirebaseConfig()).catch(() => {});
+          }
+          const snap = await getDocs(collection(db, 'jogadores')).catch(() => null);
+          let matched: Citizen | null = null;
+          if (snap) {
+            for (const d of snap.docs) {
+              const data = d.data() as Record<string, unknown>;
+              const docEmail = String(data.email || data.Email || data['e-mail'] || '').trim().toLowerCase();
+              if (docEmail && docEmail === cleanEmail) {
+                matched = docToCitizen(d.id, data);
+                break;
+              }
+            }
+          }
+
+          if (matched) {
+            writeStoredPlayerUid(matched.userId);
+            window.localStorage.setItem('reino_unido_local_citizen_v1', JSON.stringify(matched));
+            const fullSnap = await fetchFirestoreSnapshotOnce(() => matched!.userId).catch(() => null);
+            if (active && fullSnap) {
+              setSnapshot(fullSnap);
+              setFirebaseReady(true);
+            }
+          } else if (cleanEmail === 'ruthzinha2002@gmail.com') {
+            const royalSnap = await registerCitizen({
+              name: authUser.displayName || 'Rainha Camila Windsor',
+              email: cleanEmail,
+              claimRoyalAdmin: true,
+            }).catch(() => null);
+            if (active && royalSnap) {
+              setSnapshot(royalSnap);
+              setFirebaseReady(true);
+            }
+          }
+        } catch (err) {
+          console.warn('onAuthStateChanged auto-login:', err);
+        }
+      }
+    });
+
+    return () => {
+      active = false;
+      unsub();
     };
   }, []);
 

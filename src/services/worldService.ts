@@ -215,9 +215,16 @@ export async function checkPlayerApproval(
   return fsCheckPlayerApproval(userId, email);
 }
 
-export async function logoutSession(token?: string | null): Promise<{ ok: boolean }> {
+export async function logoutSession(_token?: string | null): Promise<{ ok: boolean }> {
   writeStoredPlayerUid(null);
-  return apiRequest<{ ok: boolean }>('/api/logout', 'POST', token, {}).catch(() => ({ ok: true }));
+  window.localStorage.removeItem('reino_unido_local_citizen_v1');
+  try {
+    const { auth } = await import('../firebase');
+    await auth.signOut();
+  } catch {
+    // ignore
+  }
+  return { ok: true };
 }
 
 export function updateMyProfile(

@@ -13,17 +13,18 @@ import { registerCitizen } from '../services/worldService';
 import { resizeImageToDataUrl } from '../utils/imageUpload';
 import { GENDER_OPTIONS, type GenderType } from '../utils/gender';
 import { CitizenAvatar, CrownSvg, UnionJackSvg } from './UkSymbols';
-import { db } from '../firebase';
+import { auth, db } from '../firebase';
+import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import { collection, getDocs } from 'firebase/firestore';
 import { connectFirebaseWithConfig, getDefaultAppletFirebaseConfig, isFirebaseConnected } from '../services/firebaseCdn';
-import { defaultWorldState, writeStoredPlayerUid } from '../services/firestoreSync';
+import { defaultWorldState, docToCitizen, fetchFirestoreSnapshotOnce, writeStoredPlayerUid } from '../services/firestoreSync';
 
 interface AuthOnboardingProps {
   adminClaimed: boolean;
   onAuthenticated: (snapshot: GameSnapshot) => void;
 }
 
-export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboardingProps) {
+export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated }: AuthOnboardingProps) {
   const [email, setEmail] = useState('');
   const [showRegisterFields, setShowRegisterFields] = useState(false);
 
@@ -58,6 +59,118 @@ export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboarding
     }
   }
 
+  async function ensureConnected() {
+    if (!isFirebaseConnected()) {
+      await connectFirebaseWithConfig(getDefaultAppletFirebaseConfig()).catch(() => {});
+    }
+  }
+
+  async function processEmailLogin(
+    targetEmail: string,
+    suggestedName?: string | null,
+    suggestedPhoto?: string | null
+  ) {
+    const cleanEmail = targetEmail.trim().toLowerCase();
+    const isAdminEmail = cleanEmail === 'ruthzinha2002@gmail.com';
+    let matchedPlayer: Citizen | null = null;
+
+    try {
+      const snap = await getDocs(collection(db, 'jogadores'));
+      for (const d of snap.docs) {
+        const data = d.data() as Record<string, unknown>;
+        const docEmail = String(data.email || data.Email || data['e-mail'] || '').trim().toLowerCase();
+        if (docEmail && docEmail === cleanEmail) {
+          matchedPlayer = docToCitizen(d.id, data);
+          break;
+        }
+      }
+    } catch (err) {
+      console.warn('Consulta ao Firestore:', err);
+    }
+
+    // Se o e-mail já existir no Firestore (incluindo a conta da Rainha ruthzinha2002@gmail.com), entra diretamente
+    if (matchedPlayer) {
+      writeStoredPlayerUid(matchedPlayer.userId);
+      window.localStorage.setItem('reino_unido_local_citizen_v1', JSON.stringify(matchedPlayer));
+      try {
+        const snapshot = await registerCitizen({
+          email: cleanEmail,
+          claimRoyalAdmin: isAdminEmail || matchedPlayer.isRoyalty,
+        });
+        onAuthenticated(snapshot);
+        return;
+      } catch {
+        const snap = await fetchFirestoreSnapshotOnce(() => matchedPlayer!.userId).catch(() => null);
+        if (snap) {
+          onAuthenticated(snap);
+          return;
+        }
+      }
+    }
+
+    // Se for o e-mail da monarca mas o doc de jogadores ainda não existe (primeira inicialização)
+    if (isAdminEmail) {
+      const snapshot = await registerCitizen({
+        name: suggestedName?.trim() || 'Rainha Camila Windsor',
+        email: cleanEmail,
+        avatar: '👑',
+        avatarUrl: suggestedPhoto || undefined,
+        claimRoyalAdmin: true,
+      });
+      onAuthenticated(snapshot);
+      return;
+    }
+
+    // Se for um e-mail novo que ainda não está na coleção "jogadores", abre formulário de cadastro
+    setEmail(cleanEmail);
+    if (suggestedName && !name) {
+      setName(suggestedName.trim().slice(0, 60));
+    }
+    if (suggestedPhoto && !avatarUrl) {
+      setAvatarUrl(suggestedPhoto);
+    }
+    setShowRegisterFields(true);
+    setLoading(false);
+  }
+
+  // Google Login: acionado diretamente no evento de clique do botão (sem awaits anteriores) para iPhone Safari
+  async function handleGoogleLogin(e?: React.MouseEvent) {
+    if (e && typeof e.preventDefault === 'function') {
+      e.preventDefault();
+      if (typeof e.stopPropagation === 'function') e.stopPropagation();
+    }
+    setErrorMsg('');
+    setLoading(true);
+
+    try {
+      await ensureConnected();
+
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+
+      // Dispara o popup diretamente no stack do clique
+      const cred = await signInWithPopup(auth, provider);
+      const googleUser = cred.user;
+      if (!googleUser || !googleUser.email) {
+        throw new Error('Não foi possível obter o e-mail verificado da sua conta Google.');
+      }
+
+      await processEmailLogin(googleUser.email, googleUser.displayName, googleUser.photoURL);
+    } catch (err: unknown) {
+      const error = err as { code?: string; message?: string };
+      if (
+        error?.code === 'auth/popup-closed-by-user' ||
+        error?.code === 'auth/cancelled-popup-request' ||
+        error?.code === 'auth/popup-blocked'
+      ) {
+        setLoading(false);
+        return;
+      }
+      setErrorMsg(error?.message || 'Falha ao autenticar com o Google. Tente novamente.');
+      setLoading(false);
+    }
+  }
+
   async function handleEmailSubmit(e?: React.FormEvent | React.MouseEvent) {
     if (e && typeof e.preventDefault === 'function') {
       e.preventDefault();
@@ -65,7 +178,7 @@ export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboarding
     }
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail) {
-      setErrorMsg('Informe o seu e-mail para continuar.');
+      setErrorMsg('Informe o seu e-mail ou use o botão "Entrar com Google" acima.');
       return;
     }
 
@@ -73,39 +186,8 @@ export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboarding
     setLoading(true);
 
     try {
-      if (!isFirebaseConnected()) {
-        await connectFirebaseWithConfig(getDefaultAppletFirebaseConfig()).catch(() => {});
-      }
-
-      const isAdminEmail = cleanEmail === 'ruthzinha2002@gmail.com';
-      let emailExists = isAdminEmail;
-
-      if (!emailExists) {
-        try {
-          const snap = await getDocs(collection(db, 'jogadores'));
-          for (const d of snap.docs) {
-            const data = d.data() as Record<string, unknown>;
-            const docEmail = String(data.email || data.Email || data['e-mail'] || '').trim().toLowerCase();
-            if (docEmail && docEmail === cleanEmail) {
-              emailExists = true;
-              break;
-            }
-          }
-        } catch {
-          // Em caso de falha de conexão temporária, tenta login direto pelo e-mail
-        }
-      }
-
-      if (emailExists) {
-        const snapshot = await registerCitizen({
-          email: cleanEmail,
-          claimRoyalAdmin: isAdminEmail,
-        });
-        onAuthenticated(snapshot);
-      } else {
-        setShowRegisterFields(true);
-        setLoading(false);
-      }
+      await ensureConnected();
+      await processEmailLogin(cleanEmail);
     } catch {
       setShowRegisterFields(true);
       setLoading(false);
@@ -131,6 +213,7 @@ export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboarding
     const isAdmin = cleanEmail === 'ruthzinha2002@gmail.com';
 
     try {
+      await ensureConnected();
       const snapshot = await registerCitizen({
         name: cleanName,
         email: cleanEmail,
@@ -146,7 +229,7 @@ export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboarding
       onAuthenticated(snapshot);
     } catch {
       // Liberação de acesso local imediata sem bloquear o jogador
-      const localId = 'cit_' + Math.random().toString(36).substring(2, 10);
+      const localId = auth.currentUser?.uid || 'cit_' + Math.random().toString(36).substring(2, 10);
       const localCitizen: Citizen = {
         userId: localId,
         politicalName: cleanName,
@@ -197,91 +280,6 @@ export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboarding
         notifications: [],
       };
       onAuthenticated(fallbackSnapshot);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleQuickAdminLogin(e?: React.MouseEvent | React.FormEvent) {
-    if (e && typeof e.preventDefault === 'function') {
-      e.preventDefault();
-      if (typeof e.stopPropagation === 'function') e.stopPropagation();
-    }
-    const adminEmail = 'ruthzinha2002@gmail.com';
-    setEmail(adminEmail);
-    setShowRegisterFields(false);
-    setErrorMsg('');
-    setLoading(true);
-
-    try {
-      if (!isFirebaseConnected()) {
-        await connectFirebaseWithConfig(getDefaultAppletFirebaseConfig()).catch(() => {});
-      }
-      const snapshot = await registerCitizen({
-        email: adminEmail,
-        claimRoyalAdmin: true,
-      });
-      onAuthenticated(snapshot);
-    } catch {
-      const royalAdminCitizen: Citizen = {
-        userId: 'royal_monarch_camila',
-        politicalName: 'Rainha Camila Windsor',
-        gender: 'feminino',
-        ukIdNumber: 'UK-ROYAL-001',
-        handle: 'rainhacamila',
-        email: adminEmail,
-        party: 'IND',
-        nation: 'england',
-        constituency: 'Westminster & Londres',
-        avatar: '👑',
-        slogan: 'Pela Coroa, pelo Parlamento e pelos Cidadãos do Reino Unido',
-        bio: 'Família Real e Administradora do Reino Unido.',
-        royalTitle: 'Sua Majestade · Família Real',
-        royalHouseRole: 'Monarca Soberano(a)',
-        roleBadge: 'Família Real · Administradora',
-        verified: true,
-        isRoyalty: true,
-        isRoyalMember: true,
-        approvalStatus: 'approved',
-        followingIds: [],
-        balanceGBP: 150000,
-        savingsGBP: 0,
-        loanGBP: 0,
-        creditScore: 999,
-        popularity: 85,
-        approvedBar: false,
-        coursesCompleted: ['ppe'],
-        universityDegree: 'Política, Filosofia e Economia (Oxford)',
-        universityDiplomas: [],
-        ownedProperties: ['prop_kensington'],
-        lastRentDay: 1,
-        suspended: false,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
-      window.localStorage.setItem('reino_unido_local_citizen_v1', JSON.stringify(royalAdminCitizen));
-      writeStoredPlayerUid(royalAdminCitizen.userId);
-      onAuthenticated({
-        adminClaimed: true,
-        currentUser: royalAdminCitizen,
-        citizens: [royalAdminCitizen],
-        world: defaultWorldState(),
-        bills: [],
-        cpis: [],
-        elections: [],
-        gazette: [],
-        posts: [],
-        chats: {},
-        courtCases: [],
-        companies: [],
-        transactions: [],
-        notaryDocs: [],
-        approvals: [],
-        polls: [],
-        lotteryTickets: [],
-        claims: [],
-        notifications: [],
-      });
     } finally {
       setLoading(false);
     }
@@ -382,69 +380,94 @@ export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboarding
                 Entrar ou Criar Conta · Reino Unido
               </h2>
               <p className="text-xs text-[var(--ink-soft)] mt-0.5">
-                Digite seu e-mail para entrar na sua conta existente ou preencha o cadastro se for novo(a) cidadão(ã).
+                Acesse sua cidadania existente ou solicite seu ingresso no Reino Unido.
               </p>
             </div>
             <ShieldCheck className="w-6 h-6 text-amber-300 shrink-0" />
           </div>
 
           {!showRegisterFields ? (
-            <form
-              action="#"
-              method="dialog"
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleEmailSubmit(e);
-              }}
-              className="space-y-4"
-            >
-              <label className="block">
-                <span className="text-xs font-semibold text-[var(--ink)]">E-mail de Acesso</span>
-                <input
-                  type="email"
-                  required
-                  autoFocus
-                  maxLength={120}
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="seu@email.com"
-                  className="mt-1.5 w-full px-3.5 py-3 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-sm focus:outline-none focus:ring-2 focus:ring-[#012169]"
-                />
-              </label>
-
-              {errorMsg && (
-                <div className="p-3 rounded-xl border border-rose-400/50 bg-rose-500/20 text-rose-100 text-xs font-medium">
-                  {errorMsg}
-                </div>
-              )}
-
+            <div className="space-y-4">
+              {/* Botão Principal: Entrar com Google */}
               <button
                 type="button"
                 onClick={(e) => {
                   e.preventDefault();
-                  handleEmailSubmit(e);
+                  handleGoogleLogin(e);
                 }}
                 disabled={loading}
-                className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-[#012169] via-[#1B3F92] to-[#A0102A] hover:opacity-95 text-white font-bold text-sm transition-all flex items-center justify-center gap-2 shadow-sm disabled:opacity-60"
+                className="w-full py-3.5 px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-800 font-bold text-sm transition-all flex items-center justify-center gap-3 shadow-md border border-slate-300 disabled:opacity-60 cursor-pointer"
               >
-                <UnionJackSvg className="w-5 h-3.5" />
-                <span>{loading ? 'Verificando...' : 'Continuar com E-mail'}</span>
+                <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24">
+                  <path
+                    fill="#4285F4"
+                    d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+                  />
+                </svg>
+                <span>{loading ? 'Conectando ao Google...' : 'Entrar com Google'}</span>
               </button>
 
-              <div className="pt-3 border-t border-[var(--line)] flex items-center justify-between">
+              <div className="relative flex items-center justify-center my-3">
+                <div className="border-t border-[var(--line)] w-full" />
+                <span className="bg-[var(--card)] px-3 text-[11px] text-[var(--ink-soft)] uppercase tracking-wider font-semibold whitespace-nowrap">
+                  ou continue informando seu e-mail
+                </span>
+              </div>
+
+              <form
+                action="#"
+                method="dialog"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleEmailSubmit(e);
+                }}
+                className="space-y-4"
+              >
+                <label className="block">
+                  <span className="text-xs font-semibold text-[var(--ink)]">E-mail Cadastrado</span>
+                  <input
+                    type="email"
+                    required
+                    maxLength={120}
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="seu@email.com"
+                    className="mt-1.5 w-full px-3.5 py-3 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-sm focus:outline-none focus:ring-2 focus:ring-[#012169]"
+                  />
+                </label>
+
+                {errorMsg && (
+                  <div className="p-3 rounded-xl border border-rose-400/50 bg-rose-500/20 text-rose-100 text-xs font-medium">
+                    {errorMsg}
+                  </div>
+                )}
+
                 <button
                   type="button"
                   onClick={(e) => {
                     e.preventDefault();
-                    handleQuickAdminLogin(e);
+                    handleEmailSubmit(e);
                   }}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300 hover:underline"
+                  disabled={loading}
+                  className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-[#012169] via-[#1B3F92] to-[#A0102A] hover:opacity-95 text-white font-bold text-sm transition-all flex items-center justify-center gap-2 shadow-sm disabled:opacity-60 cursor-pointer"
                 >
-                  <Crown className="w-4 h-4" />
-                  <span>Acesso Rápido Administradora / Monarca</span>
+                  <UnionJackSvg className="w-5 h-3.5" />
+                  <span>{loading ? 'Verificando...' : 'Continuar com E-mail'}</span>
                 </button>
-              </div>
-            </form>
+              </form>
+            </div>
           ) : (
             <form
               action="#"
@@ -456,7 +479,7 @@ export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboarding
               className="space-y-4"
             >
               <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-500/40 text-xs text-amber-200">
-                E-mail <strong className="text-white">{email}</strong> não encontrado. Preencha seus dados abaixo para fundar sua cidadania no Reino Unido.
+                E-mail <strong className="text-white">{email}</strong> verificado. Preencha seus dados para fundar sua cidadania no Reino Unido.
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -593,7 +616,7 @@ export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboarding
                     handleRegisterSubmit(e);
                   }}
                   disabled={loading}
-                  className="flex-1 py-3 px-4 rounded-xl bg-[#012169] hover:bg-[#081736] text-white font-bold text-sm transition-all shadow-sm"
+                  className="flex-1 py-3 px-4 rounded-xl bg-[#012169] hover:bg-[#081736] text-white font-bold text-sm transition-all shadow-sm cursor-pointer"
                 >
                   {loading ? 'Criando Cidadania...' : 'Criar Conta de Cidadão e Entrar'}
                 </button>
@@ -603,7 +626,7 @@ export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboarding
                     e.preventDefault();
                     setShowRegisterFields(false);
                   }}
-                  className="px-4 py-3 rounded-xl border border-[var(--line)] text-xs font-semibold"
+                  className="px-4 py-3 rounded-xl border border-[var(--line)] text-xs font-semibold cursor-pointer"
                 >
                   Voltar
                 </button>

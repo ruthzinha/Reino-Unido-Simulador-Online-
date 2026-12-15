@@ -322,7 +322,7 @@ export async function fsRegisterCitizen(payload: {
   adminPasscode?: string;
   claimRoyalAdmin?: boolean;
 }): Promise<GameSnapshot> {
-  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const { firestoreMod, db, auth } = getActiveBundleOrThrow();
   const { collection, doc, getDoc, getDocs, setDoc, serverTimestamp } = firestoreMod;
 
   let rawName = (payload.name || '').trim().slice(0, 80);
@@ -359,8 +359,8 @@ export async function fsRegisterCitizen(payload: {
 
   // Only claim Royal Admin when explicitly requested via Admin flow or matching adminEmail
   if (!royalAdmin && wantsRoyalAdminClaim) {
-    const displayName = rawName.length >= 2 ? rawName.slice(0, 60) : 'Família Real';
-    const uid = genId('royal');
+    const displayName = rawName.length >= 2 ? rawName.slice(0, 60) : 'Rainha Camila Windsor';
+    const uid = auth.currentUser?.uid || genId('royal');
     const ownerEmail = rawEmail || adminEmail;
     const royalCitizen: Citizen = {
       userId: uid,
@@ -489,7 +489,7 @@ export async function fsRegisterCitizen(payload: {
   }
 
   // New player registration -> ALWAYS saved to Firestore collection `jogadores` with status: 'pendente'
-  const uid = genId('cit');
+  const uid = auth.currentUser?.uid || genId('cit');
   const newCitizen: Citizen = {
     userId: uid,
     politicalName: cleanName,

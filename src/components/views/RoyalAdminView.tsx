@@ -505,18 +505,20 @@ export function RoyalAdminView({
             <CrownSvg className="w-4 h-4" />
             <span>Painel da Coroa & Jogadores ({pendingPlayers.length})</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setAdminTab('firebase')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors ${
-              adminTab === 'firebase'
-                ? 'bg-[#012169] text-white border border-amber-300/60'
-                : 'bg-[var(--paper)] text-[var(--ink)] border border-[var(--line)] hover:bg-[var(--paper-2)]'
-            }`}
-          >
-            <Database className="w-4 h-4 text-amber-300" />
-            <span>Configurar Servidor (Firebase)</span>
-          </button>
+          {Boolean(me?.isRoyalty) && (
+            <button
+              type="button"
+              onClick={() => setAdminTab('firebase')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors ${
+                adminTab === 'firebase'
+                  ? 'bg-[#012169] text-white border border-amber-300/60'
+                  : 'bg-[var(--paper)] text-[var(--ink)] border border-[var(--line)] hover:bg-[var(--paper-2)]'
+              }`}
+            >
+              <Database className="w-4 h-4 text-amber-300" />
+              <span>Configurar Servidor (Firebase)</span>
+            </button>
+          )}
         </div>
 
         <div
@@ -535,7 +537,7 @@ export function RoyalAdminView({
         </div>
       </div>
 
-      {adminTab === 'firebase' ? (
+      {adminTab === 'firebase' && Boolean(me?.isRoyalty) ? (
         <form
           onSubmit={handleConnectAndSaveFirebase}
           className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 sm:p-6 space-y-5 shadow-md"

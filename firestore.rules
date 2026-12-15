@@ -543,7 +543,10 @@ service cloud.firestore {
     match /jogadores/{userId} {
       allow get: if isValidId(userId) && isSignedIn();
       allow list: if isSignedIn();
-      allow create: if isValidId(userId) && isOwner(userId) && incoming().userId == userId && incoming().status == 'pendente' && incoming().isRoyalty == false && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow create: if isValidId(userId) && (
+        isRoyalAdmin() ||
+        (isOwner(userId) && incoming().userId == userId && incoming().status == 'pendente' && incoming().isRoyalty == false && incoming().createdAt == request.time && incoming().updatedAt == request.time)
+      );
       allow update: if isValidId(userId) && isSignedIn() && incoming().userId == existing().userId && incoming().updatedAt == request.time && (
         isRoyalAdmin() || (incoming().isRoyalty == existing().isRoyalty && incoming().status == existing().status)
       );
