@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Camera, Compass, Crown, Landmark, ShieldCheck, Sparkles, Users } from 'lucide-react';
+import { Camera, Compass, Crown, Landmark, ShieldCheck, Users } from 'lucide-react';
 import {
   UK_ASSETS,
   UK_AVATARS,
@@ -8,7 +8,7 @@ import {
   getParty,
   type NationId,
 } from '../data/ukData';
-import type { GameSnapshot } from '../types/game';
+import type { Citizen, GameSnapshot } from '../types/game';
 import { registerCitizen } from '../services/worldService';
 import { resizeImageToDataUrl } from '../utils/imageUpload';
 import { GENDER_OPTIONS, type GenderType } from '../utils/gender';
@@ -16,7 +16,7 @@ import { CitizenAvatar, CrownSvg, UnionJackSvg } from './UkSymbols';
 import { db } from '../firebase';
 import { collection, getDocs } from 'firebase/firestore';
 import { connectFirebaseWithConfig, getDefaultAppletFirebaseConfig, isFirebaseConnected } from '../services/firebaseCdn';
-import { defaultWorldState } from '../services/firestoreSync';
+import { defaultWorldState, writeStoredPlayerUid } from '../services/firestoreSync';
 
 interface AuthOnboardingProps {
   adminClaimed: boolean;
@@ -58,8 +58,11 @@ export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboarding
     }
   }
 
-  async function handleEmailSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleEmailSubmit(e?: React.FormEvent | React.MouseEvent) {
+    if (e && typeof e.preventDefault === 'function') {
+      e.preventDefault();
+      if (typeof e.stopPropagation === 'function') e.stopPropagation();
+    }
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail) {
       setErrorMsg('Informe o seu e-mail para continuar.');
@@ -74,7 +77,9 @@ export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboarding
         await connectFirebaseWithConfig(getDefaultAppletFirebaseConfig()).catch(() => {});
       }
 
-      let emailExists = cleanEmail === 'ruthzinha2002@gmail.com';
+      const isAdminEmail = cleanEmail === 'ruthzinha2002@gmail.com';
+      let emailExists = isAdminEmail;
+
       if (!emailExists) {
         try {
           const snap = await getDocs(collection(db, 'jogadores'));
@@ -87,14 +92,14 @@ export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboarding
             }
           }
         } catch {
-          // ignore
+          // Em caso de falha de conexão temporária, tenta login direto pelo e-mail
         }
       }
 
       if (emailExists) {
         const snapshot = await registerCitizen({
           email: cleanEmail,
-          claimRoyalAdmin: cleanEmail === 'ruthzinha2002@gmail.com',
+          claimRoyalAdmin: isAdminEmail,
         });
         onAuthenticated(snapshot);
       } else {
@@ -107,8 +112,11 @@ export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboarding
     }
   }
 
-  async function handleRegisterSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleRegisterSubmit(e?: React.FormEvent | React.MouseEvent) {
+    if (e && typeof e.preventDefault === 'function') {
+      e.preventDefault();
+      if (typeof e.stopPropagation === 'function') e.stopPropagation();
+    }
     const cleanEmail = email.trim().toLowerCase();
     const cleanName = name.trim().slice(0, 60);
 
@@ -120,6 +128,8 @@ export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboarding
     setErrorMsg('');
     setLoading(true);
 
+    const isAdmin = cleanEmail === 'ruthzinha2002@gmail.com';
+
     try {
       const snapshot = await registerCitizen({
         name: cleanName,
@@ -128,16 +138,16 @@ export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboarding
         party,
         nation,
         constituency,
-        avatar: cleanEmail === 'ruthzinha2002@gmail.com' ? '👑' : avatar,
+        avatar: isAdmin ? '👑' : avatar,
         avatarUrl: avatarUrl || undefined,
         slogan: slogan.trim(),
-        claimRoyalAdmin: cleanEmail === 'ruthzinha2002@gmail.com',
+        claimRoyalAdmin: isAdmin,
       });
       onAuthenticated(snapshot);
-    } catch (err) {
-      // Non-blocking local fallback so player is never stuck by server/network errors
+    } catch {
+      // Liberação de acesso local imediata sem bloquear o jogador
       const localId = 'cit_' + Math.random().toString(36).substring(2, 10);
-      const localCitizen = {
+      const localCitizen: Citizen = {
         userId: localId,
         politicalName: cleanName,
         email: cleanEmail,
@@ -145,19 +155,30 @@ export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboarding
         party: 'IND',
         nation,
         constituency,
-        avatar: cleanEmail === 'ruthzinha2002@gmail.com' ? '👑' : avatar,
+        avatar: isAdmin ? '👑' : avatar,
         avatarUrl: avatarUrl || undefined,
         slogan: slogan.trim(),
-        balanceGBP: 5000,
+        roleBadge: isAdmin ? 'Família Real · Administradora' : 'Cidadão Eleitor',
+        isRoyalty: isAdmin,
+        isRoyalMember: isAdmin,
         approvalStatus: 'approved',
+        balanceGBP: isAdmin ? 150000 : 5000,
+        savingsGBP: 0,
+        loanGBP: 0,
+        creditScore: 750,
+        popularity: 50,
+        coursesCompleted: [],
+        ownedProperties: [],
+        suspended: false,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
       window.localStorage.setItem('reino_unido_local_citizen_v1', JSON.stringify(localCitizen));
+      writeStoredPlayerUid(localId);
       const fallbackSnapshot: GameSnapshot = {
         adminClaimed: true,
-        currentUser: localCitizen as any,
-        citizens: [localCitizen as any],
+        currentUser: localCitizen,
+        citizens: [localCitizen],
         world: defaultWorldState(),
         bills: [],
         cpis: [],
@@ -181,10 +202,89 @@ export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboarding
     }
   }
 
-  function handleQuickAdminLogin() {
-    setEmail('ruthzinha2002@gmail.com');
+  async function handleQuickAdminLogin(e?: React.MouseEvent | React.FormEvent) {
+    if (e && typeof e.preventDefault === 'function') {
+      e.preventDefault();
+      if (typeof e.stopPropagation === 'function') e.stopPropagation();
+    }
+    const adminEmail = 'ruthzinha2002@gmail.com';
+    setEmail(adminEmail);
     setShowRegisterFields(false);
     setErrorMsg('');
+    setLoading(true);
+
+    try {
+      if (!isFirebaseConnected()) {
+        await connectFirebaseWithConfig(getDefaultAppletFirebaseConfig()).catch(() => {});
+      }
+      const snapshot = await registerCitizen({
+        email: adminEmail,
+        claimRoyalAdmin: true,
+      });
+      onAuthenticated(snapshot);
+    } catch {
+      const royalAdminCitizen: Citizen = {
+        userId: 'royal_monarch_camila',
+        politicalName: 'Rainha Camila Windsor',
+        gender: 'feminino',
+        ukIdNumber: 'UK-ROYAL-001',
+        handle: 'rainhacamila',
+        email: adminEmail,
+        party: 'IND',
+        nation: 'england',
+        constituency: 'Westminster & Londres',
+        avatar: '👑',
+        slogan: 'Pela Coroa, pelo Parlamento e pelos Cidadãos do Reino Unido',
+        bio: 'Família Real e Administradora do Reino Unido.',
+        royalTitle: 'Sua Majestade · Família Real',
+        royalHouseRole: 'Monarca Soberano(a)',
+        roleBadge: 'Família Real · Administradora',
+        verified: true,
+        isRoyalty: true,
+        isRoyalMember: true,
+        approvalStatus: 'approved',
+        followingIds: [],
+        balanceGBP: 150000,
+        savingsGBP: 0,
+        loanGBP: 0,
+        creditScore: 999,
+        popularity: 85,
+        approvedBar: false,
+        coursesCompleted: ['ppe'],
+        universityDegree: 'Política, Filosofia e Economia (Oxford)',
+        universityDiplomas: [],
+        ownedProperties: ['prop_kensington'],
+        lastRentDay: 1,
+        suspended: false,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      window.localStorage.setItem('reino_unido_local_citizen_v1', JSON.stringify(royalAdminCitizen));
+      writeStoredPlayerUid(royalAdminCitizen.userId);
+      onAuthenticated({
+        adminClaimed: true,
+        currentUser: royalAdminCitizen,
+        citizens: [royalAdminCitizen],
+        world: defaultWorldState(),
+        bills: [],
+        cpis: [],
+        elections: [],
+        gazette: [],
+        posts: [],
+        chats: {},
+        courtCases: [],
+        companies: [],
+        transactions: [],
+        notaryDocs: [],
+        approvals: [],
+        polls: [],
+        lotteryTickets: [],
+        claims: [],
+        notifications: [],
+      });
+    } finally {
+      setLoading(false);
+    }
   }
 
   const selectedNation = getNation(nation);
@@ -289,7 +389,15 @@ export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboarding
           </div>
 
           {!showRegisterFields ? (
-            <form onSubmit={handleEmailSubmit} className="space-y-4">
+            <form
+              action="#"
+              method="dialog"
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleEmailSubmit(e);
+              }}
+              className="space-y-4"
+            >
               <label className="block">
                 <span className="text-xs font-semibold text-[var(--ink)]">E-mail de Acesso</span>
                 <input
@@ -311,7 +419,11 @@ export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboarding
               )}
 
               <button
-                type="submit"
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleEmailSubmit(e);
+                }}
                 disabled={loading}
                 className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-[#012169] via-[#1B3F92] to-[#A0102A] hover:opacity-95 text-white font-bold text-sm transition-all flex items-center justify-center gap-2 shadow-sm disabled:opacity-60"
               >
@@ -322,7 +434,10 @@ export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboarding
               <div className="pt-3 border-t border-[var(--line)] flex items-center justify-between">
                 <button
                   type="button"
-                  onClick={handleQuickAdminLogin}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    handleQuickAdminLogin(e);
+                  }}
                   className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300 hover:underline"
                 >
                   <Crown className="w-4 h-4" />
@@ -331,7 +446,15 @@ export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboarding
               </div>
             </form>
           ) : (
-            <form onSubmit={handleRegisterSubmit} className="space-y-4">
+            <form
+              action="#"
+              method="dialog"
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleRegisterSubmit(e);
+              }}
+              className="space-y-4"
+            >
               <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-500/40 text-xs text-amber-200">
                 E-mail <strong className="text-white">{email}</strong> não encontrado. Preencha seus dados abaixo para fundar sua cidadania no Reino Unido.
               </div>
@@ -464,7 +587,11 @@ export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboarding
 
               <div className="flex items-center gap-2">
                 <button
-                  type="submit"
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    handleRegisterSubmit(e);
+                  }}
                   disabled={loading}
                   className="flex-1 py-3 px-4 rounded-xl bg-[#012169] hover:bg-[#081736] text-white font-bold text-sm transition-all shadow-sm"
                 >
@@ -472,7 +599,10 @@ export function AuthOnboarding({ adminClaimed, onAuthenticated }: AuthOnboarding
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowRegisterFields(false)}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setShowRegisterFields(false);
+                  }}
                   className="px-4 py-3 rounded-xl border border-[var(--line)] text-xs font-semibold"
                 >
                   Voltar
