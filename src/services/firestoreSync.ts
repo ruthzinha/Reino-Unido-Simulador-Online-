@@ -1,0 +1,997 @@
+import { UK_PARTIES, type NationId } from '../data/ukData';
+import type {
+  AgoraPost,
+  AppNotification,
+  ApprovalRating,
+  BankTransaction,
+  Bill,
+  ChatMessage,
+  ChristmasClaim,
+  Citizen,
+  Company,
+  CourtCase,
+  Election,
+  ElectionCandidate,
+  GameSnapshot,
+  GazetteEntry,
+  IncorporationCertificate,
+  LegislativeSession,
+  LotteryTicket,
+  MinisterialMinuta,
+  NotaryDocument,
+  OpinionPoll,
+  ParliamentaryCPI,
+  SessionMinutes,
+  WorldState,
+} from '../types/game';
+import { formatUkIdNumber, normalizeGender } from '../utils/gender';
+import {
+  OperationType,
+  getFirebaseBundle,
+  handleFirestoreError,
+  type FirebaseBundle,
+} from './firebaseCdn';
+
+export const PLAYER_UID_STORAGE_KEY = 'reino_unido_firestore_uid';
+
+export function readStoredPlayerUid(): string | null {
+  try {
+    return window.localStorage.getItem(PLAYER_UID_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function writeStoredPlayerUid(uid: string | null): void {
+  try {
+    if (uid) window.localStorage.setItem(PLAYER_UID_STORAGE_KEY, uid);
+    else window.localStorage.removeItem(PLAYER_UID_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function tsToMillis(val: unknown, fallback = Date.now()): number {
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (val && typeof val === 'object' && 'toMillis' in val && typeof (val as { toMillis: () => number }).toMillis === 'function') {
+    try {
+      return (val as { toMillis: () => number }).toMillis();
+    } catch {
+      return fallback;
+    }
+  }
+  if (typeof val === 'string') {
+    const parsed = Date.parse(val);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  return fallback;
+}
+
+export function mapStatusPtToEn(status?: string, fallback?: Citizen['approvalStatus']): Citizen['approvalStatus'] {
+  const norm = String(status || '').trim().toLowerCase();
+  if (norm === 'aprovado' || norm === 'approved' || norm === 'ativo' || norm === 'active') return 'approved';
+  if (norm === 'recusado' || norm === 'rejected' || norm === 'inativo' || norm === 'rejeitado') return 'rejected';
+  if (norm === 'pendente' || norm === 'pending' || norm === 'aguardando') return 'pending';
+  return fallback || 'pending';
+}
+
+export function mapStatusEnToPt(approvalStatus?: Citizen['approvalStatus']): 'pendente' | 'aprovado' | 'recusado' {
+  if (approvalStatus === 'approved') return 'aprovado';
+  if (approvalStatus === 'rejected') return 'recusado';
+  return 'pendente';
+}
+
+export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen {
+  const approvalStatus = mapStatusPtToEn(
+    typeof raw.status === 'string' ? raw.status : typeof raw.Status === 'string' ? raw.Status : undefined,
+    typeof raw.approvalStatus === 'string' ? (raw.approvalStatus as Citizen['approvalStatus']) : 'pending'
+  );
+  const isRoyalty = Boolean(raw.isRoyalty);
+  const createdAt = tsToMillis(raw.createdAtMs ?? raw.createdAt);
+  const uid = typeof raw.userId === 'string' && raw.userId ? raw.userId : id;
+  const parsedEmail =
+    typeof raw.email === 'string'
+      ? raw.email.trim().toLowerCase()
+      : typeof raw.Email === 'string'
+      ? raw.Email.trim().toLowerCase()
+      : typeof raw['e-mail'] === 'string'
+      ? String(raw['e-mail']).trim().toLowerCase()
+      : undefined;
+
+  return {
+    userId: uid,
+    politicalName: String(raw.politicalName || raw.nome || raw.Nome || raw.name || raw.Name || 'Cidadão'),
+    gender: normalizeGender(typeof raw.gender === 'string' ? raw.gender : undefined),
+    ukIdNumber: typeof raw.ukIdNumber === 'string' && raw.ukIdNumber ? raw.ukIdNumber : formatUkIdNumber(uid, createdAt),
+    handle: typeof raw.handle === 'string' ? raw.handle : undefined,
+    email: parsedEmail,
+    party: String(raw.party || raw.partido || 'IND'),
+    nation: (raw.nation as NationId) || 'england',
+    constituency: typeof raw.constituency === 'string' ? raw.constituency : 'Westminster & Londres',
+    avatar: typeof raw.avatar === 'string' ? raw.avatar : '🇬🇧',
+    avatarUrl: typeof raw.avatarUrl === 'string' ? raw.avatarUrl : '',
+    slogan: typeof raw.slogan === 'string' ? raw.slogan : '',
+    bio: typeof raw.bio === 'string' ? raw.bio : '',
+    royalTitle: typeof raw.royalTitle === 'string' ? raw.royalTitle : '',
+    royalHouseRole: typeof raw.royalHouseRole === 'string' ? raw.royalHouseRole : '',
+    roleBadge: typeof raw.roleBadge === 'string' ? raw.roleBadge : 'Cidadão Eleitor',
+    verified: Boolean(raw.verified),
+    isRoyalty,
+    isRoyalMember: Boolean(raw.isRoyalMember),
+    approvalStatus: isRoyalty ? 'approved' : approvalStatus,
+    followingIds: Array.isArray(raw.followingIds) ? (raw.followingIds as string[]) : [],
+    pinnedPostId: typeof raw.pinnedPostId === 'string' ? raw.pinnedPostId : undefined,
+    brokerageId: typeof raw.brokerageId === 'string' ? raw.brokerageId : undefined,
+    bankId: typeof raw.bankId === 'string' ? raw.bankId : undefined,
+    bankName: typeof raw.bankName === 'string' ? raw.bankName : undefined,
+    bankAccountNumber: typeof raw.bankAccountNumber === 'string' ? raw.bankAccountNumber : undefined,
+    balanceGBP: typeof raw.balanceGBP === 'number' ? raw.balanceGBP : 1500,
+    savingsGBP: typeof raw.savingsGBP === 'number' ? raw.savingsGBP : 0,
+    loanGBP: typeof raw.loanGBP === 'number' ? raw.loanGBP : 0,
+    creditScore: typeof raw.creditScore === 'number' ? raw.creditScore : 720,
+    popularity: typeof raw.popularity === 'number' ? raw.popularity : 50,
+    approvedBar: Boolean(raw.approvedBar),
+    coursesCompleted: Array.isArray(raw.coursesCompleted) ? (raw.coursesCompleted as string[]) : [],
+    universityDegree: typeof raw.universityDegree === 'string' ? raw.universityDegree : '',
+    universityDiplomas: Array.isArray(raw.universityDiplomas) ? (raw.universityDiplomas as Citizen['universityDiplomas']) : [],
+    ownedProperties: Array.isArray(raw.ownedProperties) ? (raw.ownedProperties as string[]) : [],
+    lastRentDay: typeof raw.lastRentDay === 'number' ? raw.lastRentDay : 0,
+    suspended: Boolean(raw.suspended),
+    familySurname: typeof raw.familySurname === 'string' ? raw.familySurname : '',
+    maritalStatus: (raw.maritalStatus as Citizen['maritalStatus']) || 'solteiro',
+    spouseId: typeof raw.spouseId === 'string' && raw.spouseId ? raw.spouseId : null,
+    spouseName: typeof raw.spouseName === 'string' && raw.spouseName ? raw.spouseName : null,
+    familyLinks: Array.isArray(raw.familyLinks) ? (raw.familyLinks as Citizen['familyLinks']) : [],
+    marriageProposals: Array.isArray(raw.marriageProposals) ? (raw.marriageProposals as Citizen['marriageProposals']) : [],
+    siblingRequests: Array.isArray(raw.siblingRequests) ? (raw.siblingRequests as Citizen['siblingRequests']) : [],
+    imprisoned: Boolean(raw.imprisoned),
+    prisonReason: typeof raw.prisonReason === 'string' ? raw.prisonReason : '',
+    prisonUntilDay: typeof raw.prisonUntilDay === 'number' && raw.prisonUntilDay > 0 ? raw.prisonUntilDay : undefined,
+    prisonOrderedBy: typeof raw.prisonOrderedBy === 'string' ? raw.prisonOrderedBy : '',
+    lordsMandateCycle: typeof raw.lordsMandateCycle === 'number' && raw.lordsMandateCycle > 0 ? raw.lordsMandateCycle : undefined,
+    createdAt,
+    updatedAt: tsToMillis(raw.updatedAtMs ?? raw.updatedAt),
+  };
+}
+
+export function citizenToFirestoreDoc(c: Citizen, serverTimestampVal: unknown): Record<string, unknown> {
+  const statusPt = c.isRoyalty ? 'aprovado' : mapStatusEnToPt(c.approvalStatus);
+  const approvalStatus = c.isRoyalty ? 'approved' : mapStatusPtToEn(statusPt, c.approvalStatus);
+  return {
+    userId: c.userId,
+    nome: c.politicalName,
+    politicalName: c.politicalName,
+    gender: normalizeGender(c.gender),
+    ukIdNumber: c.ukIdNumber || formatUkIdNumber(c.userId, c.createdAt),
+    handle: c.handle || '',
+    email: (c.email || '').trim().toLowerCase(),
+    partido: c.party,
+    party: c.party,
+    nation: c.nation,
+    constituency: c.constituency || 'Westminster & Londres',
+    avatar: c.avatar || '🇬🇧',
+    avatarUrl: c.avatarUrl || '',
+    slogan: c.slogan || '',
+    bio: c.bio || '',
+    royalTitle: c.royalTitle || '',
+    royalHouseRole: c.royalHouseRole || '',
+    roleBadge: c.roleBadge || 'Cidadão Eleitor',
+    verified: Boolean(c.verified),
+    isRoyalty: Boolean(c.isRoyalty),
+    isRoyalMember: Boolean(c.isRoyalMember),
+    status: statusPt,
+    approvalStatus,
+    followingIds: c.followingIds || [],
+    pinnedPostId: c.pinnedPostId || '',
+    brokerageId: c.brokerageId || '',
+    bankId: c.bankId || '',
+    bankName: c.bankName || '',
+    bankAccountNumber: c.bankAccountNumber || '',
+    balanceGBP: c.balanceGBP,
+    savingsGBP: c.savingsGBP,
+    loanGBP: c.loanGBP,
+    creditScore: c.creditScore,
+    popularity: c.popularity,
+    approvedBar: Boolean(c.approvedBar),
+    coursesCompleted: c.coursesCompleted || [],
+    universityDegree: c.universityDegree || '',
+    universityDiplomas: c.universityDiplomas || [],
+    ownedProperties: c.ownedProperties || [],
+    lastRentDay: c.lastRentDay || 0,
+    suspended: Boolean(c.suspended),
+    familySurname: c.familySurname || '',
+    maritalStatus: c.maritalStatus || 'solteiro',
+    spouseId: c.spouseId || null,
+    spouseName: c.spouseName || null,
+    familyLinks: c.familyLinks || [],
+    marriageProposals: c.marriageProposals || [],
+    siblingRequests: c.siblingRequests || [],
+    imprisoned: Boolean(c.imprisoned),
+    prisonReason: c.prisonReason || '',
+    prisonUntilDay: c.prisonUntilDay ?? 0,
+    prisonOrderedBy: c.prisonOrderedBy || '',
+    lordsMandateCycle: c.lordsMandateCycle ?? 0,
+    createdAtMs: c.createdAt || Date.now(),
+    updatedAtMs: Date.now(),
+    createdAt: serverTimestampVal,
+    updatedAt: serverTimestampVal,
+  };
+}
+
+export function defaultWorldState(): WorldState {
+  return {
+    epoch: 1,
+    day: 1,
+    cycle: 1,
+    monarchName: 'Casa Real do Reino Unido',
+    crownSpeech: 'Meu Governo priorizará a estabilidade da Libra Esterlina, o equilíbrio orçamentário e a plena participação dos eleitores na Câmara dos Comuns, na Câmara dos Lordes e nas Regiões.',
+    treasuryBalance: 500_000_000,
+    bankRate: 4.75,
+    gdpGrowth: 1.8,
+    inflation: 2.3,
+    unemployment: 4.1,
+    publicDebtPct: 96.4,
+    lotteryJackpotGBP: 5000,
+    companyFoundationFeeGBP: 500,
+    parliamentDissolved: false,
+    pmUserId: null,
+    pmName: null,
+    deputyPmUserId: null,
+    deputyPmName: null,
+    speakerCommonsUserId: null,
+    speakerCommonsName: null,
+    lordSpeakerUserId: null,
+    lordSpeakerName: null,
+    supremeCourtPresidentId: null,
+    supremeCourtPresidentName: null,
+    centralBankGovernorId: null,
+    centralBankGovernorName: null,
+    cabinet: {},
+    commonsSeats: [],
+    lordsSeats: [],
+    devolvedSeats: { england: [], scotland: [], wales: [], northern_ireland: [] },
+    supremeCourt: [],
+    cps: [],
+    scotlandYard: [],
+    auditOffice: [],
+    electoralCommission: [],
+    monetaryCommittee: [],
+    organApplicants: {
+      supremeCourt: [],
+      cps: [],
+      scotlandYard: [],
+      auditOffice: [],
+      electoralCommission: [],
+      monetaryCommittee: [],
+    },
+    sabatinas: [],
+    nations: {
+      england: { firstMinisterId: null, firstMinisterName: null, treasuryBalance: 120_000_000, taxRate: 20 },
+      scotland: { firstMinisterId: null, firstMinisterName: null, treasuryBalance: 45_000_000, taxRate: 21 },
+      wales: { firstMinisterId: null, firstMinisterName: null, treasuryBalance: 28_000_000, taxRate: 20 },
+      northern_ireland: { firstMinisterId: null, firstMinisterName: null, treasuryBalance: 22_000_000, taxRate: 19 },
+    },
+    decrees: [],
+    tenders: [],
+    marketFacts: [],
+    budgets: [],
+    legislativeSessions: [],
+    sessionMinutes: [],
+    minutas: [],
+    centralBankMinutes: [],
+    cpsComplaints: [],
+    policeInquiries: [],
+    auditReports: [],
+    parties: {
+      LAB: { code: 'LAB', alliances: [] },
+      CON: { code: 'CON', alliances: [] },
+      LD: { code: 'LD', alliances: [] },
+      SNP: { code: 'SNP', alliances: [] },
+      PC: { code: 'PC', alliances: [] },
+      REF: { code: 'REF', alliances: [] },
+      GRN: { code: 'GRN', alliances: [] },
+      DUP: { code: 'DUP', alliances: [] },
+      SF: { code: 'SF', alliances: [] },
+    },
+    hungParliament: null,
+    christmasMode: true,
+    updatedAt: Date.now(),
+  };
+}
+
+interface FirestoreLiveSlices {
+  mundoEstado: Record<string, unknown> | null;
+  cargos: Record<string, unknown> | null;
+  jogadores: Map<string, Citizen>;
+  eleicoes: Map<string, Election>;
+  candidatos: Map<string, ElectionCandidate & { electionId: string }>;
+  votos: Map<string, { kind: 'lei' | 'eleicao'; targetId: string; userId: string; candidateId?: string; choice?: string }>;
+  leis: Map<string, Bill>;
+  noticias: Map<string, GazetteEntry>;
+  posts: Map<string, AgoraPost>;
+  mensagens: Map<string, ChatMessage>;
+  extras: Map<string, unknown>;
+}
+
+let liveSnapshotCache: GameSnapshot | null = null;
+
+export function getLatestFirestoreSnapshot(): GameSnapshot | null {
+  return liveSnapshotCache;
+}
+
+function sanitizeCabinet(rawCab?: WorldState['cabinet']): NonNullable<WorldState['cabinet']> {
+  const allowed = new Set(['treasury', 'home', 'justice', 'education', 'trade']);
+  const next: NonNullable<WorldState['cabinet']> = {};
+  for (const [k, v] of Object.entries(rawCab || {})) {
+    if (!allowed.has(k)) continue;
+    if (v && v.userId) next[k] = v;
+  }
+  return next;
+}
+
+function splitWorldAndCargos(world: WorldState, adminMeta?: { adminClaimed: boolean; adminUserId?: string; adminEmail?: string }) {
+  const cargosDoc = {
+    pmUserId: world.pmUserId || null,
+    pmName: world.pmName || null,
+    deputyPmUserId: world.deputyPmUserId || null,
+    deputyPmName: world.deputyPmName || null,
+    speakerCommonsUserId: world.speakerCommonsUserId || null,
+    speakerCommonsName: world.speakerCommonsName || null,
+    lordSpeakerUserId: world.lordSpeakerUserId || null,
+    lordSpeakerName: world.lordSpeakerName || null,
+    supremeCourtPresidentId: world.supremeCourtPresidentId || null,
+    supremeCourtPresidentName: world.supremeCourtPresidentName || null,
+    centralBankGovernorId: world.centralBankGovernorId || null,
+    centralBankGovernorName: world.centralBankGovernorName || null,
+    cabinet: sanitizeCabinet(world.cabinet),
+    commonsSeats: world.commonsSeats || [],
+    lordsSeats: world.lordsSeats || [],
+    devolvedSeats: world.devolvedSeats || { england: [], scotland: [], wales: [], northern_ireland: [] },
+    supremeCourt: world.supremeCourt || [],
+    cps: world.cps || [],
+    scotlandYard: world.scotlandYard || [],
+    auditOffice: world.auditOffice || [],
+    electoralCommission: world.electoralCommission || [],
+    monetaryCommittee: world.monetaryCommittee || [],
+    organApplicants: world.organApplicants || {},
+    sabatinas: world.sabatinas || [],
+    updatedAtMs: Date.now(),
+  };
+
+  const mundoDoc = {
+    epoch: world.epoch || 1,
+    day: world.day || 1,
+    cycle: world.cycle || 1,
+    monarchName: world.monarchName || 'Casa Real do Reino Unido',
+    crownSpeech: world.crownSpeech || '',
+    treasuryBalance: world.treasuryBalance ?? 500_000_000,
+    bankRate: world.bankRate ?? 4.75,
+    gdpGrowth: world.gdpGrowth ?? 1.8,
+    inflation: world.inflation ?? 2.3,
+    unemployment: world.unemployment ?? 4.1,
+    publicDebtPct: world.publicDebtPct ?? 96.4,
+    lotteryJackpotGBP: world.lotteryJackpotGBP ?? 5000,
+    companyFoundationFeeGBP: world.companyFoundationFeeGBP ?? 500,
+    parliamentDissolved: Boolean(world.parliamentDissolved),
+    nations: world.nations || defaultWorldState().nations,
+    decrees: world.decrees || [],
+    tenders: world.tenders || [],
+    marketFacts: world.marketFacts || [],
+    budgets: world.budgets || [],
+    legislativeSessions: world.legislativeSessions || [],
+    sessionMinutes: world.sessionMinutes || [],
+    minutas: world.minutas || [],
+    centralBankMinutes: world.centralBankMinutes || [],
+    cpsComplaints: world.cpsComplaints || [],
+    policeInquiries: world.policeInquiries || [],
+    auditReports: world.auditReports || [],
+    parties: world.parties || defaultWorldState().parties,
+    hungParliament: world.hungParliament ?? null,
+    christmasMode: world.christmasMode !== undefined ? Boolean(world.christmasMode) : true,
+    adminClaimed: adminMeta?.adminClaimed ?? true,
+    adminUserId: adminMeta?.adminUserId || '',
+    adminEmail: adminMeta?.adminEmail || '',
+    updatedAtMs: Date.now(),
+  };
+
+  return { cargosDoc, mundoDoc };
+}
+
+export async function seedFirestoreFromSnapshot(snapshot: GameSnapshot, adminEmail?: string): Promise<void> {
+  const bundle = getFirebaseBundle();
+  if (!bundle) throw new Error('Firebase não conectado.');
+  const { firestoreMod, db } = bundle;
+  const { doc, getDoc, writeBatch, serverTimestamp } = firestoreMod;
+
+  try {
+    const mundoRef = doc(db, 'mundo_estado', 'reino_unido');
+    const existingMundo = await getDoc(mundoRef);
+
+    const batch = writeBatch(db);
+    const ts = serverTimestamp();
+
+    if (!existingMundo.exists()) {
+      const world = snapshot.world || defaultWorldState();
+      const adminCitizen = (snapshot.citizens || []).find((c) => c.isRoyalty) || (snapshot.currentUser?.isRoyalty ? snapshot.currentUser : undefined);
+      const { cargosDoc, mundoDoc } = splitWorldAndCargos(world, {
+        adminClaimed: Boolean(snapshot.adminClaimed || adminCitizen),
+        adminUserId: adminCitizen?.userId || '',
+        adminEmail: (adminCitizen?.email || adminEmail || '').toLowerCase(),
+      });
+
+      batch.set(mundoRef, { ...mundoDoc, updatedAt: ts });
+      batch.set(doc(db, 'cargos', 'westminster'), { ...cargosDoc, updatedAt: ts });
+
+      // Seed partidos
+      for (const p of UK_PARTIES) {
+        batch.set(doc(db, 'partidos', p.code), {
+          code: p.code,
+          name: p.name,
+          shortName: p.shortName,
+          color: p.color,
+          ideology: p.ideology,
+          membersCount: (snapshot.citizens || []).filter((c) => c.party === p.code).length,
+          updatedAt: ts,
+        });
+      }
+
+      // Seed jogadores
+      for (const c of snapshot.citizens || []) {
+        batch.set(doc(db, 'jogadores', c.userId), citizenToFirestoreDoc(c, ts));
+      }
+
+      // Seed leis
+      for (const b of snapshot.bills || []) {
+        batch.set(doc(db, 'leis', b.id), {
+          ...b,
+          createdAtMs: b.createdAt || Date.now(),
+          updatedAtMs: b.updatedAt || Date.now(),
+          createdAt: ts,
+          updatedAt: ts,
+        });
+      }
+
+      // Seed eleicoes & candidatos
+      for (const el of snapshot.elections || []) {
+        batch.set(doc(db, 'eleicoes', el.id), {
+          ...el,
+          candidates: el.candidates || [],
+          createdAtMs: el.createdAt || Date.now(),
+          updatedAtMs: el.updatedAt || Date.now(),
+          createdAt: ts,
+          updatedAt: ts,
+        });
+        for (const cand of el.candidates || []) {
+          batch.set(doc(db, 'candidatos', `${el.id}__${cand.userId}`), {
+            ...cand,
+            electionId: el.id,
+            createdAtMs: cand.createdAt || Date.now(),
+            createdAt: ts,
+          });
+        }
+      }
+
+      // Seed noticias (Gazette)
+      for (const g of snapshot.gazette || []) {
+        batch.set(doc(db, 'noticias', g.id), {
+          ...g,
+          createdAtMs: g.createdAt || Date.now(),
+          createdAt: ts,
+        });
+      }
+
+      // Seed posts (Rede Britânia)
+      for (const post of snapshot.posts || []) {
+        batch.set(doc(db, 'posts', post.id), {
+          ...post,
+          createdAtMs: post.createdAt || Date.now(),
+          createdAt: ts,
+        });
+      }
+
+      // Seed mensagens
+      for (const [channelId, msgs] of Object.entries(snapshot.chats || {})) {
+        for (const m of msgs || []) {
+          batch.set(doc(db, 'mensagens', m.id), {
+            ...m,
+            channelId,
+            createdAtMs: m.createdAt || Date.now(),
+            createdAt: ts,
+          });
+        }
+      }
+
+      // Seed extras
+      const extrasMap: Record<string, unknown> = {
+        cpis: { items: snapshot.cpis || [] },
+        courtCases: { items: snapshot.courtCases || [] },
+        companies: { items: snapshot.companies || [] },
+        transactions: { items: snapshot.transactions || [] },
+        notaryDocs: { items: snapshot.notaryDocs || [] },
+        approvals: { items: snapshot.approvals || [] },
+        polls: { items: snapshot.polls || [] },
+        lotteryTickets: { items: snapshot.lotteryTickets || [] },
+        christmasClaims: { items: snapshot.claims || [] },
+        notifications: { items: snapshot.notifications || [] },
+      };
+      for (const [k, v] of Object.entries(extrasMap)) {
+        batch.set(doc(db, 'extras', k), { ...(v as Record<string, unknown>), updatedAt: ts });
+      }
+
+      await batch.commit();
+    } else if (snapshot.currentUser) {
+      // Ensure current Admin / user exists in jogadores if not present yet
+      const myRef = doc(db, 'jogadores', snapshot.currentUser.userId);
+      const mySnap = await getDoc(myRef);
+      if (!mySnap.exists()) {
+        await firestoreMod.setDoc(myRef, citizenToFirestoreDoc(snapshot.currentUser, ts));
+      }
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'mundo_estado/reino_unido');
+  }
+}
+
+export function subscribeToFirestoreWorld(
+  getPlayerUid: () => string | null,
+  onSnapshotUpdate: (snap: GameSnapshot) => void,
+  onSyncError?: (err: Error) => void
+): () => void {
+  const bundle = getFirebaseBundle();
+  if (!bundle) return () => {};
+  const { firestoreMod, db } = bundle;
+  const { doc, collection, query, limit, onSnapshot } = firestoreMod;
+
+  const slices: FirestoreLiveSlices = {
+    mundoEstado: null,
+    cargos: null,
+    jogadores: new Map(),
+    eleicoes: new Map(),
+    candidatos: new Map(),
+    votos: new Map(),
+    leis: new Map(),
+    noticias: new Map(),
+    posts: new Map(),
+    mensagens: new Map(),
+    extras: new Map(),
+  };
+
+  let emitTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function emitMergedSnapshot() {
+    if (emitTimer) clearTimeout(emitTimer);
+    emitTimer = setTimeout(() => {
+      const baseWorld = defaultWorldState();
+      const m = slices.mundoEstado || {};
+      const cg = slices.cargos || {};
+
+      const world: WorldState = {
+        ...baseWorld,
+        epoch: typeof m.epoch === 'number' ? m.epoch : baseWorld.epoch,
+        day: typeof m.day === 'number' ? m.day : baseWorld.day,
+        cycle: typeof m.cycle === 'number' ? m.cycle : baseWorld.cycle,
+        monarchName: typeof m.monarchName === 'string' ? m.monarchName : baseWorld.monarchName,
+        crownSpeech: typeof m.crownSpeech === 'string' ? m.crownSpeech : baseWorld.crownSpeech,
+        treasuryBalance: typeof m.treasuryBalance === 'number' ? m.treasuryBalance : baseWorld.treasuryBalance,
+        bankRate: typeof m.bankRate === 'number' ? m.bankRate : baseWorld.bankRate,
+        gdpGrowth: typeof m.gdpGrowth === 'number' ? m.gdpGrowth : baseWorld.gdpGrowth,
+        inflation: typeof m.inflation === 'number' ? m.inflation : baseWorld.inflation,
+        unemployment: typeof m.unemployment === 'number' ? m.unemployment : baseWorld.unemployment,
+        publicDebtPct: typeof m.publicDebtPct === 'number' ? m.publicDebtPct : baseWorld.publicDebtPct,
+        lotteryJackpotGBP: typeof m.lotteryJackpotGBP === 'number' ? m.lotteryJackpotGBP : baseWorld.lotteryJackpotGBP,
+        companyFoundationFeeGBP: typeof m.companyFoundationFeeGBP === 'number' ? m.companyFoundationFeeGBP : baseWorld.companyFoundationFeeGBP,
+        parliamentDissolved: Boolean(m.parliamentDissolved),
+        nations: (m.nations as WorldState['nations']) || baseWorld.nations,
+        decrees: Array.isArray(m.decrees) ? (m.decrees as WorldState['decrees']) : [],
+        tenders: Array.isArray(m.tenders) ? (m.tenders as WorldState['tenders']) : [],
+        marketFacts: Array.isArray(m.marketFacts) ? (m.marketFacts as WorldState['marketFacts']) : [],
+        budgets: Array.isArray(m.budgets) ? (m.budgets as WorldState['budgets']) : [],
+        legislativeSessions: Array.isArray(m.legislativeSessions) ? (m.legislativeSessions as LegislativeSession[]) : [],
+        sessionMinutes: Array.isArray(m.sessionMinutes) ? (m.sessionMinutes as SessionMinutes[]) : [],
+        minutas: Array.isArray(m.minutas) ? (m.minutas as MinisterialMinuta[]) : [],
+        centralBankMinutes: Array.isArray(m.centralBankMinutes) ? (m.centralBankMinutes as WorldState['centralBankMinutes']) : [],
+        cpsComplaints: Array.isArray(m.cpsComplaints) ? (m.cpsComplaints as WorldState['cpsComplaints']) : [],
+        policeInquiries: Array.isArray(m.policeInquiries) ? (m.policeInquiries as WorldState['policeInquiries']) : [],
+        auditReports: Array.isArray(m.auditReports) ? (m.auditReports as WorldState['auditReports']) : [],
+        parties: (m.parties as WorldState['parties']) || baseWorld.parties,
+        hungParliament: (m.hungParliament as WorldState['hungParliament']) ?? null,
+        christmasMode: m.christmasMode !== undefined ? Boolean(m.christmasMode) : baseWorld.christmasMode,
+        pmUserId: (cg.pmUserId as string | null) ?? null,
+        pmName: (cg.pmName as string | null) ?? null,
+        deputyPmUserId: (cg.deputyPmUserId as string | null) ?? null,
+        deputyPmName: (cg.deputyPmName as string | null) ?? null,
+        speakerCommonsUserId: (cg.speakerCommonsUserId as string | null) ?? null,
+        speakerCommonsName: (cg.speakerCommonsName as string | null) ?? null,
+        lordSpeakerUserId: (cg.lordSpeakerUserId as string | null) ?? null,
+        lordSpeakerName: (cg.lordSpeakerName as string | null) ?? null,
+        supremeCourtPresidentId: (cg.supremeCourtPresidentId as string | null) ?? null,
+        supremeCourtPresidentName: (cg.supremeCourtPresidentName as string | null) ?? null,
+        centralBankGovernorId: (cg.centralBankGovernorId as string | null) ?? null,
+        centralBankGovernorName: (cg.centralBankGovernorName as string | null) ?? null,
+        cabinet: sanitizeCabinet(cg.cabinet as WorldState['cabinet']),
+        commonsSeats: Array.isArray(cg.commonsSeats) ? (cg.commonsSeats as WorldState['commonsSeats']) : [],
+        lordsSeats: Array.isArray(cg.lordsSeats) ? (cg.lordsSeats as WorldState['lordsSeats']) : [],
+        devolvedSeats: (cg.devolvedSeats as WorldState['devolvedSeats']) || baseWorld.devolvedSeats,
+        supremeCourt: Array.isArray(cg.supremeCourt) ? (cg.supremeCourt as WorldState['supremeCourt']) : [],
+        cps: Array.isArray(cg.cps) ? (cg.cps as WorldState['cps']) : [],
+        scotlandYard: Array.isArray(cg.scotlandYard) ? (cg.scotlandYard as WorldState['scotlandYard']) : [],
+        auditOffice: Array.isArray(cg.auditOffice) ? (cg.auditOffice as WorldState['auditOffice']) : [],
+        electoralCommission: Array.isArray(cg.electoralCommission) ? (cg.electoralCommission as WorldState['electoralCommission']) : [],
+        monetaryCommittee: Array.isArray(cg.monetaryCommittee) ? (cg.monetaryCommittee as WorldState['monetaryCommittee']) : [],
+        organApplicants: (cg.organApplicants as WorldState['organApplicants']) || baseWorld.organApplicants,
+        sabatinas: Array.isArray(cg.sabatinas) ? (cg.sabatinas as WorldState['sabatinas']) : [],
+        updatedAt: tsToMillis(m.updatedAtMs ?? m.updatedAt),
+      };
+
+      const citizens = Array.from(slices.jogadores.values()).sort(
+        (a, b) => (a.createdAt || 0) - (b.createdAt || 0)
+      );
+
+      const playerUid = getPlayerUid();
+      const currentUser = playerUid ? slices.jogadores.get(playerUid) || null : null;
+      const adminExists = Boolean(m.adminClaimed) || citizens.some((c) => c.isRoyalty);
+
+      // Build bill votedBy & election ballots from `votos` collection + inline arrays
+      const billVotersMap = new Map<string, Set<string>>();
+      const electionVotersMap = new Map<string, Set<string>>();
+      for (const v of slices.votos.values()) {
+        if (v.kind === 'lei') {
+          if (!billVotersMap.has(v.targetId)) billVotersMap.set(v.targetId, new Set());
+          billVotersMap.get(v.targetId)!.add(v.userId);
+        } else if (v.kind === 'eleicao') {
+          if (!electionVotersMap.has(v.targetId)) electionVotersMap.set(v.targetId, new Set());
+          electionVotersMap.get(v.targetId)!.add(v.userId);
+        }
+      }
+
+      const bills: Bill[] = Array.from(slices.leis.values())
+        .filter((b) => b.id !== 'bill_starter_001')
+        .map((b) => {
+          const votedSet = new Set(b.votedBy || []);
+          const extraVoters = billVotersMap.get(b.id);
+          if (extraVoters) extraVoters.forEach((u) => votedSet.add(u));
+          const rawCat = b.category as string;
+          const safeCategory: Bill['category'] =
+            rawCat === 'nhs' ? 'economy' : rawCat === 'foreign' ? 'trade' : b.category;
+          return {
+            ...b,
+            category: safeCategory,
+            votedBy: Array.from(votedSet),
+          };
+        })
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+      const candidatesByElec = new Map<string, ElectionCandidate[]>();
+      for (const cand of slices.candidatos.values()) {
+        if (!candidatesByElec.has(cand.electionId)) candidatesByElec.set(cand.electionId, []);
+        candidatesByElec.get(cand.electionId)!.push(cand);
+      }
+
+      const elections: Election[] = Array.from(slices.eleicoes.values())
+        .map((el) => {
+          const liveCands = candidatesByElec.get(el.id);
+          const mergedCands = liveCands && liveCands.length > 0 ? liveCands : el.candidates || [];
+          const hasVoted = Boolean(
+            playerUid && (el.hasVoted || electionVotersMap.get(el.id)?.has(playerUid))
+          );
+          return {
+            ...el,
+            candidates: mergedCands,
+            hasVoted,
+          };
+        })
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+      const gazette: GazetteEntry[] = Array.from(slices.noticias.values())
+        .map((g) => ({
+          ...g,
+          type: (g.type as string) === 'bbc_news' ? 'downing_street' : g.type,
+        }))
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+      const postBodiesDoc = slices.extras.get('post_bodies') as
+        | { map?: Record<string, string> }
+        | undefined;
+      const postBodiesMap =
+        postBodiesDoc?.map && typeof postBodiesDoc.map === 'object' ? postBodiesDoc.map : {};
+
+      const posts: AgoraPost[] = Array.from(slices.posts.values())
+        .map((p) => {
+          const fullBody = postBodiesMap[p.id];
+          if (typeof fullBody === 'string' && fullBody.length > (p.content?.length || 0)) {
+            return { ...p, content: fullBody };
+          }
+          return p;
+        })
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+      const chats: Record<string, ChatMessage[]> = {
+        westminster_geral: [],
+        commons_plenario: [],
+        royal_audience: [],
+      };
+      const sortedMsgs = Array.from(slices.mensagens.values()).sort(
+        (a, b) => (a.createdAt || 0) - (b.createdAt || 0)
+      );
+      for (const msg of sortedMsgs) {
+        if (!chats[msg.channelId]) chats[msg.channelId] = [];
+        chats[msg.channelId].push(msg);
+      }
+
+      const getExtra = <T,>(key: string): T[] => {
+        const docVal = slices.extras.get(key) as { items?: T[] } | undefined;
+        return Array.isArray(docVal?.items) ? docVal.items : [];
+      };
+
+      const allTx = getExtra<BankTransaction>('transactions');
+      const allClaims = getExtra<ChristmasClaim>('christmasClaims');
+      const allNotifs = getExtra<AppNotification>('notifications');
+      const companies = getExtra<Company>('companies').map((c) => ({
+        ...c,
+        sector: (c.sector as string) === 'energy' ? ('real_estate' as Company['sector']) : c.sector,
+      }));
+
+      const snap: GameSnapshot = {
+        adminClaimed: adminExists,
+        currentUser,
+        world,
+        citizensCount: citizens.length,
+        citizens,
+        bills,
+        cpis: getExtra<ParliamentaryCPI>('cpis'),
+        elections,
+        gazette,
+        posts,
+        chats,
+        courtCases: getExtra<CourtCase>('courtCases'),
+        companies,
+        incorporationCertificates: getExtra<IncorporationCertificate>('incorporation_certificates'),
+        transactions: currentUser
+          ? allTx.filter((t) => currentUser.isRoyalty || t.fromId === currentUser.userId || t.toId === currentUser.userId)
+          : [],
+        notaryDocs: getExtra<NotaryDocument>('notaryDocs'),
+        approvals: getExtra<ApprovalRating>('approvals'),
+        polls: getExtra<OpinionPoll>('polls'),
+        lotteryTickets: getExtra<LotteryTicket>('lotteryTickets'),
+        claims: currentUser
+          ? allClaims.filter((c) => currentUser.isRoyalty || c.userId === currentUser.userId)
+          : [],
+        notifications: currentUser
+          ? allNotifs.filter((n) => n.toUserId === 'all' || n.toUserId === currentUser.userId)
+          : [],
+      };
+
+      liveSnapshotCache = snap;
+      onSnapshotUpdate(snap);
+    }, 30);
+  }
+
+  function handleErr(op: OperationType, path: string, err: unknown) {
+    try {
+      handleFirestoreError(err, op, path);
+    } catch (wrapped) {
+      if (onSyncError && wrapped instanceof Error) {
+        onSyncError(wrapped);
+      }
+    }
+  }
+
+  const unsubs: (() => void)[] = [];
+
+  unsubs.push(
+    onSnapshot(
+      doc(db, 'mundo_estado', 'reino_unido'),
+      (snap) => {
+        slices.mundoEstado = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+        emitMergedSnapshot();
+      },
+      (err) => handleErr(OperationType.GET, 'mundo_estado/reino_unido', err)
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      doc(db, 'cargos', 'westminster'),
+      (snap) => {
+        slices.cargos = snap.exists() ? (snap.data() as Record<string, unknown>) : null;
+        emitMergedSnapshot();
+      },
+      (err) => handleErr(OperationType.GET, 'cargos/westminster', err)
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      query(collection(db, 'jogadores'), limit(200)),
+      (snap) => {
+        slices.jogadores.clear();
+        for (const d of snap.docs) {
+          slices.jogadores.set(d.id, docToCitizen(d.id, d.data() as Record<string, unknown>));
+        }
+        emitMergedSnapshot();
+      },
+      (err) => handleErr(OperationType.LIST, 'jogadores', err)
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      query(collection(db, 'eleicoes'), limit(60)),
+      (snap) => {
+        slices.eleicoes.clear();
+        for (const d of snap.docs) {
+          const raw = d.data() as Record<string, unknown>;
+          slices.eleicoes.set(d.id, {
+            ...(raw as unknown as Election),
+            id: d.id,
+            createdAt: tsToMillis(raw.createdAtMs ?? raw.createdAt),
+            updatedAt: tsToMillis(raw.updatedAtMs ?? raw.updatedAt),
+          });
+        }
+        emitMergedSnapshot();
+      },
+      (err) => handleErr(OperationType.LIST, 'eleicoes', err)
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      query(collection(db, 'candidatos'), limit(200)),
+      (snap) => {
+        slices.candidatos.clear();
+        for (const d of snap.docs) {
+          const raw = d.data() as Record<string, unknown>;
+          slices.candidatos.set(d.id, {
+            ...(raw as unknown as ElectionCandidate),
+            electionId: String(raw.electionId || ''),
+            createdAt: tsToMillis(raw.createdAtMs ?? raw.createdAt),
+          });
+        }
+        emitMergedSnapshot();
+      },
+      (err) => handleErr(OperationType.LIST, 'candidatos', err)
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      query(collection(db, 'votos'), limit(500)),
+      (snap) => {
+        slices.votos.clear();
+        for (const d of snap.docs) {
+          const raw = d.data() as Record<string, unknown>;
+          slices.votos.set(d.id, {
+            kind: raw.kind === 'eleicao' ? 'eleicao' : 'lei',
+            targetId: String(raw.targetId || ''),
+            userId: String(raw.userId || ''),
+            candidateId: typeof raw.candidateId === 'string' ? raw.candidateId : undefined,
+            choice: typeof raw.choice === 'string' ? raw.choice : undefined,
+          });
+        }
+        emitMergedSnapshot();
+      },
+      (err) => handleErr(OperationType.LIST, 'votos', err)
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      query(collection(db, 'leis'), limit(120)),
+      (snap) => {
+        slices.leis.clear();
+        for (const d of snap.docs) {
+          const raw = d.data() as Record<string, unknown>;
+          slices.leis.set(d.id, {
+            ...(raw as unknown as Bill),
+            id: d.id,
+            createdAt: tsToMillis(raw.createdAtMs ?? raw.createdAt),
+            updatedAt: tsToMillis(raw.updatedAtMs ?? raw.updatedAt),
+          });
+        }
+        emitMergedSnapshot();
+      },
+      (err) => handleErr(OperationType.LIST, 'leis', err)
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      query(collection(db, 'noticias'), limit(100)),
+      (snap) => {
+        slices.noticias.clear();
+        for (const d of snap.docs) {
+          const raw = d.data() as Record<string, unknown>;
+          slices.noticias.set(d.id, {
+            ...(raw as unknown as GazetteEntry),
+            id: d.id,
+            createdAt: tsToMillis(raw.createdAtMs ?? raw.createdAt),
+          });
+        }
+        emitMergedSnapshot();
+      },
+      (err) => handleErr(OperationType.LIST, 'noticias', err)
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      query(collection(db, 'posts'), limit(120)),
+      (snap) => {
+        slices.posts.clear();
+        for (const d of snap.docs) {
+          const raw = d.data() as Record<string, unknown>;
+          slices.posts.set(d.id, {
+            ...(raw as unknown as AgoraPost),
+            id: d.id,
+            createdAt: tsToMillis(raw.createdAtMs ?? raw.createdAt),
+          });
+        }
+        emitMergedSnapshot();
+      },
+      (err) => handleErr(OperationType.LIST, 'posts', err)
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      query(collection(db, 'mensagens'), limit(200)),
+      (snap) => {
+        slices.mensagens.clear();
+        for (const d of snap.docs) {
+          const raw = d.data() as Record<string, unknown>;
+          slices.mensagens.set(d.id, {
+            ...(raw as unknown as ChatMessage),
+            id: d.id,
+            createdAt: tsToMillis(raw.createdAtMs ?? raw.createdAt),
+          });
+        }
+        emitMergedSnapshot();
+      },
+      (err) => handleErr(OperationType.LIST, 'mensagens', err)
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      query(collection(db, 'extras'), limit(20)),
+      (snap) => {
+        slices.extras.clear();
+        for (const d of snap.docs) {
+          slices.extras.set(d.id, d.data());
+        }
+        emitMergedSnapshot();
+      },
+      (err) => handleErr(OperationType.LIST, 'extras', err)
+    )
+  );
+
+  return () => {
+    if (emitTimer) clearTimeout(emitTimer);
+    for (const unsub of unsubs) {
+      try {
+        unsub();
+      } catch {
+        // ignore unsubscribe error
+      }
+    }
+  };
+}
+
+export function getActiveBundleOrThrow(): FirebaseBundle {
+  const b = getFirebaseBundle();
+  if (!b) throw new Error('Servidor Firebase não conectado.');
+  return b;
+}
+
+export function buildCargosDocFromWorld(world: WorldState): Record<string, unknown> {
+  return splitWorldAndCargos(world).cargosDoc;
+}
+
+export function buildMundoDocFromWorld(world: WorldState, existingMeta?: Record<string, unknown>): Record<string, unknown> {
+  const { mundoDoc } = splitWorldAndCargos(world, {
+    adminClaimed: existingMeta?.adminClaimed !== undefined ? Boolean(existingMeta.adminClaimed) : true,
+    adminUserId: typeof existingMeta?.adminUserId === 'string' ? existingMeta.adminUserId : '',
+    adminEmail: typeof existingMeta?.adminEmail === 'string' ? existingMeta.adminEmail : '',
+  });
+  return mundoDoc;
+}

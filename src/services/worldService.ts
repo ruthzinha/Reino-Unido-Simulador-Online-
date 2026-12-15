@@ -1,0 +1,1313 @@
+import type { NationId } from '../data/ukData';
+import type { GenderType } from '../utils/gender';
+import type {
+  AgoraPost,
+  Bill,
+  BudgetAuditOpinion,
+  CompanySector,
+  CourtCase,
+  Election,
+  ElectionOffice,
+  GameSnapshot,
+  GazetteEntry,
+  LegalArticle,
+  LegislativeHouseId,
+  MinutaType,
+  NotaryDocument,
+  PostAuthorProfileType,
+  SabatinaEntry,
+} from '../types/game';
+import { isFirebaseConnected } from './firebaseCdn';
+import {
+  fsAdvanceElectionPhase,
+  fsAddPoliceInquiryNote,
+  fsApplyForOrgan,
+  fsAppointCabinetMinister,
+  fsAuthorizeCompany,
+  fsAwardPublicTender,
+  fsBankLoanAction,
+  fsBoostAgoraPost,
+  fsBuyProperty,
+  fsCastElectionBallot,
+  fsCheckPlayerApproval,
+  fsClaimChristmasGift,
+  fsClaimHouseSpeaker,
+  fsCloseSessionAndGenerateMinutes,
+  fsCoalitionPropose,
+  fsCoalitionRespond,
+  fsCollectPropertyRent,
+  fsCommentAgoraPost,
+  fsCompanyAction,
+  fsCompleteCourseOrBar,
+  fsCreateAgoraPost,
+  fsCreateAuditReport,
+  fsCreateCompany,
+  fsRequestIncorporationCertificate,
+  fsAuthorizeIncorporationCertificate,
+  fsCreateCPI,
+  fsCreateElection,
+  fsCreateExecutiveDecree,
+  fsCreateLegislativeSession,
+  fsCreateMinuta,
+  fsCreateNotaryDoc,
+  fsCreateOpinionPoll,
+  fsCreatePublicTender,
+  fsCreateUniversityCourse,
+  fsDecideCpsComplaint,
+  fsDeleteAgoraPost,
+  fsDeleteMyAccount,
+  fsEnrollUniversityCourse,
+  fsFileCourtCase,
+  fsFinalizeUniversityCourse,
+  fsGradeCourseStudent,
+  fsJudgeElectionCandidate,
+  fsLikeAgoraPost,
+  fsMarkNotificationsRead,
+  fsMarkSessionAttendance,
+  fsMoveSavingsGilts,
+  fsNominateSabatina,
+  fsNotaryDivorce,
+  fsNotaryFiliation,
+  fsNotaryMarriagePropose,
+  fsNotaryMarriageRespond,
+  fsNotarySurname,
+  fsOpenBankAccount,
+  fsOpenPoliceInquiry,
+  fsOpenSessionVoting,
+  fsPartyAffiliate,
+  fsPartyAlliance,
+  fsPartyBoardCandidate,
+  fsPartyBoardClose,
+  fsPartyBoardOpen,
+  fsPartyBoardVote,
+  fsPayBudgetPayroll,
+  fsPinAgoraPost,
+  fsPlaceLotteryBet,
+  fsProposeBill,
+  fsProposeBudget,
+  fsPublishCentralBankMinute,
+  fsPublishGazette,
+  fsRegisterAsCandidate,
+  fsRegisterCitizen,
+  fsRepostAgoraPost,
+  fsRepresentCourtCase,
+  fsRequestSibling,
+  fsResignOffice,
+  fsRespondSibling,
+  fsReviewBudgetByAudit,
+  fsReviewMinuta,
+  fsRevokeExecutiveDecree,
+  fsRoyalApproveCitizen,
+  fsRoyalUpdateCitizen,
+  fsRoyalUpdateWorld,
+  fsRuleCourtCase,
+  fsSendBankTransfer,
+  fsSendChatMessage,
+  fsSetBankRate,
+  fsSubmitApprovalRating,
+  fsSubmitCpsComplaint,
+  fsSubmitTenderProposal,
+  fsSupportCPI,
+  fsSupremeCourtAnnulLaw,
+  fsSupremeCourtRevokeMandate,
+  fsToggleFollowCitizen,
+  fsUpdateBillStatus,
+  fsUpdateCompanyRecord,
+  fsUpdateElectionCalendar,
+  fsUpdateMyProfile,
+  fsVoteBudget,
+  fsVoteOnBill,
+  fsVoteOpinionPoll,
+  fsVoteSabatina,
+} from './firestoreActions';
+import { getLatestFirestoreSnapshot, writeStoredPlayerUid } from './firestoreSync';
+
+async function apiRequest<T>(
+  path: string,
+  method: 'GET' | 'POST' | 'DELETE',
+  token?: string | null,
+  body?: unknown
+): Promise<T> {
+  const headers: Record<string, string> = {
+    'X-Requested-With': 'XMLHttpRequest',
+  };
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
+  const res = await fetch(path, {
+    method,
+    headers,
+    credentials: 'include',
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(
+      typeof data?.error === 'string' ? data.error : `Erro no servidor (${res.status}).`
+    );
+  }
+  return data as T;
+}
+
+export async function fetchWorldState(token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) {
+    const cached = getLatestFirestoreSnapshot();
+    if (cached) return cached;
+  }
+  return apiRequest<GameSnapshot>('/api/state', 'GET', token);
+}
+
+export interface RegisterPayload {
+  name?: string;
+  email?: string;
+  gender?: GenderType;
+  party?: string;
+  nation?: NationId;
+  constituency?: string;
+  avatar?: string;
+  avatarUrl?: string;
+  slogan?: string;
+  adminPasscode?: string;
+}
+
+export function registerCitizen(payload: RegisterPayload, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) {
+    return fsRegisterCitizen(payload);
+  }
+  return apiRequest<GameSnapshot>('/api/register', 'POST', token, payload);
+}
+
+export async function checkPlayerApproval(
+  userId: string,
+  email?: string,
+  token?: string | null
+): Promise<GameSnapshot | null> {
+  if (isFirebaseConnected()) {
+    const res = await fsCheckPlayerApproval(userId, email);
+    if (res) return res;
+  }
+  return apiRequest<GameSnapshot>('/api/citizens/check-status', 'POST', token, { userId, email }).catch(() => null);
+}
+
+export async function logoutSession(token?: string | null): Promise<{ ok: boolean }> {
+  writeStoredPlayerUid(null);
+  return apiRequest<{ ok: boolean }>('/api/logout', 'POST', token, {}).catch(() => ({ ok: true }));
+}
+
+export function updateMyProfile(
+  patch: {
+    politicalName: string;
+    gender?: GenderType;
+    handle?: string;
+    party: string;
+    nation: NationId;
+    constituency: string;
+    slogan: string;
+    bio: string;
+    avatar: string;
+    avatarUrl?: string;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsUpdateMyProfile(patch);
+  return apiRequest<GameSnapshot>('/api/profile', 'POST', token, patch);
+}
+
+export function resignOffice(token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsResignOffice();
+  return apiRequest<GameSnapshot>('/api/profile/resign', 'POST', token, {});
+}
+
+export async function deleteMyAccount(token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsDeleteMyAccount();
+  const res = await apiRequest<GameSnapshot>('/api/account', 'DELETE', token);
+  writeStoredPlayerUid(null);
+  return res;
+}
+
+export function toggleFollowCitizen(targetId: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsToggleFollowCitizen(targetId);
+  return apiRequest<GameSnapshot>(`/api/citizens/${targetId}/follow`, 'POST', token, {});
+}
+
+export function completeAcademicCourse(courseId: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCompleteCourseOrBar('course', courseId);
+  return apiRequest<GameSnapshot>('/api/education', 'POST', token, { kind: 'course', courseId });
+}
+
+export function passBarExam(token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCompleteCourseOrBar('bar');
+  return apiRequest<GameSnapshot>('/api/education', 'POST', token, { kind: 'bar' });
+}
+
+export function proposeBill(
+  payload: {
+    title: string;
+    summary: string;
+    category: Bill['category'];
+    chamber: Bill['chamber'];
+    nationScope: 'uk' | NationId;
+    articles?: LegalArticle[];
+    formattedText?: string;
+    docUrl?: string;
+    pdfName?: string;
+    pdfDataUrl?: string;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsProposeBill(payload);
+  return apiRequest<GameSnapshot>('/api/bills', 'POST', token, payload);
+}
+
+export function voteOnBill(
+  billId: string,
+  choice: 'aye' | 'no' | 'abstain',
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsVoteOnBill(billId, choice);
+  return apiRequest<GameSnapshot>(`/api/bills/${billId}/vote`, 'POST', token, { choice });
+}
+
+export function updateBillStatus(
+  billId: string,
+  status: Bill['status'],
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsUpdateBillStatus(billId, status);
+  return apiRequest<GameSnapshot>(`/api/bills/${billId}/status`, 'POST', token, { status });
+}
+
+export function claimHouseSpeaker(house: 'commons' | 'lords', token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsClaimHouseSpeaker(house);
+  return apiRequest<GameSnapshot>('/api/parliament/speaker', 'POST', token, { house });
+}
+
+export function createCPI(
+  payload: { title: string; target: string; reason: string },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCreateCPI(payload);
+  return apiRequest<GameSnapshot>('/api/cpis', 'POST', token, payload);
+}
+
+export function supportCPI(cpiId: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsSupportCPI(cpiId);
+  return apiRequest<GameSnapshot>(`/api/cpis/${cpiId}/support`, 'POST', token, {});
+}
+
+export function appointCabinetMinister(
+  ministryId: string,
+  userId: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsAppointCabinetMinister(ministryId, userId);
+  return apiRequest<GameSnapshot>('/api/cabinet', 'POST', token, { ministryId, userId });
+}
+
+export function createExecutiveDecree(
+  payload: {
+    title: string;
+    body: string;
+    scope: 'uk' | NationId;
+    articles?: LegalArticle[];
+    formattedText?: string;
+    docUrl?: string;
+    pdfName?: string;
+    pdfDataUrl?: string;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCreateExecutiveDecree(payload);
+  return apiRequest<GameSnapshot>('/api/decrees', 'POST', token, payload);
+}
+
+export function revokeExecutiveDecree(decreeId: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsRevokeExecutiveDecree(decreeId);
+  return apiRequest<GameSnapshot>(`/api/decrees/${decreeId}/revoke`, 'POST', token, {});
+}
+
+export function createLegislativeSession(
+  payload: {
+    house: LegislativeHouseId;
+    title: string;
+    scheduledDate: string;
+    scheduledTime: string;
+    agendaBillIds?: string[];
+    agendaNotes?: string;
+    docUrl?: string;
+    pdfName?: string;
+    pdfDataUrl?: string;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCreateLegislativeSession(payload);
+  return apiRequest<GameSnapshot>('/api/sessions', 'POST', token, payload);
+}
+
+export function markSessionAttendance(sessionId: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsMarkSessionAttendance(sessionId);
+  return apiRequest<GameSnapshot>(`/api/sessions/${sessionId}/attendance`, 'POST', token, {});
+}
+
+export function openSessionVoting(sessionId: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsOpenSessionVoting(sessionId);
+  return apiRequest<GameSnapshot>(`/api/sessions/${sessionId}/open-voting`, 'POST', token, {});
+}
+
+export function closeSessionAndGenerateMinutes(sessionId: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCloseSessionAndGenerateMinutes(sessionId);
+  return apiRequest<GameSnapshot>(`/api/sessions/${sessionId}/close`, 'POST', token, {});
+}
+
+export function createMinuta(
+  payload: {
+    type: MinutaType;
+    ministryId: string;
+    title: string;
+    body: string;
+    scope?: 'uk' | NationId;
+    targetUserId?: string;
+    docUrl?: string;
+    pdfName?: string;
+    pdfDataUrl?: string;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCreateMinuta(payload);
+  return apiRequest<GameSnapshot>('/api/minutas', 'POST', token, payload);
+}
+
+export function reviewMinuta(
+  minutaId: string,
+  decision: 'approved' | 'rejected',
+  pmNote?: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsReviewMinuta(minutaId, decision, pmNote);
+  return apiRequest<GameSnapshot>(`/api/minutas/${minutaId}/review`, 'POST', token, { decision, pmNote });
+}
+
+export function createPublicTender(
+  payload: { title: string; description: string; budgetGBP: number; scope: 'uk' | NationId },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCreatePublicTender(payload);
+  return apiRequest<GameSnapshot>('/api/tenders', 'POST', token, payload);
+}
+
+export function submitTenderProposal(
+  tenderId: string,
+  payload: { companyId: string; bidGBP: number; note: string },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsSubmitTenderProposal(tenderId, payload);
+  return apiRequest<GameSnapshot>(`/api/tenders/${tenderId}/propose`, 'POST', token, payload);
+}
+
+export function awardPublicTender(
+  tenderId: string,
+  proposalId: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsAwardPublicTender(tenderId, proposalId);
+  return apiRequest<GameSnapshot>(`/api/tenders/${tenderId}/award`, 'POST', token, { proposalId });
+}
+
+export function applyForOrgan(
+  organKey: 'supremeCourt' | 'cps' | 'scotlandYard' | 'auditOffice' | 'electoralCommission' | 'monetaryCommittee',
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsApplyForOrgan(organKey);
+  return apiRequest<GameSnapshot>(`/api/organs/${organKey}/apply`, 'POST', token, {});
+}
+
+export function nominateSabatina(
+  userId: string,
+  organ: SabatinaEntry['organ'] = 'supremeCourt',
+  companyId?: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsNominateSabatina(userId, organ, companyId);
+  return apiRequest<GameSnapshot>('/api/sabatinas/nominate', 'POST', token, { userId, organ, companyId });
+}
+
+export function nominateSupremeCourtSabatina(userId: string, token?: string | null): Promise<GameSnapshot> {
+  return nominateSabatina(userId, 'supremeCourt', undefined, token);
+}
+
+export function voteSabatina(sabId: string, approve: boolean, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsVoteSabatina(sabId, approve);
+  return apiRequest<GameSnapshot>(`/api/sabatinas/${sabId}/vote`, 'POST', token, { approve });
+}
+
+export function fileCourtCase(
+  payload: {
+    title: string;
+    type: CourtCase['type'];
+    defendantName: string;
+    targetUserId?: string;
+    summary: string;
+    docUrl?: string;
+    pdfName?: string;
+    pdfDataUrl?: string;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsFileCourtCase(payload);
+  return apiRequest<GameSnapshot>('/api/court-cases', 'POST', token, payload);
+}
+
+export function representCourtCase(
+  caseId: string,
+  side: 'plaintiff' | 'defense',
+  brief?: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsRepresentCourtCase(caseId, side, brief);
+  return apiRequest<GameSnapshot>(`/api/court-cases/${caseId}/represent`, 'POST', token, { side, brief });
+}
+
+export function ruleCourtCase(
+  caseId: string,
+  ruling: string,
+  token?: string | null,
+  opts?: {
+    sentencePrisonDays?: number;
+    releasePrisoner?: boolean;
+    rulingDocUrl?: string;
+    rulingPdfName?: string;
+    rulingPdfDataUrl?: string;
+  }
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsRuleCourtCase(caseId, ruling, opts);
+  return apiRequest<GameSnapshot>(`/api/court-cases/${caseId}/rule`, 'POST', token, {
+    ruling,
+    sentencePrisonDays: opts?.sentencePrisonDays,
+    releasePrisoner: opts?.releasePrisoner,
+    rulingDocUrl: opts?.rulingDocUrl,
+    rulingPdfName: opts?.rulingPdfName,
+    rulingPdfDataUrl: opts?.rulingPdfDataUrl,
+  });
+}
+
+export function createElection(
+  payload: {
+    title: string;
+    office: ElectionOffice;
+    nationScope: 'uk' | NationId;
+    candidacyStart?: string;
+    candidacyEnd?: string;
+    campaignStart?: string;
+    campaignEnd?: string;
+    votingStart?: string;
+    votingEnd?: string;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCreateElection(payload);
+  return apiRequest<GameSnapshot>('/api/elections', 'POST', token, payload);
+}
+
+export function registerAsCandidate(
+  electionId: string,
+  manifesto: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsRegisterAsCandidate(electionId, manifesto);
+  return apiRequest<GameSnapshot>(`/api/elections/${electionId}/candidate`, 'POST', token, { manifesto });
+}
+
+export function castElectionBallot(
+  electionId: string,
+  candidateId: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCastElectionBallot(electionId, candidateId);
+  return apiRequest<GameSnapshot>(`/api/elections/${electionId}/vote`, 'POST', token, { candidateId });
+}
+
+export function advanceElectionPhase(
+  electionId: string,
+  status: Election['status'],
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsAdvanceElectionPhase(electionId, status);
+  return apiRequest<GameSnapshot>(`/api/elections/${electionId}/phase`, 'POST', token, { status });
+}
+
+export function updateElectionCalendar(
+  electionId: string,
+  payload: {
+    title?: string;
+    candidacyStart?: string;
+    candidacyEnd?: string;
+    campaignStart?: string;
+    campaignEnd?: string;
+    votingStart?: string;
+    votingEnd?: string;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsUpdateElectionCalendar(electionId, payload);
+  return apiRequest<GameSnapshot>(`/api/elections/${electionId}/calendar`, 'POST', token, payload);
+}
+
+export function judgeElectionCandidate(
+  electionId: string,
+  candidateUserId: string,
+  decision: 'approved' | 'rejected' | 'revoked',
+  reason: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsJudgeElectionCandidate(electionId, candidateUserId, decision, reason);
+  return apiRequest<GameSnapshot>(`/api/elections/${electionId}/judge`, 'POST', token, {
+    candidateUserId,
+    decision,
+    reason,
+  });
+}
+
+export function setBankRate(bankRate: number, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsSetBankRate(bankRate);
+  return apiRequest<GameSnapshot>('/api/economy/rate', 'POST', token, { bankRate });
+}
+
+export function publishCentralBankMinute(
+  payload: { title: string; summary: string; docUrl?: string; pdfName?: string; pdfDataUrl?: string },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsPublishCentralBankMinute(payload);
+  return apiRequest<GameSnapshot>('/api/economy/minutes', 'POST', token, payload);
+}
+
+export function supremeCourtRevokeMandate(
+  targetUserId: string,
+  reason: string,
+  token?: string | null,
+  opts?: { docUrl?: string; pdfName?: string; pdfDataUrl?: string }
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsSupremeCourtRevokeMandate(targetUserId, reason, opts);
+  return apiRequest<GameSnapshot>('/api/court/revoke-mandate', 'POST', token, { targetUserId, reason, ...(opts || {}) });
+}
+
+export function supremeCourtAnnulLaw(
+  kind: 'bill' | 'decree',
+  targetId: string,
+  reason: string,
+  token?: string | null,
+  opts?: { docUrl?: string; pdfName?: string; pdfDataUrl?: string }
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsSupremeCourtAnnulLaw(kind, targetId, reason, opts);
+  return apiRequest<GameSnapshot>('/api/court/annul-law', 'POST', token, { kind, targetId, reason, ...(opts || {}) });
+}
+
+export function submitCpsComplaint(
+  payload: {
+    title: string;
+    targetUserId?: string;
+    targetName: string;
+    summary: string;
+    docUrl?: string;
+    pdfName?: string;
+    pdfDataUrl?: string;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsSubmitCpsComplaint(payload);
+  return apiRequest<GameSnapshot>('/api/cps/complaints', 'POST', token, payload);
+}
+
+export function decideCpsComplaint(
+  complaintId: string,
+  action: 'accept' | 'reject' | 'send_to_police' | 'indict',
+  note: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsDecideCpsComplaint(complaintId, action, note);
+  return apiRequest<GameSnapshot>(`/api/cps/complaints/${complaintId}/decide`, 'POST', token, { action, note });
+}
+
+export function openPoliceInquiry(
+  payload: {
+    title: string;
+    targetUserId?: string;
+    targetName: string;
+    summary: string;
+    docUrl?: string;
+    pdfName?: string;
+    pdfDataUrl?: string;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsOpenPoliceInquiry(payload);
+  return apiRequest<GameSnapshot>('/api/police/inquiries', 'POST', token, payload);
+}
+
+export function addPoliceInquiryNote(
+  inquiryId: string,
+  text: string,
+  outcome: 'note' | 'conclude_cps' | 'archive' = 'note',
+  token?: string | null,
+  opts?: { docUrl?: string; pdfName?: string; pdfDataUrl?: string }
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsAddPoliceInquiryNote(inquiryId, text, outcome, opts);
+  return apiRequest<GameSnapshot>(`/api/police/inquiries/${inquiryId}/note`, 'POST', token, {
+    text,
+    outcome,
+    ...(opts || {}),
+  });
+}
+
+export function createAuditReport(
+  payload: {
+    targetType: 'ministry' | 'treasury' | 'tender';
+    targetLabel: string;
+    ministryId?: string;
+    verdict: 'regular' | 'reservations' | 'irregular';
+    summary: string;
+    amountAuditedGBP?: number;
+    docUrl?: string;
+    pdfName?: string;
+    pdfDataUrl?: string;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCreateAuditReport(payload);
+  return apiRequest<GameSnapshot>('/api/audit/reports', 'POST', token, payload);
+}
+
+export function reviewBudgetByAudit(
+  budgetId: string,
+  verdict: BudgetAuditOpinion['verdict'],
+  summary: string,
+  token?: string | null,
+  opts?: { docUrl?: string; pdfName?: string; pdfDataUrl?: string }
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsReviewBudgetByAudit(budgetId, verdict, summary, opts);
+  return apiRequest<GameSnapshot>('/api/audit/budget-review', 'POST', token, {
+    budgetId,
+    verdict,
+    summary,
+    ...(opts || {}),
+  });
+}
+
+export function createAgoraPost(
+  content: string,
+  tag: AgoraPost['tag'],
+  token?: string | null,
+  imageUrl?: string,
+  journalCompanyId?: string,
+  opts?: {
+    postAsType?: PostAuthorProfileType;
+    postAsId?: string;
+    docUrl?: string;
+    pdfName?: string;
+    pdfDataUrl?: string;
+  }
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCreateAgoraPost(content, tag, imageUrl, journalCompanyId, opts);
+  return apiRequest<GameSnapshot>('/api/posts', 'POST', token, {
+    content,
+    tag,
+    imageUrl,
+    journalCompanyId,
+    ...(opts || {}),
+  });
+}
+
+export function likeAgoraPost(postId: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsLikeAgoraPost(postId);
+  return apiRequest<GameSnapshot>(`/api/posts/${postId}/like`, 'POST', token, {});
+}
+
+export function commentAgoraPost(
+  postId: string,
+  text: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCommentAgoraPost(postId, text);
+  return apiRequest<GameSnapshot>(`/api/posts/${postId}/comment`, 'POST', token, { text });
+}
+
+export function repostAgoraPost(
+  postId: string,
+  comment: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsRepostAgoraPost(postId, comment);
+  return apiRequest<GameSnapshot>(`/api/posts/${postId}/repost`, 'POST', token, { comment });
+}
+
+export function boostAgoraPost(postId: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsBoostAgoraPost(postId);
+  return apiRequest<GameSnapshot>(`/api/posts/${postId}/boost`, 'POST', token, {});
+}
+
+export function pinAgoraPost(postId: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsPinAgoraPost(postId);
+  return apiRequest<GameSnapshot>(`/api/posts/${postId}/pin`, 'POST', token, {});
+}
+
+export function deleteAgoraPost(postId: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsDeleteAgoraPost(postId);
+  return apiRequest<GameSnapshot>(`/api/posts/${postId}`, 'DELETE', token);
+}
+
+export function publishGazette(
+  type: GazetteEntry['type'],
+  title: string,
+  body: string,
+  token?: string | null,
+  opts?: { docUrl?: string; pdfName?: string; pdfDataUrl?: string }
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsPublishGazette(type, title, body, opts);
+  return apiRequest<GameSnapshot>('/api/gazette', 'POST', token, { type, title, body, ...(opts || {}) });
+}
+
+export function sendChatMessage(
+  channelId: string,
+  text: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsSendChatMessage(channelId, text);
+  return apiRequest<GameSnapshot>(`/api/chats/${channelId}`, 'POST', token, { text });
+}
+
+export function sendBankTransfer(
+  toId: string,
+  amountGBP: number,
+  description: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsSendBankTransfer(toId, amountGBP, description);
+  return apiRequest<GameSnapshot>('/api/bank/transfer', 'POST', token, { toId, amountGBP, description });
+}
+
+export function moveSavingsGilts(deltaSavings: number, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsMoveSavingsGilts(deltaSavings);
+  return apiRequest<GameSnapshot>('/api/bank/gilts', 'POST', token, { deltaSavings });
+}
+
+export function bankLoanAction(
+  action: 'borrow' | 'repay',
+  amountGBP: number,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsBankLoanAction(action, amountGBP);
+  return apiRequest<GameSnapshot>('/api/bank/loan', 'POST', token, { action, amountGBP });
+}
+
+export function requestIncorporationCertificate(
+  sector: CompanySector,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsRequestIncorporationCertificate(sector);
+  return apiRequest<GameSnapshot>('/api/incorporation/request', 'POST', token, { sector });
+}
+
+export function authorizeIncorporationCertificate(
+  certId: string,
+  decision: 'approve' | 'reject',
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsAuthorizeIncorporationCertificate(certId, decision);
+  return apiRequest<GameSnapshot>(`/api/incorporation/${certId}/authorize`, 'POST', token, { decision });
+}
+
+export function authorizeCompany(
+  compId: string,
+  decision: 'approve' | 'reject',
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsAuthorizeCompany(compId, decision);
+  return apiRequest<GameSnapshot>(`/api/companies/${compId}/authorize`, 'POST', token, { decision });
+}
+
+export function createCompany(
+  name: string,
+  certificateId: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCreateCompany(name, certificateId);
+  return apiRequest<GameSnapshot>('/api/companies', 'POST', token, { name, certificateId });
+}
+
+export function launchCompanyIPO(
+  compId: string,
+  payload: { ticker: string; totalShares: number; initialPriceGBP: number; sharesForSale: number },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) {
+    return fsUpdateCompanyRecord(compId, (c) => ({
+      comp: {
+        ...c,
+        ticker: payload.ticker.toUpperCase().slice(0, 6),
+        ipoActive: true,
+        totalShares: payload.totalShares,
+        availableShares: payload.sharesForSale,
+        sharePriceGBP: payload.initialPriceGBP,
+      },
+    }));
+  }
+  return apiRequest<GameSnapshot>(`/api/companies/${compId}/ipo`, 'POST', token, payload);
+}
+
+export function updateCompanySharesOffer(
+  compId: string,
+  availableShares: number,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) {
+    return fsUpdateCompanyRecord(compId, (c) => ({ comp: { ...c, availableShares } }));
+  }
+  return apiRequest<GameSnapshot>(`/api/companies/${compId}/shares-offer`, 'POST', token, { availableShares });
+}
+
+export function depositCompanyCash(
+  compId: string,
+  amountGBP: number,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) {
+    return fsUpdateCompanyRecord(compId, (c, _snap, me) => {
+      if (me.balanceGBP < amountGBP) throw new Error('Saldo insuficiente.');
+      return {
+        comp: { ...c, cashGBP: c.cashGBP + amountGBP, capitalGBP: c.capitalGBP + amountGBP },
+        mePatch: { balanceGBP: me.balanceGBP - amountGBP },
+      };
+    });
+  }
+  return apiRequest<GameSnapshot>(`/api/companies/${compId}/cash`, 'POST', token, { amountGBP });
+}
+
+export function distributeCompanyDividends(
+  compId: string,
+  amountGBP: number,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) {
+    return fsUpdateCompanyRecord(compId, (c) => {
+      if (c.cashGBP < amountGBP) throw new Error('Caixa da empresa insuficiente.');
+      return { comp: { ...c, cashGBP: c.cashGBP - amountGBP } };
+    });
+  }
+  return apiRequest<GameSnapshot>(`/api/companies/${compId}/dividends`, 'POST', token, { amountGBP });
+}
+
+export function manageCompanyEmployee(
+  compId: string,
+  payload: { action: 'hire' | 'fire' | 'payroll'; userId?: string; role?: string; salaryGBP?: number },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) {
+    return fsUpdateCompanyRecord(compId, (c, snap) => {
+      const emps = [...(c.employees || [])];
+      if (payload.action === 'hire' && payload.userId) {
+        const cit = snap.citizens?.find((x) => x.userId === payload.userId);
+        if (cit) {
+          emps.push({
+            userId: cit.userId,
+            nome: cit.politicalName,
+            role: payload.role || 'Analista',
+            salaryGBP: payload.salaryGBP || 100,
+          });
+        }
+      } else if (payload.action === 'fire' && payload.userId) {
+        return { comp: { ...c, employees: emps.filter((e) => e.userId !== payload.userId) } };
+      }
+      return { comp: { ...c, employees: emps } };
+    });
+  }
+  return apiRequest<GameSnapshot>(`/api/companies/${compId}/employees`, 'POST', token, payload);
+}
+
+export function companySaleAction(
+  compId: string,
+  payload: { action: 'list' | 'unlist' | 'buy'; priceGBP?: number },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) {
+    return fsUpdateCompanyRecord(compId, (c, _snap, me) => {
+      if (payload.action === 'list') return { comp: { ...c, forSalePriceGBP: payload.priceGBP || 1000 } };
+      if (payload.action === 'unlist') return { comp: { ...c, forSalePriceGBP: null } };
+      const price = c.forSalePriceGBP || 1000;
+      if (me.balanceGBP < price) throw new Error('Saldo insuficiente.');
+      return {
+        comp: { ...c, ownerId: me.userId, ownerName: me.politicalName, forSalePriceGBP: null },
+        mePatch: { balanceGBP: me.balanceGBP - price },
+      };
+    });
+  }
+  return apiRequest<GameSnapshot>(`/api/companies/${compId}/sale`, 'POST', token, payload);
+}
+
+export function openBankAccount(compId: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsOpenBankAccount(compId);
+  return apiRequest<GameSnapshot>(`/api/banks/${compId}/open-account`, 'POST', token, {});
+}
+
+export function openBrokerageAccount(compId: string, token?: string | null): Promise<GameSnapshot> {
+  return openBankAccount(compId, token);
+}
+
+export function updateBrokerageFees(
+  compId: string,
+  payload: { commissionPct: number; openingFeeGBP: number },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) {
+    return fsUpdateCompanyRecord(compId, (c) => ({
+      comp: { ...c, commissionPct: payload.commissionPct, openingFeeGBP: payload.openingFeeGBP },
+    }));
+  }
+  return apiRequest<GameSnapshot>(`/api/brokerage/${compId}/fees`, 'POST', token, payload);
+}
+
+export function tradeStock(
+  compId: string,
+  side: 'buy' | 'sell',
+  shares: number,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) {
+    return fsUpdateCompanyRecord(compId, (c, _snap, me) => {
+      const total = Math.round(shares * c.sharePriceGBP);
+      const holders = { ...(c.shareholders || {}) };
+      const mine = holders[me.userId] || 0;
+      if (side === 'buy') {
+        if (me.balanceGBP < total || c.availableShares < shares) throw new Error('Ordem inválida.');
+        holders[me.userId] = mine + shares;
+        return {
+          comp: { ...c, availableShares: c.availableShares - shares, shareholders: holders },
+          mePatch: { balanceGBP: me.balanceGBP - total },
+        };
+      }
+      if (mine < shares) throw new Error('Ações insuficientes.');
+      holders[me.userId] = mine - shares;
+      return {
+        comp: { ...c, availableShares: c.availableShares + shares, shareholders: holders },
+        mePatch: { balanceGBP: me.balanceGBP + total },
+      };
+    });
+  }
+  return apiRequest<GameSnapshot>('/api/stock/trade', 'POST', token, { compId, side, shares });
+}
+
+export function investInCompany(
+  compId: string,
+  shares: number,
+  token?: string | null
+): Promise<GameSnapshot> {
+  return tradeStock(compId, 'buy', shares, token);
+}
+
+export function buyProperty(propertyId: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsBuyProperty(propertyId);
+  return apiRequest<GameSnapshot>('/api/properties/buy', 'POST', token, { propertyId });
+}
+
+export function collectPropertyRent(token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCollectPropertyRent();
+  return apiRequest<GameSnapshot>('/api/properties/collect', 'POST', token, {});
+}
+
+export function placeLotteryBet(numbers: number[], token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsPlaceLotteryBet(numbers);
+  return apiRequest<GameSnapshot>('/api/lottery/bet', 'POST', token, { numbers });
+}
+
+export function createNotaryDoc(
+  payload: {
+    type: NotaryDocument['type'];
+    title: string;
+    parties: string;
+    body: string;
+    docUrl?: string;
+    pdfName?: string;
+    pdfDataUrl?: string;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCreateNotaryDoc(payload);
+  return apiRequest<GameSnapshot>('/api/notary', 'POST', token, payload);
+}
+
+export function submitApprovalRating(
+  starsOrStance: number | 'aprovo' | 'reprovo' | 'abstenho',
+  comment: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsSubmitApprovalRating(starsOrStance, comment);
+  const body =
+    typeof starsOrStance === 'string'
+      ? { stance: starsOrStance, comment }
+      : { stars: starsOrStance, comment };
+  return apiRequest<GameSnapshot>('/api/approval', 'POST', token, body);
+}
+
+export function createOpinionPoll(
+  question: string,
+  options: string[],
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCreateOpinionPoll(question, options);
+  return apiRequest<GameSnapshot>('/api/polls', 'POST', token, { question, options });
+}
+
+export function voteOpinionPoll(pollId: string, optionIndex: number, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsVoteOpinionPoll(pollId, optionIndex);
+  return apiRequest<GameSnapshot>(`/api/polls/${pollId}/vote`, 'POST', token, { optionIndex });
+}
+
+export function claimChristmasGift(
+  giftKey: string,
+  locationName: string,
+  rewardGBP: number,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsClaimChristmasGift(giftKey, locationName, rewardGBP);
+  return apiRequest<GameSnapshot>('/api/christmas-claim', 'POST', token, { giftKey, locationName, rewardGBP });
+}
+
+export function markNotificationsRead(token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsMarkNotificationsRead();
+  return apiRequest<GameSnapshot>('/api/notifications/read', 'POST', token, {});
+}
+
+export function royalUpdateWorld(
+  patch: {
+    monarchName?: string;
+    crownSpeech?: string;
+    parliamentDissolved?: boolean;
+    christmasMode?: boolean;
+    day?: number;
+    cycle?: number;
+    companyFoundationFeeGBP?: number;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsRoyalUpdateWorld(patch);
+  return apiRequest<GameSnapshot>('/api/royal/world', 'POST', token, patch);
+}
+
+export function royalUpdateCitizen(
+  payload: {
+    userId: string;
+    royalTitle?: string;
+    isRoyalMember?: boolean;
+    royalHouseRole?: string;
+    verified?: boolean;
+    grantGBP?: number;
+    suspended?: boolean;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsRoyalUpdateCitizen(payload);
+  return apiRequest<GameSnapshot>('/api/royal/citizen', 'POST', token, payload);
+}
+
+export function royalApproveCitizen(
+  userId: string,
+  decision: 'approved' | 'rejected',
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsRoyalApproveCitizen(userId, decision);
+  return apiRequest<GameSnapshot>('/api/royal/approval', 'POST', token, { userId, decision });
+}
+
+export function proposeCoalition(toParty: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCoalitionPropose(toParty);
+  return apiRequest<GameSnapshot>('/api/coalition/propose', 'POST', token, { toParty });
+}
+
+export function respondCoalition(proposalId: string, accept: boolean, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCoalitionRespond(proposalId, accept);
+  return apiRequest<GameSnapshot>('/api/coalition/respond', 'POST', token, { proposalId, accept });
+}
+
+export function affiliateParty(partyCode: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsPartyAffiliate(partyCode);
+  return apiRequest<GameSnapshot>('/api/parties/affiliate', 'POST', token, { partyCode });
+}
+
+export function openPartyBoardElection(
+  code: string,
+  durationMinutes: number,
+  token?: string | null,
+  customEndsAt?: number
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsPartyBoardOpen(code, durationMinutes, customEndsAt);
+  return apiRequest<GameSnapshot>(`/api/parties/${code}/board/open`, 'POST', token, {
+    durationMinutes,
+    customEndsAt,
+  });
+}
+
+export function candidatePartyBoard(
+  code: string,
+  role: 'president' | 'vicePresident' | 'secretaryGeneral',
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsPartyBoardCandidate(code, role);
+  return apiRequest<GameSnapshot>(`/api/parties/${code}/board/candidate`, 'POST', token, { role });
+}
+
+export function votePartyBoard(
+  code: string,
+  role: 'president' | 'vicePresident' | 'secretaryGeneral',
+  candidateId: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsPartyBoardVote(code, role, candidateId);
+  return apiRequest<GameSnapshot>(`/api/parties/${code}/board/vote`, 'POST', token, { role, candidateId });
+}
+
+export function closePartyBoardElection(code: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsPartyBoardClose(code);
+  return apiRequest<GameSnapshot>(`/api/parties/${code}/board/close`, 'POST', token, {});
+}
+
+export function togglePartyAlliance(code: string, targetPartyCode: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsPartyAlliance(code, targetPartyCode);
+  return apiRequest<GameSnapshot>(`/api/parties/${code}/alliance`, 'POST', token, { targetPartyCode });
+}
+
+export function proposeGovernmentBudget(
+  payload: {
+    title?: string;
+    summary?: string;
+    taxRatePct?: number;
+    educationGBP: number;
+    justiceSecurityGBP: number;
+    tradeTechGBP: number;
+    devolvedTransfersGBP: number;
+    publicDebtServiceGBP: number;
+    officeSalariesGBP?: Record<string, number>;
+    stateCompanyTransfersGBP?: Record<string, number>;
+    docUrl?: string;
+    pdfName?: string;
+    pdfDataUrl?: string;
+    reviseBudgetId?: string;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsProposeBudget(payload);
+  return apiRequest<GameSnapshot>('/api/budgets', 'POST', token, payload);
+}
+
+export function voteGovernmentBudget(budgetId: string, approve: boolean, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsVoteBudget(budgetId, approve);
+  return apiRequest<GameSnapshot>(`/api/budgets/${budgetId}/vote`, 'POST', token, { approve });
+}
+
+export function payBudgetPayroll(budgetId: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsPayBudgetPayroll(budgetId);
+  return apiRequest<GameSnapshot>(`/api/budgets/${budgetId}/pay`, 'POST', token, {});
+}
+
+export function createUniversityCourse(
+  compId: string,
+  payload: {
+    title: string;
+    durationLabel?: string;
+    enrollmentFeeGBP?: number;
+    tuitionFeeGBP?: number;
+    costGBP?: number;
+    endsAt?: number;
+    bonusPopularity?: number;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCreateUniversityCourse(compId, payload);
+  return apiRequest<GameSnapshot>(`/api/companies/${compId}/courses`, 'POST', token, payload);
+}
+
+export function enrollUniversityCourse(compId: string, courseId: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsEnrollUniversityCourse(compId, courseId);
+  return apiRequest<GameSnapshot>(`/api/companies/${compId}/enroll`, 'POST', token, { courseId });
+}
+
+export function gradeUniversityStudent(
+  compId: string,
+  courseId: string,
+  studentUserId: string,
+  grade: 'aprovado' | 'reprovado',
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsGradeCourseStudent(compId, courseId, studentUserId, grade);
+  return apiRequest<GameSnapshot>(`/api/companies/${compId}/courses/${courseId}/grade`, 'POST', token, {
+    studentUserId,
+    grade,
+  });
+}
+
+export function finalizeUniversityCourse(
+  compId: string,
+  courseId: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsFinalizeUniversityCourse(compId, courseId);
+  return apiRequest<GameSnapshot>(`/api/companies/${compId}/courses/${courseId}/finalize`, 'POST', token, {});
+}
+
+export function executeCompanyAction(
+  compId: string,
+  title: string,
+  amountGBP: number,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCompanyAction(compId, title, amountGBP);
+  return apiRequest<GameSnapshot>(`/api/companies/${compId}/action`, 'POST', token, { title, amountGBP });
+}
+
+export function registerFamilySurname(familySurname: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsNotarySurname(familySurname);
+  return apiRequest<GameSnapshot>('/api/notary/surname', 'POST', token, { familySurname });
+}
+
+export function proposeMarriage(targetUserId: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsNotaryMarriagePropose(targetUserId);
+  return apiRequest<GameSnapshot>('/api/notary/marriage/propose', 'POST', token, { targetUserId });
+}
+
+export function respondMarriage(
+  proposalId: string,
+  accept: boolean,
+  adoptSpouseSurname?: boolean,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsNotaryMarriageRespond(proposalId, accept, adoptSpouseSurname);
+  return apiRequest<GameSnapshot>('/api/notary/marriage/respond', 'POST', token, { proposalId, accept, adoptSpouseSurname });
+}
+
+export function divorceCivilMarriage(token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsNotaryDivorce();
+  return apiRequest<GameSnapshot>('/api/notary/divorce', 'POST', token, {});
+}
+
+export function registerFiliation(
+  targetUserId: string,
+  type: 'biologico' | 'adotivo' | 'afetivo',
+  role: 'filho' | 'pai_mae',
+  inheritSurname?: boolean,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsNotaryFiliation(targetUserId, type, role, inheritSurname);
+  return apiRequest<GameSnapshot>('/api/notary/filiation', 'POST', token, { targetUserId, type, role, inheritSurname });
+}
+
+export function requestSibling(targetUserId: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsRequestSibling(targetUserId);
+  return apiRequest<GameSnapshot>('/api/notary/siblings/request', 'POST', token, { targetUserId });
+}
+
+export function respondSibling(requestId: string, accept: boolean, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsRespondSibling(requestId, accept);
+  return apiRequest<GameSnapshot>('/api/notary/siblings/respond', 'POST', token, { requestId, accept });
+}

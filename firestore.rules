@@ -1,0 +1,632 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== PRIMITIVES & HELPERS ====================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isRoyalAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'ruthzinha2002@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidNation(n) {
+      return n in ['england', 'scotland', 'wales', 'northern_ireland'];
+    }
+
+    function isPrimeMinister() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/world/uk_state) &&
+        get(/databases/$(database)/documents/world/uk_state).data.pmUserId == request.auth.uid;
+    }
+
+    function isSupremeCourtPresident() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/world/uk_state) &&
+        get(/databases/$(database)/documents/world/uk_state).data.supremeCourtPresidentId == request.auth.uid;
+    }
+
+    // ==================== VALIDATION BLUEPRINTS ====================
+    function isValidWorldState(d) {
+      return d.keys().hasAll(['epoch', 'day', 'monarchName', 'treasuryBalance', 'bankRate', 'gdpGrowth', 'inflation', 'unemployment', 'publicDebtPct', 'parliamentDissolved', 'christmasMode', 'updatedAt'])
+        && d.keys().hasOnly(['epoch', 'day', 'monarchName', 'crownSpeech', 'treasuryBalance', 'bankRate', 'gdpGrowth', 'inflation', 'unemployment', 'publicDebtPct', 'parliamentDissolved', 'pmUserId', 'pmName', 'deputyPmUserId', 'deputyPmName', 'speakerCommonsUserId', 'speakerCommonsName', 'lordSpeakerUserId', 'lordSpeakerName', 'supremeCourtPresidentId', 'supremeCourtPresidentName', 'centralBankGovernorId', 'centralBankGovernorName', 'cabinet', 'nations', 'christmasMode', 'updatedAt'])
+        && d.epoch is number && d.epoch > 0
+        && d.day is number && d.day >= 1
+        && d.monarchName is string && d.monarchName.size() >= 2 && d.monarchName.size() <= 120
+        && (!('crownSpeech' in d) || (d.crownSpeech is string && d.crownSpeech.size() <= 800))
+        && d.treasuryBalance is number && d.treasuryBalance >= -1000000000 && d.treasuryBalance <= 1000000000000
+        && d.bankRate is number && d.bankRate >= 0 && d.bankRate <= 50
+        && d.gdpGrowth is number && d.gdpGrowth >= -50 && d.gdpGrowth <= 50
+        && d.inflation is number && d.inflation >= -20 && d.inflation <= 100
+        && d.unemployment is number && d.unemployment >= 0 && d.unemployment <= 100
+        && d.publicDebtPct is number && d.publicDebtPct >= 0 && d.publicDebtPct <= 500
+        && d.parliamentDissolved is bool
+        && d.christmasMode is bool
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidCitizen(d, uid) {
+      return d.keys().hasAll(['userId', 'politicalName', 'party', 'nation', 'balanceGBP', 'savingsGBP', 'creditScore', 'isRoyalty', 'suspended', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['userId', 'politicalName', 'gender', 'ukIdNumber', 'party', 'nation', 'constituency', 'avatar', 'slogan', 'bio', 'royalTitle', 'roleBadge', 'isRoyalty', 'bankId', 'bankName', 'bankAccountNumber', 'balanceGBP', 'savingsGBP', 'creditScore', 'approvedBar', 'universityDegree', 'universityDiplomas', 'siblingRequests', 'suspended', 'lastLedgerTxId', 'createdAt', 'updatedAt'])
+        && d.userId == uid
+        && isValidId(d.userId)
+        && d.politicalName is string && d.politicalName.size() >= 2 && d.politicalName.size() <= 60
+        && (!('gender' in d) || d.gender in ['masculino', 'feminino', 'nao_binario'])
+        && (!('ukIdNumber' in d) || (d.ukIdNumber is string && d.ukIdNumber.size() <= 32))
+        && d.party is string && d.party.size() >= 2 && d.party.size() <= 16
+        && isValidNation(d.nation)
+        && (!('constituency' in d) || (d.constituency is string && d.constituency.size() <= 80))
+        && (!('avatar' in d) || (d.avatar is string && d.avatar.size() <= 16))
+        && (!('slogan' in d) || (d.slogan is string && d.slogan.size() <= 140))
+        && (!('bio' in d) || (d.bio is string && d.bio.size() <= 400))
+        && (!('royalTitle' in d) || (d.royalTitle is string && d.royalTitle.size() <= 80))
+        && (!('roleBadge' in d) || (d.roleBadge is string && d.roleBadge.size() <= 80))
+        && d.isRoyalty is bool
+        && d.balanceGBP is number && d.balanceGBP >= 0 && d.balanceGBP <= 1000000000
+        && d.savingsGBP is number && d.savingsGBP >= 0 && d.savingsGBP <= 1000000000
+        && d.creditScore is number && d.creditScore >= 300 && d.creditScore <= 999
+        && (!('approvedBar' in d) || d.approvedBar is bool)
+        && (!('universityDegree' in d) || (d.universityDegree is string && d.universityDegree.size() <= 120))
+        && d.suspended is bool
+        && (!('lastLedgerTxId' in d) || (d.lastLedgerTxId is string && d.lastLedgerTxId.size() <= 64))
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidCitizenPrivate(d, uid) {
+      return d.keys().hasAll(['userId', 'realEmail', 'createdAt'])
+        && d.keys().hasOnly(['userId', 'realEmail', 'phone', 'birthDate', 'nationalInsuranceNo', 'createdAt'])
+        && d.userId == uid
+        && isValidId(d.userId)
+        && d.realEmail is string && d.realEmail.size() >= 3 && d.realEmail.size() <= 120
+        && (!('phone' in d) || (d.phone is string && d.phone.size() <= 30))
+        && (!('birthDate' in d) || (d.birthDate is string && d.birthDate.size() <= 20))
+        && (!('nationalInsuranceNo' in d) || (d.nationalInsuranceNo is string && d.nationalInsuranceNo.size() <= 24))
+        && d.createdAt is timestamp;
+    }
+
+    function isValidBill(d, billId) {
+      return d.keys().hasAll(['id', 'number', 'title', 'summary', 'category', 'chamber', 'nationScope', 'authorId', 'authorName', 'authorParty', 'status', 'yesVotes', 'noVotes', 'abstainVotes', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['id', 'number', 'title', 'summary', 'category', 'chamber', 'nationScope', 'authorId', 'authorName', 'authorParty', 'status', 'yesVotes', 'noVotes', 'abstainVotes', 'votedBy', 'royalNote', 'docUrl', 'pdfName', 'pdfDataUrl', 'createdAtMs', 'updatedAtMs', 'createdAt', 'updatedAt'])
+        && d.id == billId
+        && isValidId(d.id)
+        && d.number is string && d.number.size() >= 1 && d.number.size() <= 32
+        && d.title is string && d.title.size() >= 3 && d.title.size() <= 120
+        && d.summary is string && d.summary.size() >= 5 && d.summary.size() <= 600
+        && d.category in ['economy', 'budget', 'constitution', 'devolution', 'justice', 'education', 'trade']
+        && d.chamber in ['commons', 'lords', 'devolved']
+        && d.nationScope in ['uk', 'england', 'scotland', 'wales', 'northern_ireland']
+        && isValidId(d.authorId)
+        && d.authorName is string && d.authorName.size() >= 1 && d.authorName.size() <= 80
+        && d.authorParty is string && d.authorParty.size() >= 1 && d.authorParty.size() <= 16
+        && d.status in ['commons_debate', 'lords_review', 'awaiting_royal_assent', 'royal_assent_granted', 'vetoed_by_crown', 'rejected']
+        && d.yesVotes is number && d.yesVotes >= 0 && d.yesVotes <= 100000
+        && d.noVotes is number && d.noVotes >= 0 && d.noVotes <= 100000
+        && d.abstainVotes is number && d.abstainVotes >= 0 && d.abstainVotes <= 100000
+        && (!('royalNote' in d) || (d.royalNote is string && d.royalNote.size() <= 300))
+        && (!('docUrl' in d) || (d.docUrl is string && d.docUrl.size() <= 600))
+        && (!('pdfName' in d) || (d.pdfName is string && d.pdfName.size() <= 120))
+        && (!('pdfDataUrl' in d) || (d.pdfDataUrl is string && d.pdfDataUrl.size() <= 650000))
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidBillVote(d, uid) {
+      return d.keys().hasAll(['userId', 'voterName', 'voterParty', 'choice', 'createdAt'])
+        && d.keys().hasOnly(['userId', 'voterName', 'voterParty', 'choice', 'createdAt'])
+        && d.userId == uid
+        && isValidId(d.userId)
+        && d.voterName is string && d.voterName.size() >= 1 && d.voterName.size() <= 80
+        && d.voterParty is string && d.voterParty.size() >= 1 && d.voterParty.size() <= 16
+        && d.choice in ['aye', 'no', 'abstain']
+        && d.createdAt is timestamp;
+    }
+
+    function isValidElection(d, electionId) {
+      return d.keys().hasAll(['id', 'title', 'office', 'nationScope', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['id', 'title', 'office', 'seatsCount', 'nationScope', 'status', 'candidacyStart', 'candidacyEnd', 'campaignStart', 'campaignEnd', 'votingStart', 'votingEnd', 'winnerId', 'winnerName', 'winnerParty', 'winners', 'createdBy', 'candidates', 'hasVoted', 'createdAtMs', 'updatedAtMs', 'createdAt', 'updatedAt'])
+        && d.id == electionId
+        && isValidId(d.id)
+        && d.title is string && d.title.size() >= 3 && d.title.size() <= 120
+        && d.office in ['pm_commons', 'commons_mps', 'lords_peers', 'fm_scotland', 'fm_wales', 'fm_ni', 'mayor_london']
+        && d.nationScope in ['uk', 'england', 'scotland', 'wales', 'northern_ireland']
+        && d.status in ['candidacy', 'campaign', 'voting', 'finished']
+        && (!('winnerId' in d) || (d.winnerId is string && d.winnerId.size() <= 128))
+        && (!('winnerName' in d) || (d.winnerName is string && d.winnerName.size() <= 80))
+        && (!('winnerParty' in d) || (d.winnerParty is string && d.winnerParty.size() <= 16))
+        && isValidId(d.createdBy)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidElectionCandidate(d, uid) {
+      return d.keys().hasAll(['userId', 'politicalName', 'party', 'nation', 'constituency', 'votesCount', 'createdAt'])
+        && d.keys().hasOnly(['userId', 'politicalName', 'party', 'nation', 'constituency', 'manifesto', 'votesCount', 'createdAt'])
+        && d.userId == uid
+        && isValidId(d.userId)
+        && d.politicalName is string && d.politicalName.size() >= 2 && d.politicalName.size() <= 80
+        && d.party is string && d.party.size() >= 2 && d.party.size() <= 16
+        && isValidNation(d.nation)
+        && d.constituency is string && d.constituency.size() >= 2 && d.constituency.size() <= 80
+        && (!('manifesto' in d) || (d.manifesto is string && d.manifesto.size() <= 240))
+        && d.votesCount is number && d.votesCount >= 0 && d.votesCount <= 1000000
+        && d.createdAt is timestamp;
+    }
+
+    function isValidElectionBallot(d, uid) {
+      return d.keys().hasAll(['userId', 'candidateId', 'nation', 'createdAt'])
+        && d.keys().hasOnly(['userId', 'candidateId', 'nation', 'createdAt'])
+        && d.userId == uid
+        && isValidId(d.userId)
+        && isValidId(d.candidateId)
+        && isValidNation(d.nation)
+        && d.createdAt is timestamp;
+    }
+
+    function isValidGazetteEntry(d, entryId) {
+      return d.keys().hasAll(['id', 'type', 'title', 'body', 'authorId', 'authorName', 'createdAt'])
+        && d.keys().hasOnly(['id', 'type', 'title', 'body', 'authorId', 'authorName', 'nationScope', 'docUrl', 'pdfName', 'pdfDataUrl', 'createdAtMs', 'createdAt'])
+        && d.id == entryId
+        && isValidId(d.id)
+        && d.type in ['royal_proclamation', 'royal_assent', 'act_of_parliament', 'downing_street', 'regional_gazette', 'supreme_court', 'electoral_commission']
+        && d.title is string && d.title.size() >= 3 && d.title.size() <= 140
+        && d.body is string && d.body.size() >= 3 && d.body.size() <= 1500
+        && isValidId(d.authorId)
+        && d.authorName is string && d.authorName.size() >= 1 && d.authorName.size() <= 80
+        && (!('docUrl' in d) || (d.docUrl is string && d.docUrl.size() <= 600))
+        && (!('pdfName' in d) || (d.pdfName is string && d.pdfName.size() <= 120))
+        && (!('pdfDataUrl' in d) || (d.pdfDataUrl is string && d.pdfDataUrl.size() <= 650000))
+        && d.createdAt is timestamp;
+    }
+
+    function isValidPost(d, postId) {
+      return d.keys().hasAll(['id', 'authorId', 'authorName', 'authorParty', 'content', 'tag', 'likesCount', 'createdAt'])
+        && d.keys().hasOnly(['id', 'authorId', 'authorName', 'authorHandle', 'authorParty', 'authorTitle', 'authorAvatar', 'authorAvatarUrl', 'authorVerified', 'postAsType', 'postAsId', 'postAsLabel', 'postAsBadge', 'journalCompanyId', 'journalName', 'repostOfId', 'repostAuthorName', 'repostContent', 'boostedUntil', 'content', 'imageUrl', 'docUrl', 'pdfName', 'pdfDataUrl', 'tag', 'likesCount', 'likedBy', 'comments', 'createdAtMs', 'createdAt'])
+        && d.id == postId
+        && isValidId(d.id)
+        && isValidId(d.authorId)
+        && d.authorName is string && d.authorName.size() >= 1 && d.authorName.size() <= 80
+        && d.authorParty is string && d.authorParty.size() >= 1 && d.authorParty.size() <= 16
+        && (!('authorTitle' in d) || (d.authorTitle is string && d.authorTitle.size() <= 80))
+        && d.content is string && d.content.size() <= 500
+        && d.tag in ['debate', 'campanha', 'economia', 'coroa', 'imprensa']
+        && d.likesCount is number && d.likesCount >= 0 && d.likesCount <= 1000000
+        && (!('docUrl' in d) || (d.docUrl is string && d.docUrl.size() <= 600))
+        && (!('pdfName' in d) || (d.pdfName is string && d.pdfName.size() <= 120))
+        && (!('pdfDataUrl' in d) || (d.pdfDataUrl is string && d.pdfDataUrl.size() <= 650000))
+        && d.createdAt is timestamp;
+    }
+
+    function isValidChatMessage(d, channelId, msgId) {
+      return d.keys().hasAll(['id', 'channelId', 'authorId', 'authorName', 'authorParty', 'text', 'createdAt'])
+        && d.keys().hasOnly(['id', 'channelId', 'authorId', 'authorName', 'authorParty', 'authorTitle', 'text', 'createdAt'])
+        && d.id == msgId
+        && d.channelId == channelId
+        && isValidId(d.id)
+        && isValidId(d.channelId)
+        && isValidId(d.authorId)
+        && d.authorName is string && d.authorName.size() >= 1 && d.authorName.size() <= 80
+        && d.authorParty is string && d.authorParty.size() >= 1 && d.authorParty.size() <= 16
+        && (!('authorTitle' in d) || (d.authorTitle is string && d.authorTitle.size() <= 80))
+        && d.text is string && d.text.size() >= 1 && d.text.size() <= 400
+        && d.createdAt is timestamp;
+    }
+
+    function isValidCourtCase(d, caseId) {
+      return d.keys().hasAll(['id', 'number', 'title', 'type', 'plaintiffId', 'plaintiffName', 'defendantName', 'summary', 'status', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['id', 'number', 'title', 'type', 'plaintiffId', 'plaintiffName', 'defendantName', 'targetUserId', 'lawyerId', 'lawyerName', 'defenseLawyerId', 'defenseLawyerName', 'defenseBrief', 'prisonDays', 'isHabeasCorpus', 'summary', 'docUrl', 'pdfName', 'pdfDataUrl', 'status', 'ruling', 'rulingDocUrl', 'rulingPdfName', 'rulingPdfDataUrl', 'judgeName', 'createdAt', 'updatedAt'])
+        && d.id == caseId
+        && isValidId(d.id)
+        && d.number is string && d.number.size() >= 1 && d.number.size() <= 32
+        && d.title is string && d.title.size() >= 3 && d.title.size() <= 120
+        && d.type in ['judicial_review', 'criminal_cps', 'police_inquiry', 'electoral_dispute', 'crown_petition', 'habeas_corpus']
+        && isValidId(d.plaintiffId)
+        && d.plaintiffName is string && d.plaintiffName.size() >= 1 && d.plaintiffName.size() <= 80
+        && d.defendantName is string && d.defendantName.size() >= 1 && d.defendantName.size() <= 80
+        && d.summary is string && d.summary.size() >= 5 && d.summary.size() <= 600
+        && d.status in ['filed', 'hearing', 'ruled']
+        && (!('ruling' in d) || (d.ruling is string && d.ruling.size() <= 500))
+        && (!('judgeName' in d) || (d.judgeName is string && d.judgeName.size() <= 80))
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidCompany(d, companyId) {
+      return d.keys().hasAll(['id', 'companyNumber', 'name', 'sector', 'ownerId', 'ownerName', 'capitalGBP', 'sharePriceGBP', 'nation', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['id', 'companyNumber', 'name', 'sector', 'ownerId', 'ownerName', 'isStateOwned', 'presidentId', 'presidentName', 'authorized', 'rejected', 'cashGBP', 'capitalGBP', 'sharePriceGBP', 'nation', 'createdAt', 'updatedAt'])
+        && d.id == companyId
+        && isValidId(d.id)
+        && d.companyNumber is string && d.companyNumber.size() >= 3 && d.companyNumber.size() <= 24
+        && d.name is string && d.name.size() >= 2 && d.name.size() <= 80
+        && d.sector in ['real_estate', 'bank', 'law_firm', 'polling', 'media', 'education', 'finance', 'brokerage', 'tech']
+        && isValidId(d.ownerId)
+        && d.ownerName is string && d.ownerName.size() >= 1 && d.ownerName.size() <= 80
+        && d.capitalGBP is number && d.capitalGBP >= 0 && d.capitalGBP <= 1000000000
+        && d.sharePriceGBP is number && d.sharePriceGBP >= 1 && d.sharePriceGBP <= 1000000
+        && isValidNation(d.nation)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidBankTransaction(d, txId) {
+      return d.keys().hasAll(['id', 'fromId', 'fromName', 'toId', 'toName', 'amountGBP', 'category', 'description', 'claimed', 'createdAt'])
+        && d.keys().hasOnly(['id', 'fromId', 'fromName', 'toId', 'toName', 'amountGBP', 'category', 'description', 'claimed', 'createdAt'])
+        && d.id == txId
+        && isValidId(d.id)
+        && isValidId(d.fromId)
+        && d.fromName is string && d.fromName.size() >= 1 && d.fromName.size() <= 80
+        && isValidId(d.toId)
+        && d.toName is string && d.toName.size() >= 1 && d.toName.size() <= 80
+        && d.amountGBP is number && d.amountGBP > 0 && d.amountGBP <= 100000000
+        && d.category in ['transfer', 'salary', 'tax', 'royal_grant', 'christmas_gift', 'company']
+        && d.description is string && d.description.size() >= 1 && d.description.size() <= 160
+        && d.claimed is bool
+        && d.createdAt is timestamp;
+    }
+
+    function isValidChristmasClaim(d) {
+      return d.keys().hasAll(['userId', 'day', 'giftKey', 'locationName', 'rewardGBP', 'createdAt'])
+        && d.keys().hasOnly(['userId', 'day', 'giftKey', 'locationName', 'rewardGBP', 'createdAt'])
+        && isValidId(d.userId)
+        && d.day is number && d.day >= 1
+        && isValidId(d.giftKey)
+        && d.locationName is string && d.locationName.size() >= 1 && d.locationName.size() <= 80
+        && d.rewardGBP is number && d.rewardGBP >= 50 && d.rewardGBP <= 500
+        && d.createdAt is timestamp;
+    }
+
+    function isValidAdminRecord(d, uid) {
+      return d.keys().hasAll(['userId', 'email', 'role', 'createdAt'])
+        && d.keys().hasOnly(['userId', 'email', 'role', 'createdAt'])
+        && d.userId == uid
+        && isValidId(d.userId)
+        && d.email is string && d.email.size() >= 3 && d.email.size() <= 120
+        && d.role == 'monarch_admin'
+        && d.createdAt is timestamp;
+    }
+
+    // ==================== COLLECTION RULES ====================
+
+    // Connection health check document
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // World State (/world/uk_state)
+    match /world/{worldId} {
+      allow get: if isValidId(worldId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(worldId) && worldId == 'uk_state' && isSignedIn() && isValidWorldState(incoming()) && incoming().updatedAt == request.time && (
+        isRoyalAdmin() || (
+          incoming().treasuryBalance == 500000000 &&
+          incoming().day == 1 &&
+          incoming().parliamentDissolved == false
+        )
+      );
+      allow update: if isValidId(worldId) && worldId == 'uk_state' && isSignedIn() && isValidWorldState(incoming()) && incoming().updatedAt == request.time && incoming().epoch == existing().epoch && (
+        isRoyalAdmin() ||
+        (isPrimeMinister() && incoming().diff(existing()).affectedKeys().hasOnly(['cabinet', 'crownSpeech', 'updatedAt'])) ||
+        (incoming().diff(existing()).affectedKeys().hasOnly(['treasuryBalance', 'updatedAt']) && incoming().treasuryBalance >= existing().treasuryBalance)
+      );
+      allow delete: if false;
+    }
+
+    // Public Citizen Profiles
+    match /citizens/{userId} {
+      allow get: if isValidId(userId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(userId) && isOwner(userId) && isValidCitizen(incoming(), userId) && incoming().createdAt == request.time && incoming().updatedAt == request.time && (
+        isRoyalAdmin() || (
+          incoming().isRoyalty == false &&
+          incoming().suspended == false &&
+          (!('royalTitle' in incoming()) || incoming().royalTitle == '') &&
+          incoming().balanceGBP == 1500 &&
+          incoming().savingsGBP == 0 &&
+          incoming().creditScore == 700
+        )
+      );
+      allow update: if isValidId(userId) && isSignedIn() && isValidCitizen(incoming(), userId) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().userId == existing().userId && (
+        isRoyalAdmin() || (
+          isOwner(userId) &&
+          existing().suspended == false &&
+          incoming().isRoyalty == existing().isRoyalty &&
+          incoming().suspended == existing().suspended &&
+          incoming().get('royalTitle', '') == existing().get('royalTitle', '') && (
+            // Profile update
+            incoming().diff(existing()).affectedKeys().hasOnly(['politicalName', 'party', 'nation', 'constituency', 'avatar', 'slogan', 'bio', 'universityDegree', 'approvedBar', 'roleBadge', 'updatedAt']) ||
+            // Savings / Gilts internal transfer (conserves total funds)
+            (incoming().diff(existing()).affectedKeys().hasOnly(['balanceGBP', 'savingsGBP', 'updatedAt']) && (incoming().balanceGBP + incoming().savingsGBP) == (existing().balanceGBP + existing().savingsGBP)) ||
+            // Outgoing spend / transfer / tax (cannot increase balance)
+            (incoming().diff(existing()).affectedKeys().hasOnly(['balanceGBP', 'updatedAt']) && incoming().balanceGBP <= existing().balanceGBP) ||
+            // Atomic Christmas gift claim
+            (incoming().diff(existing()).affectedKeys().hasOnly(['balanceGBP', 'lastLedgerTxId', 'updatedAt']) &&
+             'lastLedgerTxId' in incoming() && isValidId(incoming().lastLedgerTxId) &&
+             existsAfter(/databases/$(database)/documents/christmas_claims/$(incoming().lastLedgerTxId)) &&
+             incoming().balanceGBP == existing().balanceGBP + getAfter(/databases/$(database)/documents/christmas_claims/$(incoming().lastLedgerTxId)).data.rewardGBP) ||
+            // Atomic incoming Bank of England transfer claim
+            (incoming().diff(existing()).affectedKeys().hasOnly(['balanceGBP', 'lastLedgerTxId', 'updatedAt']) &&
+             'lastLedgerTxId' in incoming() && isValidId(incoming().lastLedgerTxId) &&
+             get(/databases/$(database)/documents/bank_transactions/$(incoming().lastLedgerTxId)).data.toId == userId &&
+             get(/databases/$(database)/documents/bank_transactions/$(incoming().lastLedgerTxId)).data.claimed == false &&
+             getAfter(/databases/$(database)/documents/bank_transactions/$(incoming().lastLedgerTxId)).data.claimed == true &&
+             incoming().balanceGBP == existing().balanceGBP + get(/databases/$(database)/documents/bank_transactions/$(incoming().lastLedgerTxId)).data.amountGBP)
+          )
+        )
+      );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isRoyalAdmin());
+    }
+
+    // Isolated Citizen PII
+    match /citizens_private/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isRoyalAdmin());
+      allow list: if isRoyalAdmin();
+      allow create: if isValidId(userId) && isOwner(userId) && isValidCitizenPrivate(incoming(), userId) && incoming().createdAt == request.time;
+      allow update: if isValidId(userId) && (isOwner(userId) || isRoyalAdmin()) && isValidCitizenPrivate(incoming(), userId) && incoming().createdAt == existing().createdAt && incoming().userId == existing().userId;
+      allow delete: if isValidId(userId) && (isOwner(userId) || isRoyalAdmin());
+    }
+
+    // Parliamentary Bills
+    match /bills/{billId} {
+      allow get: if isValidId(billId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(billId) && isSignedIn() && isValidBill(incoming(), billId) && incoming().authorId == request.auth.uid && incoming().yesVotes == 0 && incoming().noVotes == 0 && incoming().abstainVotes == 0 && incoming().status == 'commons_debate' && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(billId) && isSignedIn() && isValidBill(incoming(), billId) && incoming().authorId == existing().authorId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        isRoyalAdmin() || (
+          !(existing().status in ['royal_assent_granted', 'vetoed_by_crown', 'rejected']) && (
+            // Vote tally increment paired with atomic vote document creation
+            (incoming().diff(existing()).affectedKeys().hasOnly(['yesVotes', 'noVotes', 'abstainVotes', 'updatedAt']) &&
+             existsAfter(/databases/$(database)/documents/bills/$(billId)/votes/$(request.auth.uid)) &&
+             (incoming().yesVotes + incoming().noVotes + incoming().abstainVotes) == (existing().yesVotes + existing().noVotes + existing().abstainVotes + 1)) ||
+            // Commons -> Lords -> Awaiting Royal Assent progression by PM or author
+            ((isPrimeMinister() || existing().authorId == request.auth.uid) &&
+             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'chamber', 'updatedAt']) &&
+             incoming().status in ['lords_review', 'awaiting_royal_assent', 'rejected'])
+          )
+        )
+      );
+      allow delete: if isValidId(billId) && isRoyalAdmin();
+
+      match /votes/{userId} {
+        allow get: if isValidId(userId) && isSignedIn();
+        allow list: if isSignedIn();
+        allow create: if isValidId(userId) && isOwner(userId) && isValidBillVote(incoming(), userId) && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    // UK Elections
+    match /elections/{electionId} {
+      allow get: if isValidId(electionId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(electionId) && (isRoyalAdmin() || isPrimeMinister()) && isValidElection(incoming(), electionId) && incoming().createdBy == request.auth.uid && incoming().status == 'candidacy' && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(electionId) && (isRoyalAdmin() || isPrimeMinister()) && isValidElection(incoming(), electionId) && incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        isRoyalAdmin() || existing().status != 'finished'
+      );
+      allow delete: if isValidId(electionId) && isRoyalAdmin();
+
+      match /candidates/{candidateId} {
+        allow get: if isValidId(candidateId) && isSignedIn();
+        allow list: if isSignedIn();
+        allow create: if isValidId(candidateId) && isOwner(candidateId) && isValidElectionCandidate(incoming(), candidateId) && incoming().votesCount == 0 && incoming().createdAt == request.time && get(/databases/$(database)/documents/elections/$(electionId)).data.status == 'candidacy';
+        allow update: if isValidId(candidateId) && isSignedIn() && isValidElectionCandidate(incoming(), candidateId) && incoming().userId == existing().userId && incoming().createdAt == existing().createdAt && (
+          isRoyalAdmin() || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['votesCount']) &&
+            incoming().votesCount == existing().votesCount + 1 &&
+            existsAfter(/databases/$(database)/documents/elections/$(electionId)/ballots/$(request.auth.uid)) &&
+            get(/databases/$(database)/documents/elections/$(electionId)).data.status == 'voting'
+          )
+        );
+        allow delete: if isValidId(candidateId) && (isOwner(candidateId) || isRoyalAdmin());
+      }
+
+      match /ballots/{userId} {
+        allow get: if isValidId(userId) && (isOwner(userId) || isRoyalAdmin());
+        allow list: if isRoyalAdmin();
+        allow create: if isValidId(userId) && isOwner(userId) && isValidElectionBallot(incoming(), userId) && incoming().createdAt == request.time && get(/databases/$(database)/documents/elections/$(electionId)).data.status == 'voting';
+        allow update, delete: if false;
+      }
+    }
+
+    // London Gazette & BBC News
+    match /gazette/{entryId} {
+      allow get: if isValidId(entryId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(entryId) && isSignedIn() && isValidGazetteEntry(incoming(), entryId) && incoming().authorId == request.auth.uid && incoming().createdAt == request.time && (
+        incoming().type != 'royal_proclamation' || isRoyalAdmin()
+      );
+      allow update: if false;
+      allow delete: if isValidId(entryId) && isRoyalAdmin();
+    }
+
+    // Westminster Agora Posts
+    match /posts/{postId} {
+      allow get: if isValidId(postId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(postId) && isSignedIn() && isValidPost(incoming(), postId) && incoming().authorId == request.auth.uid && incoming().likesCount == 0 && incoming().createdAt == request.time;
+      allow update: if isValidId(postId) && isSignedIn() && isValidPost(incoming(), postId) && incoming().authorId == existing().authorId && incoming().createdAt == existing().createdAt && (
+        isRoyalAdmin() ||
+        incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'likedBy', 'comments', 'boostedUntil'])
+      );
+      allow delete: if isValidId(postId) && (isRoyalAdmin() || existing().authorId == request.auth.uid);
+    }
+
+    // Real-Time Chat Channels
+    match /chats/{channelId}/messages/{messageId} {
+      allow get: if isValidId(channelId) && isValidId(messageId) && isSignedIn();
+      allow list: if isValidId(channelId) && isSignedIn();
+      allow create: if isValidId(channelId) && isValidId(messageId) && isSignedIn() && isValidChatMessage(incoming(), channelId, messageId) && incoming().authorId == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(channelId) && isValidId(messageId) && (isRoyalAdmin() || existing().authorId == request.auth.uid);
+    }
+
+    // UK Supreme Court & CPS Cases
+    match /court_cases/{caseId} {
+      allow get: if isValidId(caseId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(caseId) && isSignedIn() && isValidCourtCase(incoming(), caseId) && incoming().plaintiffId == request.auth.uid && incoming().status == 'filed' && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(caseId) && (isRoyalAdmin() || isSupremeCourtPresident()) && isValidCourtCase(incoming(), caseId) && incoming().plaintiffId == existing().plaintiffId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+        isRoyalAdmin() || existing().status != 'ruled'
+      );
+      allow delete: if isValidId(caseId) && isRoyalAdmin();
+    }
+
+    // Companies House UK
+    match /companies/{companyId} {
+      allow get: if isValidId(companyId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(companyId) && isSignedIn() && isValidCompany(incoming(), companyId) && incoming().ownerId == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(companyId) && (isOwner(existing().ownerId) || isRoyalAdmin()) && isValidCompany(incoming(), companyId) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(companyId) && (isOwner(existing().ownerId) || isRoyalAdmin());
+    }
+
+    // Bank of England Transactions (Strictly Private to Sender, Receiver, or Royal Admin)
+    match /bank_transactions/{txId} {
+      allow get: if isValidId(txId) && isSignedIn() && (existing().fromId == request.auth.uid || existing().toId == request.auth.uid || isRoyalAdmin());
+      allow list: if isSignedIn() && (resource.data.fromId == request.auth.uid || resource.data.toId == request.auth.uid || isRoyalAdmin());
+      allow create: if isValidId(txId) && isSignedIn() && isValidBankTransaction(incoming(), txId) && incoming().createdAt == request.time && (
+        isRoyalAdmin() || incoming().fromId == request.auth.uid
+      );
+      allow update: if isValidId(txId) && isSignedIn() && isValidBankTransaction(incoming(), txId) && incoming().createdAt == existing().createdAt && (
+        isRoyalAdmin() || (
+          existing().toId == request.auth.uid &&
+          existing().claimed == false &&
+          incoming().claimed == true &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['claimed'])
+        )
+      );
+      allow delete: if false;
+    }
+
+    // Daily Christmas Gift Claims
+    match /christmas_claims/{claimId} {
+      allow get: if isValidId(claimId) && isSignedIn() && (existing().userId == request.auth.uid || isRoyalAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isRoyalAdmin());
+      allow create: if isValidId(claimId) && isSignedIn() && isValidChristmasClaim(incoming()) && incoming().userId == request.auth.uid && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Royal Family Admins
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && isSignedIn();
+      allow list: if isRoyalAdmin();
+      allow create, update: if isValidId(userId) && isRoyalAdmin() && isValidAdminRecord(incoming(), userId) && incoming().createdAt == request.time;
+      allow delete: if isValidId(userId) && isRoyalAdmin();
+    }
+
+    // Real-Time Multiplayer Players (`jogadores`)
+    match /jogadores/{userId} {
+      allow get: if isValidId(userId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(userId) && isOwner(userId) && incoming().userId == userId && incoming().status == 'pendente' && incoming().isRoyalty == false && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isSignedIn() && incoming().userId == existing().userId && incoming().updatedAt == request.time && (
+        isRoyalAdmin() || (incoming().isRoyalty == existing().isRoyalty && incoming().status == existing().status)
+      );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isRoyalAdmin());
+    }
+
+    // Real-Time Parties (`partidos`)
+    match /partidos/{partyCode} {
+      allow get: if isValidId(partyCode) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(partyCode) && isSignedIn() && incoming().code == partyCode && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Real-Time Elections (`eleicoes`), Candidates (`candidatos`), Votes (`votos`)
+    match /eleicoes/{electionId} {
+      allow get: if isValidId(electionId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(electionId) && isSignedIn() && incoming().updatedAt == request.time;
+      allow delete: if isValidId(electionId) && isRoyalAdmin();
+    }
+
+    match /candidatos/{candidateId} {
+      allow get: if isValidId(candidateId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(candidateId) && isSignedIn() && incoming().userId == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if isValidId(candidateId) && isSignedIn() && incoming().userId == existing().userId;
+      allow delete: if isValidId(candidateId) && isRoyalAdmin();
+    }
+
+    match /votos/{voteId} {
+      allow get: if isValidId(voteId) && isSignedIn();
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isRoyalAdmin());
+      allow create: if isValidId(voteId) && isSignedIn() && incoming().userId == request.auth.uid && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Real-Time Bills (`leis`) & News (`noticias`)
+    match /leis/{billId} {
+      allow get: if isValidId(billId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(billId) && isSignedIn() && incoming().authorId == request.auth.uid && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(billId) && isSignedIn() && incoming().authorId == existing().authorId && incoming().updatedAt == request.time;
+      allow delete: if isValidId(billId) && isRoyalAdmin();
+    }
+
+    match /noticias/{entryId} {
+      allow get: if isValidId(entryId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(entryId) && isSignedIn() && incoming().authorId == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(entryId) && isRoyalAdmin();
+    }
+
+    // Real-Time Offices (`cargos`) & World State (`mundo_estado`)
+    match /cargos/{officeDocId} {
+      allow get: if isValidId(officeDocId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(officeDocId) && isSignedIn() && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /mundo_estado/{worldId} {
+      allow get: if isValidId(worldId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(worldId) && isSignedIn() && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Real-Time Messages (`mensagens`) & Extras (`extras`)
+    match /mensagens/{messageId} {
+      allow get: if isValidId(messageId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(messageId) && isSignedIn() && incoming().authorId == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(messageId) && (isRoyalAdmin() || existing().authorId == request.auth.uid);
+    }
+
+    match /extras/{domainKey} {
+      allow get: if isValidId(domainKey) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(domainKey) && isSignedIn() && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+  }
+}

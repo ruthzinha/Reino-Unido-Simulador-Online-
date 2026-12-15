@@ -1,0 +1,1624 @@
+import React, { useMemo, useState } from 'react';
+import {
+  BadgeCheck,
+  Compass,
+  Flame,
+  Heart,
+  ImagePlus,
+  Landmark,
+  Megaphone,
+  MessageCircle,
+  MessageSquare,
+  Newspaper,
+  Pin,
+  Repeat2,
+  Search,
+  Send,
+  Trash2,
+  User,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
+import {
+  OFFICIAL_JOURNAL_POWERS,
+  SOCIAL_NETWORK_NAME,
+  UK_ASSETS,
+  formatGBP,
+  getNation,
+  getParty,
+  getSeasonalGifts,
+  getUkSeasonMode,
+} from '../../data/ukData';
+import type {
+  AgoraPost,
+  ChatMessage,
+  ChristmasClaim,
+  Citizen,
+  Company,
+  GameSnapshot,
+  GazetteEntry,
+  PostAuthorProfileType,
+  WorldState,
+} from '../../types/game';
+import {
+  boostAgoraPost,
+  commentAgoraPost,
+  createAgoraPost,
+  deleteAgoraPost,
+  likeAgoraPost,
+  pinAgoraPost,
+  publishGazette,
+  repostAgoraPost,
+  sendChatMessage,
+} from '../../services/worldService';
+import { formatRelativeTime, getCitizenOffices } from '../../utils/citizenOffices';
+import { getGenderedCitizenNoun } from '../../utils/gender';
+import { resizeImageToDataUrl } from '../../utils/imageUpload';
+import { isOfficialPostType, resolvePostAuthorVisual } from '../../utils/postAuthorIdentity';
+import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
+import { CitizenAvatar, CrownSvg, GiftBoxSvg } from '../UkSymbols';
+
+interface CommsViewProps {
+  initialSub?: string;
+  world: WorldState;
+  me: Citizen;
+  citizens: Citizen[];
+  companies: Company[];
+  posts: AgoraPost[];
+  gazette: GazetteEntry[];
+  chats: Record<string, ChatMessage[]>;
+  claims: ChristmasClaim[];
+  isRoyalAdmin: boolean;
+  sessionToken: string | null;
+  onSnapshot: (snap: GameSnapshot) => void;
+  onOpenProfile: (citizen: Citizen) => void;
+  onOpenDirectory: () => void;
+  onClaimGift: (giftKey: string, label: string, rewardGBP: number) => Promise<void>;
+  onNotify: (msg: string) => void;
+}
+
+type CommSub = 'agora' | 'gazette' | 'chat';
+type FeedFilter = 'all' | 'following' | 'oficiais' | 'photos' | 'jornais' | 'perfil';
+
+function InstitutionThumb({
+  imageUrl,
+  alt,
+  accentColor,
+  sizeClass = 'w-11 h-11',
+  roundedClass = 'rounded-xl',
+}: {
+  imageUrl?: string;
+  alt: string;
+  accentColor: string;
+  sizeClass?: string;
+  roundedClass?: string;
+}) {
+  const [imgErr, setImgErr] = useState(false);
+
+  if (imageUrl && !imgErr) {
+    return (
+      <img
+        src={imageUrl}
+        alt={alt}
+        referrerPolicy="no-referrer"
+        onError={() => setImgErr(true)}
+        className={`${sizeClass} ${roundedClass} object-cover shrink-0 border-2 bg-[#081530] shadow-xs`}
+        style={{ borderColor: accentColor }}
+      />
+    );
+  }
+
+  return (
+    <div
+      className={`${sizeClass} ${roundedClass} flex items-center justify-center shrink-0 border-2 bg-gradient-to-br from-[#0F2859] to-[#081530] text-amber-300 shadow-xs`}
+      style={{ borderColor: accentColor }}
+    >
+      <Landmark className="w-5 h-5" />
+    </div>
+  );
+}
+
+export function CommsView({
+  initialSub,
+  world,
+  me,
+  citizens,
+  companies,
+  posts,
+  gazette,
+  chats,
+  claims,
+  isRoyalAdmin,
+  sessionToken,
+  onSnapshot,
+  onOpenProfile,
+  onOpenDirectory,
+  onClaimGift,
+  onNotify,
+}: CommsViewProps) {
+  const initialComm: CommSub =
+    initialSub === 'gazette' || initialSub === 'chat' ? initialSub : 'agora';
+  const initialFeedFilter: FeedFilter =
+    initialSub === 'oficial'
+      ? 'oficiais'
+      : initialSub === 'jornais'
+      ? 'jornais'
+      : initialSub === 'perfil'
+      ? 'perfil'
+      : 'all';
+
+  const [sub, setSub] = useState<CommSub>(initialComm);
+  const [feedFilter, setFeedFilter] = useState<FeedFilter>(initialFeedFilter);
+
+  // Composer state
+  const [postContent, setPostContent] = useState('');
+  const [postImageUrl, setPostImageUrl] = useState('');
+  const [postTag, setPostTag] = useState<AgoraPost['tag']>(
+    initialSub === 'jornais' ? 'imprensa' : 'debate'
+  );
+  const [postAsKey, setPostAsKey] = useState<string>('personal');
+  const [postDocUrl, setPostDocUrl] = useState('');
+  const [postPdfName, setPostPdfName] = useState('');
+  const [postPdfDataUrl, setPostPdfDataUrl] = useState('');
+  const [expandedPosts, setExpandedPosts] = useState<Record<string, boolean>>({});
+
+  // Post interactions state
+  const [openComments, setOpenComments] = useState<Record<string, boolean>>({});
+  const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
+  const [repostTarget, setRepostTarget] = useState<AgoraPost | null>(null);
+  const [repostQuote, setRepostQuote] = useState('');
+  const [zoomImageUrl, setZoomImageUrl] = useState<string | null>(null);
+
+  const myParty = getParty(me.party);
+  const myOffices = getCitizenOffices(me, world);
+  const isImprisoned = Boolean(me.imprisoned && !me.isRoyalty);
+
+  const myMediaCompanies = useMemo(
+    () =>
+      companies.filter(
+        (c) =>
+          c.sector === 'media' &&
+          c.authorized &&
+          (c.ownerId === me.userId || (c.employees || []).some((e) => e.userId === me.userId))
+      ),
+    [companies, me.userId]
+  );
+
+  const authorProfileOptions = useMemo(() => {
+    const opts: {
+      key: string;
+      type: PostAuthorProfileType;
+      id: string;
+      title: string;
+      subtitle: string;
+      imageUrl?: string;
+      accentColor: string;
+      isOfficial: boolean;
+    }[] = [
+      {
+        key: 'personal',
+        type: 'personal',
+        id: me.userId,
+        title: me.politicalName,
+        subtitle: 'Perfil Pessoal',
+        accentColor: myParty.color,
+        isOfficial: false,
+      },
+    ];
+
+    const pushVisualOpt = (key: string, type: PostAuthorProfileType, id: string, customTitle?: string) => {
+      const vis = resolvePostAuthorVisual(type, id, customTitle, me.party, customTitle);
+      if (!vis) return;
+      opts.push({
+        key,
+        type,
+        id,
+        title: customTitle || vis.title,
+        subtitle: vis.subtitle,
+        imageUrl: vis.imageUrl,
+        accentColor: vis.accentColor,
+        isOfficial: vis.isOfficial,
+      });
+    };
+
+    myMediaCompanies.forEach((mc) => {
+      pushVisualOpt(`journal:${mc.id}`, 'journal', mc.id, mc.name);
+    });
+    if (world.pmUserId === me.userId) {
+      pushVisualOpt('government', 'government', 'uk_gov');
+    }
+    Object.entries(world.cabinet || {}).forEach(([minId, entry]) => {
+      if (entry?.userId === me.userId) {
+        pushVisualOpt(`ministry:${minId}`, 'ministry', minId);
+      }
+    });
+    if (me.isRoyalty || me.isRoyalMember) {
+      pushVisualOpt('crown', 'crown', 'crown');
+    }
+    if (world.speakerCommonsUserId === me.userId) {
+      pushVisualOpt('speaker_commons', 'speaker_commons', 'speaker_commons');
+    }
+    if (world.lordSpeakerUserId === me.userId) {
+      pushVisualOpt('speaker_lords', 'speaker_lords', 'speaker_lords');
+    }
+    Object.entries(world.nations || {}).forEach(([nid, natState]) => {
+      if (natState?.firstMinisterId === me.userId) {
+        pushVisualOpt(`regional_gov:${nid}`, 'regional_gov', nid);
+      }
+    });
+    if (
+      world.supremeCourtPresidentId === me.userId ||
+      (world.supremeCourt || []).some((m) => m.userId === me.userId)
+    ) {
+      pushVisualOpt('supreme_court', 'supreme_court', 'supreme_court');
+    }
+    if (
+      world.centralBankGovernorId === me.userId ||
+      (world.monetaryCommittee || []).some((m) => m.userId === me.userId)
+    ) {
+      pushVisualOpt('central_bank', 'central_bank', 'central_bank');
+    }
+    if ((world.cps || []).some((m) => m.userId === me.userId)) {
+      pushVisualOpt('cps', 'cps', 'cps');
+    }
+    if ((world.scotlandYard || []).some((m) => m.userId === me.userId)) {
+      pushVisualOpt('scotland_yard', 'scotland_yard', 'scotland_yard');
+    }
+    if ((world.electoralCommission || []).some((m) => m.userId === me.userId)) {
+      pushVisualOpt('electoral_commission', 'electoral_commission', 'electoral_commission');
+    }
+    if ((world.auditOffice || []).some((m) => m.userId === me.userId)) {
+      pushVisualOpt('audit_office', 'audit_office', 'audit_office');
+    }
+    if (
+      me.party !== 'IND' &&
+      (world.parties?.[me.party]?.presidentId === me.userId || !world.parties?.[me.party]?.presidentId)
+    ) {
+      pushVisualOpt(`party:${me.party}`, 'party', me.party, myParty.name);
+    }
+    return opts;
+  }, [
+    me.isRoyalMember,
+    me.isRoyalty,
+    me.party,
+    me.politicalName,
+    me.userId,
+    myMediaCompanies,
+    myParty.color,
+    myParty.name,
+    world.auditOffice,
+    world.cabinet,
+    world.centralBankGovernorId,
+    world.cps,
+    world.electoralCommission,
+    world.lordSpeakerUserId,
+    world.monetaryCommittee,
+    world.nations,
+    world.parties,
+    world.pmUserId,
+    world.scotlandYard,
+    world.speakerCommonsUserId,
+    world.supremeCourt,
+    world.supremeCourtPresidentId,
+  ]);
+
+  const selectedAuthor =
+    authorProfileOptions.find((o) => o.key === postAsKey) || authorProfileOptions[0];
+
+  const allowedJournalTypes = useMemo(() => {
+    const allowed: GazetteEntry['type'][] = [];
+    if (isRoyalAdmin || me.isRoyalty || me.isRoyalMember) {
+      allowed.push('royal_proclamation');
+    }
+    if (
+      !isRoyalAdmin &&
+      (world.pmUserId === me.userId ||
+        world.deputyPmUserId === me.userId ||
+        Object.values(world.cabinet || {}).some((c) => c.userId === me.userId))
+    ) {
+      allowed.push('downing_street');
+    }
+    if (
+      !isRoyalAdmin &&
+      (world.speakerCommonsUserId === me.userId ||
+        world.lordSpeakerUserId === me.userId ||
+        (world.commonsSeats || []).some((s) => s.userId === me.userId) ||
+        (world.lordsSeats || []).some((s) => s.userId === me.userId))
+    ) {
+      allowed.push('act_of_parliament');
+    }
+    if (
+      !isRoyalAdmin &&
+      (Object.values(world.nations || {}).some((n) => n.firstMinisterId === me.userId) ||
+        Object.values(world.devolvedSeats || {}).some((arr) =>
+          arr.some((s) => s.userId === me.userId)
+        ))
+    ) {
+      allowed.push('regional_gazette');
+    }
+    if (
+      !isRoyalAdmin &&
+      ((world.supremeCourt || []).some((s) => s.userId === me.userId) ||
+        world.supremeCourtPresidentId === me.userId)
+    ) {
+      allowed.push('supreme_court');
+    }
+    if (
+      (!isRoyalAdmin && (world.electoralCommission || []).some((s) => s.userId === me.userId)) ||
+      (isRoyalAdmin && (world.electoralCommission || []).length === 0)
+    ) {
+      allowed.push('electoral_commission');
+    }
+    return allowed;
+  }, [isRoyalAdmin, me.isRoyalMember, me.isRoyalty, me.userId, world]);
+
+  const [gazFilter, setGazFilter] = useState<'all' | GazetteEntry['type']>('all');
+
+  // Gazette & Chat
+  const [gazTitle, setGazTitle] = useState('');
+  const [gazBody, setGazBody] = useState('');
+  const [gazDocUrl, setGazDocUrl] = useState('');
+  const [gazPdfName, setGazPdfName] = useState('');
+  const [gazPdfDataUrl, setGazPdfDataUrl] = useState('');
+  const [gazType, setGazType] = useState<GazetteEntry['type']>(
+    allowedJournalTypes[0] || 'royal_proclamation'
+  );
+  const effectiveGazType = allowedJournalTypes.includes(gazType)
+    ? gazType
+    : allowedJournalTypes[0] || 'royal_proclamation';
+
+  const [channelId, setChannelId] = useState('westminster_geral');
+  const [chatText, setChatText] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const followingSet = useMemo(() => new Set(me.followingIds || []), [me.followingIds]);
+  const followersCount = useMemo(
+    () => citizens.filter((c) => c.followingIds?.includes(me.userId)).length,
+    [citizens, me.userId]
+  );
+  const followingCount = me.followingIds?.length || 0;
+
+  const citizensById = useMemo(
+    () => Object.fromEntries(citizens.map((c) => [c.userId, c])),
+    [citizens]
+  );
+
+  const chatChannels = [
+    { id: 'westminster_geral', label: 'Westminster Geral' },
+    { id: 'commons_plenario', label: 'Plenário dos Comuns' },
+    { id: 'royal_audience', label: 'Audiência da Coroa' },
+    { id: `party_${me.party}`, label: `Bancada ${myParty.shortName}` },
+  ];
+
+  const messages = chats[channelId] || [];
+  const seasonMode = getUkSeasonMode(world.christmasMode);
+  const gazGift = getSeasonalGifts(seasonMode)[5];
+  const hasClaimedGift = claims.some((c) => c.day === world.day && c.giftKey === gazGift.key);
+
+  const now = Date.now();
+  const visiblePosts = useMemo(() => {
+    if (feedFilter === 'following') {
+      return posts.filter(
+        (p) =>
+          p.authorId === me.userId ||
+          followingSet.has(p.authorId) ||
+          (p.boostedUntil && p.boostedUntil > now)
+      );
+    }
+    if (feedFilter === 'oficiais') {
+      return posts.filter((p) => isOfficialPostType(p.postAsType));
+    }
+    if (feedFilter === 'photos') {
+      return posts.filter((p) => Boolean(p.imageUrl));
+    }
+    if (feedFilter === 'jornais') {
+      return posts.filter(
+        (p) => Boolean(p.journalName) || p.postAsType === 'journal' || p.tag === 'imprensa'
+      );
+    }
+    if (feedFilter === 'perfil') {
+      const mine = posts.filter((p) => p.authorId === me.userId);
+      if (!me.pinnedPostId) return mine;
+      const pinned = mine.filter((p) => p.id === me.pinnedPostId);
+      const others = mine.filter((p) => p.id !== me.pinnedPostId);
+      return [...pinned, ...others];
+    }
+    return posts;
+  }, [feedFilter, followingSet, me.pinnedPostId, me.userId, now, posts]);
+
+  async function handlePickPostImage(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await resizeImageToDataUrl(file, 720, false, 0.82);
+      setPostImageUrl(dataUrl);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao processar foto.');
+    }
+  }
+
+  async function handlePublishPost(e: React.FormEvent) {
+    e.preventDefault();
+    if (!postContent.trim() && !postImageUrl && !postDocUrl.trim() && !postPdfDataUrl) return;
+    setBusy(true);
+    try {
+      const journalId = selectedAuthor.type === 'journal' ? selectedAuthor.id : undefined;
+      const effectiveTag =
+        selectedAuthor.type === 'journal'
+          ? 'imprensa'
+          : selectedAuthor.type === 'crown'
+          ? 'coroa'
+          : postTag;
+      const next = await createAgoraPost(
+        postContent,
+        effectiveTag,
+        sessionToken,
+        postImageUrl || undefined,
+        journalId,
+        {
+          postAsType: selectedAuthor.type,
+          postAsId: selectedAuthor.id,
+          docUrl: postDocUrl.trim() || undefined,
+          pdfName: postPdfName || undefined,
+          pdfDataUrl: postPdfDataUrl || undefined,
+        }
+      );
+      onSnapshot(next);
+      setPostContent('');
+      setPostImageUrl('');
+      setPostDocUrl('');
+      setPostPdfName('');
+      setPostPdfDataUrl('');
+      if (selectedAuthor.isOfficial && feedFilter !== 'all' && feedFilter !== 'oficiais') {
+        setFeedFilter('all');
+      }
+      if (selectedAuthor.type === 'journal' && feedFilter !== 'all' && feedFilter !== 'jornais') {
+        setFeedFilter('all');
+      }
+      if (selectedAuthor.isOfficial) {
+        onNotify(
+          `Nota oficial de ${selectedAuthor.title} publicada com selo verificado na ${SOCIAL_NETWORK_NAME}!`
+        );
+      } else {
+        onNotify(
+          journalId
+            ? `Matéria de ${selectedAuthor.title} publicada na ${SOCIAL_NETWORK_NAME}!`
+            : `Publicação enviada na ${SOCIAL_NETWORK_NAME}!`
+        );
+      }
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao publicar.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleLike(postId: string) {
+    try {
+      const next = await likeAgoraPost(postId, sessionToken);
+      onSnapshot(next);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao curtir.');
+    }
+  }
+
+  async function handleComment(postId: string) {
+    const text = (commentDrafts[postId] || '').trim();
+    if (!text) return;
+    setBusy(true);
+    try {
+      const next = await commentAgoraPost(postId, text, sessionToken);
+      onSnapshot(next);
+      setCommentDrafts((prev) => ({ ...prev, [postId]: '' }));
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao comentar.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleConfirmRepost(e: React.FormEvent) {
+    e.preventDefault();
+    if (!repostTarget) return;
+    setBusy(true);
+    try {
+      const next = await repostAgoraPost(repostTarget.id, repostQuote, sessionToken);
+      onSnapshot(next);
+      setRepostTarget(null);
+      setRepostQuote('');
+      onNotify(`Repost publicado na ${SOCIAL_NETWORK_NAME}!`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao repostar.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleBoost(postId: string) {
+    setBusy(true);
+    try {
+      const next = await boostAgoraPost(postId, sessionToken);
+      onSnapshot(next);
+      onNotify('Publicação impulsionada por £40! Agora aparece em destaque.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao impulsionar.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handlePin(postId: string) {
+    setBusy(true);
+    try {
+      const next = await pinAgoraPost(postId, sessionToken);
+      onSnapshot(next);
+      onNotify(
+        me.pinnedPostId === postId ? 'Post desafixado do seu perfil.' : 'Post fixado no seu perfil!'
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao fixar.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDeletePost(postId: string) {
+    setBusy(true);
+    try {
+      const next = await deleteAgoraPost(postId, sessionToken);
+      onSnapshot(next);
+      onNotify('Publicação removida.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao remover publicação.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handlePublishGazette(e: React.FormEvent) {
+    e.preventDefault();
+    if (gazTitle.trim().length < 3 || gazBody.trim().length < 3) return;
+    if (allowedJournalTypes.length === 0) {
+      onNotify('Apenas titulares de um Poder ou Órgão publicam na Gazeta Oficial do Reino Unido.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const next = await publishGazette(effectiveGazType, gazTitle, gazBody, sessionToken, {
+        docUrl: gazDocUrl.trim() || undefined,
+        pdfName: gazPdfName || undefined,
+        pdfDataUrl: gazPdfDataUrl || undefined,
+      });
+      onSnapshot(next);
+      setGazTitle('');
+      setGazBody('');
+      setGazDocUrl('');
+      setGazPdfName('');
+      setGazPdfDataUrl('');
+      onNotify('Nota oficial publicada na Gazeta Oficial do Reino Unido!');
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : 'Erro ao publicar na Gazeta Oficial do Reino Unido.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSendChat(e: React.FormEvent) {
+    e.preventDefault();
+    if (!chatText.trim()) return;
+    setBusy(true);
+    try {
+      const next = await sendChatMessage(channelId, chatText, sessionToken);
+      onSnapshot(next);
+      setChatText('');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao enviar mensagem.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      {/* Top Sub Navigation + Search Directory Button */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex flex-wrap gap-1.5 p-1.5 rounded-2xl bg-[var(--card)] border border-[var(--line)] shadow-xs">
+          {[
+            { id: 'agora', label: SOCIAL_NETWORK_NAME, icon: Megaphone },
+            { id: 'gazette', label: 'Gazeta Oficial do Reino Unido', icon: Newspaper },
+            { id: 'chat', label: 'Bate-papo ao Vivo', icon: MessageSquare },
+          ].map((t) => {
+            const Icon = t.icon;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setSub(t.id as CommSub)}
+                className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap flex items-center gap-1.5 ${
+                  sub === t.id
+                    ? 'bg-gradient-to-r from-[#C8102E] to-[#9E0B24] text-white shadow-xs'
+                    : 'text-[var(--ink-soft)] hover:text-white'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{t.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-2">
+          {sub === 'agora' && (
+            <button
+              type="button"
+              onClick={onOpenDirectory}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--card)] border border-[var(--line)] hover:border-amber-400/60 text-xs font-bold text-amber-200"
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span>Buscar Perfis & Jornais</span>
+            </button>
+          )}
+
+          {sub === 'gazette' && seasonMode !== 'regular' && !hasClaimedGift && (
+            <button
+              type="button"
+              onClick={() => onClaimGift(gazGift.key, gazGift.label, gazGift.rewardGBP)}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold"
+            >
+              <GiftBoxSvg className="w-4 h-4" />
+              <span>
+                {seasonMode === 'new_year' ? 'Bônus Ano Novo' : 'Presente Oficial'} (+{formatGBP(gazGift.rewardGBP)})
+              </span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* REDE BRITÂNIA (FEED PRINCIPAL INTEGRADO) */}
+      {sub === 'agora' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* LEFT: Nova Publicação & Profile Card */}
+          <div className="lg:col-span-4 space-y-4">
+            {feedFilter === 'perfil' ? (
+              <div className="bg-gradient-to-br from-[#0F2859] via-[#193A7A] to-[#561126] border border-amber-300/30 rounded-2xl p-5 space-y-4 text-white">
+                <div className="flex items-center gap-3">
+                  <CitizenAvatar
+                    avatarUrl={me.avatarUrl}
+                    avatar={me.avatar}
+                    name={me.politicalName}
+                      partyColor={myParty.color}
+                      sizeClass="w-16 h-16"
+                      textClass="text-3xl"
+                      roundedClass="rounded-full"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <h3 className="font-display text-lg font-bold truncate">
+                          {me.politicalName}
+                        </h3>
+                        {me.verified && <BadgeCheck className="w-4 h-4 text-sky-400 shrink-0" />}
+                        {(me.isRoyalty || me.isRoyalMember) && (
+                          <CrownSvg className="w-4 h-4 shrink-0" />
+                        )}
+                      </div>
+                      <div className="text-xs font-mono-num text-amber-200/85">
+                        @{me.handle || me.userId.slice(0, 8)}
+                      </div>
+                      <div className="text-[11px] text-blue-100/80 truncate">
+                        {myOffices[0] || getGenderedCitizenNoun(me.gender)} · {getNation(me.nation).name}
+                      </div>
+                    </div>
+                  </div>
+
+                  {(me.slogan || me.bio) && (
+                    <div className="p-3 rounded-xl bg-black/25 text-xs space-y-1">
+                      {me.slogan && <div className="italic text-amber-200">“{me.slogan}”</div>}
+                      {me.bio && <p className="text-blue-100/85">{me.bio}</p>}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-3 gap-2 text-center bg-black/25 p-3 rounded-xl">
+                    <div>
+                      <div className="font-mono-num font-bold text-base">
+                        {posts.filter((p) => p.authorId === me.userId).length}
+                      </div>
+                      <div className="text-[10px] text-blue-200/75">Posts</div>
+                    </div>
+                    <div>
+                      <div className="font-mono-num font-bold text-base">{followersCount}</div>
+                      <div className="text-[10px] text-blue-200/75">Seguidores</div>
+                    </div>
+                    <div>
+                      <div className="font-mono-num font-bold text-base">{followingCount}</div>
+                      <div className="text-[10px] text-blue-200/75">Seguindo</div>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              <form
+                onSubmit={handlePublishPost}
+                className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3.5 h-fit shadow-sm"
+              >
+                <div className="flex items-center gap-3">
+                  {selectedAuthor.type === 'personal' ? (
+                    <CitizenAvatar
+                      avatarUrl={me.avatarUrl}
+                      avatar={me.avatar}
+                      name={me.politicalName}
+                      partyColor={myParty.color}
+                      sizeClass="w-11 h-11"
+                      textClass="text-lg"
+                      roundedClass="rounded-xl"
+                    />
+                  ) : (
+                    <InstitutionThumb
+                      imageUrl={selectedAuthor.imageUrl}
+                      alt={selectedAuthor.title}
+                      accentColor={selectedAuthor.accentColor}
+                      sizeClass="w-11 h-11"
+                      roundedClass="rounded-xl"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <h3 className="font-display text-base font-bold leading-tight text-white truncate">
+                        Nova Publicação
+                      </h3>
+                      {selectedAuthor.isOfficial && (
+                        <BadgeCheck className="w-4 h-4 text-sky-400 shrink-0" />
+                      )}
+                    </div>
+                    <div className="text-[11px] text-[var(--ink-soft)] truncate">
+                      Publicando como <strong className="text-amber-200">{selectedAuthor.title}</strong>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Cards visuais clicáveis lado a lado: PUBLICAR COMO */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-amber-300 tracking-wide">
+                    <span>PUBLICAR COMO</span>
+                    <span className="text-[10px] font-normal text-[var(--ink-soft)]">
+                      {authorProfileOptions.length}{' '}
+                      {authorProfileOptions.length === 1 ? 'identidade' : 'identidades'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2">
+                    {authorProfileOptions.map((opt) => {
+                      const isSelected = selectedAuthor.key === opt.key;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => setPostAsKey(opt.key)}
+                          className={`group flex items-center gap-2.5 p-2 rounded-xl border text-left transition-all ${
+                            isSelected
+                              ? opt.isOfficial
+                                ? 'border-sky-400 bg-sky-500/15 ring-1 ring-sky-400/50 shadow-xs'
+                                : 'border-amber-400 bg-amber-400/15 ring-1 ring-amber-400/50 shadow-xs'
+                              : 'border-[var(--line)] bg-[var(--paper-2)] hover:border-white/30'
+                          }`}
+                        >
+                          {opt.type === 'personal' ? (
+                            <CitizenAvatar
+                              avatarUrl={me.avatarUrl}
+                              avatar={me.avatar}
+                              name={me.politicalName}
+                              partyColor={myParty.color}
+                              sizeClass="w-10 h-10"
+                              textClass="text-base"
+                              roundedClass="rounded-lg"
+                            />
+                          ) : (
+                            <InstitutionThumb
+                              imageUrl={opt.imageUrl}
+                              alt={opt.title}
+                              accentColor={opt.accentColor}
+                              sizeClass="w-10 h-10"
+                              roundedClass="rounded-lg"
+                            />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1">
+                              <span className="text-[11px] font-bold text-white leading-tight line-clamp-2">
+                                {opt.title}
+                              </span>
+                              {opt.isOfficial && (
+                                <BadgeCheck className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                              )}
+                            </div>
+                            <div className="text-[10px] text-[var(--ink-soft)] truncate mt-0.5">
+                              {opt.subtitle}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {selectedAuthor.isOfficial && (
+                    <div className="text-[10px] inline-flex items-center gap-1.5 text-sky-300 font-semibold">
+                      <BadgeCheck className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                      <span>
+                        Publicado na {SOCIAL_NETWORK_NAME} com foto, nome e selo oficial de {selectedAuthor.title}.
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-1">
+                  <textarea
+                    rows={5}
+                    maxLength={5000}
+                    value={postContent}
+                    onChange={(e) => setPostContent(e.target.value)}
+                    placeholder="Escreva comunicados longos, análises políticas, matérias jornalísticas ou notas oficiais..."
+                    className="w-full px-3 py-2.5 rounded-xl border border-[var(--line)] bg-[var(--paper-2)] text-xs text-white leading-relaxed"
+                  />
+                  <div className="flex justify-between text-[10px] text-[var(--ink-soft)] font-mono-num">
+                    <span>Suporte a textos longos</span>
+                    <span>{postContent.length.toLocaleString('pt-BR')} / 5.000</span>
+                  </div>
+                </div>
+
+                {postImageUrl && (
+                  <div className="relative rounded-xl overflow-hidden border border-[var(--line)] bg-black/25">
+                    <img src={postImageUrl} alt="Prévia da foto" className="w-full max-h-52 object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => setPostImageUrl('')}
+                      className="absolute top-2 right-2 p-1.5 rounded-full bg-black/75 text-white hover:bg-rose-600"
+                      aria-label="Remover foto"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                <AttachmentPicker
+                  compact
+                  docUrl={postDocUrl}
+                  pdfName={postPdfName}
+                  pdfDataUrl={postPdfDataUrl}
+                  onChangeDocUrl={setPostDocUrl}
+                  onChangePdf={(name, data) => {
+                    setPostPdfName(name);
+                    setPostPdfDataUrl(data);
+                  }}
+                  onError={onNotify}
+                />
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <select
+                      disabled={selectedAuthor.type === 'journal' || selectedAuthor.type === 'crown'}
+                      value={
+                        selectedAuthor.type === 'journal'
+                          ? 'imprensa'
+                          : selectedAuthor.type === 'crown'
+                          ? 'coroa'
+                          : postTag
+                      }
+                      onChange={(e) => setPostTag(e.target.value as AgoraPost['tag'])}
+                      className="px-2.5 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper-2)] text-xs text-white disabled:opacity-60"
+                    >
+                      <option value="debate">Debate</option>
+                      <option value="campanha">Campanha</option>
+                      <option value="economia">Economia</option>
+                      <option value="coroa">Coroa</option>
+                      <option value="imprensa">Imprensa</option>
+                    </select>
+
+                    <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-400/40 bg-[var(--paper-2)] hover:bg-[#1A3873] text-xs font-semibold text-amber-200">
+                      <ImagePlus className="w-3.5 h-3.5" />
+                      <span>Anexar Foto</span>
+                      <input type="file" accept="image/*" onChange={handlePickPostImage} className="hidden" />
+                    </label>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={busy || (!postContent.trim() && !postImageUrl && !postDocUrl.trim() && !postPdfDataUrl)}
+                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#C8102E] to-[#9E0B24] text-white text-xs font-bold disabled:opacity-50 flex items-center gap-1.5"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Publicar</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            {/* RIGHT: Unified Rede Britânia Feed */}
+            <div className="lg:col-span-8 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    { id: 'all', label: 'Todos', icon: Compass },
+                    { id: 'following', label: 'Seguindo', icon: Users },
+                    { id: 'oficiais', label: 'Órgãos & Secretarias', icon: BadgeCheck },
+                    { id: 'photos', label: 'Com Fotos', icon: ImagePlus },
+                    { id: 'jornais', label: 'Jornais', icon: Newspaper },
+                    { id: 'perfil', label: 'Meu Perfil', icon: User },
+                  ].map((f) => {
+                    const Icon = f.icon;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setFeedFilter(f.id as FeedFilter)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
+                          feedFilter === f.id
+                            ? 'bg-amber-400 text-slate-950 border-amber-300'
+                            : 'bg-[var(--card)] border-[var(--line)] text-[var(--ink-soft)] hover:text-white'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                        <span>{f.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {followingCount === 0 && (
+                  <button
+                    type="button"
+                    onClick={onOpenDirectory}
+                    className="px-3 py-1.5 rounded-lg bg-[#012169] border border-sky-400/35 text-white text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>Encontrar Perfis</span>
+                  </button>
+                )}
+              </div>
+
+              {feedFilter === 'jornais' && myMediaCompanies.length === 0 && (
+                <div className="p-3.5 rounded-2xl bg-amber-500/15 border border-amber-400/30 text-xs text-amber-100">
+                  <strong>Imprensa dos Jogadores:</strong> donos e jornalistas contratados de empresas de Mídia autorizadas (em <em>Mais → Empresas</em>) selecionam o card do seu jornal em <strong>PUBLICAR COMO</strong> para publicar matérias aqui.
+                </div>
+              )}
+
+              <div className="space-y-3">
+                {visiblePosts.length === 0 ? (
+                  <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-6 text-center text-xs text-[var(--ink-soft)]">
+                    Nenhuma publicação encontrada neste filtro ainda.
+                  </div>
+                ) : (
+                  visiblePosts.map((p) => {
+                    const partyObj = getParty(p.authorParty);
+                    const liveAuthor = citizensById[p.authorId];
+                    const avatarUrl = liveAuthor?.avatarUrl || p.authorAvatarUrl;
+                    const avatar = liveAuthor?.avatar || p.authorAvatar;
+                    const activeCargo = liveAuthor
+                      ? getCitizenOffices(liveAuthor, world)[0]
+                      : p.authorTitle;
+                    const likedByMe = (p.likedBy || []).includes(me.userId);
+                    const comments = p.comments || [];
+                    const commentsOpen = Boolean(openComments[p.id]);
+                    const isMine = p.authorId === me.userId;
+                    const isPinned = isMine && me.pinnedPostId === p.id;
+                    const isBoosted = Boolean(p.boostedUntil && p.boostedUntil > now);
+                    const authorVisual = resolvePostAuthorVisual(
+                      p.postAsType,
+                      p.postAsId,
+                      p.postAsLabel,
+                      p.authorParty,
+                      p.journalName
+                    );
+                    const isOfficial = isOfficialPostType(p.postAsType);
+                    const isJournal = p.postAsType === 'journal';
+                    const isVerified = Boolean(liveAuthor?.verified || p.authorVerified || isOfficial);
+                    const isLongText = (p.content || '').length > 650;
+                    const isExpanded = Boolean(expandedPosts[p.id]);
+                    const displayContent =
+                      isLongText && !isExpanded ? `${p.content.slice(0, 650)}...` : p.content;
+
+                    return (
+                      <article
+                        key={p.id}
+                        className={`p-4 rounded-2xl bg-[var(--card)] border space-y-3 shadow-sm ${
+                          isOfficial
+                            ? 'border-sky-400/50'
+                            : isPinned
+                            ? 'border-amber-400'
+                            : isBoosted
+                            ? 'border-sky-400/60'
+                            : 'border-[var(--line)]'
+                        }`}
+                      >
+                        {isPinned && (
+                          <div className="text-[11px] font-bold text-amber-300 flex items-center gap-1">
+                            <Pin className="w-3.5 h-3.5" />
+                            <span>Publicação fixada no perfil</span>
+                          </div>
+                        )}
+                        {p.repostAuthorName && (
+                          <div className="text-[11px] text-sky-300 flex items-center gap-1">
+                            <Repeat2 className="w-3.5 h-3.5" />
+                            <span>Repostado de {p.repostAuthorName}</span>
+                          </div>
+                        )}
+
+                        <div className="flex items-start justify-between gap-3">
+                          {authorVisual ? (
+                            <div className="flex items-center gap-3 min-w-0">
+                              <InstitutionThumb
+                                imageUrl={authorVisual.imageUrl}
+                                alt={authorVisual.title}
+                                accentColor={authorVisual.accentColor}
+                                sizeClass="w-11 h-11"
+                                roundedClass="rounded-xl"
+                              />
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-bold text-sm text-white truncate">
+                                    {authorVisual.title}
+                                  </span>
+                                  {isOfficial && (
+                                    <BadgeCheck
+                                      className="w-4 h-4 text-sky-400 shrink-0"
+                                      aria-label="Órgão Oficial Verificado"
+                                    />
+                                  )}
+                                  {isOfficial && (
+                                    <span className="text-[11px] font-semibold text-sky-300">
+                                      · {p.postAsBadge || authorVisual.badge}
+                                    </span>
+                                  )}
+                                  {isJournal && (
+                                    <span className="text-[11px] font-semibold text-amber-300">
+                                      · Imprensa Independente
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[11px] text-[var(--ink-soft)] truncate">
+                                  Por{' '}
+                                  <button
+                                    type="button"
+                                    onClick={() => liveAuthor && onOpenProfile(liveAuthor)}
+                                    className="font-semibold text-amber-200 hover:underline"
+                                  >
+                                    {liveAuthor?.politicalName || p.authorName}
+                                  </button>{' '}
+                                  · {authorVisual.subtitle} · {formatRelativeTime(p.createdAt)}
+                                </div>
+                              </div>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => liveAuthor && onOpenProfile(liveAuthor)}
+                              className="flex items-center gap-2.5 min-w-0 text-left group"
+                            >
+                              <CitizenAvatar
+                                avatarUrl={avatarUrl}
+                                avatar={avatar}
+                                name={p.authorName}
+                                partyColor={partyObj.color}
+                                sizeClass="w-10 h-10"
+                                textClass="text-lg"
+                                roundedClass="rounded-full"
+                              />
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-bold text-sm text-white group-hover:text-amber-300 transition-colors">
+                                    {liveAuthor?.politicalName || p.authorName}
+                                  </span>
+                                  {isVerified && (
+                                    <BadgeCheck className="w-4 h-4 text-sky-400 shrink-0" aria-label="Verificado" />
+                                  )}
+                                  <span
+                                    className="px-2 py-0.5 rounded text-[10px] font-bold text-white"
+                                    style={{ backgroundColor: partyObj.color }}
+                                  >
+                                    {liveAuthor?.party || p.authorParty}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] text-[var(--ink-soft)] truncate">
+                                  @{liveAuthor?.handle || p.authorHandle || p.authorId.slice(0, 8)} ·{' '}
+                                  {activeCargo || getGenderedCitizenNoun(liveAuthor?.gender)} ·{' '}
+                                  {formatRelativeTime(p.createdAt)}
+                                </div>
+                              </div>
+                            </button>
+                          )}
+
+                          <span
+                            className={`text-[11px] font-bold uppercase tracking-wide shrink-0 ${
+                              isOfficial
+                                ? 'text-sky-300'
+                                : isBoosted
+                                ? 'text-amber-300'
+                                : 'text-[var(--ink-soft)]'
+                            }`}
+                          >
+                            {isOfficial ? 'Oficial' : isBoosted ? 'Impulsionado' : p.tag}
+                          </span>
+                        </div>
+
+                        {p.content && (
+                          <div className="space-y-1.5">
+                            <p className="text-sm leading-relaxed whitespace-pre-wrap text-[var(--ink)]">
+                              {displayContent}
+                            </p>
+                            {isLongText && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedPosts((prev) => ({ ...prev, [p.id]: !isExpanded }))
+                                }
+                                className="text-xs font-bold text-sky-300 hover:underline"
+                              >
+                                {isExpanded ? 'Recolher texto' : 'Ler publicação completa'}
+                              </button>
+                            )}
+                          </div>
+                        )}
+
+                        {p.repostContent && (
+                          <div className="p-3 rounded-xl bg-[var(--paper-2)] border border-[var(--line)] text-xs text-blue-100/85">
+                            <div className="font-bold text-amber-200 mb-0.5">{p.repostAuthorName}</div>
+                            {p.repostContent}
+                          </div>
+                        )}
+
+                        {p.imageUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setZoomImageUrl(p.imageUrl || null)}
+                            className="block w-full rounded-2xl overflow-hidden border border-[var(--line)] bg-black/25 hover:opacity-95 transition-opacity"
+                          >
+                            <img
+                              src={p.imageUrl}
+                              alt={`Foto publicada por ${p.authorName}`}
+                              className="w-full max-h-80 object-cover"
+                            />
+                          </button>
+                        )}
+
+                        <AttachmentBadges
+                          docUrl={p.docUrl}
+                          pdfName={p.pdfName}
+                          pdfDataUrl={p.pdfDataUrl}
+                        />
+
+                        {/* Actions Bar */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--line)]/60">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleLike(p.id)}
+                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors font-mono-num ${
+                                likedByMe
+                                  ? 'bg-rose-500 text-white'
+                                  : 'bg-[var(--paper-2)] text-[var(--ink-soft)] hover:text-white'
+                              }`}
+                            >
+                              <Heart className={`w-3.5 h-3.5 ${likedByMe ? 'fill-current' : ''}`} />
+                              <span>{p.likesCount}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOpenComments((prev) => ({ ...prev, [p.id]: !prev[p.id] }))
+                              }
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--paper-2)] text-xs font-semibold text-[var(--ink-soft)] hover:text-white font-mono-num"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                              <span>{comments.length}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setRepostTarget(p)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[var(--paper-2)] text-xs font-semibold text-[var(--ink-soft)] hover:text-sky-300"
+                              title="Repostar"
+                            >
+                              <Repeat2 className="w-3.5 h-3.5" />
+                              <span className="hidden sm:inline">Repostar</span>
+                            </button>
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            {isMine && !isBoosted && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleBoost(p.id)}
+                                title="Impulsionar publicação por £40"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-400/20 border border-amber-400/35 text-amber-200 hover:bg-amber-400/30 text-[11px] font-bold"
+                              >
+                                <Flame className="w-3 h-3" />
+                                <span>Impulsionar (£40)</span>
+                              </button>
+                            )}
+                            {isMine && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handlePin(p.id)}
+                                title={isPinned ? 'Desafixar do perfil' : 'Fixar no perfil'}
+                                className={`p-1.5 rounded-full border ${
+                                  isPinned
+                                    ? 'bg-amber-400 text-slate-950 border-amber-300'
+                                    : 'bg-[var(--paper-2)] border-[var(--line)] text-[var(--ink-soft)] hover:text-white'
+                                }`}
+                              >
+                                <Pin className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {(isMine || isRoyalAdmin) && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleDeletePost(p.id)}
+                                title="Excluir publicação"
+                                className="p-1.5 rounded-full bg-[var(--paper-2)] border border-[var(--line)] text-rose-300 hover:bg-rose-500/25"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Comments Drawer */}
+                        {(commentsOpen || comments.length > 0) && (
+                          <div className="space-y-2 pt-1">
+                            {comments.map((cm) => {
+                              const cmAuthor = citizensById[cm.authorId];
+                              return (
+                                <div
+                                  key={cm.id}
+                                  className="flex items-start gap-2 p-2.5 rounded-xl bg-[var(--paper-2)] text-xs"
+                                >
+                                  <CitizenAvatar
+                                    avatarUrl={cmAuthor?.avatarUrl || cm.authorAvatarUrl}
+                                    avatar={cmAuthor?.avatar || cm.authorAvatar}
+                                    name={cm.authorName}
+                                    partyColor={getParty(cm.authorParty).color}
+                                    sizeClass="w-7 h-7"
+                                    textClass="text-xs"
+                                    roundedClass="rounded-full"
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="font-bold text-white">{cm.authorName}</span>
+                                      <span className="text-[10px] text-[var(--ink-soft)]">
+                                        {formatRelativeTime(cm.createdAt)}
+                                      </span>
+                                    </div>
+                                    <p className="text-[var(--ink)]/95 mt-0.5">{cm.text}</p>
+                                  </div>
+                                </div>
+                              );
+                            })}
+
+                            {commentsOpen && (
+                              <div className="flex gap-2">
+                                <input
+                                  type="text"
+                                  maxLength={300}
+                                  value={commentDrafts[p.id] || ''}
+                                  onChange={(e) =>
+                                    setCommentDrafts((prev) => ({ ...prev, [p.id]: e.target.value }))
+                                  }
+                                  placeholder="Comentar na publicação..."
+                                  className="flex-1 px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--paper-2)] text-xs text-white"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={busy || !(commentDrafts[p.id] || '').trim()}
+                                  onClick={() => handleComment(p.id)}
+                                  className="px-3 py-1.5 rounded-xl bg-amber-400 text-slate-950 text-xs font-bold disabled:opacity-45"
+                                >
+                                  Comentar
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </article>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+        </div>
+      )}
+
+      {/* GAZETA OFICIAL DO REINO UNIDO */}
+      {sub === 'gazette' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-4 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 h-fit shadow-xs">
+            <h3 className="font-display text-lg font-bold">Publicar na Gazeta Oficial</h3>
+            <p className="text-xs text-[var(--ink-soft)]">
+              Atos oficiais dos Poderes e Órgãos na Gazeta Oficial do Reino Unido, separados da imprensa privada dos jogadores.
+            </p>
+            {isImprisoned ? (
+              <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 text-xs text-rose-100">
+                Você está cumprindo pena no Sistema Penitenciário e não pode publicar notas oficiais.
+              </div>
+            ) : allowedJournalTypes.length === 0 ? (
+              <div className="p-3 rounded-xl bg-[var(--paper-2)] border border-[var(--line)] text-xs text-[var(--ink-soft)] space-y-1.5">
+                <p>
+                  Apenas integrantes de um Poder (Família Real, PM/Ministros, Parlamento, Assembleias Regionais, Suprema Corte ou Comissão Eleitoral) publicam aqui.
+                </p>
+                <p className="text-amber-200">
+                  Para criar e publicar no seu próprio jornal, abra uma empresa no setor <strong>Jornais & Mídia</strong> e acesse o filtro <strong>Jornais</strong> na {SOCIAL_NETWORK_NAME}.
+                </p>
+              </div>
+            ) : (
+              <form onSubmit={handlePublishGazette} className="space-y-3">
+                <label className="block">
+                  <span className="text-xs text-[var(--ink-soft)]">Seção da Gazeta Oficial</span>
+                  <select
+                    value={effectiveGazType}
+                    onChange={(e) => setGazType(e.target.value as GazetteEntry['type'])}
+                    className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper-2)] text-xs text-white"
+                  >
+                    {OFFICIAL_JOURNAL_POWERS.filter((oj) =>
+                      allowedJournalTypes.includes(oj.id as GazetteEntry['type'])
+                    ).map((oj) => (
+                      <option key={oj.id} value={oj.id}>
+                        {oj.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={140}
+                  value={gazTitle}
+                  onChange={(e) => setGazTitle(e.target.value)}
+                  placeholder="Título / Ementa do Ato Oficial"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper-2)] text-xs text-white"
+                />
+                <textarea
+                  rows={4}
+                  required
+                  maxLength={1000}
+                  value={gazBody}
+                  onChange={(e) => setGazBody(e.target.value)}
+                  placeholder="Texto oficial publicado na Gazeta Oficial do Reino Unido..."
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper-2)] text-xs text-white"
+                />
+                <AttachmentPicker
+                  compact
+                  docUrl={gazDocUrl}
+                  pdfName={gazPdfName}
+                  pdfDataUrl={gazPdfDataUrl}
+                  onChangeDocUrl={setGazDocUrl}
+                  onChangePdf={(name, data) => {
+                    setGazPdfName(name);
+                    setGazPdfDataUrl(data);
+                  }}
+                  onError={onNotify}
+                />
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full py-2.5 px-4 rounded-xl bg-amber-400 text-slate-950 text-xs font-bold"
+                >
+                  Publicar na Gazeta Oficial
+                </button>
+              </form>
+            )}
+          </div>
+
+          <div className="lg:col-span-8 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-display text-lg font-bold">Gazeta Oficial do Reino Unido</h3>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setGazFilter('all')}
+                className={`px-3 py-1 rounded-full text-[11px] font-bold border ${
+                  gazFilter === 'all'
+                    ? 'bg-amber-400 text-slate-950 border-amber-300'
+                    : 'bg-[var(--paper-2)] border-[var(--line)] text-[var(--ink-soft)] hover:text-white'
+                }`}
+              >
+                Todos
+              </button>
+              {OFFICIAL_JOURNAL_POWERS.map((oj) => (
+                <button
+                  key={oj.id}
+                  type="button"
+                  onClick={() => setGazFilter(oj.id as GazetteEntry['type'])}
+                  className={`px-3 py-1 rounded-full text-[11px] font-bold border ${
+                    gazFilter === oj.id
+                      ? 'bg-amber-400 text-slate-950 border-amber-300'
+                      : 'bg-[var(--paper-2)] border-[var(--line)] text-[var(--ink-soft)] hover:text-white'
+                  }`}
+                >
+                  {oj.short}
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-3">
+              {gazette
+                .filter((g) => {
+                  if (gazFilter === 'all') return true;
+                  if (gazFilter === 'royal_proclamation' && g.type === 'royal_assent') return true;
+                  return g.type === gazFilter;
+                })
+                .map((g) => {
+                  const matched = OFFICIAL_JOURNAL_POWERS.find((oj) => oj.id === g.type);
+                  const badgeLabel =
+                    g.type === 'royal_assent'
+                      ? 'Gazeta Oficial · Sanção Real (Família Real)'
+                      : matched?.label || 'Gazeta Oficial do Reino Unido';
+                  return (
+                    <article key={g.id} className="p-4 rounded-xl bg-[var(--paper-2)] border border-[var(--line)] space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase text-amber-300">
+                        <span>{badgeLabel}</span>
+                        <span className="text-[var(--ink-soft)] font-normal">· {g.authorName}</span>
+                      </div>
+                      <h4 className="font-display text-base font-bold text-white">{g.title}</h4>
+                      <p className="text-xs text-[var(--ink-soft)] leading-relaxed">{g.body}</p>
+                      <AttachmentBadges
+                        docUrl={g.docUrl}
+                        pdfName={g.pdfName}
+                        pdfDataUrl={g.pdfDataUrl}
+                      />
+                    </article>
+                  );
+                })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* REAL-TIME MULTIPLAYER CHATS */}
+      {sub === 'chat' && (
+        <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl overflow-hidden grid grid-cols-1 md:grid-cols-12 min-h-[440px] shadow-xs">
+          <div className="md:col-span-4 border-b md:border-b-0 md:border-r border-[var(--line)] p-4 space-y-2 bg-[var(--paper-2)]">
+            <h3 className="font-display text-base font-bold mb-2">Canais ao Vivo</h3>
+            {chatChannels.map((ch) => (
+              <button
+                key={ch.id}
+                type="button"
+                onClick={() => setChannelId(ch.id)}
+                className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors ${
+                  channelId === ch.id
+                    ? 'bg-gradient-to-r from-[#C8102E] to-[#9E0B24] text-white'
+                    : 'hover:bg-[var(--card)] text-[var(--ink)]'
+                }`}
+              >
+                {ch.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="md:col-span-8 flex flex-col justify-between p-4">
+            <div className="space-y-3 max-h-[340px] overflow-y-auto pr-1">
+              {messages.length === 0 ? (
+                <p className="text-xs text-[var(--ink-soft)] py-8 text-center">
+                  Nenhuma mensagem neste canal ainda. Inicie o debate!
+                </p>
+              ) : (
+                messages.map((m) => (
+                  <div
+                    key={m.id}
+                    className={`p-3 rounded-2xl text-xs max-w-[85%] ${
+                      m.authorId === me.userId
+                        ? 'ml-auto bg-gradient-to-r from-[#1D4ED8] to-[#1E3A8A] text-white'
+                        : 'bg-[var(--paper-2)] border border-[var(--line)]'
+                    }`}
+                  >
+                    <div
+                      className={`text-[11px] font-bold mb-0.5 ${
+                        m.authorId === me.userId ? 'text-amber-300' : 'text-[var(--ink-soft)]'
+                      }`}
+                    >
+                      {m.authorName} ({m.authorParty}) {m.authorTitle ? `· ${m.authorTitle}` : ''}
+                    </div>
+                    <div>{m.text}</div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <form onSubmit={handleSendChat} className="mt-4 pt-3 border-t border-[var(--line)] flex gap-2">
+              <input
+                type="text"
+                maxLength={400}
+                value={chatText}
+                onChange={(e) => setChatText(e.target.value)}
+                placeholder="Escrever mensagem ao vivo..."
+                className="flex-1 px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper-2)] text-xs text-white"
+              />
+              <button
+                type="submit"
+                disabled={busy || !chatText.trim()}
+                className="px-4 py-2 rounded-xl bg-amber-400 text-slate-950 text-xs font-bold disabled:opacity-50"
+              >
+                Enviar
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Repost / Quote Modal */}
+      {repostTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setRepostTarget(null)}
+        >
+          <form
+            onSubmit={handleConfirmRepost}
+            className="max-w-md w-full rounded-3xl bg-[var(--card)] border border-amber-300/35 p-5 space-y-3 text-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-lg font-bold flex items-center gap-2">
+                <Repeat2 className="w-5 h-5 text-sky-400" />
+                <span>Repostar na {SOCIAL_NETWORK_NAME}</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setRepostTarget(null)}
+                className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <textarea
+              rows={3}
+              maxLength={300}
+              value={repostQuote}
+              onChange={(e) => setRepostQuote(e.target.value)}
+              placeholder="Adicionar comentário ao repost (opcional)..."
+              className="w-full px-3 py-2 rounded-xl bg-[var(--paper-2)] border border-[var(--line)] text-xs text-white"
+            />
+
+            <div className="p-3 rounded-xl bg-[var(--paper-2)] border border-[var(--line)] text-xs text-blue-100/85">
+              <div className="font-bold text-amber-200 mb-0.5">{repostTarget.authorName}</div>
+              {repostTarget.content || 'Publicação com foto'}
+            </div>
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold"
+            >
+              Confirmar Repost
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Photo Lightbox */}
+      {zoomImageUrl && (
+        <div
+          className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4"
+          onClick={() => setZoomImageUrl(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setZoomImageUrl(null)}
+            className="absolute top-4 right-4 p-2 rounded-full bg-white/15 text-white hover:bg-white/25"
+            aria-label="Fechar foto"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={zoomImageUrl}
+            alt="Foto ampliada"
+            className="max-w-full max-h-[85vh] rounded-2xl object-contain shadow-2xl"
+          />
+        </div>
+      )}
+    </div>
+  );
+}

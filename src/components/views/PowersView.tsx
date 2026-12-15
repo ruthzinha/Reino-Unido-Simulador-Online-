@@ -1,0 +1,3355 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Building2,
+  CalendarClock,
+  CheckCircle2,
+  Compass,
+  FileCheck2,
+  Landmark,
+  Lock,
+  TrendingUp,
+  Wallet,
+  XCircle,
+} from 'lucide-react';
+import {
+  COMMONS_SEATS_CAPACITY,
+  DEVOLVED_SEATS_CAPACITY,
+  INSTITUTION_CAPACITIES,
+  LORDS_SEATS_CAPACITY,
+  MINUTA_TYPES,
+  ROYAL_TITLES,
+  UK_ASSETS,
+  UK_MINISTRIES,
+  UK_NATIONS,
+  formatGBP,
+  getNation,
+  getParty,
+  getSeasonalGifts,
+  getUkSeasonMode,
+  isPeerageTitle,
+  type NationId,
+} from '../../data/ukData';
+import type {
+  Bill,
+  ChristmasClaim,
+  Citizen,
+  Company,
+  CourtCase,
+  Election,
+  GameSnapshot,
+  GazetteEntry,
+  LegalArticle,
+  LegislativeHouseId,
+  MinutaType,
+  ParliamentaryCPI,
+  SabatinaEntry,
+  WorldState,
+} from '../../types/game';
+import {
+  appointCabinetMinister,
+  awardPublicTender,
+  claimHouseSpeaker,
+  closeSessionAndGenerateMinutes,
+  createCPI,
+  createExecutiveDecree,
+  createLegislativeSession,
+  createMinuta,
+  createPublicTender,
+  markSessionAttendance,
+  nominateSabatina,
+  openSessionVoting,
+  payBudgetPayroll,
+  proposeBill,
+  proposeGovernmentBudget,
+  publishCentralBankMinute,
+  resignOffice,
+  reviewMinuta,
+  revokeExecutiveDecree,
+  royalUpdateCitizen,
+  setBankRate,
+  supportCPI,
+  updateBillStatus,
+  voteGovernmentBudget,
+  voteSabatina,
+} from '../../services/worldService';
+import { getResignableOffices } from '../../utils/citizenOffices';
+import { getGenderedMinistryTitle } from '../../utils/gender';
+import { formatLegalDocumentText } from '../../utils/legalDocument';
+import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
+import { HemicycleBar } from '../HemicycleBar';
+import { LegalDocumentEditor, LegalDocumentView } from '../LegalDocumentEditor';
+import { CitizenAvatar, CrownSvg, GiftBoxSvg, InstitutionBanner } from '../UkSymbols';
+import { JudiciaryOrgansPanel, type OrganSubTab } from './JudiciaryOrgansPanel';
+
+interface PowersViewProps {
+  initialSub?: string;
+  world: WorldState;
+  me: Citizen;
+  citizens: Citizen[];
+  bills: Bill[];
+  cpis: ParliamentaryCPI[];
+  elections?: Election[];
+  gazette?: GazetteEntry[];
+  courtCases: CourtCase[];
+  claims: ChristmasClaim[];
+  companies?: Company[];
+  isRoyalAdmin: boolean;
+  sessionToken: string | null;
+  onSnapshot: (snap: GameSnapshot) => void;
+  onVoteBill: (bill: Bill, choice: 'aye' | 'no' | 'abstain') => Promise<void>;
+  onClaimGift: (giftKey: string, label: string, rewardGBP: number) => Promise<void>;
+  onOpenRoyalAdmin: () => void;
+  onNavigate?: (tab: 'home' | 'powers' | 'elections' | 'comms' | 'maps' | 'more', sub?: string) => void;
+  onNotify: (msg: string) => void;
+}
+
+type PowerSub = 'crown' | 'executive' | 'commons' | 'lords' | 'devolved' | 'judiciary';
+
+function normalizeSub(raw?: string): PowerSub {
+  if (raw === 'parliament') return 'commons';
+  if (raw === 'legislation') return 'crown';
+  if (raw && raw.startsWith('judiciary:')) return 'judiciary';
+  if (
+    raw === 'crown' ||
+    raw === 'executive' ||
+    raw === 'commons' ||
+    raw === 'lords' ||
+    raw === 'devolved' ||
+    raw === 'judiciary'
+  ) {
+    return raw;
+  }
+  return 'commons';
+}
+
+function extractOrganTab(raw?: string): OrganSubTab | undefined {
+  if (!raw || !raw.startsWith('judiciary:')) return undefined;
+  const candidate = raw.slice('judiciary:'.length);
+  if (
+    candidate === 'supreme_court' ||
+    candidate === 'cps' ||
+    candidate === 'scotland_yard' ||
+    candidate === 'electoral_commission' ||
+    candidate === 'audit_office'
+  ) {
+    return candidate;
+  }
+  return undefined;
+}
+
+const SALARY_OFFICES: { key: string; label: string; defaultGBP: number }[] = [
+  { key: 'pm', label: 'Primeiro-Ministro(a)', defaultGBP: 900 },
+  { key: 'ministers', label: 'Secretários(as) de Estado', defaultGBP: 600 },
+  { key: 'speakerCommons', label: 'Presidência dos Comuns', defaultGBP: 550 },
+  { key: 'lordSpeaker', label: 'Presidência dos Lordes', defaultGBP: 500 },
+  { key: 'commons', label: 'Deputados dos Comuns', defaultGBP: 400 },
+  { key: 'lords', label: 'Pares dos Lordes', defaultGBP: 350 },
+  { key: 'supremeCourt', label: 'Juízes da Suprema Corte', defaultGBP: 650 },
+  { key: 'centralBank', label: 'Diretoria do Banco Central', defaultGBP: 600 },
+  { key: 'electoralCommission', label: 'Comissão Eleitoral', defaultGBP: 450 },
+  { key: 'cps', label: 'Promotoria da Coroa', defaultGBP: 450 },
+  { key: 'scotlandYard', label: 'Polícia Metropolitana', defaultGBP: 450 },
+];
+
+const SABATINA_ORGAN_LABELS: Record<SabatinaEntry['organ'], string> = {
+  supremeCourt: 'Suprema Corte do Reino Unido',
+  electoralCommission: 'Comissão Eleitoral do Reino Unido',
+  monetaryCommittee: 'Banco Central · Comitê Monetário',
+  cps: 'Promotoria da Coroa',
+  scotlandYard: 'Polícia Metropolitana',
+  auditOffice: 'Tribunal de Contas Nacional',
+  stateCompanyPresident: 'Presidência de Empresa Estatal',
+};
+
+export function PowersView({
+  initialSub,
+  world,
+  me,
+  citizens,
+  bills,
+  cpis,
+  elections = [],
+  gazette = [],
+  courtCases,
+  claims,
+  companies = [],
+  isRoyalAdmin,
+  sessionToken,
+  onSnapshot,
+  onVoteBill,
+  onClaimGift,
+  onOpenRoyalAdmin,
+  onNavigate,
+  onNotify,
+}: PowersViewProps) {
+  const [sub, setSub] = useState<PowerSub>(normalizeSub(initialSub));
+  const initialOrganTab = extractOrganTab(initialSub);
+
+  useEffect(() => {
+    if (initialSub) {
+      setSub(normalizeSub(initialSub));
+    }
+  }, [initialSub]);
+
+  // Propose bill state
+  const [billTitle, setBillTitle] = useState('');
+  const [billSummary, setBillSummary] = useState('');
+  const [billArticles, setBillArticles] = useState<LegalArticle[]>([]);
+  const [billCategory, setBillCategory] = useState<Bill['category']>('economy');
+  const [billScope, setBillScope] = useState<'uk' | NationId>('uk');
+  const [billDocUrl, setBillDocUrl] = useState('');
+  const [billPdfName, setBillPdfName] = useState('');
+  const [billPdfDataUrl, setBillPdfDataUrl] = useState('');
+
+  // Legislative Session state
+  const [sessTitle, setSessTitle] = useState('');
+  const [sessDate, setSessDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [sessTime, setSessTime] = useState('20:00');
+  const [sessNotes, setSessNotes] = useState('');
+  const [sessBillIds, setSessBillIds] = useState<string[]>([]);
+  const [sessDocUrl, setSessDocUrl] = useState('');
+  const [sessPdfName, setSessPdfName] = useState('');
+  const [sessPdfDataUrl, setSessPdfDataUrl] = useState('');
+  const [devolvedHousePick, setDevolvedHousePick] = useState<NationId>('scotland');
+
+  // CPI state
+  const [cpiTitle, setCpiTitle] = useState('');
+  const [cpiTarget, setCpiTarget] = useState('');
+  const [cpiReason, setCpiReason] = useState('');
+
+  // Cabinet appointment state (PM only)
+  const [selectedMinistry, setSelectedMinistry] = useState(UK_MINISTRIES[0].id);
+  const [appointeeUid, setAppointeeUid] = useState('');
+
+  // Minutas state (Cabinet & PM)
+  const myCabinetMinistryId = Object.entries(world.cabinet || {}).find(([, e]) => e.userId === me.userId)?.[0];
+  const [minutaType, setMinutaType] = useState<MinutaType>('bill_draft');
+  const [minutaMinistryId, setMinutaMinistryId] = useState<string>(myCabinetMinistryId || UK_MINISTRIES[0].id);
+  const [minutaTitle, setMinutaTitle] = useState('');
+  const [minutaBody, setMinutaBody] = useState('');
+  const [minutaScope, setMinutaScope] = useState<'uk' | NationId>('uk');
+  const [minutaTargetUid, setMinutaTargetUid] = useState('');
+  const [minutaDocUrl, setMinutaDocUrl] = useState('');
+  const [minutaPdfName, setMinutaPdfName] = useState('');
+  const [minutaPdfDataUrl, setMinutaPdfDataUrl] = useState('');
+  const [minutaNotesDraft, setMinutaNotesDraft] = useState<Record<string, string>>({});
+
+  // Decrees & Tenders (Executive)
+  const [decTitle, setDecTitle] = useState('');
+  const [decBody, setDecBody] = useState('');
+  const [decArticles, setDecArticles] = useState<LegalArticle[]>([]);
+  const [decScope, setDecScope] = useState<'uk' | NationId>('uk');
+  const [decDocUrl, setDecDocUrl] = useState('');
+  const [decPdfName, setDecPdfName] = useState('');
+  const [decPdfDataUrl, setDecPdfDataUrl] = useState('');
+
+  // Royal Decrees (Monarch)
+  const [royalDecTitle, setRoyalDecTitle] = useState('');
+  const [royalDecBody, setRoyalDecBody] = useState('');
+  const [royalDecArticles, setRoyalDecArticles] = useState<LegalArticle[]>([]);
+  const [royalDecScope, setRoyalDecScope] = useState<'uk' | NationId>('uk');
+  const [royalDecDocUrl, setRoyalDecDocUrl] = useState('');
+  const [royalDecPdfName, setRoyalDecPdfName] = useState('');
+  const [royalDecPdfDataUrl, setRoyalDecPdfDataUrl] = useState('');
+
+  const [tenTitle, setTenTitle] = useState('');
+  const [tenDesc, setTenDesc] = useState('');
+  const [tenBudget, setTenBudget] = useState('1500');
+
+  // Mandate Budget state (PM or Treasury Secretary)
+  const [budgetTitle, setBudgetTitle] = useState(`Orçamento do Mandato — Ciclo ${world.cycle || 1}`);
+  const [budgetSummary, setBudgetSummary] = useState('Alocação para educação, justiça, comércio, salários públicos e repasses às estatais.');
+  const [budgetTaxRate, setBudgetTaxRate] = useState('20');
+  const [eduAlloc, setEduAlloc] = useState('30000');
+  const [justAlloc, setJustAlloc] = useState('25000');
+  const [tradeAlloc, setTradeAlloc] = useState('25000');
+  const [devolvedAlloc, setDevolvedAlloc] = useState('20000');
+  const [debtAlloc, setDebtAlloc] = useState('15000');
+  const [officeSalariesDraft, setOfficeSalariesDraft] = useState<Record<string, string>>(() =>
+    Object.fromEntries(SALARY_OFFICES.map((o) => [o.key, String(o.defaultGBP)]))
+  );
+  const [stateTransfersDraft, setStateTransfersDraft] = useState<Record<string, string>>({});
+  const [budgetDocUrl, setBudgetDocUrl] = useState('');
+  const [budgetPdfName, setBudgetPdfName] = useState('');
+  const [budgetPdfDataUrl, setBudgetPdfDataUrl] = useState('');
+  const [reviseBudgetId, setReviseBudgetId] = useState<string | undefined>(undefined);
+
+  // Central Bank Rate & Minutes state
+  const [bankRateDraft, setBankRateDraft] = useState(String(world.bankRate ?? 4.75));
+  const [cbMinuteTitle, setCbMinuteTitle] = useState('');
+  const [cbMinuteSummary, setCbMinuteSummary] = useState('');
+  const [cbMinuteDocUrl, setCbMinuteDocUrl] = useState('');
+  const [cbMinutePdfName, setCbMinutePdfName] = useState('');
+  const [cbMinutePdfDataUrl, setCbMinutePdfDataUrl] = useState('');
+
+  // Sabatina nomination in Downing Street (Banco Central & Estatais)
+  const [sabatinaOrgan, setSabatinaOrgan] = useState<'monetaryCommittee' | 'stateCompanyPresident'>('monetaryCommittee');
+  const [sabatinaCompanyId, setSabatinaCompanyId] = useState('');
+  const [sabatinaCandidateUid, setSabatinaCandidateUid] = useState('');
+
+  // Royal Family title granting state
+  const [royalTargetUid, setRoyalTargetUid] = useState('');
+  const [royalTitlePick, setRoyalTitlePick] = useState(ROYAL_TITLES[1]);
+
+  const [confirmResignPowers, setConfirmResignPowers] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const resignableOffices = getResignableOffices(me, world, companies);
+  const isPM = world.pmUserId === me.userId && !isRoyalAdmin;
+  const isTreasurySecretary = world.cabinet?.treasury?.userId === me.userId && !isRoyalAdmin;
+  const isAnyMinister = Boolean(myCabinetMinistryId) && !isRoyalAdmin;
+  const canProposeBudget = isPM || isTreasurySecretary;
+  const isCommonsMP = (world.commonsSeats || []).some((s) => s.userId === me.userId);
+  const isLordsPeer =
+    (world.lordsSeats || []).some((s) => s.userId === me.userId) || isPeerageTitle(me.royalTitle);
+  const isCentralBankOfficer =
+    !isRoyalAdmin &&
+    (world.centralBankGovernorId === me.userId ||
+      (world.monetaryCommittee || []).some((m) => m.userId === me.userId));
+
+  const isCommonsSpeaker = world.speakerCommonsUserId === me.userId;
+  const isLordSpeaker = world.lordSpeakerUserId === me.userId;
+  const myFirstMinisterNations = UK_NATIONS.filter(
+    (n) => world.nations?.[n.id]?.firstMinisterId === me.userId
+  );
+  const canSignExecutiveDecree =
+    !isRoyalAdmin && (isPM || myFirstMinisterNations.length > 0);
+  const isLegislativeOrExecutiveMember =
+    !isRoyalAdmin &&
+    (isCommonsMP ||
+      isLordsPeer ||
+      isCommonsSpeaker ||
+      isLordSpeaker ||
+      isPM ||
+      isAnyMinister ||
+      myFirstMinisterNations.length > 0);
+
+  const todayClaimKeys = new Set(
+    claims.filter((c) => c.day === world.day).map((c) => c.giftKey)
+  );
+
+  const awaitingAssentBills = bills.filter((b) => b.status === 'awaiting_royal_assent');
+  const commonsBills = bills.filter((b) => b.status === 'commons_debate');
+  const lordsBills = bills.filter((b) => b.status === 'lords_review');
+  const sanctionedLaws = bills.filter((b) => b.status === 'royal_assent_granted');
+  const archivedBills = bills.filter(
+    (b) => b.status === 'vetoed_by_crown' || b.status === 'rejected'
+  );
+
+  const seasonMode = getUkSeasonMode(world.christmasMode);
+  const seasonalGifts = getSeasonalGifts(seasonMode);
+  const downingGift = seasonalGifts[1];
+  const westminsterGift = seasonalGifts[2];
+  const courtGift = seasonalGifts[3];
+
+  const nonRoyaltyCitizens = citizens.filter((c) => !c.isRoyalty);
+  const stateCompanies = companies.filter((c) => c.isStateOwned);
+  const budgets = world.budgets || [];
+  const activeVotingBudget = budgets.find((b) => b.status === 'voting');
+  const sessions = world.legislativeSessions || [];
+  const sessionMinutes = world.sessionMinutes || [];
+  const minutas = world.minutas || [];
+
+  async function handleProposeBill(e: React.FormEvent) {
+    e.preventDefault();
+    if (!billTitle.trim() || !billSummary.trim()) return;
+    setBusy(true);
+    try {
+      const scopeLabel = billScope === 'uk' ? 'Reino Unido' : getNation(billScope).name;
+      const formattedText =
+        billArticles.length > 0
+          ? formatLegalDocumentText({
+              kind: 'bill',
+              title: billTitle,
+              summary: billSummary,
+              articles: billArticles,
+              scopeLabel,
+            })
+          : undefined;
+      const next = await proposeBill(
+        {
+          title: billTitle,
+          summary: billSummary,
+          category: billCategory,
+          chamber: billScope === 'uk' ? 'commons' : 'devolved',
+          nationScope: billScope,
+          articles: billArticles.length > 0 ? billArticles : undefined,
+          formattedText,
+          docUrl: billDocUrl || undefined,
+          pdfName: billPdfName || undefined,
+          pdfDataUrl: billPdfDataUrl || undefined,
+        },
+        sessionToken
+      );
+      onSnapshot(next);
+      setBillTitle('');
+      setBillSummary('');
+      setBillArticles([]);
+      setBillDocUrl('');
+      setBillPdfName('');
+      setBillPdfDataUrl('');
+      onNotify('Projeto de Lei protocolado com sucesso!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao protocolar projeto.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCreateSession(e: React.FormEvent, house: LegislativeHouseId) {
+    e.preventDefault();
+    if (!sessTitle.trim() || !sessDate || !sessTime) return;
+    setBusy(true);
+    try {
+      const next = await createLegislativeSession(
+        {
+          house,
+          title: sessTitle,
+          scheduledDate: sessDate,
+          scheduledTime: sessTime,
+          agendaBillIds: sessBillIds,
+          agendaNotes: sessNotes || undefined,
+          docUrl: sessDocUrl || undefined,
+          pdfName: sessPdfName || undefined,
+          pdfDataUrl: sessPdfDataUrl || undefined,
+        },
+        sessionToken
+      );
+      onSnapshot(next);
+      setSessTitle('');
+      setSessNotes('');
+      setSessBillIds([]);
+      setSessDocUrl('');
+      setSessPdfName('');
+      setSessPdfDataUrl('');
+      onNotify('Sessão Legislativa convocada e publicada na Gazeta Oficial do Reino Unido!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao convocar sessão.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleMarkAttendance(sessionId: string) {
+    setBusy(true);
+    try {
+      const next = await markSessionAttendance(sessionId, sessionToken);
+      onSnapshot(next);
+      onNotify('Presença registrada na sessão!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao registrar presença.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleOpenVoting(sessionId: string) {
+    setBusy(true);
+    try {
+      const next = await openSessionVoting(sessionId, sessionToken);
+      onSnapshot(next);
+      onNotify('Quórum atingido! Votação aberta na sessão.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao abrir votação.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCloseSession(sessionId: string) {
+    setBusy(true);
+    try {
+      const next = await closeSessionAndGenerateMinutes(sessionId, sessionToken);
+      onSnapshot(next);
+      onNotify('Sessão encerrada! Ata oficial lavrada e publicada.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao encerrar sessão.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAdvanceBill(bill: Bill, nextStatus: Bill['status']) {
+    setBusy(true);
+    try {
+      const next = await updateBillStatus(bill.id, nextStatus, sessionToken);
+      onSnapshot(next);
+      if (nextStatus === 'royal_assent_granted') onNotify(`Sanção Real concedida ao ${bill.number}!`);
+      else if (nextStatus === 'vetoed_by_crown') onNotify(`Veto Real aplicado ao ${bill.number}.`);
+      else if (nextStatus === 'lords_review') onNotify(`${bill.number} aprovado nos Comuns e enviado aos Lordes!`);
+      else if (nextStatus === 'awaiting_royal_assent') onNotify(`${bill.number} revisado pelos Lordes e enviado à Coroa!`);
+      else onNotify('Situação do projeto atualizada.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Operação não permitida.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleClaimSpeaker(house: 'commons' | 'lords') {
+    setBusy(true);
+    try {
+      const next = await claimHouseSpeaker(house, sessionToken);
+      onSnapshot(next);
+      onNotify(
+        house === 'commons'
+          ? 'Você assumiu a Presidência da Câmara dos Comuns!'
+          : 'Você assumiu a Presidência da Câmara dos Lordes!'
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Não foi possível assumir a Presidência.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCreateCPI(e: React.FormEvent) {
+    e.preventDefault();
+    if (!cpiTitle.trim() || !cpiTarget.trim()) return;
+    setBusy(true);
+    try {
+      const next = await createCPI({ title: cpiTitle, target: cpiTarget, reason: cpiReason }, sessionToken);
+      onSnapshot(next);
+      setCpiTitle('');
+      setCpiTarget('');
+      setCpiReason('');
+      onNotify('Requerimento de Comissão de Inquérito protocolado em Westminster!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao abrir comissão.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSupportCPI(cpiId: string) {
+    setBusy(true);
+    try {
+      const next = await supportCPI(cpiId, sessionToken);
+      onSnapshot(next);
+      onNotify('Apoio registrado na comissão de inquérito!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao apoiar comissão.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAppointMinister(e: React.FormEvent) {
+    e.preventDefault();
+    if (!appointeeUid) return;
+    setBusy(true);
+    try {
+      const next = await appointCabinetMinister(selectedMinistry, appointeeUid, sessionToken);
+      onSnapshot(next);
+      setAppointeeUid('');
+      onNotify('Secretário(a) de Estado nomeado(a) em 10 Downing Street!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro na nomeação.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCreateMinuta(e: React.FormEvent) {
+    e.preventDefault();
+    if (!minutaTitle.trim() || !minutaBody.trim()) return;
+    setBusy(true);
+    try {
+      const targetMinistry = isPM ? minutaMinistryId : myCabinetMinistryId || minutaMinistryId;
+      const next = await createMinuta(
+        {
+          type: minutaType,
+          ministryId: targetMinistry,
+          title: minutaTitle,
+          body: minutaBody,
+          scope: minutaScope,
+          targetUserId: minutaTargetUid || undefined,
+          docUrl: minutaDocUrl || undefined,
+          pdfName: minutaPdfName || undefined,
+          pdfDataUrl: minutaPdfDataUrl || undefined,
+        },
+        sessionToken
+      );
+      onSnapshot(next);
+      setMinutaTitle('');
+      setMinutaBody('');
+      setMinutaTargetUid('');
+      setMinutaDocUrl('');
+      setMinutaPdfName('');
+      setMinutaPdfDataUrl('');
+      onNotify('Minuta ministerial enviada ao Gabinete do Primeiro-Ministro!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao enviar minuta.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleReviewMinuta(minutaId: string, decision: 'approved' | 'rejected') {
+    setBusy(true);
+    try {
+      const next = await reviewMinuta(minutaId, decision, minutaNotesDraft[minutaId], sessionToken);
+      onSnapshot(next);
+      onNotify(
+        decision === 'approved'
+          ? 'Minuta aprovada e encaminhada oficialmente!'
+          : 'Minuta devolvida para revisão ministerial.'
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao analisar minuta.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCreateDecree(e: React.FormEvent) {
+    e.preventDefault();
+    if (!decTitle.trim() || !decBody.trim()) return;
+    setBusy(true);
+    try {
+      const effectiveScope =
+        !isPM && myFirstMinisterNations.length > 0 && decScope === 'uk'
+          ? myFirstMinisterNations[0].id
+          : decScope;
+      const scopeLabel = effectiveScope === 'uk' ? 'Reino Unido' : getNation(effectiveScope).name;
+      const formattedText =
+        decArticles.length > 0
+          ? formatLegalDocumentText({
+              kind: 'decree',
+              title: decTitle,
+              summary: decBody,
+              articles: decArticles,
+              scopeLabel,
+            })
+          : undefined;
+      const next = await createExecutiveDecree(
+        {
+          title: decTitle,
+          body: decBody,
+          scope: effectiveScope,
+          articles: decArticles.length > 0 ? decArticles : undefined,
+          formattedText,
+          docUrl: decDocUrl || undefined,
+          pdfName: decPdfName || undefined,
+          pdfDataUrl: decPdfDataUrl || undefined,
+        },
+        sessionToken
+      );
+      onSnapshot(next);
+      setDecTitle('');
+      setDecBody('');
+      setDecArticles([]);
+      setDecDocUrl('');
+      setDecPdfName('');
+      setDecPdfDataUrl('');
+      onNotify('Decreto Executivo publicado com assinatura eletrônica oficial e arquivado na Coroa Real!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao editar decreto.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCreateRoyalDecree(e: React.FormEvent) {
+    e.preventDefault();
+    if (!isRoyalAdmin || !royalDecTitle.trim() || !royalDecBody.trim()) return;
+    setBusy(true);
+    try {
+      const scopeLabel = royalDecScope === 'uk' ? 'Reino Unido' : getNation(royalDecScope).name;
+      const formattedText =
+        royalDecArticles.length > 0
+          ? formatLegalDocumentText({
+              kind: 'royal_decree',
+              title: royalDecTitle,
+              summary: royalDecBody,
+              articles: royalDecArticles,
+              scopeLabel,
+            })
+          : undefined;
+      const next = await createExecutiveDecree(
+        {
+          title: royalDecTitle,
+          body: royalDecBody,
+          scope: royalDecScope,
+          articles: royalDecArticles.length > 0 ? royalDecArticles : undefined,
+          formattedText,
+          docUrl: royalDecDocUrl || undefined,
+          pdfName: royalDecPdfName || undefined,
+          pdfDataUrl: royalDecPdfDataUrl || undefined,
+        },
+        sessionToken
+      );
+      onSnapshot(next);
+      setRoyalDecTitle('');
+      setRoyalDecBody('');
+      setRoyalDecArticles([]);
+      setRoyalDecDocUrl('');
+      setRoyalDecPdfName('');
+      setRoyalDecPdfDataUrl('');
+      onNotify('Decreto Real assinado com Assinatura Eletrônica e Selo Real da Coroa Britânica!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao assinar Decreto Real.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRevokeDecree(decreeId: string) {
+    setBusy(true);
+    try {
+      const next = await revokeExecutiveDecree(decreeId, sessionToken);
+      onSnapshot(next);
+      onNotify('Decreto revogado e publicado na Gazeta Oficial do Reino Unido!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao revogar decreto.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCreateTender(e: React.FormEvent) {
+    e.preventDefault();
+    if (!tenTitle.trim() || !tenDesc.trim()) return;
+    setBusy(true);
+    try {
+      const next = await createPublicTender(
+        { title: tenTitle, description: tenDesc, budgetGBP: Number(tenBudget) || 1000, scope: 'uk' },
+        sessionToken
+      );
+      onSnapshot(next);
+      setTenTitle('');
+      setTenDesc('');
+      onNotify('Licitação Pública aberta pelo Governo!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao abrir licitação.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAwardTender(tenderId: string, proposalId: string) {
+    setBusy(true);
+    try {
+      const next = await awardPublicTender(tenderId, proposalId, sessionToken);
+      onSnapshot(next);
+      onNotify('Contrato homologado e pago pelo Tesouro Real!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao adjudicar licitação.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleProposeBudget(e: React.FormEvent) {
+    e.preventDefault();
+    if (!canProposeBudget) return;
+    setBusy(true);
+    try {
+      const officeSalariesGBP: Record<string, number> = {};
+      for (const o of SALARY_OFFICES) {
+        officeSalariesGBP[o.key] = Math.max(0, Math.round(Number(officeSalariesDraft[o.key]) || 0));
+      }
+      const stateCompanyTransfersGBP: Record<string, number> = {};
+      for (const comp of stateCompanies) {
+        stateCompanyTransfersGBP[comp.id] = Math.max(0, Math.round(Number(stateTransfersDraft[comp.id]) || 0));
+      }
+      const next = await proposeGovernmentBudget(
+        {
+          title: budgetTitle,
+          summary: budgetSummary,
+          taxRatePct: Math.min(80, Math.max(1, Number(budgetTaxRate) || 20)),
+          educationGBP: Number(eduAlloc) || 0,
+          justiceSecurityGBP: Number(justAlloc) || 0,
+          tradeTechGBP: Number(tradeAlloc) || 0,
+          devolvedTransfersGBP: Number(devolvedAlloc) || 0,
+          publicDebtServiceGBP: Number(debtAlloc) || 0,
+          officeSalariesGBP,
+          stateCompanyTransfersGBP,
+          docUrl: budgetDocUrl || undefined,
+          pdfName: budgetPdfName || undefined,
+          pdfDataUrl: budgetPdfDataUrl || undefined,
+          reviseBudgetId,
+        },
+        sessionToken
+      );
+      onSnapshot(next);
+      setReviseBudgetId(undefined);
+      setBudgetDocUrl('');
+      setBudgetPdfName('');
+      setBudgetPdfDataUrl('');
+      onNotify('Orçamento do Governo enviado à Câmara dos Comuns!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao enviar orçamento.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleVoteBudget(budgetId: string, approve: boolean) {
+    setBusy(true);
+    try {
+      const next = await voteGovernmentBudget(budgetId, approve, sessionToken);
+      onSnapshot(next);
+      onNotify(approve ? 'Voto favorável ao Orçamento registrado!' : 'Voto pela rejeição/revisão registrado!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao votar no orçamento.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handlePayPayroll(budgetId: string) {
+    setBusy(true);
+    try {
+      const next = await payBudgetPayroll(budgetId, sessionToken);
+      onSnapshot(next);
+      onNotify('Folha salarial pública e repasses às estatais pagos com sucesso!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao pagar folha salarial.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleUpdateBankRate(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const next = await setBankRate(Number(bankRateDraft), sessionToken);
+      onSnapshot(next);
+      onNotify('Taxa Básica de Juros atualizada pelo Banco Central do Reino Unido!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao atualizar juros.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handlePublishCbMinute(e: React.FormEvent) {
+    e.preventDefault();
+    if (!cbMinuteTitle.trim() || !cbMinuteSummary.trim()) return;
+    setBusy(true);
+    try {
+      const next = await publishCentralBankMinute(
+        {
+          title: cbMinuteTitle,
+          summary: cbMinuteSummary,
+          docUrl: cbMinuteDocUrl || undefined,
+          pdfName: cbMinutePdfName || undefined,
+          pdfDataUrl: cbMinutePdfDataUrl || undefined,
+        },
+        sessionToken
+      );
+      onSnapshot(next);
+      setCbMinuteTitle('');
+      setCbMinuteSummary('');
+      setCbMinuteDocUrl('');
+      setCbMinutePdfName('');
+      setCbMinutePdfDataUrl('');
+      onNotify('Ata do Comitê de Política Monetária publicada oficialmente!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao publicar ata do Banco Central.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleResignOfficePowers() {
+    setBusy(true);
+    try {
+      const next = await resignOffice(sessionToken);
+      onSnapshot(next);
+      setConfirmResignPowers(false);
+      onNotify('Renúncia confirmada! Cargo limpo no Firebase e vaga liberada.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Não foi possível renunciar ao cargo.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleNominateSabatina(e: React.FormEvent) {
+    e.preventDefault();
+    if (!sabatinaCandidateUid) return;
+    setBusy(true);
+    try {
+      const next = await nominateSabatina(
+        sabatinaCandidateUid,
+        sabatinaOrgan,
+        sabatinaOrgan === 'stateCompanyPresident' ? sabatinaCompanyId : undefined,
+        sessionToken
+      );
+      onSnapshot(next);
+      setSabatinaCandidateUid('');
+      onNotify('Indicação enviada para Sabatina no Parlamento!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro na indicação.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleVoteSabatina(sabId: string, approve: boolean) {
+    setBusy(true);
+    try {
+      const next = await voteSabatina(sabId, approve, sessionToken);
+      onSnapshot(next);
+      onNotify('Voto registrado na Sabatina Parlamentar!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao votar na sabatina.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const royalHouseMembers = citizens.filter((c) => c.isRoyalty || c.isRoyalMember);
+  const canGrantRoyalTitles = Boolean(me.isRoyalty || me.isRoyalMember);
+
+  async function handleRoyalFamilyGrantTitle(e: React.FormEvent) {
+    e.preventDefault();
+    if (!royalTargetUid) return;
+    setBusy(true);
+    try {
+      const next = await royalUpdateCitizen(
+        { userId: royalTargetUid, royalTitle: royalTitlePick },
+        sessionToken
+      );
+      onSnapshot(next);
+      onNotify('Título de nobreza concedido e registrado na Gazeta Real!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao conceder título.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function renderSessionPanel(
+    house: LegislativeHouseId,
+    houseLabel: string,
+    houseBills: Bill[],
+    canPreside: boolean,
+    canAttend: boolean
+  ) {
+    const houseSessions = sessions.filter((s) => s.house === house);
+    const houseMinutes = sessionMinutes.filter((m) => m.house === house);
+
+    return (
+      <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CalendarClock className="w-5 h-5 text-amber-300" />
+            <div>
+              <h3 className="font-display text-lg font-bold">
+                Sessões Legislativas, Quórum & Atas · {houseLabel}
+              </h3>
+              <p className="text-xs text-[var(--ink-soft)]">
+                A Presidência da Casa convoca a sessão com pauta e documentos. O quórum mínimo de presença libera a votação e o encerramento gera a Ata automática.
+              </p>
+            </div>
+          </div>
+          <span className="text-[11px] font-mono-num px-2.5 py-1 rounded-full bg-[var(--paper)] border border-[var(--line)]">
+            {houseSessions.filter((s) => s.status !== 'closed').length} ativa(s) · {houseMinutes.length} ata(s)
+          </span>
+        </div>
+
+        {canPreside && (
+          <form
+            onSubmit={(e) => handleCreateSession(e, house)}
+            className="p-4 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-3"
+          >
+            <div className="text-xs font-bold text-amber-300">Convocar Nova Sessão em {houseLabel}</div>
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <input
+                type="text"
+                required
+                value={sessTitle}
+                onChange={(e) => setSessTitle(e.target.value)}
+                placeholder="Título da Sessão (ex: 12ª Sessão Ordinária de Deliberação)"
+                className="sm:col-span-6 px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
+              />
+              <input
+                type="date"
+                required
+                value={sessDate}
+                onChange={(e) => setSessDate(e.target.value)}
+                className="sm:col-span-3 px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs font-mono-num"
+              />
+              <input
+                type="time"
+                required
+                value={sessTime}
+                onChange={(e) => setSessTime(e.target.value)}
+                className="sm:col-span-3 px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs font-mono-num"
+              />
+            </div>
+
+            {houseBills.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] text-[var(--ink-soft)]">Projetos na Ordem do Dia (Pauta):</div>
+                <div className="flex flex-wrap gap-2">
+                  {houseBills.map((b) => {
+                    const checked = sessBillIds.includes(b.id);
+                    return (
+                      <label
+                        key={b.id}
+                        className={`cursor-pointer px-2.5 py-1 rounded-lg border text-[11px] flex items-center gap-1.5 ${
+                          checked
+                            ? 'bg-[#012169] border-amber-300 text-white font-semibold'
+                            : 'bg-[var(--card)] border-[var(--line)] text-[var(--ink-soft)]'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) =>
+                            setSessBillIds((prev) =>
+                              e.target.checked ? [...prev, b.id] : prev.filter((x) => x !== b.id)
+                            )
+                          }
+                          className="hidden"
+                        />
+                        <span>{b.number}: {b.title}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <input
+              type="text"
+              value={sessNotes}
+              onChange={(e) => setSessNotes(e.target.value)}
+              placeholder="Instruções e notas da pauta (opcional)"
+              className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
+            />
+
+            <AttachmentPicker
+              docUrl={sessDocUrl}
+              pdfName={sessPdfName}
+              pdfDataUrl={sessPdfDataUrl}
+              onChangeDocUrl={setSessDocUrl}
+              onChangePdf={(n, d) => {
+                setSessPdfName(n);
+                setSessPdfDataUrl(d);
+              }}
+              onError={onNotify}
+            />
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold"
+            >
+              Convocar Sessão & Publicar no Diário
+            </button>
+          </form>
+        )}
+
+        {/* Active & Scheduled Sessions */}
+        {houseSessions.length > 0 && (
+          <div className="space-y-2.5">
+            {houseSessions.slice(0, 6).map((s) => {
+              const present = s.attendees.some((a) => a.userId === me.userId);
+              const quorumMet = s.attendees.length >= s.quorumRequired;
+              const pct = Math.min(100, Math.round((s.attendees.length / Math.max(1, s.quorumRequired)) * 100));
+              return (
+                <div key={s.id} className="p-4 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="font-bold text-sm">{s.title}</div>
+                      <div className="text-[11px] text-[var(--ink-soft)]">
+                        Data: {s.scheduledDate} às {s.scheduledTime} · Presidência: {s.presidingName}
+                      </div>
+                    </div>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                        s.status === 'voting'
+                          ? 'bg-emerald-600 text-white'
+                          : s.status === 'closed'
+                          ? 'bg-slate-600 text-white'
+                          : 'bg-amber-400 text-slate-950'
+                      }`}
+                    >
+                      {s.status === 'voting'
+                        ? 'Votação Liberada'
+                        : s.status === 'closed'
+                        ? 'Sessão Encerrada'
+                        : 'Aguardando Quórum'}
+                    </span>
+                  </div>
+
+                  {s.agendaNotes && <p className="text-[var(--ink-soft)]">{s.agendaNotes}</p>}
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-mono-num">
+                      <span>Quórum de Presença: {s.attendees.length} / {s.quorumRequired}</span>
+                      <span className={quorumMet ? 'text-emerald-300 font-bold' : 'text-amber-300'}>
+                        {quorumMet ? 'Quórum atingido' : 'Aguardando presenças'}
+                      </span>
+                    </div>
+                    <div className="w-full h-2 rounded-full bg-[var(--paper-2)] overflow-hidden">
+                      <div
+                        className={`h-full transition-all ${quorumMet ? 'bg-emerald-500' : 'bg-amber-400'}`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                    <div className="text-[11px] text-[var(--ink-soft)]">
+                      Presentes: {s.attendees.map((a) => `${a.nome} (${a.party})`).join(', ') || 'nenhum'}
+                    </div>
+                  </div>
+
+                  <AttachmentBadges docUrl={s.docUrl} pdfName={s.pdfName} pdfDataUrl={s.pdfDataUrl} />
+
+                  {s.status !== 'closed' && (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {canAttend && !present && !isRoyalAdmin && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleMarkAttendance(s.id)}
+                          className="px-3 py-1.5 rounded-lg bg-[#012169] text-white font-bold"
+                        >
+                          Registrar Presença
+                        </button>
+                      )}
+                      {present && (
+                        <span className="px-2.5 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 font-bold">
+                          Presença Confirmada
+                        </span>
+                      )}
+                      {canPreside && !s.votingOpen && quorumMet && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleOpenVoting(s.id)}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold"
+                        >
+                          Liberar Votação em Plenário
+                        </button>
+                      )}
+                      {canPreside && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleCloseSession(s.id)}
+                          className="px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 font-bold"
+                        >
+                          Encerrar Sessão & Gerar Ata
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Auto-Generated Minutes */}
+        {houseMinutes.length > 0 && (
+          <div className="pt-2 border-t border-[var(--line)] space-y-2">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-amber-300">
+              Atas Oficiais Lavradas ({houseMinutes.length})
+            </h4>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {houseMinutes.slice(0, 6).map((m) => (
+                <div key={m.id} className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs space-y-1.5">
+                  <div className="font-bold text-amber-200">{m.title}</div>
+                  <div className="text-[11px] text-[var(--ink-soft)]">
+                    {m.scheduledDate} às {m.scheduledTime} · Presidência: {m.presidingName}
+                  </div>
+                  <div className="text-[11px]">
+                    <strong>Presentes ({m.attendees.length}):</strong> {m.attendees.join(', ')}
+                  </div>
+                  {m.agendaSummary.length > 0 && (
+                    <ul className="list-disc list-inside text-[11px] text-[var(--ink-soft)] space-y-0.5">
+                      {m.agendaSummary.map((line, i) => (
+                        <li key={i}>{line}</li>
+                      ))}
+                    </ul>
+                  )}
+                  <AttachmentBadges docUrl={m.docUrl} pdfName={m.pdfName} pdfDataUrl={m.pdfDataUrl} />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      {/* Sub-Navigation */}
+      <div className="flex flex-wrap gap-1.5 p-1.5 rounded-2xl bg-[var(--card)] border border-[var(--line)] shadow-xs">
+        {[
+          { id: 'crown', label: 'Coroa Real' },
+          { id: 'executive', label: '10 Downing Street' },
+          { id: 'commons', label: 'Câmara dos Comuns' },
+          { id: 'lords', label: 'Câmara dos Lordes' },
+          { id: 'devolved', label: 'Regiões & Assembleias' },
+          { id: 'judiciary', label: 'Justiça & Órgãos' },
+        ].map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setSub(item.id as PowerSub)}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
+              sub === item.id
+                ? 'bg-gradient-to-r from-[#012169] to-[#1E3A8A] text-white shadow-xs'
+                : 'text-[var(--ink-soft)] hover:text-[var(--ink)] hover:bg-[var(--paper-2)]'
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {!isRoyalAdmin && resignableOffices.length > 0 && (
+        <div className="p-3.5 rounded-2xl bg-amber-500/12 border border-amber-400/35 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div>
+            <span className="font-bold text-amber-200">Seu(s) Cargo(s) Ativo(s): </span>
+            <span className="text-[var(--ink)]">{resignableOffices.join(' · ')}</span>
+          </div>
+          {!confirmResignPowers ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setConfirmResignPowers(true)}
+              className="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold shrink-0"
+            >
+              Renunciar ao Cargo
+            </button>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] text-amber-100">Confirmar renúncia e liberar vaga?</span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleResignOfficePowers}
+                className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold"
+              >
+                Confirmar Renúncia
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmResignPowers(false)}
+                className="px-3 py-1.5 rounded-xl border border-[var(--line)] text-white"
+              >
+                Cancelar
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 1. A COROA & FAMÍLIA REAL */}
+      {sub === 'crown' && (
+        <div className="space-y-5">
+          <InstitutionBanner
+            src={UK_ASSETS.buckingham}
+            alt="Palácio de Buckingham — Família Real"
+            subtitle="Chefe de Estado · Sanção Real & Honrarias"
+            title={world.monarchName}
+            badge={
+              isRoyalAdmin ? (
+                <button
+                  type="button"
+                  onClick={onOpenRoyalAdmin}
+                  className="px-3.5 py-2 rounded-xl bg-amber-400 text-slate-950 text-xs font-bold flex items-center gap-1.5"
+                >
+                  <CrownSvg className="w-4 h-4" />
+                  <span>Painel da Coroa</span>
+                </button>
+              ) : undefined
+            }
+          />
+
+          <div className="p-4 rounded-2xl bg-amber-500/15 border border-amber-500/35 text-xs leading-relaxed">
+            <strong>Separação de Poderes Multijogador:</strong> A Família Real não vota na Câmara dos Comuns nem nos Lordes, não nomeia Ministros de Downing Street e não julga processos judiciais. Seu papel constitucional é o Discurso do Trono, a <strong>Sanção Real / Veto Real</strong> após a aprovação das duas Casas e a concessão de <strong>Títulos de Nobreza</strong>.
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Casa Real Roster */}
+            <div className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
+              <div className="flex items-center gap-2">
+                <CrownSvg className="w-5 h-5" />
+                <h3 className="font-display text-lg font-bold">Casa Real · Família Real</h3>
+              </div>
+              <p className="text-xs text-[var(--ink-soft)]">
+                O Monarca Administrador pode integrar príncipes, filhos e membros na Casa Real. Todos os membros da Família Real podem receber e outorgar títulos de nobreza.
+              </p>
+              <div className="space-y-2">
+                {royalHouseMembers.map((member) => (
+                  <div
+                    key={member.userId}
+                    className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <CitizenAvatar
+                        avatarUrl={member.avatarUrl}
+                        avatar={member.avatar}
+                        name={member.politicalName}
+                        partyColor="#C68A1A"
+                        sizeClass="w-10 h-10"
+                        textClass="text-lg"
+                        roundedClass="rounded-xl"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold truncate">{member.politicalName}</div>
+                        <div className="text-[11px] text-amber-300 font-semibold truncate">
+                          {member.royalHouseRole || member.royalTitle || 'Casa Real'}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-200 text-[10px] font-bold shrink-0">
+                      {member.isRoyalty ? 'Monarca Admin' : 'Casa Real'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Grant Titles Form (for Monarch & Royal Family members) */}
+            <div className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
+              <h3 className="font-display text-lg font-bold">Outorgar Títulos da Coroa</h3>
+              {canGrantRoyalTitles ? (
+                <form onSubmit={handleRoyalFamilyGrantTitle} className="space-y-3">
+                  <label className="block">
+                    <span className="text-xs text-[var(--ink-soft)]">Jogador Agraciado</span>
+                    <select
+                      required
+                      value={royalTargetUid}
+                      onChange={(e) => setRoyalTargetUid(e.target.value)}
+                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                    >
+                      <option value="">Selecionar cidadão ou membro...</option>
+                      {citizens
+                        .filter((c) => me.isRoyalty || !c.isRoyalty)
+                        .map((c) => (
+                          <option key={c.userId} value={c.userId}>
+                            {c.politicalName} ({c.party}) {c.royalTitle ? `· ${c.royalTitle}` : ''}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="text-xs text-[var(--ink-soft)]">Título Real / Nobreza</span>
+                    <select
+                      value={royalTitlePick}
+                      onChange={(e) => setRoyalTitlePick(e.target.value)}
+                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                    >
+                      {ROYAL_TITLES.map((t) => (
+                        <option key={t || 'none'} value={t}>
+                          {t || 'Remover título de nobreza'}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={busy || !royalTargetUid}
+                    className="w-full py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold disabled:opacity-50"
+                  >
+                    Conceder Título pela Casa Real
+                  </button>
+                </form>
+              ) : (
+                <p className="text-xs text-[var(--ink-soft)]">
+                  Apenas o Monarca ou membros designados da Família Real (Príncipes, Princesas e Duques da Casa Real) podem conceder títulos de nobreza a outros jogadores.
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
+            <h3 className="font-display text-lg font-bold">
+              Projetos Aguardando Sanção Real ({awaitingAssentBills.length})
+            </h3>
+            {awaitingAssentBills.length === 0 ? (
+              <p className="text-xs text-[var(--ink-soft)]">
+                Nenhum projeto aprovado pelas duas Casas aguarda Sanção Real no momento.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {awaitingAssentBills.map((bill) => (
+                  <div key={bill.id} className="p-4 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="text-xs font-bold text-amber-300">
+                          {bill.number} · Autor: {bill.authorName} ({bill.authorParty})
+                        </div>
+                        <div className="font-semibold text-sm">{bill.title}</div>
+                        <p className="text-xs text-[var(--ink-soft)]">{bill.summary}</p>
+                        <AttachmentBadges docUrl={bill.docUrl} pdfName={bill.pdfName} pdfDataUrl={bill.pdfDataUrl} />
+                      </div>
+                      {isRoyalAdmin ? (
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleAdvanceBill(bill, 'royal_assent_granted')}
+                            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                          >
+                            Conceder Sanção Real
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleAdvanceBill(bill, 'vetoed_by_crown')}
+                            className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
+                          >
+                            Aplicar Veto Real
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-xs font-medium text-amber-300 shrink-0">
+                          Aguardando assinatura da Coroa
+                        </span>
+                      )}
+                    </div>
+                    <LegalDocumentView
+                      articles={bill.articles}
+                      formattedText={bill.formattedText}
+                      compact
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {isRoyalAdmin && (
+            <form
+              onSubmit={handleCreateRoyalDecree}
+              className="bg-[var(--card)] border border-amber-400/40 rounded-2xl p-5 space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <CrownSvg className="w-5 h-5" />
+                  <h3 className="font-display text-lg font-bold text-amber-200">
+                    Assinar Decreto Real da Coroa
+                  </h3>
+                </div>
+                <span className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold">
+                  Assinatura Eletrônica + Selo Real Dourado
+                </span>
+              </div>
+
+              <label className="block">
+                <span className="text-xs text-[var(--ink-soft)]">Abrangência do Decreto Real</span>
+                <select
+                  value={royalDecScope}
+                  onChange={(e) => setRoyalDecScope(e.target.value as 'uk' | NationId)}
+                  className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                >
+                  <option value="uk">Todo o Reino Unido</option>
+                  {UK_NATIONS.map((n) => (
+                    <option key={n.id} value={n.id}>
+                      {n.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <LegalDocumentEditor
+                kind="royal_decree"
+                title={royalDecTitle}
+                onChangeTitle={setRoyalDecTitle}
+                summary={royalDecBody}
+                onChangeSummary={setRoyalDecBody}
+                articles={royalDecArticles}
+                onChangeArticles={setRoyalDecArticles}
+                scopeLabel={royalDecScope === 'uk' ? 'Reino Unido' : getNation(royalDecScope).name}
+                titlePlaceholder="Título do Decreto Real (ex: Proclamação Real de Honrarias)"
+                summaryPlaceholder="Ementa e considerandos do Decreto Real..."
+                summaryLabel="Ementa / Considerandos Reais"
+              />
+
+              <AttachmentPicker
+                compact
+                docUrl={royalDecDocUrl}
+                pdfName={royalDecPdfName}
+                pdfDataUrl={royalDecPdfDataUrl}
+                onChangeDocUrl={setRoyalDecDocUrl}
+                onChangePdf={(n, d) => {
+                  setRoyalDecPdfName(n);
+                  setRoyalDecPdfDataUrl(d);
+                }}
+                onError={onNotify}
+              />
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-slate-950 text-xs font-bold"
+              >
+                Assinar e Selar Decreto Real
+              </button>
+            </form>
+          )}
+
+          {/* Leis Sancionadas e Decretos (Coletânea Oficial na Coroa Real) */}
+          <div className="p-5 rounded-3xl bg-gradient-to-r from-[#07142E] via-[#0B2358] to-[#1E3A8A] border border-amber-300/35 text-white flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                Arquivo Constitucional da Coroa Real · Reino Unido
+              </div>
+              <h3 className="font-display text-2xl font-bold">
+                Leis Sancionadas & Decretos Oficiais
+              </h3>
+              <p className="text-xs text-blue-100/85">
+                Todas as leis sancionadas pelo Monarca e os decretos assinados com assinatura eletrônica oficial e Selo Real da Coroa Britânica.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
+              <h3 className="font-display text-lg font-bold">
+                Leis Sancionadas em Vigor ({sanctionedLaws.length})
+              </h3>
+              {sanctionedLaws.length === 0 ? (
+                <p className="text-xs text-[var(--ink-soft)]">
+                  Nenhuma lei foi sancionada pela Coroa ainda neste mandato.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {sanctionedLaws.map((law) => {
+                    const effectiveSignature = law.electronicSignature || {
+                      signerId: 'crown',
+                      signerName: world.monarchName,
+                      signerRole: 'Monarca do Reino Unido · Coroa Britânica',
+                      signedAt: law.updatedAt || law.createdAt || Date.now(),
+                      verificationCode: `ASSENT-${law.id.slice(-6).toUpperCase()}`,
+                    };
+                    const effectiveSeal = law.royalSeal || {
+                      monarchName: world.monarchName,
+                      titleLabel: 'SANÇÃO REAL',
+                      stampedAt: law.updatedAt || law.createdAt || Date.now(),
+                      actType: 'royal_assent' as const,
+                      sealCode: `COROA-${law.id.slice(-6).toUpperCase()}`,
+                    };
+                    return (
+                      <div key={law.id} className="p-4 rounded-xl bg-[var(--paper)] border border-amber-400/45 space-y-2 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-emerald-300">{law.number}</span>
+                          <span className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">
+                            Sancionada pelo Monarca
+                          </span>
+                        </div>
+                        <div className="font-bold text-sm">{law.title}</div>
+                        <p className="text-[var(--ink-soft)]">{law.summary}</p>
+                        <div className="text-[11px] text-[var(--ink-soft)]">
+                          Autoria: {law.authorName} ({law.authorParty}) · Esfera:{' '}
+                          {law.nationScope === 'uk' ? 'Reino Unido' : getNation(law.nationScope).name}
+                        </div>
+                        <AttachmentBadges docUrl={law.docUrl} pdfName={law.pdfName} pdfDataUrl={law.pdfDataUrl} />
+                        <LegalDocumentView
+                          articles={law.articles}
+                          formattedText={law.formattedText}
+                          electronicSignature={effectiveSignature}
+                          royalSeal={effectiveSeal}
+                          compact
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
+              <h3 className="font-display text-lg font-bold">
+                Decretos Reais & Executivos ({(world.decrees || []).length})
+              </h3>
+              {(world.decrees || []).length === 0 ? (
+                <p className="text-xs text-[var(--ink-soft)]">Nenhum decreto publicado até o momento.</p>
+              ) : (
+                <div className="space-y-3">
+                  {(world.decrees || []).map((d) => {
+                    const canRevoke =
+                      !d.revoked &&
+                      (isPM || isCommonsMP || isCommonsSpeaker || isRoyalAdmin || d.authorId === me.userId);
+                    const effectiveSignature = d.electronicSignature || {
+                      signerId: d.authorId,
+                      signerName: d.authorName,
+                      signerRole: d.isRoyalDecree
+                        ? 'Monarca do Reino Unido · Coroa Britânica'
+                        : d.scope === 'uk'
+                        ? 'Primeiro-Ministro do Reino Unido · 10 Downing Street'
+                        : `Primeiro-Ministro Regional (${getNation(d.scope).name})`,
+                      signedAt: d.createdAt || Date.now(),
+                      verificationCode: `${d.isRoyalDecree ? 'REAL' : 'DEC'}-${d.id.slice(-6).toUpperCase()}`,
+                    };
+                    const effectiveSeal =
+                      d.royalSeal ||
+                      (d.isRoyalDecree
+                        ? {
+                            monarchName: d.authorName || world.monarchName,
+                            titleLabel: 'DECRETO REAL',
+                            stampedAt: d.createdAt || Date.now(),
+                            actType: 'royal_decree' as const,
+                            sealCode: `COROA-${d.id.slice(-6).toUpperCase()}`,
+                          }
+                        : undefined);
+                    return (
+                      <div key={d.id} className="p-4 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-amber-300">
+                            {d.number} · {d.scope === 'uk' ? 'Todo o Reino Unido' : getNation(d.scope).name}
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                d.revoked ? 'bg-rose-600 text-white' : 'bg-emerald-600 text-white'
+                              }`}
+                            >
+                              {d.revoked ? 'Revogado' : 'Em Vigor'}
+                            </span>
+                            {canRevoke && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleRevokeDecree(d.id)}
+                                className="px-2.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold"
+                              >
+                                Sustar / Revogar
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <div className="font-bold text-sm">{d.title}</div>
+                        <p className="text-[var(--ink-soft)]">{d.body}</p>
+                        <div className="text-[11px] text-[var(--ink-soft)]">
+                          Assinado por: <strong>{d.authorName}</strong>
+                        </div>
+                        <AttachmentBadges docUrl={d.docUrl} pdfName={d.pdfName} pdfDataUrl={d.pdfDataUrl} />
+                        <LegalDocumentView
+                          articles={d.articles}
+                          formattedText={d.formattedText}
+                          electronicSignature={effectiveSignature}
+                          royalSeal={effectiveSeal}
+                          compact
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 2. 10 DOWNING STREET (EXECUTIVO) */}
+      {sub === 'executive' && (
+        <div className="space-y-5">
+          <InstitutionBanner
+            src={UK_ASSETS.downingStreet}
+            alt="10 Downing Street — Gabinete do Primeiro-Ministro"
+            subtitle="Poder Executivo · Governo de Sua Majestade"
+            title={`Primeiro-Ministro: ${world.pmName || 'Aguardando Eleição'}`}
+            badge={
+              seasonMode !== 'regular' && !todayClaimKeys.has(downingGift.key) ? (
+                <button
+                  type="button"
+                  onClick={() => onClaimGift(downingGift.key, downingGift.label, downingGift.rewardGBP)}
+                  className="px-3 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold flex items-center gap-1.5"
+                >
+                  <GiftBoxSvg className="w-4 h-4" />
+                  <span>Presente (+{formatGBP(downingGift.rewardGBP)})</span>
+                </button>
+              ) : undefined
+            }
+          />
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--line)] text-xs">
+              <div className="text-[var(--ink-soft)]">Taxa Básica de Juros</div>
+              <div className="font-display text-lg font-bold text-amber-300 font-mono-num">{world.bankRate}%</div>
+            </div>
+            <div className="p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--line)] text-xs">
+              <div className="text-[var(--ink-soft)]">Inflação Anual</div>
+              <div className="font-display text-lg font-bold text-rose-300 font-mono-num">{world.inflation}%</div>
+            </div>
+            <div className="p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--line)] text-xs">
+              <div className="text-[var(--ink-soft)]">Desemprego</div>
+              <div className="font-display text-lg font-bold text-sky-300 font-mono-num">{world.unemployment}%</div>
+            </div>
+            <div className="p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--line)] text-xs">
+              <div className="text-[var(--ink-soft)]">Crescimento do PIB</div>
+              <div className="font-display text-lg font-bold text-emerald-300 font-mono-num">+{world.gdpGrowth}%</div>
+            </div>
+          </div>
+
+          {/* Banco Central • Comitê Monetário (movido para 10 Downing Street abaixo de Juros e Inflação) */}
+          <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-yellow-700 text-white flex items-center justify-center shrink-0">
+                  <TrendingUp className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-display text-lg font-bold">
+                    Banco Central • Comitê Monetário ({(world.monetaryCommittee || []).length}/{INSTITUTION_CAPACITIES.monetaryCommittee})
+                  </h3>
+                  <p className="text-xs text-[var(--ink-soft)]">
+                    Presidência: <strong>{world.centralBankGovernorName || 'Vaga (via Sabatina)'}</strong> · Define a Taxa Básica de Juros, publica atas monetárias e acompanha a inflação e o PIB.
+                  </p>
+                </div>
+              </div>
+              {isCentralBankOfficer ? (
+                <span className="px-3 py-1 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 text-xs font-bold">
+                  Você integra o Comitê Monetário
+                </span>
+              ) : (
+                <span className="px-3 py-1 rounded-xl bg-[var(--paper-2)] border border-[var(--line)] text-[var(--ink-soft)] text-[11px] font-semibold inline-flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-amber-300" />
+                  Acesso restrito ao Comitê (Sem Partido · IND via Sabatina)
+                </span>
+              )}
+            </div>
+
+            {/* Membros do Comitê Monetário */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              {(world.monetaryCommittee || []).length === 0 ? (
+                <div className="md:col-span-3 p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs text-[var(--ink-soft)]">
+                  Comitê Monetário sem membros empossados no momento. Utilize a indicação para Sabatina abaixo (exige cidadão Sem Partido / IND).
+                </div>
+              ) : (
+                (world.monetaryCommittee || []).map((m) => (
+                  <div
+                    key={m.userId}
+                    className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div>
+                      <div className="font-bold">{m.nome}</div>
+                      <div className="text-[11px] text-amber-300">{m.roleTitle || 'Membro do Comitê Monetário'}</div>
+                    </div>
+                    <span
+                      className="px-2 py-0.5 rounded text-[10px] font-bold text-white"
+                      style={{ backgroundColor: getParty(m.party).color }}
+                    >
+                      {m.party}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {isCentralBankOfficer && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-1">
+                <form
+                  onSubmit={handleUpdateBankRate}
+                  className="lg:col-span-4 p-4 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-2.5 h-fit"
+                >
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
+                    <Building2 className="w-4 h-4" />
+                    <span>Alterar Taxa Básica de Juros</span>
+                  </div>
+                  <p className="text-[11px] text-[var(--ink-soft)]">
+                    Taxa vigente: <strong className="font-mono-num text-amber-200">{world.bankRate}%</strong> · Inflação:{' '}
+                    <strong className="font-mono-num text-rose-300">{world.inflation}%</strong>
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      step="0.25"
+                      min={0.25}
+                      max={25}
+                      value={bankRateDraft}
+                      onChange={(e) => setBankRateDraft(e.target.value)}
+                      className="w-28 px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs font-mono-num font-bold"
+                    />
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      className="flex-1 py-2 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold"
+                    >
+                      Aplicar Taxa (%)
+                    </button>
+                  </div>
+                </form>
+
+                <form
+                  onSubmit={handlePublishCbMinute}
+                  className="lg:col-span-8 p-4 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-2.5"
+                >
+                  <div className="text-xs font-bold text-amber-300">
+                    Publicar Ata do Comitê de Política Monetária
+                  </div>
+                  <input
+                    type="text"
+                    required
+                    value={cbMinuteTitle}
+                    onChange={(e) => setCbMinuteTitle(e.target.value)}
+                    placeholder="Título da Ata (ex: Ata da 14ª Reunião do Comitê Monetário)"
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
+                  />
+                  <textarea
+                    rows={2}
+                    required
+                    value={cbMinuteSummary}
+                    onChange={(e) => setCbMinuteSummary(e.target.value)}
+                    placeholder="Fundamentação técnica sobre juros, liquidez e projeção de inflação..."
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
+                  />
+                  <AttachmentPicker
+                    compact
+                    docUrl={cbMinuteDocUrl}
+                    pdfName={cbMinutePdfName}
+                    pdfDataUrl={cbMinutePdfDataUrl}
+                    onChangeDocUrl={setCbMinuteDocUrl}
+                    onChangePdf={(n, d) => {
+                      setCbMinutePdfName(n);
+                      setCbMinutePdfDataUrl(d);
+                    }}
+                    onError={onNotify}
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold"
+                  >
+                    Publicar Ata Oficial do Banco Central
+                  </button>
+                </form>
+              </div>
+            )}
+
+            {/* Atas do Banco Central */}
+            <div className="pt-2 border-t border-[var(--line)] space-y-2">
+              <div className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                Atas do Comitê de Política Monetária ({(world.centralBankMinutes || []).length})
+              </div>
+              {(world.centralBankMinutes || []).length === 0 ? (
+                <p className="text-xs text-[var(--ink-soft)]">
+                  Nenhuma ata monetária publicada até o momento.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  {(world.centralBankMinutes || []).slice(0, 8).map((min) => (
+                    <div
+                      key={min.id}
+                      className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs space-y-1.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-amber-200">{min.title}</span>
+                        <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono-num text-[10px] font-bold">
+                          Juros {min.ratePct}% · IPCA {min.inflationPct}%
+                        </span>
+                      </div>
+                      <p className="text-[var(--ink-soft)]">{min.summary}</p>
+                      <div className="text-[11px] text-[var(--ink-soft)]">
+                        Relatoria: <strong>{min.authorName}</strong> ·{' '}
+                        {new Date(min.createdAt).toLocaleDateString('pt-BR')}
+                      </div>
+                      <AttachmentBadges docUrl={min.docUrl} pdfName={min.pdfName} pdfDataUrl={min.pdfDataUrl} />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Sabatinas Econômicas & Estatais */}
+            {(() => {
+              const econSabatinas = (world.sabatinas || []).filter(
+                (s) => s.organ === 'monetaryCommittee' || s.organ === 'stateCompanyPresident'
+              );
+              return (
+                <div className="pt-3 border-t border-[var(--line)] grid grid-cols-1 lg:grid-cols-12 gap-4">
+                  <div className="lg:col-span-5 p-4 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-2.5 h-fit">
+                    <div className="text-xs font-bold text-amber-300">
+                      Indicar para Sabatina · Banco Central & Estatais
+                    </div>
+                    {isPM || isRoyalAdmin ? (
+                      <form onSubmit={handleNominateSabatina} className="space-y-2">
+                        <select
+                          value={sabatinaOrgan}
+                          onChange={(e) =>
+                            setSabatinaOrgan(e.target.value as 'monetaryCommittee' | 'stateCompanyPresident')
+                          }
+                          className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
+                        >
+                          <option value="monetaryCommittee">
+                            Banco Central · Comitê Monetário (Exige Sem Partido)
+                          </option>
+                          <option value="stateCompanyPresident">Presidência de Empresa Estatal</option>
+                        </select>
+
+                        {sabatinaOrgan === 'stateCompanyPresident' && (
+                          <select
+                            required
+                            value={sabatinaCompanyId}
+                            onChange={(e) => setSabatinaCompanyId(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
+                          >
+                            <option value="">Selecionar empresa estatal...</option>
+                            {stateCompanies.map((sc) => (
+                              <option key={sc.id} value={sc.id}>
+                                {sc.name}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+
+                        <select
+                          required
+                          value={sabatinaCandidateUid}
+                          onChange={(e) => setSabatinaCandidateUid(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
+                        >
+                          <option value="">Selecionar cidadão indicado...</option>
+                          {nonRoyaltyCitizens
+                            .filter((c) => sabatinaOrgan !== 'monetaryCommittee' || c.party === 'IND')
+                            .map((c) => (
+                              <option key={c.userId} value={c.userId}>
+                                {c.politicalName} ({c.party === 'IND' ? 'Sem Partido' : c.party})
+                              </option>
+                            ))}
+                        </select>
+
+                        <button
+                          type="submit"
+                          disabled={
+                            busy ||
+                            !sabatinaCandidateUid ||
+                            (sabatinaOrgan === 'stateCompanyPresident' && !sabatinaCompanyId)
+                          }
+                          className="w-full py-2 px-3 rounded-xl bg-amber-400 text-slate-950 text-xs font-bold disabled:opacity-50"
+                        >
+                          Encaminhar para Sabatina
+                        </button>
+                      </form>
+                    ) : (
+                      <p className="text-[11px] text-[var(--ink-soft)]">
+                        Apenas o Primeiro-Ministro ou a Coroa podem indicar nomes ao Comitê Monetário do Banco Central ou à Presidência de Empresas Estatais.
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="lg:col-span-7 p-4 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-2">
+                    <div className="text-xs font-bold">
+                      Sabatinas Econômicas & Estatais ({econSabatinas.length})
+                    </div>
+                    {econSabatinas.length === 0 ? (
+                      <p className="text-xs text-[var(--ink-soft)]">
+                        Nenhuma sabatina do Banco Central ou Estatal em andamento.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {econSabatinas.map((s) => {
+                          const voted = s.votedBy.includes(me.userId);
+                          return (
+                            <div
+                              key={s.id}
+                              className="p-3 rounded-xl bg-[var(--card)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-2 text-xs"
+                            >
+                              <div>
+                                <div className="text-[11px] font-bold text-amber-300">
+                                  {SABATINA_ORGAN_LABELS[s.organ]}
+                                  {s.companyName ? ` · ${s.companyName}` : ''}
+                                </div>
+                                <div className="font-bold">
+                                  {s.nome} ({s.party === 'IND' ? 'Sem Partido' : s.party}) · por {s.nominatedBy}
+                                </div>
+                                <div className="text-[11px] text-[var(--ink-soft)] font-mono-num">
+                                  {s.status === 'pending'
+                                    ? 'Em Votação Parlamentar'
+                                    : s.status === 'approved'
+                                    ? 'Aprovado'
+                                    : 'Rejeitado'}{' '}
+                                  · Sim {s.yesVotes} / Não {s.noVotes}
+                                </div>
+                              </div>
+                              {s.status === 'pending' && !isRoyalAdmin && !voted && (
+                                <div className="flex gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => handleVoteSabatina(s.id, true)}
+                                    className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold flex items-center gap-1"
+                                  >
+                                    <CheckCircle2 className="w-3.5 h-3.5" /> Aprovar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => handleVoteSabatina(s.id, false)}
+                                    className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold flex items-center gap-1"
+                                  >
+                                    <XCircle className="w-3.5 h-3.5" /> Rejeitar
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* PM Cabinet Appointment Panel */}
+            <div className="lg:col-span-4 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 h-fit">
+              <h3 className="font-display text-lg font-bold">Nomear Secretários de Estado</h3>
+              <p className="text-xs text-[var(--ink-soft)]">
+                Somente o <strong>Primeiro-Ministro eleito</strong> em 10 Downing Street nomeia titulares das Secretarias de Estado. A Coroa não altera o Gabinete.
+              </p>
+              {isPM ? (
+                <form onSubmit={handleAppointMinister} className="space-y-3">
+                  <label className="block">
+                    <span className="text-xs text-[var(--ink-soft)]">Secretaria de Estado</span>
+                    <select
+                      value={selectedMinistry}
+                      onChange={(e) => setSelectedMinistry(e.target.value)}
+                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                    >
+                      {UK_MINISTRIES.map((m) => (
+                        <option key={m.id} value={m.id}>{m.department}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="text-xs text-[var(--ink-soft)]">Jogador Nomeado</span>
+                    <select
+                      value={appointeeUid}
+                      onChange={(e) => setAppointeeUid(e.target.value)}
+                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                    >
+                      <option value="">Selecionar cidadão...</option>
+                      {nonRoyaltyCitizens.map((c) => (
+                        <option key={c.userId} value={c.userId}>
+                          {c.politicalName} ({c.party})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={busy || !appointeeUid}
+                    className="w-full py-2.5 px-4 rounded-xl bg-[#012169] text-white text-xs font-bold disabled:opacity-50"
+                  >
+                    Nomear Secretário(a) de Estado
+                  </button>
+                </form>
+              ) : (
+                <div className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs text-[var(--ink-soft)]">
+                  {world.pmName
+                    ? `Apenas ${world.pmName} (Primeiro-Ministro) altera o Gabinete.`
+                    : 'Realize e encerre a Eleição para Primeiro-Ministro na aba Eleições para habilitar nomeações.'}
+                </div>
+              )}
+            </div>
+
+            {/* 5 Official Ministries Grid */}
+            <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {UK_MINISTRIES.map((m) => {
+                const holder = world.cabinet?.[m.id];
+                const holderCit = holder ? citizens.find((c) => c.userId === holder.userId) : undefined;
+                const partyObj = holder ? getParty(holder.party) : null;
+                return (
+                  <div
+                    key={m.id}
+                    className="rounded-2xl bg-[var(--card)] border border-[var(--line)] p-4 flex flex-col justify-between gap-2 shadow-xs"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span
+                          className="inline-block px-2 py-0.5 rounded text-[10px] font-bold text-white"
+                          style={{ backgroundColor: m.color }}
+                        >
+                          {m.department}
+                        </span>
+                        <h4 className="font-semibold text-sm mt-1.5">
+                          {getGenderedMinistryTitle(m.id, holderCit?.gender)}
+                        </h4>
+                      </div>
+                    </div>
+                    <div className="pt-2 border-t border-[var(--line)] flex items-center justify-between text-xs">
+                      {holder ? (
+                        <>
+                          <span className="font-bold text-[var(--ink)]">{holder.nome}</span>
+                          <span
+                            className="px-2 py-0.5 rounded text-[10px] font-bold text-white"
+                            style={{ backgroundColor: partyObj?.color }}
+                          >
+                            {holder.party}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-[var(--ink-soft)]">Pasta vaga — aguardando PM</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 7 Minutas Ministeriais */}
+          <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <FileCheck2 className="w-5 h-5 text-amber-300" />
+                <div>
+                  <h3 className="font-display text-lg font-bold">
+                    Minutas Ministeriais (7 Modelos Oficiais)
+                  </h3>
+                  <p className="text-xs text-[var(--ink-soft)]">
+                    Os Secretários e Ministros redigem minutas ministeriais com anexos e enviam para aprovação do Primeiro-Ministro. A Minuta de Orçamento e Finanças é exclusiva do Tesouro de Sua Majestade.
+                  </p>
+                </div>
+              </div>
+              <span className="text-xs font-mono-num px-2.5 py-1 rounded-full bg-[var(--paper)] border border-[var(--line)]">
+                {minutas.filter((m) => m.status === 'pending_pm').length} pendente(s)
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              {(isAnyMinister || isPM) && (
+                <form onSubmit={handleCreateMinuta} className="lg:col-span-5 p-4 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-2.5 h-fit">
+                  <div className="text-xs font-bold text-amber-300">Redigir Nova Minuta Ministerial</div>
+                  <select
+                    value={minutaType}
+                    onChange={(e) => setMinutaType(e.target.value as MinutaType)}
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
+                  >
+                    {MINUTA_TYPES.map((mt) => (
+                      <option key={mt.id} value={mt.id} disabled={mt.onlyTreasury && !isTreasurySecretary}>
+                        {mt.label} {mt.onlyTreasury ? '(Exclusivo Tesouro de Sua Majestade)' : ''}
+                      </option>
+                    ))}
+                  </select>
+
+                  {isPM && (
+                    <select
+                      value={minutaMinistryId}
+                      onChange={(e) => setMinutaMinistryId(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
+                    >
+                      {UK_MINISTRIES.map((m) => (
+                        <option key={m.id} value={m.id}>{m.department}</option>
+                      ))}
+                    </select>
+                  )}
+
+                  <input
+                    type="text"
+                    required
+                    value={minutaTitle}
+                    onChange={(e) => setMinutaTitle(e.target.value)}
+                    placeholder="Título da Minuta"
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
+                  />
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <select
+                      value={minutaScope}
+                      onChange={(e) => setMinutaScope(e.target.value as 'uk' | NationId)}
+                      className="px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
+                    >
+                      <option value="uk">Todo o Reino Unido</option>
+                      {UK_NATIONS.map((n) => (
+                        <option key={n.id} value={n.id}>{n.name}</option>
+                      ))}
+                    </select>
+                    {minutaType === 'appointment_dismissal' && (
+                      <select
+                        value={minutaTargetUid}
+                        onChange={(e) => setMinutaTargetUid(e.target.value)}
+                        className="px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
+                      >
+                        <option value="">Cidadão destinatário (opcional)</option>
+                        {nonRoyaltyCitizens.map((c) => (
+                          <option key={c.userId} value={c.userId}>{c.politicalName}</option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+
+                  <textarea
+                    rows={3}
+                    required
+                    value={minutaBody}
+                    onChange={(e) => setMinutaBody(e.target.value)}
+                    placeholder="Texto integral da minuta ministerial..."
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
+                  />
+
+                  <AttachmentPicker
+                    docUrl={minutaDocUrl}
+                    pdfName={minutaPdfName}
+                    pdfDataUrl={minutaPdfDataUrl}
+                    onChangeDocUrl={setMinutaDocUrl}
+                    onChangePdf={(n, d) => {
+                      setMinutaPdfName(n);
+                      setMinutaPdfDataUrl(d);
+                    }}
+                    onError={onNotify}
+                  />
+
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold"
+                  >
+                    Enviar Minuta ao Primeiro-Ministro
+                  </button>
+                </form>
+              )}
+
+              <div className={`${isAnyMinister || isPM ? 'lg:col-span-7' : 'lg:col-span-12'} space-y-2.5 max-h-[420px] overflow-y-auto`}>
+                {minutas.length === 0 ? (
+                  <p className="text-xs text-[var(--ink-soft)]">Nenhuma minuta ministerial redigida ainda.</p>
+                ) : (
+                  minutas.map((m) => {
+                    const typeLabel = MINUTA_TYPES.find((t) => t.id === m.type)?.label || m.type;
+                    return (
+                      <div key={m.id} className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <span className="font-bold text-amber-300">{typeLabel}</span>{' '}
+                            <span className="text-[var(--ink-soft)]">· {m.ministryLabel}</span>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                              m.status === 'approved'
+                                ? 'bg-emerald-600 text-white'
+                                : m.status === 'rejected'
+                                ? 'bg-rose-600 text-white'
+                                : 'bg-amber-400 text-slate-950'
+                            }`}
+                          >
+                            {m.status === 'approved'
+                              ? 'Aprovada pelo PM'
+                              : m.status === 'rejected'
+                              ? 'Rejeitada'
+                              : 'Aguardando PM'}
+                          </span>
+                        </div>
+                        <div className="font-bold text-sm">{m.title}</div>
+                        <p className="text-[var(--ink-soft)]">{m.body}</p>
+                        <div className="text-[11px] text-[var(--ink-soft)]">
+                          Autor: <strong>{m.authorName}</strong>
+                          {m.targetUserName ? ` · Destinatário: ${m.targetUserName}` : ''}
+                          {m.pmNote ? ` · Parecer do PM: ${m.pmNote}` : ''}
+                        </div>
+                        <AttachmentBadges docUrl={m.docUrl} pdfName={m.pdfName} pdfDataUrl={m.pdfDataUrl} />
+                        {isPM && m.status === 'pending_pm' && (
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <input
+                              type="text"
+                              value={minutaNotesDraft[m.id] || ''}
+                              onChange={(e) => setMinutaNotesDraft((p) => ({ ...p, [m.id]: e.target.value }))}
+                              placeholder="Despacho do PM (opcional)..."
+                              className="flex-1 min-w-[160px] px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--card)] text-xs"
+                            />
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleReviewMinuta(m.id, 'approved')}
+                              className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold"
+                            >
+                              Aprovar Minuta
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleReviewMinuta(m.id, 'rejected')}
+                              className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-bold"
+                            >
+                              Rejeitar
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Executive Decrees & Public Tenders */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="lg:col-span-7 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-display text-lg font-bold">
+                  Assinar Decreto Executivo
+                </h3>
+                {canSignExecutiveDecree && (
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+                    Assinatura Eletrônica Oficial Ativa
+                  </span>
+                )}
+              </div>
+              {canSignExecutiveDecree ? (
+                <form onSubmit={handleCreateDecree} className="space-y-3 pb-3 border-b border-[var(--line)]">
+                  <select
+                    value={
+                      !isPM && myFirstMinisterNations.length > 0 && decScope === 'uk'
+                        ? myFirstMinisterNations[0].id
+                        : decScope
+                    }
+                    onChange={(e) => setDecScope(e.target.value as 'uk' | NationId)}
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                  >
+                    {isPM && <option value="uk">Todo o Reino Unido</option>}
+                    {(isPM ? UK_NATIONS : myFirstMinisterNations).map((n) => (
+                      <option key={n.id} value={n.id}>
+                        {n.name}
+                      </option>
+                    ))}
+                  </select>
+                  <LegalDocumentEditor
+                    kind="decree"
+                    title={decTitle}
+                    onChangeTitle={setDecTitle}
+                    summary={decBody}
+                    onChangeSummary={setDecBody}
+                    articles={decArticles}
+                    onChangeArticles={setDecArticles}
+                    scopeLabel={
+                      (!isPM && myFirstMinisterNations.length > 0 && decScope === 'uk'
+                        ? getNation(myFirstMinisterNations[0].id).name
+                        : decScope === 'uk'
+                        ? 'Reino Unido'
+                        : getNation(decScope).name)
+                    }
+                    titlePlaceholder="Título do Decreto Executivo"
+                    summaryPlaceholder="Ementa e exposição de motivos do decreto..."
+                    summaryLabel="Ementa / Objeto do Decreto"
+                  />
+                  <AttachmentPicker
+                    compact
+                    docUrl={decDocUrl}
+                    pdfName={decPdfName}
+                    pdfDataUrl={decPdfDataUrl}
+                    onChangeDocUrl={setDecDocUrl}
+                    onChangePdf={(n, d) => {
+                      setDecPdfName(n);
+                      setDecPdfDataUrl(d);
+                    }}
+                    onError={onNotify}
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold"
+                  >
+                    Assinar Decreto Executivo com Assinatura Eletrônica
+                  </button>
+                </form>
+              ) : (
+                <p className="text-xs text-[var(--ink-soft)]">
+                  Apenas o Primeiro-Ministro, Chefes Regionais ou o Monarca assinam decretos oficiais.
+                </p>
+              )}
+
+              <div className="p-3.5 rounded-xl bg-[var(--paper)] border border-amber-400/30 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div>
+                  <div className="font-bold text-amber-200">
+                    Acervo de Decretos na Coroa Real ({(world.decrees || []).length})
+                  </div>
+                  <div className="text-[11px] text-[var(--ink-soft)]">
+                    Todos os decretos assinados e leis sancionadas com assinatura eletrônica e Selo Real ficam reunidos na aba Coroa Real.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSub('crown')}
+                  className="px-3.5 py-2 rounded-xl bg-[#012169] hover:bg-[#0B2D7A] text-white font-bold shrink-0"
+                >
+                  Ver Decretos na Coroa Real →
+                </button>
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
+              <h3 className="font-display text-lg font-bold">
+                Licitações Públicas ({(world.tenders || []).length})
+              </h3>
+              {isPM && (
+                <form onSubmit={handleCreateTender} className="space-y-2 pb-3 border-b border-[var(--line)]">
+                  <input
+                    type="text"
+                    required
+                    value={tenTitle}
+                    onChange={(e) => setTenTitle(e.target.value)}
+                    placeholder="Objeto da licitação (ex: Portal Digital & Segurança)"
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="number"
+                      min={100}
+                      value={tenBudget}
+                      onChange={(e) => setTenBudget(e.target.value)}
+                      placeholder="Orçamento £"
+                      className="px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs font-mono-num"
+                    />
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      className="py-2 px-3 rounded-xl bg-emerald-600 text-white text-xs font-bold"
+                    >
+                      Abrir Licitação
+                    </button>
+                  </div>
+                  <textarea
+                    rows={2}
+                    required
+                    value={tenDesc}
+                    onChange={(e) => setTenDesc(e.target.value)}
+                    placeholder="Requisitos técnicos para empresas..."
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                  />
+                </form>
+              )}
+              {(world.tenders || []).length === 0 ? (
+                <p className="text-xs text-[var(--ink-soft)]">
+                  Nenhuma licitação publicada. Empresas concorrem na aba Mais → Empresas.
+                </p>
+              ) : (
+                <div className="space-y-2.5 max-h-64 overflow-y-auto">
+                  {(world.tenders || []).map((t) => (
+                    <div key={t.id} className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-sm">{t.title}</span>
+                        <span className="font-mono-num font-bold text-emerald-300">
+                          {formatGBP(t.budgetGBP)}
+                        </span>
+                      </div>
+                      <p className="text-[var(--ink-soft)]">{t.description}</p>
+                      {t.status === 'awarded' ? (
+                        <div className="text-amber-300 font-bold">
+                          Vencedora: {t.winnerCompanyName}
+                        </div>
+                      ) : (
+                        t.proposals.map((p) => (
+                          <div key={p.id} className="p-2 rounded-lg bg-[var(--card)] flex items-center justify-between gap-2">
+                            <span>
+                              {p.companyName} · <strong className="font-mono-num">{formatGBP(p.bidGBP)}</strong>
+                            </span>
+                            {isPM && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleAwardTender(t.id, p.id)}
+                                className="px-2.5 py-1 rounded bg-emerald-600 text-white font-bold"
+                              >
+                                Adjudicar
+                              </button>
+                            )}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Orçamento do Governo, Salários por Cargo, Repasses às Estatais & Pagamento Manual */}
+          <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Wallet className="w-5 h-5 text-emerald-400" />
+                <div>
+                  <h3 className="font-display text-lg font-bold">
+                    Orçamento do Governo, Impostos & Folha Salarial
+                  </h3>
+                  <p className="text-xs text-[var(--ink-soft)]">
+                    Defina a alíquota tributária, os salários de cada cargo e os repasses às estatais. Após aprovação nos Comuns, o titular do Tesouro de Sua Majestade executa o pagamento manual da folha.
+                  </p>
+                </div>
+              </div>
+              <span className="px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 font-mono-num text-xs font-bold">
+                Tesouro da União: {formatGBP(world.treasuryBalance)}
+              </span>
+            </div>
+
+            {canProposeBudget && (
+              <form onSubmit={handleProposeBudget} className="p-4 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-amber-300">
+                    {reviseBudgetId ? 'Revisando Orçamento Reprovado' : 'Propor Novo Orçamento do Mandato'}
+                  </span>
+                  {reviseBudgetId && (
+                    <button
+                      type="button"
+                      onClick={() => setReviseBudgetId(undefined)}
+                      className="text-[11px] text-rose-300 underline"
+                    >
+                      Cancelar revisão
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                  <input
+                    type="text"
+                    required
+                    value={budgetTitle}
+                    onChange={(e) => setBudgetTitle(e.target.value)}
+                    placeholder="Título do Orçamento"
+                    className="sm:col-span-5 px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={budgetSummary}
+                    onChange={(e) => setBudgetSummary(e.target.value)}
+                    placeholder="Diretrizes fiscais e metas"
+                    className="sm:col-span-5 px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
+                  />
+                  <label className="sm:col-span-2 flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs">
+                    <span className="text-[10px] text-[var(--ink-soft)]">Imposto %</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={80}
+                      value={budgetTaxRate}
+                      onChange={(e) => setBudgetTaxRate(e.target.value)}
+                      className="w-full bg-transparent font-mono-num font-bold outline-none"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  <label className="block">
+                    <span className="text-[10px] text-[var(--ink-soft)]">Educação (£)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={eduAlloc}
+                      onChange={(e) => setEduAlloc(e.target.value)}
+                      className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--card)] text-xs font-mono-num"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-[10px] text-[var(--ink-soft)]">Justiça & Segurança (£)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={justAlloc}
+                      onChange={(e) => setJustAlloc(e.target.value)}
+                      className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--card)] text-xs font-mono-num"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-[10px] text-[var(--ink-soft)]">Comércio & Indústria (£)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={tradeAlloc}
+                      onChange={(e) => setTradeAlloc(e.target.value)}
+                      className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--card)] text-xs font-mono-num"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-[10px] text-[var(--ink-soft)]">Repasses Regionais (£)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={devolvedAlloc}
+                      onChange={(e) => setDevolvedAlloc(e.target.value)}
+                      className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--card)] text-xs font-mono-num"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-[10px] text-[var(--ink-soft)]">Serviço da Dívida (£)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={debtAlloc}
+                      onChange={(e) => setDebtAlloc(e.target.value)}
+                      className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--card)] text-xs font-mono-num"
+                    />
+                  </label>
+                </div>
+
+                {/* Salários por Cargo */}
+                <div className="space-y-1.5 pt-1">
+                  <div className="text-[11px] font-bold text-emerald-300">
+                    Salários por Cargo Público (£ por ocupante no ciclo)
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {SALARY_OFFICES.map((off) => (
+                      <label key={off.key} className="block">
+                        <span className="text-[10px] text-[var(--ink-soft)] truncate block">{off.label}</span>
+                        <input
+                          type="number"
+                          min={0}
+                          value={officeSalariesDraft[off.key] || '0'}
+                          onChange={(e) =>
+                            setOfficeSalariesDraft((p) => ({ ...p, [off.key]: e.target.value }))
+                          }
+                          className="mt-0.5 w-full px-2.5 py-1 rounded-lg border border-[var(--line)] bg-[var(--card)] text-xs font-mono-num"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Repasses às Estatais */}
+                {stateCompanies.length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    <div className="text-[11px] font-bold text-amber-300">
+                      Repasses Orçamentários às Empresas Estatais (£)
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {stateCompanies.map((sc) => (
+                        <label key={sc.id} className="block">
+                          <span className="text-[10px] text-[var(--ink-soft)] truncate block">{sc.name}</span>
+                          <input
+                            type="number"
+                            min={0}
+                            value={stateTransfersDraft[sc.id] || '0'}
+                            onChange={(e) =>
+                              setStateTransfersDraft((p) => ({ ...p, [sc.id]: e.target.value }))
+                            }
+                            className="mt-0.5 w-full px-2.5 py-1 rounded-lg border border-[var(--line)] bg-[var(--card)] text-xs font-mono-num"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <AttachmentPicker
+                  docUrl={budgetDocUrl}
+                  pdfName={budgetPdfName}
+                  pdfDataUrl={budgetPdfDataUrl}
+                  onChangeDocUrl={setBudgetDocUrl}
+                  onChangePdf={(n, d) => {
+                    setBudgetPdfName(n);
+                    setBudgetPdfDataUrl(d);
+                  }}
+                  onError={onNotify}
+                />
+
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"
+                >
+                  {reviseBudgetId ? 'Reenviar Orçamento Revisado aos Comuns' : 'Enviar Orçamento à Câmara dos Comuns'}
+                </button>
+              </form>
+            )}
+
+            {budgets.length === 0 ? (
+              <p className="text-xs text-[var(--ink-soft)]">
+                Nenhum Orçamento protocolado neste mandato ainda.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {budgets.map((b) => (
+                  <div key={b.id} className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="font-bold text-sm">{b.title}</span>{' '}
+                        <span className="text-[var(--ink-soft)]">
+                          · Rev. {b.revision} · por {b.authorName} · Imposto: {b.taxRatePct ?? 20}%
+                        </span>
+                      </div>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          b.status === 'approved'
+                            ? 'bg-emerald-600 text-white'
+                            : b.status === 'rejected'
+                            ? 'bg-rose-600 text-white'
+                            : 'bg-amber-400 text-slate-950'
+                        }`}
+                      >
+                        {b.status === 'approved'
+                          ? 'Aprovado pelos Comuns'
+                          : b.status === 'rejected'
+                          ? 'Reprovado — Refazer'
+                          : 'Em Votação nos Comuns'}
+                      </span>
+                    </div>
+                    <p className="text-[var(--ink-soft)]">{b.summary}</p>
+                    <div className="flex flex-wrap gap-2 text-[11px] font-mono-num">
+                      <span className="px-2 py-0.5 rounded bg-[var(--card)]">Total: {formatGBP(b.totalGBP)}</span>
+                      <span className="px-2 py-0.5 rounded bg-[var(--card)]">Educação: {formatGBP(b.allocations.educationGBP)}</span>
+                      <span className="px-2 py-0.5 rounded bg-[var(--card)]">Justiça: {formatGBP(b.allocations.justiceSecurityGBP)}</span>
+                      <span className="px-2 py-0.5 rounded bg-[var(--card)]">Comércio: {formatGBP(b.allocations.tradeTechGBP)}</span>
+                      <span className="px-2 py-0.5 rounded bg-[var(--card)]">Regiões: {formatGBP(b.allocations.devolvedTransfersGBP)}</span>
+                    </div>
+                    <AttachmentBadges docUrl={b.docUrl} pdfName={b.pdfName} pdfDataUrl={b.pdfDataUrl} />
+                    {b.auditOpinion && (
+                      <div className="p-2.5 rounded-lg bg-[var(--card)] border border-emerald-500/35 text-[11px] space-y-1">
+                        <div className="font-bold text-emerald-300">
+                          Parecer do Tribunal de Contas Nacional:{' '}
+                          {b.auditOpinion.verdict === 'favorable'
+                            ? 'Favorável'
+                            : b.auditOpinion.verdict === 'reservations'
+                            ? 'Favorável com Ressalvas'
+                            : 'Contrário / Irregularidades'}
+                        </div>
+                        <p className="text-[var(--ink-soft)]">
+                          {b.auditOpinion.summary} — Relator(a): <strong>{b.auditOpinion.auditorName}</strong>
+                        </p>
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <span className="font-mono-num text-[11px] text-[var(--ink-soft)]">
+                        Votos nos Comuns: Sim {b.yesVotes} · Reprovar {b.noVotes}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {b.payrollPaidAt ? (
+                          <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 text-[11px] font-bold">
+                            Folha e Repasses Pagos ({b.payrollPaidByName || 'Tesouro de Sua Majestade'})
+                          </span>
+                        ) : (
+                          b.status === 'approved' &&
+                          isTreasurySecretary && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handlePayPayroll(b.id)}
+                              className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold"
+                            >
+                              Efetuar Pagamento da Folha e Repasses
+                            </button>
+                          )
+                        )}
+                        {b.status === 'rejected' && canProposeBudget && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReviseBudgetId(b.id);
+                              setBudgetTitle(b.title);
+                              setBudgetSummary(b.summary);
+                              setBudgetTaxRate(String(b.taxRatePct ?? 20));
+                              setEduAlloc(String(b.allocations.educationGBP));
+                              setJustAlloc(String(b.allocations.justiceSecurityGBP));
+                              setTradeAlloc(String(b.allocations.tradeTechGBP));
+                              setDevolvedAlloc(String(b.allocations.devolvedTransfersGBP));
+                              setDebtAlloc(String(b.allocations.publicDebtServiceGBP));
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 font-bold"
+                          >
+                            Refazer & Reenviar Orçamento
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 3. CÂMARA DOS COMUNS (11 ASSENTOS) */}
+      {sub === 'commons' && (
+        <div className="space-y-5">
+          <InstitutionBanner
+            src={UK_ASSETS.westminster}
+            alt="Palácio de Westminster — Câmara dos Comuns"
+            subtitle="Casa Baixa · Parlamento da União (Westminster)"
+            title="Câmara dos Comuns"
+            badge={
+              seasonMode !== 'regular' && !todayClaimKeys.has(westminsterGift.key) ? (
+                <button
+                  type="button"
+                  onClick={() => onClaimGift(westminsterGift.key, westminsterGift.label, westminsterGift.rewardGBP)}
+                  className="px-3 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold flex items-center gap-1.5"
+                >
+                  <GiftBoxSvg className="w-4 h-4" />
+                  <span>Presente (+{formatGBP(westminsterGift.rewardGBP)})</span>
+                </button>
+              ) : undefined
+            }
+          />
+
+          {activeVotingBudget && (
+            <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-900/40 to-blue-900/40 border border-emerald-400/40 flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-0.5 text-xs">
+                <div className="font-bold text-emerald-300">
+                  Orçamento em Votação na Câmara dos Comuns · {activeVotingBudget.title}
+                </div>
+                <div className="text-[var(--ink-soft)] font-mono-num">
+                  Total: {formatGBP(activeVotingBudget.totalGBP)} · Sim {activeVotingBudget.yesVotes} / Reprovar {activeVotingBudget.noVotes}
+                </div>
+                {activeVotingBudget.auditOpinion && (
+                  <div className="text-[11px] text-emerald-200 pt-0.5">
+                    Parecer do Tribunal de Contas Nacional:{' '}
+                    <strong>
+                      {activeVotingBudget.auditOpinion.verdict === 'favorable'
+                        ? 'Favorável'
+                        : activeVotingBudget.auditOpinion.verdict === 'reservations'
+                        ? 'Com Ressalvas'
+                        : 'Contrário'}
+                    </strong>{' '}
+                    — {activeVotingBudget.auditOpinion.summary}
+                  </div>
+                )}
+              </div>
+              {!isRoyalAdmin && !activeVotingBudget.votedBy.includes(me.userId) && (
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleVoteBudget(activeVotingBudget.id, true)}
+                    className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold"
+                  >
+                    Aprovar Orçamento
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleVoteBudget(activeVotingBudget.id, false)}
+                    className="px-3.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-bold"
+                  >
+                    Reprovar (Refazer)
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          <HemicycleBar
+            title="Bancadas da Câmara dos Comuns"
+            subtitle={`Presidente da Casa: ${world.speakerCommonsName || 'Vago — Deputados eleitos podem assumir'}`}
+            capacity={COMMONS_SEATS_CAPACITY}
+            seats={world.commonsSeats || []}
+            accentColor="#047857"
+          />
+
+          {isCommonsMP && !isCommonsSpeaker && (
+            <div className="p-4 rounded-2xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-100 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs">
+                <strong>Você ocupa um assento na Câmara dos Comuns!</strong> Caso a Presidência esteja vaga ou em renovação, você pode assumir como Presidente dos Comuns.
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleClaimSpeaker('commons')}
+                className="px-3.5 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold whitespace-nowrap"
+              >
+                Assumir Presidência dos Comuns
+              </button>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Propose Bill Form */}
+            <form onSubmit={handleProposeBill} className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 h-fit">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Landmark className="w-5 h-5 text-emerald-600" />
+                  <h3 className="font-display text-lg font-bold">Propor Projeto de Lei</h3>
+                </div>
+                {isLegislativeOrExecutiveMember && (
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+                    Legislativo / Executivo
+                  </span>
+                )}
+              </div>
+
+              {isRoyalAdmin ? (
+                <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-100 text-xs">
+                  A Família Real não apresenta projetos de lei — apenas sanciona ou veta leis aprovadas pelos jogadores nas duas Casas.
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      value={billCategory}
+                      onChange={(e) => setBillCategory(e.target.value as Bill['category'])}
+                      className="px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                    >
+                      <option value="economy">Economia & Impostos</option>
+                      <option value="education">Educação & Universidades</option>
+                      <option value="trade">Comércio & Indústria</option>
+                      <option value="constitution">Constituição</option>
+                      <option value="justice">Justiça</option>
+                      <option value="budget">Orçamento</option>
+                      <option value="devolution">Autonomia Regional</option>
+                    </select>
+                    <select
+                      value={billScope}
+                      onChange={(e) => setBillScope(e.target.value as 'uk' | NationId)}
+                      className="px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                    >
+                      <option value="uk">Todo o Reino Unido</option>
+                      {UK_NATIONS.map((n) => (
+                        <option key={n.id} value={n.id}>{n.name}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <LegalDocumentEditor
+                    kind="bill"
+                    title={billTitle}
+                    onChangeTitle={setBillTitle}
+                    summary={billSummary}
+                    onChangeSummary={setBillSummary}
+                    articles={billArticles}
+                    onChangeArticles={setBillArticles}
+                    scopeLabel={billScope === 'uk' ? 'Reino Unido' : getNation(billScope).name}
+                    titlePlaceholder="Título do Projeto de Lei (ex: Reforma Universitária)"
+                    summaryPlaceholder="Ementa e justificativa do projeto de lei..."
+                    summaryLabel="Ementa / Justificativa"
+                  />
+
+                  <AttachmentPicker
+                    compact
+                    docUrl={billDocUrl}
+                    pdfName={billPdfName}
+                    pdfDataUrl={billPdfDataUrl}
+                    onChangeDocUrl={setBillDocUrl}
+                    onChangePdf={(n, d) => {
+                      setBillPdfName(n);
+                      setBillPdfDataUrl(d);
+                    }}
+                    onError={onNotify}
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="w-full py-2.5 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold"
+                  >
+                    Protocolar na Câmara dos Comuns
+                  </button>
+                </>
+              )}
+            </form>
+
+            {/* Active Commons Debate Bills */}
+            <div className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
+              <h3 className="font-display text-lg font-bold">Em Debate nos Comuns ({commonsBills.length})</h3>
+              {commonsBills.length === 0 ? (
+                <p className="text-xs text-[var(--ink-soft)]">Nenhum projeto em debate na Câmara dos Comuns agora.</p>
+              ) : (
+                <div className="space-y-3">
+                  {commonsBills.map((bill) => {
+                    const hasVoted = bill.votedBy?.includes(me.userId);
+                    const canAdvance = !isRoyalAdmin && (isCommonsSpeaker || isPM || bill.authorId === me.userId);
+                    return (
+                      <div key={bill.id} className="p-4 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2.5">
+                        <div className="text-xs text-[var(--ink-soft)]">
+                          <strong className="text-emerald-300">{bill.number}</strong> · por {bill.authorName} ({bill.authorParty})
+                        </div>
+                        <h4 className="font-semibold text-sm">{bill.title}</h4>
+                        <p className="text-xs text-[var(--ink-soft)]">{bill.summary}</p>
+                        <AttachmentBadges docUrl={bill.docUrl} pdfName={bill.pdfName} pdfDataUrl={bill.pdfDataUrl} />
+                        <LegalDocumentView
+                          articles={bill.articles}
+                          formattedText={bill.formattedText}
+                          compact
+                        />
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <span className="text-xs font-mono-num">
+                            Sim {bill.yesVotes} · Não {bill.noVotes} · Abst. {bill.abstainVotes}
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {!isRoyalAdmin && !hasVoted && (
+                              <>
+                                <button type="button" onClick={() => onVoteBill(bill, 'aye')} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold">
+                                  Sim
+                                </button>
+                                <button type="button" onClick={() => onVoteBill(bill, 'no')} className="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold">
+                                  Não
+                                </button>
+                                <button type="button" onClick={() => onVoteBill(bill, 'abstain')} className="px-2.5 py-1.5 rounded-lg border border-[var(--line)] text-xs font-medium">
+                                  Abster
+                                </button>
+                              </>
+                            )}
+                            {hasVoted && <span className="text-xs text-emerald-600 font-semibold">Voto registrado</span>}
+                            {canAdvance && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleAdvanceBill(bill, 'lords_review')}
+                                className="px-3 py-1.5 rounded-lg bg-[#012169] text-white text-xs font-bold"
+                              >
+                                Enviar aos Lordes →
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {renderSessionPanel(
+            'commons',
+            'Câmara dos Comuns',
+            commonsBills,
+            !isRoyalAdmin && (isCommonsSpeaker || isPM || ((world.commonsSeats || []).length > 0 && isCommonsMP && !world.speakerCommonsUserId)),
+            isCommonsMP
+          )}
+
+          {/* CPIs Section */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <form onSubmit={handleCreateCPI} className="lg:col-span-5 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 h-fit">
+              <h3 className="font-display text-lg font-bold">Abrir Comissão Parlamentar de Inquérito</h3>
+              {isRoyalAdmin ? (
+                <p className="text-xs text-[var(--ink-soft)]">Comissões de inquérito são instauradas por parlamentares e cidadãos.</p>
+              ) : (
+                <>
+                  <input
+                    type="text"
+                    required
+                    value={cpiTitle}
+                    onChange={(e) => setCpiTitle(e.target.value)}
+                    placeholder="Nome da Comissão Parlamentar de Inquérito"
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                  />
+                  <input
+                    type="text"
+                    required
+                    value={cpiTarget}
+                    onChange={(e) => setCpiTarget(e.target.value)}
+                    placeholder="Órgão ou autoridade investigada"
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                  />
+                  <textarea
+                    rows={2}
+                    value={cpiReason}
+                    onChange={(e) => setCpiReason(e.target.value)}
+                    placeholder="Fato determinado da investigação..."
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="w-full py-2 px-4 rounded-xl bg-rose-600 text-white text-xs font-bold"
+                  >
+                    Protocolar Comissão
+                  </button>
+                </>
+              )}
+            </form>
+
+            <div className="lg:col-span-7 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
+              <h3 className="font-display text-lg font-bold">Comissões de Inquérito ({cpis.length})</h3>
+              {cpis.length === 0 ? (
+                <p className="text-xs text-[var(--ink-soft)]">Nenhuma comissão de inquérito instaurada ainda.</p>
+              ) : (
+                <div className="space-y-2.5">
+                  {cpis.map((cpi) => {
+                    const signed = cpi.supporters.includes(me.userId);
+                    return (
+                      <div key={cpi.id} className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex items-center justify-between gap-3">
+                        <div>
+                          <div className="text-[11px] text-[var(--ink-soft)]">
+                            {cpi.status === 'active' ? 'COMISSÃO INSTAURADA' : 'Coletando assinaturas'} · Alvo: {cpi.target}
+                          </div>
+                          <div className="text-sm font-bold">{cpi.title}</div>
+                          <div className="text-xs text-[var(--ink-soft)]">{cpi.reason}</div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-xs font-mono-num font-bold">{cpi.supporters.length}/3 assinaturas</span>
+                          {!isRoyalAdmin && !signed && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleSupportCPI(cpi.id)}
+                              className="px-3 py-1.5 rounded-lg bg-[#012169] text-white text-xs font-bold"
+                            >
+                              Assinar
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 4. CÂMARA DOS LORDES (9 ASSENTOS) */}
+      {sub === 'lords' && (
+        <div className="space-y-5">
+          <InstitutionBanner
+            src={UK_ASSETS.westminster}
+            alt="Câmara dos Lordes em Westminster"
+            subtitle="Casa Alta · Revisão & Sabatinas"
+            title="Câmara dos Lordes"
+          />
+
+          {!isRoyalAdmin && !isLordsPeer && (
+            <div className="p-4 rounded-2xl bg-amber-500/15 border border-amber-400/40 text-xs text-amber-100">
+              <strong>Requisito de Nobreza:</strong> Para concorrer ou ocupar assento na Câmara dos Lordes é obrigatório possuir <strong>Título de Nobreza</strong> (Barão/Baronesa, Visconde, Conde, Marquês ou Duque) concedido pela Família Real. Enquanto integrar a Casa Alta, o(a) Par não disputa outros cargos eletivos no mesmo mandato.
+            </div>
+          )}
+
+          <HemicycleBar
+            title="Bancadas da Câmara dos Lordes"
+            subtitle={`Presidente dos Lordes: ${world.lordSpeakerName || 'Vago — Pares nobres podem assumir'}`}
+            capacity={LORDS_SEATS_CAPACITY}
+            seats={world.lordsSeats || []}
+            accentColor="#B91C1C"
+          />
+
+          {isLordsPeer && !isLordSpeaker && !world.lordSpeakerUserId && (
+            <div className="p-4 rounded-2xl bg-rose-500/15 border border-rose-400/40 text-rose-100 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs">
+                <strong>Você integra a Câmara dos Lordes!</strong> A Presidência está vaga; assuma a condução da Casa Alta.
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleClaimSpeaker('lords')}
+                className="px-3.5 py-2 rounded-xl bg-rose-700 text-white text-xs font-bold whitespace-nowrap"
+              >
+                Assumir Presidência dos Lordes
+              </button>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Lords Bill Revision */}
+            <div className="lg:col-span-7 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
+              <h3 className="font-display text-lg font-bold">Em Revisão nos Lordes ({lordsBills.length})</h3>
+              {lordsBills.length === 0 ? (
+                <p className="text-xs text-[var(--ink-soft)]">Nenhum projeto em revisão na Câmara dos Lordes.</p>
+              ) : (
+                <div className="space-y-3">
+                  {lordsBills.map((bill) => {
+                    const hasVoted = bill.votedBy?.includes(me.userId);
+                    const canSendToCrown = !isRoyalAdmin && (isLordSpeaker || isPM || bill.authorId === me.userId);
+                    return (
+                      <div key={bill.id} className="p-4 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2.5">
+                        <div className="text-xs font-bold text-rose-300">
+                          {bill.number} · {bill.authorName} ({bill.authorParty})
+                        </div>
+                        <div className="font-semibold text-sm">{bill.title}</div>
+                        <p className="text-xs text-[var(--ink-soft)]">{bill.summary}</p>
+                        <AttachmentBadges docUrl={bill.docUrl} pdfName={bill.pdfName} pdfDataUrl={bill.pdfDataUrl} />
+                        <LegalDocumentView
+                          articles={bill.articles}
+                          formattedText={bill.formattedText}
+                          compact
+                        />
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-mono-num">
+                            Sim {bill.yesVotes} · Não {bill.noVotes} · Abst. {bill.abstainVotes}
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {!isRoyalAdmin && !hasVoted && (
+                              <>
+                                <button type="button" onClick={() => onVoteBill(bill, 'aye')} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold">
+                                  Sim
+                                </button>
+                                <button type="button" onClick={() => onVoteBill(bill, 'no')} className="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold">
+                                  Não
+                                </button>
+                              </>
+                            )}
+                            {canSendToCrown && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleAdvanceBill(bill, 'awaiting_royal_assent')}
+                                className="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 text-xs font-bold"
+                              >
+                                Enviar para Sanção Real →
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Archived / Vetoed Bills & link to Coroa Real */}
+            <div className="lg:col-span-5 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-display text-lg font-bold">Arquivo & Vetados ({archivedBills.length})</h3>
+                <button
+                  type="button"
+                  onClick={() => setSub('crown')}
+                  className="px-3 py-1 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[11px] font-bold"
+                >
+                  Leis Sancionadas ({sanctionedLaws.length}) →
+                </button>
+              </div>
+              {archivedBills.length === 0 ? (
+                <p className="text-xs text-[var(--ink-soft)]">
+                  Nenhum projeto vetado ou arquivado até o momento. Leis sancionadas ficam disponíveis na aba Coroa Real.
+                </p>
+              ) : (
+                <div className="space-y-2.5 max-h-[340px] overflow-y-auto">
+                  {archivedBills.map((b) => (
+                    <div key={b.id} className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold">{b.number}</span>
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-600 text-white">
+                          {b.status === 'vetoed_by_crown' ? 'Vetada pela Coroa' : 'Arquivada'}
+                        </span>
+                      </div>
+                      <div className="font-semibold">{b.title}</div>
+                      <AttachmentBadges docUrl={b.docUrl} pdfName={b.pdfName} pdfDataUrl={b.pdfDataUrl} />
+                      <LegalDocumentView
+                        articles={b.articles}
+                        formattedText={b.formattedText}
+                        electronicSignature={b.electronicSignature}
+                        royalSeal={b.royalSeal}
+                        compact
+                      />
+                      {b.royalNote && <div className="text-[var(--ink-soft)]">{b.royalNote}</div>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {renderSessionPanel(
+            'lords',
+            'Câmara dos Lordes',
+            lordsBills,
+            !isRoyalAdmin && (isLordSpeaker || isPM || (isLordsPeer && !world.lordSpeakerUserId)),
+            isLordsPeer
+          )}
+        </div>
+      )}
+
+      {/* 5. REGIÕES & ASSEMBLEIAS */}
+      {sub === 'devolved' && (
+        <div className="space-y-5">
+          <div className="p-5 rounded-3xl bg-gradient-to-r from-[#07142E] via-[#0B2358] to-[#1E3A8A] border border-amber-300/25 text-white flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                Casas Legislativas Regionais do Reino Unido
+              </div>
+              <h3 className="font-display text-xl font-bold">
+                Inglaterra, Escócia, País de Gales & Irlanda do Norte
+              </h3>
+              <p className="text-xs text-blue-100/85">
+                Veja as bancadas, tesouros regionais e convoque sessões legislativas das Assembleias Regionais.
+              </p>
+            </div>
+            {onNavigate && (
+              <button
+                type="button"
+                onClick={() => onNavigate('maps')}
+                className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
+              >
+                <Compass className="w-4 h-4" />
+                <span>Abrir Espaço Mapas →</span>
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {UK_NATIONS.map((n) => {
+              const natState = world.nations?.[n.id];
+              const seats = world.devolvedSeats?.[n.id] || [];
+              return (
+                <div key={n.id} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 shadow-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span
+                        className="inline-block px-2 py-0.5 rounded text-[10px] font-bold text-white"
+                        style={{ backgroundColor: n.color }}
+                      >
+                        {n.symbol}
+                      </span>
+                      <h3 className="font-display text-lg font-bold mt-1">{n.assemblyName}</h3>
+                      <p className="text-xs text-[var(--ink-soft)]">
+                        {n.name} · Capital: <strong>{n.capital}</strong> · Líder: <strong>{n.id === 'england' ? world.pmName || 'Governo da União' : natState?.firstMinisterName || 'Vago'}</strong>
+                      </p>
+                    </div>
+                    <div className="text-right font-mono-num text-xs">
+                      <div className="text-[var(--ink-soft)]">Tesouro Regional</div>
+                      <div className="font-bold">{formatGBP(natState?.treasuryBalance || 0)}</div>
+                    </div>
+                  </div>
+                  {n.id !== 'england' && (
+                    <HemicycleBar
+                      title="Bancada Regional"
+                      capacity={DEVOLVED_SEATS_CAPACITY}
+                      seats={seats}
+                      accentColor={n.color}
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold text-[var(--ink-soft)]">Selecionar Casa Regional para Sessões e Atas:</span>
+            {UK_NATIONS.map((n) => (
+              <button
+                key={n.id}
+                type="button"
+                onClick={() => setDevolvedHousePick(n.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold ${
+                  devolvedHousePick === n.id
+                    ? 'bg-amber-400 text-slate-950'
+                    : 'bg-[var(--card)] border border-[var(--line)] text-[var(--ink-soft)]'
+                }`}
+              >
+                {n.name}
+              </button>
+            ))}
+          </div>
+
+          {(() => {
+            const natObj = getNation(devolvedHousePick);
+            const natSeats = world.devolvedSeats?.[devolvedHousePick] || [];
+            const isFm = world.nations?.[devolvedHousePick]?.firstMinisterId === me.userId;
+            const isRegMember = natSeats.some((s) => s.userId === me.userId) || isFm;
+            return renderSessionPanel(
+              devolvedHousePick,
+              natObj.assemblyName,
+              bills.filter((b) => b.nationScope === devolvedHousePick && b.status !== 'royal_assent_granted'),
+              !isRoyalAdmin && (isFm || isPM || isRegMember),
+              isRegMember
+            );
+          })()}
+        </div>
+      )}
+
+      {/* 6. JUSTIÇA & ÓRGÃOS (5 SUB-ABAS COM CAPA PRÓPRIA E FUNÇÕES REAIS) */}
+      {sub === 'judiciary' && (
+        <JudiciaryOrgansPanel
+          initialOrganTab={initialOrganTab}
+          world={world}
+          me={me}
+          citizens={citizens}
+          bills={bills}
+          elections={elections}
+          gazette={gazette}
+          courtCases={courtCases}
+          isRoyalAdmin={isRoyalAdmin}
+          sessionToken={sessionToken}
+          seasonMode={seasonMode}
+          courtGift={courtGift}
+          todayClaimKeys={todayClaimKeys}
+          onClaimGift={onClaimGift}
+          onSnapshot={onSnapshot}
+          onNotify={onNotify}
+        />
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,1093 @@
+import React, { useEffect, useState } from 'react';
+import {
+  COMMONS_SEATS_CAPACITY,
+  LORDS_SEATS_CAPACITY,
+  ROYAL_HOUSE_ROLES,
+  ROYAL_TITLES,
+  UK_ASSETS,
+  UK_NATIONS,
+  formatGBP,
+  getParty,
+  getSectorLabel,
+} from '../../data/ukData';
+import { BadgeCheck, CheckCircle2, Database, Server, Wifi, WifiOff, XCircle } from 'lucide-react';
+import type { Bill, Citizen, Company, GameSnapshot, WorldState } from '../../types/game';
+import {
+  clearServerFirebaseConfig,
+  connectFirebaseWithConfig,
+  disconnectFirebase,
+  getDefaultAppletFirebaseConfig,
+  getFirebaseBundle,
+  parseFirebaseConfigSnippet,
+  readLocalFirebaseConfig,
+  saveServerFirebaseConfig,
+  type FirebaseRuntimeConfig,
+} from '../../services/firebaseCdn';
+import {
+  docToCitizen,
+  seedFirestoreFromSnapshot,
+  writeStoredPlayerUid,
+} from '../../services/firestoreSync';
+import {
+  authorizeCompany,
+  publishGazette,
+  royalApproveCitizen,
+  royalUpdateCitizen,
+  royalUpdateWorld,
+} from '../../services/worldService';
+import { CitizenAvatar, CrownSvg, InstitutionBanner } from '../UkSymbols';
+
+interface RoyalAdminViewProps {
+  world: WorldState;
+  me: Citizen;
+  citizens: Citizen[];
+  bills: Bill[];
+  companies: Company[];
+  snapshot: GameSnapshot | null;
+  firebaseReady: boolean;
+  sessionToken: string | null;
+  recoveryCode: string | null;
+  onSnapshot: (snap: GameSnapshot) => void;
+  onFirebaseConnected: () => void;
+  onFirebaseDisconnected: () => void;
+  onNotify: (msg: string) => void;
+}
+
+export function RoyalAdminView({
+  world,
+  me,
+  citizens,
+  bills,
+  companies,
+  snapshot,
+  firebaseReady,
+  sessionToken,
+  recoveryCode,
+  onSnapshot,
+  onFirebaseConnected,
+  onFirebaseDisconnected,
+  onNotify,
+}: RoyalAdminViewProps) {
+  const savedCfg = getFirebaseBundle()?.config || readLocalFirebaseConfig();
+  const [adminTab, setAdminTab] = useState<'panel' | 'firebase'>('panel');
+  const [fbPasteRaw, setFbPasteRaw] = useState('');
+  const [fbApiKey, setFbApiKey] = useState(savedCfg?.apiKey || '');
+  const [fbAuthDomain, setFbAuthDomain] = useState(savedCfg?.authDomain || '');
+  const [fbProjectId, setFbProjectId] = useState(savedCfg?.projectId || '');
+  const [fbStorageBucket, setFbStorageBucket] = useState(savedCfg?.storageBucket || '');
+  const [fbMessagingSenderId, setFbMessagingSenderId] = useState(savedCfg?.messagingSenderId || '');
+  const [fbAppId, setFbAppId] = useState(savedCfg?.appId || '');
+  const [fbDatabaseId, setFbDatabaseId] = useState(savedCfg?.firestoreDatabaseId || '');
+  const [fbConnecting, setFbConnecting] = useState(false);
+  const [fbStatusMsg, setFbStatusMsg] = useState<string | null>(null);
+
+  const [monarchName, setMonarchName] = useState(world.monarchName);
+  const [crownSpeech, setCrownSpeech] = useState(world.crownSpeech || '');
+  const [feeInput, setFeeInput] = useState(String(world.companyFoundationFeeGBP || 500));
+
+  const [targetCitizenUid, setTargetCitizenUid] = useState(citizens[0]?.userId || '');
+  const [selectedRoyalTitle, setSelectedRoyalTitle] = useState(ROYAL_TITLES[1]);
+  const [selectedHouseRole, setSelectedHouseRole] = useState(ROYAL_HOUSE_ROLES[1]);
+  const [grantAmount, setGrantAmount] = useState('5000');
+
+  const [busy, setBusy] = useState(false);
+
+  const [realtimePending, setRealtimePending] = useState<Citizen[] | null>(null);
+
+  // Sincronização em tempo real das aprovações pendentes via onSnapshot
+  useEffect(() => {
+    const bundle = getFirebaseBundle();
+    if (!bundle) return;
+    const { firestoreMod, db } = bundle;
+
+    const unsub = firestoreMod.onSnapshot(
+      firestoreMod.collection(db, 'jogadores'),
+      (snap) => {
+        const list: Citizen[] = [];
+        for (const d of snap.docs) {
+          const raw = d.data() as Record<string, unknown>;
+          const rawStatus = String(raw.status || raw.Status || '').trim().toLowerCase();
+          const cit = docToCitizen(d.id, raw);
+          if (!cit.isRoyalty && (rawStatus === 'pendente' || cit.approvalStatus === 'pending')) {
+            list.push(cit);
+          }
+        }
+        setRealtimePending(list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)));
+      },
+      (err) => {
+        console.warn('Erro ao escutar aprovações em tempo real:', err);
+      }
+    );
+
+    return () => unsub();
+  }, [firebaseReady]);
+
+  const awaitingAssent = bills.filter((b) => b.status === 'awaiting_royal_assent');
+  const pendingPlayers =
+    realtimePending !== null
+      ? realtimePending
+      : citizens.filter((c) => !c.isRoyalty && c.approvalStatus === 'pending');
+  const pendingCompanies = companies.filter((c) => !c.authorized && !c.rejected);
+
+  function handleQuickPasteConfig(raw: string) {
+    setFbPasteRaw(raw);
+    const parsed = parseFirebaseConfigSnippet(raw);
+    if (parsed.apiKey) setFbApiKey(parsed.apiKey);
+    if (parsed.authDomain) setFbAuthDomain(parsed.authDomain);
+    if (parsed.projectId) setFbProjectId(parsed.projectId);
+    if (parsed.storageBucket) setFbStorageBucket(parsed.storageBucket);
+    if (parsed.messagingSenderId) setFbMessagingSenderId(parsed.messagingSenderId);
+    if (parsed.appId) setFbAppId(parsed.appId);
+    if (parsed.firestoreDatabaseId) setFbDatabaseId(parsed.firestoreDatabaseId);
+  }
+
+  async function handleConnectAndSaveFirebase(e: React.FormEvent) {
+    e.preventDefault();
+    const cfg: FirebaseRuntimeConfig = {
+      apiKey: fbApiKey.trim(),
+      authDomain: fbAuthDomain.trim(),
+      projectId: fbProjectId.trim(),
+      storageBucket: fbStorageBucket.trim(),
+      messagingSenderId: fbMessagingSenderId.trim(),
+      appId: fbAppId.trim(),
+      firestoreDatabaseId: fbDatabaseId.trim() || '',
+    };
+
+    if (!cfg.apiKey || !cfg.projectId || !cfg.appId) {
+      setFbStatusMsg('Preencha pelo menos apiKey, projectId e appId do firebaseConfig.');
+      return;
+    }
+
+    setFbConnecting(true);
+    setFbStatusMsg(null);
+    try {
+      const bundle = await connectFirebaseWithConfig(cfg);
+      writeStoredPlayerUid(me.userId);
+
+      const baseSnap: GameSnapshot = snapshot || {
+        adminClaimed: true,
+        currentUser: me,
+        world,
+        citizens,
+        bills,
+        companies,
+      };
+      await seedFirestoreFromSnapshot(baseSnap, me.email);
+      await saveServerFirebaseConfig(cfg, sessionToken);
+
+      setFbStatusMsg(
+        `Conectado ao projeto "${bundle.config.projectId}" via SDK ${bundle.sdkSource === 'cdn-v10' ? 'Modular CDN v10+' : 'Modular'}. Todos os celulares agora usam o Firestore em tempo real!`
+      );
+      onFirebaseConnected();
+      onNotify('Servidor Firebase conectado e salvo para todos os jogadores!');
+    } catch (err) {
+      await disconnectFirebase().catch(() => {});
+      const rawMsg = err instanceof Error ? err.message : 'Erro ao conectar ao Firebase Firestore.';
+      const msg = rawMsg.includes('PERMISSION_DENIED') || rawMsg.includes('permission')
+        ? 'O Firestore bloqueou a gravação inicial. Verifique se o Firestore Database foi criado e se as Regras permitem acesso antes de clicar em Conectar e Salvar.'
+        : rawMsg;
+      setFbStatusMsg(msg);
+      onNotify(msg);
+    } finally {
+      setFbConnecting(false);
+    }
+  }
+
+  async function handleDisconnectFirebase() {
+    setFbConnecting(true);
+    try {
+      await disconnectFirebase();
+      await clearServerFirebaseConfig(sessionToken);
+      setFbStatusMsg('Conexão Firebase removida. O jogo voltou para o servidor local.');
+      onFirebaseDisconnected();
+      onNotify('Servidor Firebase desconectado.');
+    } finally {
+      setFbConnecting(false);
+    }
+  }
+
+  async function handleApproveCitizen(userId: string, decision: 'approved' | 'rejected') {
+    setBusy(true);
+    try {
+      const next = await royalApproveCitizen(userId, decision, sessionToken);
+      onSnapshot(next);
+      onNotify(
+        decision === 'approved'
+          ? 'Conta de jogador aceita com sucesso!'
+          : 'Solicitação de cadastro recusada.'
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao processar solicitação.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveCrownSettings(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await royalUpdateWorld(
+        {
+          monarchName: monarchName.trim().slice(0, 120) || 'Sua Majestade · Casa Real do Reino Unido',
+          crownSpeech: crownSpeech.trim().slice(0, 800),
+        },
+        sessionToken
+      );
+      const next = await publishGazette(
+        'royal_proclamation',
+        'Discurso da Coroa Atualizado',
+        crownSpeech.trim().slice(0, 800) || 'Sua Majestade atualizou o Discurso do Trono.',
+        sessionToken
+      );
+      onSnapshot(next);
+      onNotify('Discurso do Trono proclamado na Gazeta Real!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao atualizar Casa Real.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleToggleParliament() {
+    setBusy(true);
+    try {
+      const nextVal = !world.parliamentDissolved;
+      await royalUpdateWorld({ parliamentDissolved: nextVal }, sessionToken);
+      const next = await publishGazette(
+        'royal_proclamation',
+        nextVal ? 'Proclamação Real: Dissolução do Parlamento' : 'Proclamação Real: Convocação do Parlamento',
+        nextVal
+          ? 'Por ordem da Família Real, o Parlamento de Westminster foi dissolvido para realização de novas eleições.'
+          : 'Sua Majestade convocou a reabertura das sessões do Parlamento de Westminster.',
+        sessionToken
+      );
+      onSnapshot(next);
+      onNotify(nextVal ? 'Parlamento dissolvido pela Coroa.' : 'Parlamento convocado pela Coroa.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao alterar Parlamento.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAdvanceDay() {
+    setBusy(true);
+    try {
+      const next = await royalUpdateWorld({ day: world.day + 1 }, sessionToken);
+      onSnapshot(next);
+      onNotify(`Reino Unido avançou para o Dia ${world.day + 1}.`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao avançar dia.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleToggleChristmas() {
+    setBusy(true);
+    try {
+      const next = await royalUpdateWorld({ christmasMode: !world.christmasMode }, sessionToken);
+      onSnapshot(next);
+      onNotify(!world.christmasMode ? 'Natal Real ativado!' : 'Natal Real pausado.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao alternar modo natalino.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleGrantTitle() {
+    const target = citizens.find((c) => c.userId === targetCitizenUid);
+    if (!target) return;
+    setBusy(true);
+    try {
+      const next = await royalUpdateCitizen(
+        { userId: target.userId, royalTitle: selectedRoyalTitle },
+        sessionToken
+      );
+      onSnapshot(next);
+      onNotify('Título de Nobreza atualizado pela Família Real!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao conceder título.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAssignRoyalHouse(includeInHouse: boolean) {
+    const target = citizens.find((c) => c.userId === targetCitizenUid);
+    if (!target || target.isRoyalty) return;
+    setBusy(true);
+    try {
+      await royalUpdateCitizen(
+        {
+          userId: target.userId,
+          isRoyalMember: includeInHouse,
+          royalHouseRole: includeInHouse ? selectedHouseRole : '',
+        },
+        sessionToken
+      );
+      const next = await publishGazette(
+        'royal_proclamation',
+        includeInHouse
+          ? `Casa Real: ${target.politicalName} ingressa na Família Real`
+          : `Casa Real: Alteração de situação de ${target.politicalName}`,
+        includeInHouse
+          ? `Sua Majestade integrou ${target.politicalName} à Família Real com o título "${selectedHouseRole}".`
+          : `${target.politicalName} deixou os quadros oficiais da Casa Real.`,
+        sessionToken
+      );
+      onSnapshot(next);
+      onNotify(
+        includeInHouse
+          ? `${target.politicalName} agora integra a Família Real e pode conceder títulos!`
+          : 'Vínculo com a Casa Real removido.'
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao atualizar Casa Real.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRoyalGrantMoney() {
+    const target = citizens.find((c) => c.userId === targetCitizenUid);
+    const amount = Number(grantAmount);
+    if (!target || !Number.isFinite(amount) || amount <= 0) return;
+    setBusy(true);
+    try {
+      const next = await royalUpdateCitizen(
+        { userId: target.userId, grantGBP: amount },
+        sessionToken
+      );
+      onSnapshot(next);
+      onNotify(`${formatGBP(amount)} concedidos a ${target.politicalName}.`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao conceder dotação.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleToggleSuspend(target: Citizen) {
+    setBusy(true);
+    try {
+      const next = await royalUpdateCitizen(
+        { userId: target.userId, suspended: !target.suspended },
+        sessionToken
+      );
+      onSnapshot(next);
+      onNotify(target.suspended ? 'Cidadão reativado.' : 'Cidadão suspenso pela Administração.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro na moderação.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleToggleVerified(target: Citizen) {
+    setBusy(true);
+    try {
+      const next = await royalUpdateCitizen(
+        { userId: target.userId, verified: !target.verified },
+        sessionToken
+      );
+      onSnapshot(next);
+      onNotify(target.verified ? 'Selo verificado removido.' : `Selo Verificado concedido a ${target.politicalName}!`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao atualizar selo.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveEconomyParams() {
+    setBusy(true);
+    try {
+      const next = await royalUpdateWorld(
+        { companyFoundationFeeGBP: Number(feeInput) || 500 },
+        sessionToken
+      );
+      onSnapshot(next);
+      onNotify('Taxa de abertura de empresa atualizada!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao salvar parâmetro.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAdvanceCycle() {
+    setBusy(true);
+    try {
+      const next = await royalUpdateWorld({ cycle: (world.cycle || 1) + 1 }, sessionToken);
+      onSnapshot(next);
+      onNotify(`Reino Unido iniciou o Ciclo ${(world.cycle || 1) + 1}!`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao avançar ciclo.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAuthorizeCompany(compId: string, decision: 'approve' | 'reject') {
+    setBusy(true);
+    try {
+      const next = await authorizeCompany(compId, decision, sessionToken);
+      onSnapshot(next);
+      onNotify(decision === 'approve' ? 'Alvará concedido!' : 'Empresa recusada e taxa devolvida.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro na autorização.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <InstitutionBanner
+        src={UK_ASSETS.buckingham}
+        alt="Palácio de Buckingham — Administração da Família Real"
+        subtitle="Administração & Prerrogativas Constitucionais da Coroa"
+        title="Painel Soberano da Família Real"
+        badge={
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleAdvanceDay}
+              className="px-3.5 py-2 rounded-xl bg-amber-400 text-slate-950 text-xs font-bold"
+            >
+              Avançar Dia ({world.day} → {world.day + 1})
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleAdvanceCycle}
+              className="px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold"
+            >
+              Ciclo {world.cycle || 1} → {(world.cycle || 1) + 1}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleToggleParliament}
+              className="px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold"
+            >
+              {world.parliamentDissolved ? 'Convocar Parlamento' : 'Dissolver Parlamento'}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleToggleChristmas}
+              className="px-3.5 py-2 rounded-xl bg-white/15 text-white text-xs font-semibold"
+            >
+              Natal: {world.christmasMode ? 'Ativo' : 'Desligado'}
+            </button>
+          </div>
+        }
+      />
+
+      {/* Top Admin Section Switcher including 'Configurar Servidor (Firebase)' */}
+      <div className="flex flex-wrap items-center justify-between gap-3 p-2.5 rounded-2xl bg-[var(--card)] border border-[var(--line)]">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setAdminTab('panel')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors ${
+              adminTab === 'panel'
+                ? 'bg-amber-400 text-slate-950'
+                : 'bg-[var(--paper)] text-[var(--ink)] hover:bg-[var(--paper-2)]'
+            }`}
+          >
+            <CrownSvg className="w-4 h-4" />
+            <span>Painel da Coroa & Jogadores ({pendingPlayers.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setAdminTab('firebase')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors ${
+              adminTab === 'firebase'
+                ? 'bg-[#012169] text-white border border-amber-300/60'
+                : 'bg-[var(--paper)] text-[var(--ink)] border border-[var(--line)] hover:bg-[var(--paper-2)]'
+            }`}
+          >
+            <Database className="w-4 h-4 text-amber-300" />
+            <span>Configurar Servidor (Firebase)</span>
+          </button>
+        </div>
+
+        <div
+          className={`px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 ${
+            firebaseReady
+              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+              : 'bg-amber-500/15 text-amber-200 border border-amber-400/35'
+          }`}
+        >
+          {firebaseReady ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
+          <span>
+            {firebaseReady
+              ? `Firestore Tempo Real: ${savedCfg?.projectId || 'Conectado'}`
+              : 'Modo Local (Firebase não configurado)'}
+          </span>
+        </div>
+      </div>
+
+      {adminTab === 'firebase' ? (
+        <form
+          onSubmit={handleConnectAndSaveFirebase}
+          className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 sm:p-6 space-y-5 shadow-md"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--line)] pb-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Server className="w-5 h-5 text-amber-300" />
+                <h3 className="font-display text-xl font-bold">
+                  Configurar Servidor (Firebase Firestore)
+                </h3>
+              </div>
+              <p className="text-xs text-[var(--ink-soft)] leading-relaxed max-w-2xl">
+                Cole abaixo as chaves do <code className="font-mono-num text-amber-200">firebaseConfig</code> do seu projeto Firebase. Assim que salvar, todos os celulares se conectarão em tempo real via SDK Modular CDN v10+ à coleção <code className="font-mono-num text-emerald-300">jogadores</code> e aos dados do jogo político.
+              </p>
+            </div>
+            {firebaseReady && (
+              <button
+                type="button"
+                disabled={fbConnecting}
+                onClick={handleDisconnectFirebase}
+                className="px-3 py-1.5 rounded-xl border border-rose-400/50 text-rose-300 hover:bg-rose-500/20 text-xs font-bold"
+              >
+                Desconectar
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={fbConnecting}
+              onClick={() => {
+                const def = getDefaultAppletFirebaseConfig();
+                setFbApiKey(def.apiKey);
+                setFbAuthDomain(def.authDomain);
+                setFbProjectId(def.projectId);
+                setFbStorageBucket(def.storageBucket);
+                setFbMessagingSenderId(def.messagingSenderId);
+                setFbAppId(def.appId);
+                setFbDatabaseId(def.firestoreDatabaseId || '');
+                setFbStatusMsg('Chaves do projeto AI Studio preenchidas. Clique em "Conectar e Salvar" para ativar!');
+              }}
+              className="px-3 py-1.5 rounded-xl bg-amber-400/20 border border-amber-300/40 text-amber-200 hover:bg-amber-400/30 text-xs font-bold"
+            >
+              Preencher Banco do Projeto
+            </button>
+          </div>
+
+          {/* Optional Quick-Paste Snippet Box */}
+          <label className="block">
+            <span className="text-xs font-bold text-amber-200">
+              Colar objeto firebaseConfig completo (preenchimento automático opcional)
+            </span>
+            <textarea
+              rows={3}
+              value={fbPasteRaw}
+              onChange={(e) => handleQuickPasteConfig(e.target.value)}
+              placeholder={'Cole aqui o trecho do Console do Firebase (ex: const firebaseConfig = { apiKey: "...", authDomain: "...", projectId: "...", ... })'}
+              className="mt-1.5 w-full px-3.5 py-2.5 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs font-mono-num focus:outline-none focus:ring-2 focus:ring-amber-400"
+            />
+          </label>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <label className="block">
+              <span className="text-xs font-semibold text-[var(--ink)]">apiKey *</span>
+              <input
+                type="text"
+                required
+                value={fbApiKey}
+                onChange={(e) => setFbApiKey(e.target.value)}
+                placeholder="AIzaSy..."
+                className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs font-mono-num"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs font-semibold text-[var(--ink)]">authDomain *</span>
+              <input
+                type="text"
+                required
+                value={fbAuthDomain}
+                onChange={(e) => setFbAuthDomain(e.target.value)}
+                placeholder="seu-projeto.firebaseapp.com"
+                className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs font-mono-num"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs font-semibold text-[var(--ink)]">projectId *</span>
+              <input
+                type="text"
+                required
+                value={fbProjectId}
+                onChange={(e) => setFbProjectId(e.target.value)}
+                placeholder="seu-projeto-id"
+                className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs font-mono-num"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs font-semibold text-[var(--ink)]">storageBucket</span>
+              <input
+                type="text"
+                value={fbStorageBucket}
+                onChange={(e) => setFbStorageBucket(e.target.value)}
+                placeholder="seu-projeto.firebasestorage.app"
+                className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs font-mono-num"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs font-semibold text-[var(--ink)]">messagingSenderId</span>
+              <input
+                type="text"
+                value={fbMessagingSenderId}
+                onChange={(e) => setFbMessagingSenderId(e.target.value)}
+                placeholder="123456789012"
+                className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs font-mono-num"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs font-semibold text-[var(--ink)]">appId *</span>
+              <input
+                type="text"
+                required
+                value={fbAppId}
+                onChange={(e) => setFbAppId(e.target.value)}
+                placeholder="1:123456789012:web:abcdef..."
+                className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs font-mono-num"
+              />
+            </label>
+            <label className="block sm:col-span-2">
+              <span className="text-xs font-semibold text-[var(--ink-soft)]">
+                firestoreDatabaseId (opcional — deixe em branco para usar o banco padrão &quot;(default)&quot;)
+              </span>
+              <input
+                type="text"
+                value={fbDatabaseId}
+                onChange={(e) => setFbDatabaseId(e.target.value)}
+                placeholder="(default)"
+                className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs font-mono-num"
+              />
+            </label>
+          </div>
+
+          {fbStatusMsg && (
+            <div
+              className={`p-3.5 rounded-xl text-xs font-medium border ${
+                firebaseReady
+                  ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                  : 'bg-rose-500/15 border-rose-400/40 text-rose-200'
+              }`}
+            >
+              {fbStatusMsg}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+            <div className="text-[11px] text-[var(--ink-soft)]">
+              Coleções sincronizadas: <strong>jogadores</strong>, <strong>partidos</strong>, <strong>candidatos</strong>, <strong>votos</strong>, <strong>eleicoes</strong>, <strong>leis</strong>, <strong>noticias</strong>, <strong>cargos</strong> e <strong>mundo_estado</strong>.
+            </div>
+            <button
+              type="submit"
+              disabled={fbConnecting}
+              className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm disabled:opacity-60"
+            >
+              {fbConnecting ? 'Conectando ao Firestore...' : 'Conectar e Salvar'}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <>
+          {recoveryCode && (
+            <div className="p-4 rounded-2xl bg-amber-500/15 border border-amber-400/40 text-xs text-amber-100">
+              <strong>Código Real de Acesso:</strong>{' '}
+              <code className="font-mono-num px-2 py-0.5 rounded bg-amber-400/25 text-amber-200 font-bold select-all">
+                {recoveryCode}
+              </code>{' '}
+              (Guarde este código para acessar a conta da Família Real em outro dispositivo.)
+            </div>
+          )}
+
+          {/* Multiplayer Institution Rules & Current Seat Occupancy */}
+          <div className="p-4 rounded-2xl bg-blue-500/15 border border-blue-400/35 text-xs space-y-2">
+            <div className="font-bold text-sky-200">
+              Regras Multijogador do Reino Unido (Administração Balanceada)
+            </div>
+            <p className="text-[var(--ink-soft)] leading-relaxed">
+              Neste simulador multijogador, cada instituição depende dos jogadores: os eleitores elegem o <strong>Primeiro-Ministro</strong>, os <strong>{COMMONS_SEATS_CAPACITY} Deputados da Câmara dos Comuns</strong> e os <strong>{LORDS_SEATS_CAPACITY} Pares da Câmara dos Lordes</strong>; o PM nomeia os Ministros e indica Juízes para Sabatina nos Lordes; o Comitê Monetário define a taxa de juros. A Coroa conduz o calendário, honrarias, dissolução/convocação, moderação e a <strong>Sanção Real final</strong>.
+            </p>
+            <div className="flex flex-wrap gap-3 pt-1 font-mono-num">
+              <span>Comuns: <strong>{world.commonsSeats?.length || 0}/{COMMONS_SEATS_CAPACITY}</strong></span>
+              <span>·</span>
+              <span>Lordes: <strong>{world.lordsSeats?.length || 0}/{LORDS_SEATS_CAPACITY}</strong></span>
+              <span>·</span>
+              <span>Primeiro-Ministro: <strong>{world.pmName || 'Aguardando Eleição'}</strong></span>
+              <span>·</span>
+              <span>Suprema Corte: <strong>{world.supremeCourt?.length || 0}/5</strong></span>
+            </div>
+          </div>
+
+          {awaitingAssent.length > 0 && (
+            <div className="p-4 rounded-2xl bg-amber-500/15 border border-amber-400/40 text-amber-100 text-xs">
+              <strong>Atenção, Majestade:</strong> Há {awaitingAssent.length} projeto(s) aprovados por Comuns e Lordes aguardando sua <strong>Sanção Real</strong> na aba <strong>Poderes → Coroa Real</strong>.
+            </div>
+          )}
+
+          {/* Player Registration Approvals (Real-Time Firestore `jogadores` list) */}
+          <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-display text-lg font-bold">
+                  Aceitar Contas de Jogadores ({pendingPlayers.length} pendente{pendingPlayers.length === 1 ? '' : 's'})
+                </h3>
+                <p className="text-xs text-[var(--ink-soft)]">
+                  Novos jogadores cadastrados em qualquer celular aparecem aqui em tempo real com situação pendente até você clicar em Aceitar ou Recusar.
+                </p>
+              </div>
+              {firebaseReady && (
+                <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-400/35 text-[10px] font-bold">
+                  Firestore Tempo Real Ativo
+                </span>
+              )}
+            </div>
+            {pendingPlayers.length === 0 ? (
+              <p className="text-xs text-[var(--ink-soft)]">Nenhuma solicitação aguardando aprovação no momento.</p>
+            ) : (
+              <div className="space-y-2">
+                {pendingPlayers.map((p) => (
+                  <div
+                    key={p.userId}
+                    className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div>
+                      <div className="text-sm font-bold">
+                        {p.avatar} {p.politicalName} ({p.party})
+                      </div>
+                      <div className="text-xs text-[var(--ink-soft)]">
+                        {UK_NATIONS.find((n) => n.id === p.nation)?.name} · {p.constituency}
+                        {p.email ? ` · ${p.email}` : ''}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleApproveCitizen(p.userId, 'approved')}
+                        className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                      >
+                        Aceitar
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleApproveCitizen(p.userId, 'rejected')}
+                        className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
+                      >
+                        Recusar
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+      {/* Pending Companies & Economic Config */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-7 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
+          <h3 className="font-display text-lg font-bold">
+            Alvarás de Empresas Pendentes ({pendingCompanies.length})
+          </h3>
+          {pendingCompanies.length === 0 ? (
+            <p className="text-xs text-[var(--ink-soft)]">Nenhuma empresa pendente de autorização.</p>
+          ) : (
+            <div className="space-y-2">
+              {pendingCompanies.map((c) => (
+                <div key={c.id} className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div>
+                    <div className="font-bold text-sm">{c.name}</div>
+                    <div className="text-[var(--ink-soft)]">Dono: {c.ownerName} · Setor: {getSectorLabel(c.sector)}</div>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleAuthorizeCompany(c.id, 'approve')}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold flex items-center gap-1"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Autorizar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleAuthorizeCompany(c.id, 'reject')}
+                      className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-bold flex items-center gap-1"
+                    >
+                      <XCircle className="w-3.5 h-3.5" /> Recusar
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="lg:col-span-5 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
+          <h3 className="font-display text-lg font-bold">Taxa de Abertura de Empresa</h3>
+          <p className="text-xs text-[var(--ink-soft)]">
+            Valor em Libras (£) cobrado para fundar empresas, jornais e corretoras.
+          </p>
+          <div className="flex gap-2">
+            <input
+              type="number"
+              min={50}
+              max={10000}
+              value={feeInput}
+              onChange={(e) => setFeeInput(e.target.value)}
+              className="flex-1 px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs font-mono-num"
+            />
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleSaveEconomyParams}
+              className="px-4 py-2 rounded-xl bg-amber-400 text-slate-950 text-xs font-bold"
+            >
+              Salvar (£)
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* Crown Speech & Monarch Title */}
+        <form onSubmit={handleSaveCrownSettings} className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 shadow-xs">
+          <div className="flex items-center gap-2">
+            <CrownSvg className="w-5 h-5" />
+            <h3 className="font-display text-lg font-bold">Casa Real & Discurso do Trono</h3>
+          </div>
+          <label className="block">
+            <span className="text-xs text-[var(--ink-soft)]">Título do Monarca / Casa Real</span>
+            <input
+              type="text"
+              maxLength={120}
+              value={monarchName}
+              onChange={(e) => setMonarchName(e.target.value)}
+              className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+            />
+          </label>
+          <label className="block">
+            <span className="text-xs text-[var(--ink-soft)]">Discurso do Trono</span>
+            <textarea
+              rows={3}
+              maxLength={800}
+              value={crownSpeech}
+              onChange={(e) => setCrownSpeech(e.target.value)}
+              className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+            />
+          </label>
+          <button
+            type="submit"
+            disabled={busy}
+            className="px-4 py-2.5 rounded-xl bg-[#012169] text-white text-xs font-bold"
+          >
+            Salvar & Proclamar na Gazeta Real
+          </button>
+        </form>
+
+        {/* Peerages & Privy Purse Grants */}
+        <div className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 shadow-xs">
+          <h3 className="font-display text-lg font-bold">Títulos de Nobreza & Bolsa Real</h3>
+          <select
+            value={targetCitizenUid}
+            onChange={(e) => setTargetCitizenUid(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+          >
+            {citizens.map((c) => (
+              <option key={c.userId} value={c.userId}>
+                {c.politicalName} ({c.party}) · {formatGBP(c.balanceGBP)}
+              </option>
+            ))}
+          </select>
+
+          <div className="flex gap-2">
+            <select
+              value={selectedRoyalTitle}
+              onChange={(e) => setSelectedRoyalTitle(e.target.value)}
+              className="flex-1 px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+            >
+              {ROYAL_TITLES.map((t) => (
+                <option key={t || 'none'} value={t}>
+                  {t || 'Remover título de nobreza'}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleGrantTitle}
+              className="px-3.5 py-2 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold whitespace-nowrap"
+            >
+              Conceder Título
+            </button>
+          </div>
+
+          <div className="pt-2 border-t border-[var(--line)] space-y-2">
+            <div className="text-xs font-bold">Incluir na Família Real (Príncipes, Filhos & Casa Real)</div>
+            <div className="flex flex-wrap gap-2">
+              <select
+                value={selectedHouseRole}
+                onChange={(e) => setSelectedHouseRole(e.target.value)}
+                className="flex-1 min-w-[180px] px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+              >
+                {ROYAL_HOUSE_ROLES.filter(Boolean).map((role) => (
+                  <option key={role} value={role}>
+                    {role}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleAssignRoyalHouse(true)}
+                className="px-3 py-2 rounded-xl bg-indigo-700 text-white text-xs font-bold whitespace-nowrap"
+              >
+                Nomear na Casa Real
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleAssignRoyalHouse(false)}
+                className="px-3 py-2 rounded-xl border border-[var(--line)] text-xs font-semibold whitespace-nowrap"
+              >
+                Remover
+              </button>
+            </div>
+          </div>
+
+          <div className="flex gap-2 pt-2 border-t border-[var(--line)]">
+            <input
+              type="number"
+              min={1}
+              value={grantAmount}
+              onChange={(e) => setGrantAmount(e.target.value)}
+              className="flex-1 px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs font-mono-num"
+            />
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleRoyalGrantMoney}
+              className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold whitespace-nowrap"
+            >
+              Conceder £
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Citizens Moderation */}
+      <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4 shadow-xs">
+        <h3 className="font-display text-lg font-bold">Cidadãos do Reino Unido ({citizens.length})</h3>
+        <div className="divide-y divide-[var(--line)]">
+          {citizens.map((c) => (
+            <div key={c.userId} className="py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-3 min-w-0">
+                <CitizenAvatar
+                  avatarUrl={c.avatarUrl}
+                  avatar={c.avatar}
+                  name={c.politicalName}
+                  partyColor={getParty(c.party).color}
+                  sizeClass="w-10 h-10"
+                  textClass="text-lg"
+                  roundedClass="rounded-xl"
+                />
+                <div className="min-w-0">
+                  <div className="font-bold flex flex-wrap items-center gap-2">
+                    <span>
+                      {c.politicalName} ({c.party}) {c.isRoyalty ? '· Monarca Admin' : c.isRoyalMember ? '· Casa Real' : ''}
+                    </span>
+                    {!c.isRoyalty && (
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                          c.approvalStatus === 'approved'
+                            ? 'bg-emerald-600 text-white'
+                            : c.approvalStatus === 'pending'
+                            ? 'bg-amber-500 text-slate-950'
+                            : 'bg-rose-600 text-white'
+                        }`}
+                      >
+                        {c.approvalStatus === 'approved'
+                          ? 'Aceito'
+                          : c.approvalStatus === 'pending'
+                          ? 'Pendente'
+                          : 'Recusado'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[var(--ink-soft)] truncate">
+                    {UK_NATIONS.find((n) => n.id === c.nation)?.name} · {c.royalTitle || c.royalHouseRole || c.roleBadge || 'Cidadão'} ·{' '}
+                    <span className="font-mono-num">{formatGBP(c.balanceGBP)}</span>
+                  </div>
+                </div>
+              </div>
+              {c.userId !== me.userId && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleToggleVerified(c)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 ${
+                      c.verified
+                        ? 'bg-sky-500 text-slate-950'
+                        : 'border border-sky-400/50 text-sky-300 hover:bg-sky-500/20'
+                    }`}
+                  >
+                    <BadgeCheck className="w-3.5 h-3.5" />
+                    <span>{c.verified ? 'Verificado' : 'Verificar'}</span>
+                  </button>
+                  {c.approvalStatus !== 'approved' && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleApproveCitizen(c.userId, 'approved')}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold"
+                    >
+                      Aceitar
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleToggleSuspend(c)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold ${
+                      c.suspended
+                        ? 'bg-emerald-600 text-white'
+                        : 'border border-rose-400/50 text-rose-300 hover:bg-rose-500/20'
+                    }`}
+                  >
+                    {c.suspended ? 'Reativar' : 'Suspender'}
+                  </button>
+                </div>
+              )}
+              {c.userId === me.userId && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleToggleVerified(c)}
+                  className="px-3 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/40 text-sky-200 text-xs font-bold flex items-center gap-1"
+                >
+                  <BadgeCheck className="w-3.5 h-3.5" />
+                  <span>{c.verified ? 'Selo Ativo' : 'Ativar Selo'}</span>
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+        </>
+      )}
+    </div>
+  );
+}

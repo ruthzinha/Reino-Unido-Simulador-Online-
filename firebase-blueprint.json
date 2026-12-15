@@ -1,0 +1,415 @@
+{
+  "entities": {
+    "WorldState": {
+      "title": "WorldState",
+      "description": "Shared global state of the United Kingdom political simulation.",
+      "type": "object",
+      "properties": {
+        "epoch": { "type": "number" },
+        "day": { "type": "number" },
+        "monarchName": { "type": "string", "maxLength": 120 },
+        "crownSpeech": { "type": "string", "maxLength": 800 },
+        "treasuryBalance": { "type": "number" },
+        "bankRate": { "type": "number" },
+        "gdpGrowth": { "type": "number" },
+        "inflation": { "type": "number" },
+        "unemployment": { "type": "number" },
+        "publicDebtPct": { "type": "number" },
+        "parliamentDissolved": { "type": "boolean" },
+        "pmUserId": { "type": "string", "maxLength": 128 },
+        "pmName": { "type": "string", "maxLength": 80 },
+        "deputyPmUserId": { "type": "string", "maxLength": 128 },
+        "deputyPmName": { "type": "string", "maxLength": 80 },
+        "speakerCommonsUserId": { "type": "string", "maxLength": 128 },
+        "speakerCommonsName": { "type": "string", "maxLength": 80 },
+        "lordSpeakerUserId": { "type": "string", "maxLength": 128 },
+        "lordSpeakerName": { "type": "string", "maxLength": 80 },
+        "supremeCourtPresidentId": { "type": "string", "maxLength": 128 },
+        "supremeCourtPresidentName": { "type": "string", "maxLength": 80 },
+        "centralBankGovernorId": { "type": "string", "maxLength": 128 },
+        "centralBankGovernorName": { "type": "string", "maxLength": 80 },
+        "christmasMode": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["epoch", "day", "monarchName", "treasuryBalance", "bankRate", "updatedAt"]
+    },
+    "Citizen": {
+      "title": "Citizen",
+      "description": "Public political profile of a UK citizen player.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "politicalName": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "gender": { "type": "string", "enum": ["masculino", "feminino", "nao_binario"] },
+        "ukIdNumber": { "type": "string", "maxLength": 32 },
+        "party": { "type": "string", "minLength": 2, "maxLength": 16 },
+        "nation": { "type": "string", "enum": ["england", "scotland", "wales", "northern_ireland"] },
+        "constituency": { "type": "string", "maxLength": 80 },
+        "avatar": { "type": "string", "maxLength": 16 },
+        "slogan": { "type": "string", "maxLength": 140 },
+        "bio": { "type": "string", "maxLength": 400 },
+        "royalTitle": { "type": "string", "maxLength": 80 },
+        "roleBadge": { "type": "string", "maxLength": 80 },
+        "isRoyalty": { "type": "boolean" },
+        "bankId": { "type": "string", "maxLength": 64 },
+        "bankName": { "type": "string", "maxLength": 80 },
+        "bankAccountNumber": { "type": "string", "maxLength": 32 },
+        "balanceGBP": { "type": "number" },
+        "savingsGBP": { "type": "number" },
+        "creditScore": { "type": "number" },
+        "approvedBar": { "type": "boolean" },
+        "universityDegree": { "type": "string", "maxLength": 120 },
+        "suspended": { "type": "boolean" },
+        "lastLedgerTxId": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "politicalName", "party", "nation", "balanceGBP", "savingsGBP", "creditScore", "isRoyalty", "suspended", "createdAt", "updatedAt"]
+    },
+    "CitizenPrivate": {
+      "title": "CitizenPrivate",
+      "description": "Isolated PII document for a citizen.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "realEmail": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "birthDate": { "type": "string", "maxLength": 20 },
+        "nationalInsuranceNo": { "type": "string", "maxLength": 24 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "realEmail", "createdAt"]
+    },
+    "Bill": {
+      "title": "Bill",
+      "description": "Parliamentary Bill awaiting Commons, Lords, and Royal Assent.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "number": { "type": "string", "maxLength": 32 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "summary": { "type": "string", "minLength": 5, "maxLength": 600 },
+        "category": { "type": "string", "enum": ["economy", "budget", "constitution", "devolution", "justice", "education", "trade"] },
+        "chamber": { "type": "string", "enum": ["commons", "lords", "devolved"] },
+        "nationScope": { "type": "string", "enum": ["uk", "england", "scotland", "wales", "northern_ireland"] },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "maxLength": 80 },
+        "authorParty": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["commons_debate", "lords_review", "awaiting_royal_assent", "royal_assent_granted", "vetoed_by_crown", "rejected"] },
+        "yesVotes": { "type": "number" },
+        "noVotes": { "type": "number" },
+        "abstainVotes": { "type": "number" },
+        "royalNote": { "type": "string", "maxLength": 300 },
+        "docUrl": { "type": "string", "maxLength": 600 },
+        "pdfName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "number", "title", "summary", "category", "chamber", "nationScope", "authorId", "authorName", "authorParty", "status", "yesVotes", "noVotes", "abstainVotes", "createdAt", "updatedAt"]
+    },
+    "BillVote": {
+      "title": "BillVote",
+      "description": "Individual MP/Peer vote on a parliamentary bill.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "voterName": { "type": "string", "maxLength": 80 },
+        "voterParty": { "type": "string", "maxLength": 16 },
+        "choice": { "type": "string", "enum": ["aye", "no", "abstain"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "voterName", "voterParty", "choice", "createdAt"]
+    },
+    "Election": {
+      "title": "Election",
+      "description": "UK general or devolved parliamentary election.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "office": { "type": "string", "enum": ["pm_commons", "commons_mps", "lords_peers", "fm_scotland", "fm_wales", "fm_ni", "mayor_london"] },
+        "nationScope": { "type": "string", "enum": ["uk", "england", "scotland", "wales", "northern_ireland"] },
+        "status": { "type": "string", "enum": ["candidacy", "campaign", "voting", "finished"] },
+        "winnerId": { "type": "string", "maxLength": 128 },
+        "winnerName": { "type": "string", "maxLength": 80 },
+        "winnerParty": { "type": "string", "maxLength": 16 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "office", "nationScope", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ElectionCandidate": {
+      "title": "ElectionCandidate",
+      "description": "Registered candidate standing in a UK election.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "politicalName": { "type": "string", "maxLength": 80 },
+        "party": { "type": "string", "maxLength": 16 },
+        "nation": { "type": "string", "enum": ["england", "scotland", "wales", "northern_ireland"] },
+        "constituency": { "type": "string", "maxLength": 80 },
+        "manifesto": { "type": "string", "maxLength": 240 },
+        "votesCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "politicalName", "party", "nation", "constituency", "votesCount", "createdAt"]
+    },
+    "ElectionBallot": {
+      "title": "ElectionBallot",
+      "description": "Single-user ballot cast in a UK election.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "candidateId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nation": { "type": "string", "enum": ["england", "scotland", "wales", "northern_ireland"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "candidateId", "nation", "createdAt"]
+    },
+    "GazetteEntry": {
+      "title": "GazetteEntry",
+      "description": "Official London Gazette or BBC Parliament dispatch.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["royal_proclamation", "royal_assent", "act_of_parliament", "downing_street", "regional_gazette", "supreme_court", "electoral_commission"] },
+        "title": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "body": { "type": "string", "minLength": 3, "maxLength": 1000 },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "type", "title", "body", "authorId", "authorName", "createdAt"]
+    },
+    "AgoraPost": {
+      "title": "AgoraPost",
+      "description": "Social feed post in Westminster Agora.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "maxLength": 80 },
+        "authorParty": { "type": "string", "maxLength": 16 },
+        "authorTitle": { "type": "string", "maxLength": 80 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "tag": { "type": "string", "enum": ["debate", "campanha", "economia", "coroa", "imprensa"] },
+        "likesCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "authorId", "authorName", "authorParty", "content", "tag", "likesCount", "createdAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Real-time multiplayer chat message.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channelId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "maxLength": 80 },
+        "authorParty": { "type": "string", "maxLength": 16 },
+        "authorTitle": { "type": "string", "maxLength": 80 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "channelId", "authorId", "authorName", "authorParty", "text", "createdAt"]
+    },
+    "CourtCase": {
+      "title": "CourtCase",
+      "description": "UK Supreme Court or Crown Prosecution Service proceeding.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "number": { "type": "string", "maxLength": 32 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "type": { "type": "string", "enum": ["judicial_review", "criminal_cps", "police_inquiry", "electoral_dispute", "crown_petition", "habeas_corpus"] },
+        "plaintiffId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "plaintiffName": { "type": "string", "maxLength": 80 },
+        "defendantName": { "type": "string", "maxLength": 80 },
+        "summary": { "type": "string", "minLength": 5, "maxLength": 600 },
+        "status": { "type": "string", "enum": ["filed", "hearing", "ruled"] },
+        "ruling": { "type": "string", "maxLength": 500 },
+        "judgeName": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "number", "title", "type", "plaintiffId", "plaintiffName", "defendantName", "summary", "status", "createdAt", "updatedAt"]
+    },
+    "Company": {
+      "title": "Company",
+      "description": "Enterprise registered at UK Companies House.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyNumber": { "type": "string", "maxLength": 24 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "sector": { "type": "string", "enum": ["real_estate", "bank", "law_firm", "polling", "media", "education", "finance", "brokerage", "tech"] },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "maxLength": 80 },
+        "isStateOwned": { "type": "boolean" },
+        "presidentId": { "type": "string", "maxLength": 128 },
+        "presidentName": { "type": "string", "maxLength": 80 },
+        "capitalGBP": { "type": "number" },
+        "sharePriceGBP": { "type": "number" },
+        "nation": { "type": "string", "enum": ["england", "scotland", "wales", "northern_ireland"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "companyNumber", "name", "sector", "ownerId", "ownerName", "capitalGBP", "sharePriceGBP", "nation", "createdAt", "updatedAt"]
+    },
+    "BankTransaction": {
+      "title": "BankTransaction",
+      "description": "GBP financial ledger entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromName": { "type": "string", "maxLength": 80 },
+        "toId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toName": { "type": "string", "maxLength": 80 },
+        "amountGBP": { "type": "number" },
+        "category": { "type": "string", "enum": ["transfer", "salary", "tax", "royal_grant", "christmas_gift", "company"] },
+        "description": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fromId", "fromName", "toId", "toName", "amountGBP", "category", "description", "createdAt"]
+    },
+    "ChristmasClaim": {
+      "title": "ChristmasClaim",
+      "description": "Tracks daily Christmas Royal Gift hunts claimed by a citizen.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "day": { "type": "number" },
+        "giftKey": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "locationName": { "type": "string", "maxLength": 80 },
+        "rewardGBP": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "day", "giftKey", "locationName", "rewardGBP", "createdAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Royal Family administrator delegation record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["monarch_admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/world/{worldId}": {
+      "schema": { "$ref": "#/entities/WorldState" },
+      "description": "Singleton UK world simulation state (/world/uk_state)."
+    },
+    "/citizens/{userId}": {
+      "schema": { "$ref": "#/entities/Citizen" },
+      "description": "Public citizen profiles in the United Kingdom."
+    },
+    "/citizens_private/{userId}": {
+      "schema": { "$ref": "#/entities/CitizenPrivate" },
+      "description": "Isolated PII for each citizen."
+    },
+    "/bills/{billId}": {
+      "schema": { "$ref": "#/entities/Bill" },
+      "description": "Parliamentary Bills in Westminster and Devolved Assemblies."
+    },
+    "/bills/{billId}/votes/{userId}": {
+      "schema": { "$ref": "#/entities/BillVote" },
+      "description": "Individual division votes on a Bill."
+    },
+    "/elections/{electionId}": {
+      "schema": { "$ref": "#/entities/Election" },
+      "description": "UK elections."
+    },
+    "/elections/{electionId}/candidates/{candidateId}": {
+      "schema": { "$ref": "#/entities/ElectionCandidate" },
+      "description": "Candidates in an election."
+    },
+    "/elections/{electionId}/ballots/{userId}": {
+      "schema": { "$ref": "#/entities/ElectionBallot" },
+      "description": "Citizen ballots cast in an election."
+    },
+    "/gazette/{entryId}": {
+      "schema": { "$ref": "#/entities/GazetteEntry" },
+      "description": "The London Gazette official acts and BBC news."
+    },
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/AgoraPost" },
+      "description": "Westminster Agora feed posts."
+    },
+    "/chats/{channelId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Real-time multiplayer chat channels."
+    },
+    "/court_cases/{caseId}": {
+      "schema": { "$ref": "#/entities/CourtCase" },
+      "description": "UK Supreme Court and CPS cases."
+    },
+    "/companies/{companyId}": {
+      "schema": { "$ref": "#/entities/Company" },
+      "description": "Companies House UK registered firms."
+    },
+    "/bank_transactions/{txId}": {
+      "schema": { "$ref": "#/entities/BankTransaction" },
+      "description": "GBP financial transactions."
+    },
+    "/christmas_claims/{claimId}": {
+      "schema": { "$ref": "#/entities/ChristmasClaim" },
+      "description": "Daily Christmas gift claims."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Royal Family administrator delegation records."
+    },
+    "/jogadores/{userId}": {
+      "schema": { "$ref": "#/entities/Citizen" },
+      "description": "Real-time multiplayer players registry with status pendente/aprovado/recusado."
+    },
+    "/partidos/{partyCode}": {
+      "schema": { "$ref": "#/entities/WorldState" },
+      "description": "UK political parties and live membership counts."
+    },
+    "/eleicoes/{electionId}": {
+      "schema": { "$ref": "#/entities/Election" },
+      "description": "Real-time UK general and devolved elections."
+    },
+    "/candidatos/{candidateId}": {
+      "schema": { "$ref": "#/entities/ElectionCandidate" },
+      "description": "Real-time election candidates."
+    },
+    "/votos/{voteId}": {
+      "schema": { "$ref": "#/entities/BillVote" },
+      "description": "Real-time votes on bills and elections."
+    },
+    "/leis/{billId}": {
+      "schema": { "$ref": "#/entities/Bill" },
+      "description": "Real-time parliamentary bills."
+    },
+    "/noticias/{entryId}": {
+      "schema": { "$ref": "#/entities/GazetteEntry" },
+      "description": "Real-time London Gazette & BBC Parliament dispatches."
+    },
+    "/cargos/{officeDocId}": {
+      "schema": { "$ref": "#/entities/WorldState" },
+      "description": "Real-time UK political offices and parliamentary seats."
+    },
+    "/mundo_estado/{worldId}": {
+      "schema": { "$ref": "#/entities/WorldState" },
+      "description": "Real-time UK world simulation state."
+    },
+    "/mensagens/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Real-time multiplayer chat messages."
+    },
+    "/extras/{domainKey}": {
+      "schema": { "$ref": "#/entities/WorldState" },
+      "description": "Real-time auxiliary simulation domains (companies, courts, polls, notifications)."
+    }
+  }
+}

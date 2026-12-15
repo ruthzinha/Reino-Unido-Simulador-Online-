@@ -1,0 +1,375 @@
+export type NationId = 'england' | 'scotland' | 'wales' | 'northern_ireland';
+
+export const COMMONS_SEATS_CAPACITY = 11;
+export const LORDS_SEATS_CAPACITY = 9;
+export const DEVOLVED_SEATS_CAPACITY = 7;
+
+export const INSTITUTION_CAPACITIES = {
+  commons: COMMONS_SEATS_CAPACITY,
+  lords: LORDS_SEATS_CAPACITY,
+  devolved: DEVOLVED_SEATS_CAPACITY,
+  supremeCourt: 5,
+  cps: 4,
+  scotlandYard: 4,
+  auditOffice: 3,
+  electoralCommission: 3,
+  monetaryCommittee: 3,
+} as const;
+
+export type PartyScope = 'union' | 'regional' | 'neutral';
+
+export interface UKParty {
+  code: string;
+  name: string;
+  shortName: string;
+  color: string;
+  ideology: string;
+  scope: PartyScope;
+  nationScope?: NationId;
+}
+
+export const UK_PARTIES: UKParty[] = [
+  { code: 'LAB', name: 'Partido Trabalhista Britânico', shortName: 'Trabalhista', color: '#D72638', ideology: 'Centro-esquerda', scope: 'union' },
+  { code: 'CON', name: 'Partido Conservador Unionista', shortName: 'Conservador', color: '#0057B8', ideology: 'Centro-direita', scope: 'union' },
+  { code: 'LD', name: 'Partido Liberal Democrata', shortName: 'Liberais Democratas', color: '#E89200', ideology: 'Centro / Liberal', scope: 'union' },
+  { code: 'REF', name: 'Partido Reforma do Reino Unido', shortName: 'Reforma Reino Unido', color: '#0AA5C2', ideology: 'Direita Populista', scope: 'union' },
+  { code: 'GRN', name: 'Partido Verde Britânico', shortName: 'Verdes', color: '#16A34A', ideology: 'Ecologista', scope: 'union' },
+  { code: 'SNP', name: 'Partido Nacional Escocês', shortName: 'Nacional Escocês', color: '#D4AF00', ideology: 'Regional Escocês', scope: 'regional', nationScope: 'scotland' },
+  { code: 'PC', name: 'Partido Galês (Gales Livre)', shortName: 'Partido Galês', color: '#007A6E', ideology: 'Regional Galês', scope: 'regional', nationScope: 'wales' },
+  { code: 'DUP', name: 'Partido Unionista Democrático', shortName: 'Unionista Democrático', color: '#C2410C', ideology: 'Regional Irlanda do Norte', scope: 'regional', nationScope: 'northern_ireland' },
+  { code: 'SF', name: 'Partido Republicano Norte-Irlandês', shortName: 'Republicano Norte-Irlandês', color: '#15803D', ideology: 'Regional Irlanda do Norte', scope: 'regional', nationScope: 'northern_ireland' },
+  { code: 'IND', name: 'Sem Partido', shortName: 'Sem Partido', color: '#64748B', ideology: 'Sem filiação partidária', scope: 'neutral' },
+];
+
+export function getParty(code?: string): UKParty {
+  return UK_PARTIES.find((p) => p.code === code) || UK_PARTIES[UK_PARTIES.length - 1];
+}
+
+export function canPartyRunInScope(partyCode: string | undefined, nationScope: 'uk' | NationId): { ok: boolean; reason?: string } {
+  const party = getParty(partyCode);
+  if (party.code === 'IND' || party.scope === 'neutral') {
+    return { ok: true };
+  }
+  if (nationScope === 'uk') {
+    if (party.scope !== 'union') {
+      return {
+        ok: false,
+        reason: `O ${party.shortName} é um partido regional (${getNation(party.nationScope).name}) e só pode disputar eleições regionais.`,
+      };
+    }
+    return { ok: true };
+  }
+  if (party.scope === 'regional' && party.nationScope !== nationScope) {
+    return {
+      ok: false,
+      reason: `O ${party.shortName} atua apenas em ${getNation(party.nationScope).name} e não pode concorrer em ${getNation(nationScope).name}.`,
+    };
+  }
+  if (party.scope === 'union') {
+    return {
+      ok: false,
+      reason: `O ${party.shortName} é um partido da União e disputa eleições do Parlamento do Reino Unido (ou atua via aliança regional).`,
+    };
+  }
+  return { ok: true };
+}
+
+export interface UKNation {
+  id: NationId;
+  name: string;
+  capital: string;
+  assemblyName: string;
+  defaultConstituencies: string[];
+  symbol: string;
+  color: string;
+}
+
+export const UK_NATIONS: UKNation[] = [
+  {
+    id: 'england',
+    name: 'Inglaterra',
+    capital: 'Londres',
+    assemblyName: 'Assembleia da Grande Londres & Inglaterra',
+    defaultConstituencies: ['Westminster & Londres', 'Manchester Central', 'Birmingham Sul', 'Oxford Leste', 'Liverpool'],
+    symbol: 'Rosa Inglesa',
+    color: '#C8102E',
+  },
+  {
+    id: 'scotland',
+    name: 'Escócia',
+    capital: 'Edimburgo',
+    assemblyName: 'Parlamento da Escócia (Edimburgo)',
+    defaultConstituencies: ['Edimburgo Central', 'Glasgow Norte', 'Aberdeen', 'Terras Altas'],
+    symbol: 'Cardo Escocês',
+    color: '#005EB8',
+  },
+  {
+    id: 'wales',
+    name: 'País de Gales',
+    capital: 'Cardiff',
+    assemblyName: 'Parlamento do País de Gales (Cardiff)',
+    defaultConstituencies: ['Cardiff Central', 'Swansea Oeste', 'Bangor', 'Newport'],
+    symbol: 'Dragão Vermelho',
+    color: '#00843D',
+  },
+  {
+    id: 'northern_ireland',
+    name: 'Irlanda do Norte',
+    capital: 'Belfast',
+    assemblyName: 'Assembleia da Irlanda do Norte (Belfast)',
+    defaultConstituencies: ['Belfast Sul', 'Derry Norte', 'Vale do Lagan', 'Antrim Norte'],
+    symbol: 'Trevo Real',
+    color: '#0D9488',
+  },
+];
+
+export function getNation(id?: string): UKNation {
+  return UK_NATIONS.find((n) => n.id === id) || UK_NATIONS[0];
+}
+
+export interface UKMinistry {
+  id: string;
+  title: string;
+  department: string;
+  color: string;
+}
+
+export const UK_MINISTRIES: UKMinistry[] = [
+  { id: 'treasury', title: 'Secretário(a) do Tesouro de Sua Majestade', department: 'Tesouro de Sua Majestade', color: '#1D4ED8' },
+  { id: 'home', title: 'Ministro(a) do Interior & Segurança', department: 'Ministério do Interior & Segurança', color: '#B91C1C' },
+  { id: 'justice', title: 'Ministro(a) da Justiça', department: 'Ministério da Justiça', color: '#7C2D12' },
+  { id: 'education', title: 'Ministro(a) da Educação', department: 'Educação', color: '#D97706' },
+  { id: 'trade', title: 'Secretário(a) de Negócios, Comércio & Habitação', department: 'Secretaria de Negócios, Comércio & Habitação', color: '#0F766E' },
+];
+
+export const ROYAL_TITLES = [
+  '',
+  'Cavaleiro / Dama (Ordem do Império Britânico)',
+  'Barão / Baronesa (Par do Reino)',
+  'Visconde / Viscondessa (Viscondado)',
+  'Conde / Condessa (Condado Real)',
+  'Marquês / Marquesa (Marquesado)',
+  'Duque / Duquesa (Ducado da Coroa)',
+  'Príncipe / Princesa Real',
+];
+
+export function isPeerageTitle(title?: string): boolean {
+  if (!title) return false;
+  return /Barão|Baronesa|Visconde|Viscondessa|Conde|Condessa|Marquês|Marquesa|Duque|Duquesa|Par do Reino/i.test(title);
+}
+
+export const ROYAL_HOUSE_ROLES = [
+  '',
+  'Príncipe / Princesa Real',
+  'Filho(a) da Coroa · Família Real',
+  'Duque / Duquesa da Casa Real',
+  'Consorte Real · Casa Real',
+  'Membro Honorário da Família Real',
+];
+
+export const MINUTA_TYPES = [
+  { id: 'bill_draft', label: 'Minuta de Projeto de Lei do Governo', onlyTreasury: false },
+  { id: 'decree_draft', label: 'Minuta de Decreto Executivo', onlyTreasury: false },
+  { id: 'royal_council_order', label: 'Minuta de Ordem do Conselho Real', onlyTreasury: false },
+  { id: 'appointment_dismissal', label: 'Minuta de Nomeação ou Exoneração', onlyTreasury: false },
+  { id: 'public_consultation', label: 'Documento de Consulta Pública', onlyTreasury: false },
+  { id: 'government_plan', label: 'Plano Oficial de Governo', onlyTreasury: false },
+  { id: 'budget_finance', label: 'Minuta de Orçamento e Finanças', onlyTreasury: true },
+] as const;
+
+export const SOCIAL_NETWORK_NAME = 'Rede Britânia';
+
+export const UK_AVATARS = ['👑', '🦁', '🎩', '🏛️', '⚖️', '🌹', '🏴󠁧󠁢󠁳󠁣󠁴󠁿', '🐉', '☘️', '🫖', '📜', '🇬🇧'];
+
+export const UK_ASSETS = {
+  christmasLoadingHero: '/src/assets/images/uk_christmas_loading_hero_1797075355978.jpg',
+  royalCrest: '/src/assets/images/uk_royal_crest_1797039865158.jpg',
+  westminster: '/src/assets/images/uk_palace_westminster_1797039866374.jpg',
+  downingStreet: '/src/assets/images/uk_downing_street_1797039867134.jpg',
+  buckingham: '/src/assets/images/uk_buckingham_crown_1797039867516.jpg',
+  supremeCourt: '/src/assets/images/uk_supreme_court_1797039866697.jpg',
+  crownProsecution: '/src/assets/images/uk_crown_prosecution_1797249873946.jpg',
+  metropolitanPolice: '/src/assets/images/uk_metropolitan_police_1797249873168.jpg',
+  electoralCommission: '/src/assets/images/uk_electoral_commission_1797249872889.jpg',
+  nationalAudit: '/src/assets/images/uk_national_audit_1797249871951.jpg',
+  hmTreasury: '/src/assets/images/uk_hm_treasury_1797254249614.jpg',
+  bankEngland: '/src/assets/images/uk_bank_england_1797254249515.jpg',
+  royalCourts: '/src/assets/images/uk_royal_courts_1797254247794.jpg',
+  pressCrest: '/src/assets/images/uk_press_crest_1797254248155.jpg',
+};
+
+export const UK_TRIVIA = [
+  'Na Câmara dos Comuns são debatidas e votadas as propostas de lei; em seguida, a Câmara dos Lordes revisa cada matéria antes da Sanção Real.',
+  'O Discurso do Trono abre oficialmente a sessão do Parlamento em Westminster, definindo as prioridades legislativas do Governo.',
+  'O Primeiro-Ministro governa a partir de Downing Street e só se mantém com maioria na Câmara dos Comuns.',
+  'O titular do Tesouro de Sua Majestade elabora o Orçamento e aciona o pagamento manual da folha e repasses às estatais.',
+  'Escócia, País de Gales e Irlanda do Norte possuem parlamentos próprios em Edimburgo, Cardiff e Belfast com autonomia regional.',
+  'Cada Poder do Reino Unido publica seus atos, convocações e atas oficiais na Gazeta Oficial do Reino Unido.',
+];
+
+export interface UKProperty {
+  id: string;
+  name: string;
+  location: string;
+  nation: NationId;
+  priceGBP: number;
+  dailyRentGBP: number;
+  tier: string;
+}
+
+export const UK_PROPERTIES_CATALOG: UKProperty[] = [
+  { id: 'prop_soho', name: 'Apartamento em Soho', location: 'Londres · Inglaterra', nation: 'england', priceGBP: 1200, dailyRentGBP: 45, tier: 'Urbano' },
+  { id: 'prop_edinburgh', name: 'Casa Georgiana no Centro Novo', location: 'Edimburgo · Escócia', nation: 'scotland', priceGBP: 2200, dailyRentGBP: 85, tier: 'Histórico' },
+  { id: 'prop_cardiff', name: 'Residência da Baía de Cardiff', location: 'Cardiff · País de Gales', nation: 'wales', priceGBP: 1800, dailyRentGBP: 70, tier: 'Costeiro' },
+  { id: 'prop_belfast', name: 'Sobrado no Bairro da Catedral', location: 'Belfast · Irlanda do Norte', nation: 'northern_ireland', priceGBP: 1600, dailyRentGBP: 60, tier: 'Executivo' },
+  { id: 'prop_kensington', name: 'Mansão em Kensington', location: 'Londres · Inglaterra', nation: 'england', priceGBP: 5500, dailyRentGBP: 220, tier: 'Nobreza' },
+  { id: 'prop_highlands', name: 'Castelo das Terras Altas', location: 'Inverness · Escócia', nation: 'scotland', priceGBP: 9500, dailyRentGBP: 400, tier: 'Real' },
+];
+
+export interface PublicUniversityUK {
+  id: string;
+  name: string;
+  city: string;
+  nation: NationId;
+  prestige: string;
+}
+
+export const PUBLIC_UNIVERSITIES_UK: PublicUniversityUK[] = [
+  { id: 'oxford', name: 'Universidade de Oxford', city: 'Oxford', nation: 'england', prestige: 'Política, Filosofia, Economia e Direito' },
+  { id: 'cambridge', name: 'Universidade de Cambridge', city: 'Cambridge', nation: 'england', prestige: 'Finanças Públicas & Economia' },
+  { id: 'lse', name: 'Escola de Economia de Londres', city: 'Londres', nation: 'england', prestige: 'Política Comparada & Imprensa' },
+  { id: 'edinburgh', name: 'Universidade de Edimburgo', city: 'Edimburgo', nation: 'scotland', prestige: 'Direito Escocês & Governança' },
+];
+
+export const OXFORD_COURSES = [
+  { id: 'ppe', universityId: 'oxford', universityName: 'Universidade de Oxford', title: 'Política, Filosofia e Economia', durationLabel: 'Formação Superior', costGBP: 250, bonusPopularity: 25 },
+  { id: 'law', universityId: 'oxford', universityName: 'Universidade de Oxford', title: 'Direito Constitucional Britânico', durationLabel: 'Bacharelado em Direito', costGBP: 300, bonusPopularity: 20 },
+  { id: 'finance', universityId: 'cambridge', universityName: 'Universidade de Cambridge', title: 'Finanças Públicas & Tesouro Real', durationLabel: 'Pós-Graduação', costGBP: 350, bonusPopularity: 30 },
+  { id: 'journalism', universityId: 'lse', universityName: 'Escola de Economia de Londres', title: 'Comunicação Política & Imprensa Livre', durationLabel: 'Especialização', costGBP: 200, bonusPopularity: 15 },
+  { id: 'devolution', universityId: 'edinburgh', universityName: 'Universidade de Edimburgo', title: 'Governança Regional & Autonomia Parlamentar', durationLabel: 'Mestrado Executivo', costGBP: 240, bonusPopularity: 20 },
+];
+
+export const BAR_EXAM_QUESTIONS = [
+  {
+    q: 'Qual instituição britânica concede a Sanção Real para que um projeto aprovado pelo Parlamento se torne lei?',
+    options: ['A Câmara dos Comuns', 'A Coroa / Família Real', 'O Banco Central do Reino Unido'],
+    answerIndex: 1,
+  },
+  {
+    q: 'Onde fica a residência oficial e sede do Governo do Primeiro-Ministro do Reino Unido?',
+    options: ['10 Downing Street (Londres)', 'Palácio de Edimburgo', 'Torre de Londres'],
+    answerIndex: 0,
+  },
+  {
+    q: 'Qual tribunal é a mais alta instância judicial do Reino Unido?',
+    options: ['Comissão Eleitoral', 'Suprema Corte do Reino Unido', 'Câmara dos Comuns'],
+    answerIndex: 1,
+  },
+];
+
+export type UkSeasonMode = 'christmas' | 'new_year' | 'regular';
+
+export function getUkSeasonMode(christmasMode?: boolean, now = new Date()): UkSeasonMode {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/London',
+    month: 'numeric',
+    day: 'numeric',
+  }).formatToParts(now);
+  const month = Number(parts.find((p) => p.type === 'month')?.value || 1);
+  const day = Number(parts.find((p) => p.type === 'day')?.value || 1);
+  if ((month === 12 && day >= 26) || (month === 1 && day <= 6)) {
+    return 'new_year';
+  }
+  if (christmasMode !== false && month === 12 && day <= 25) {
+    return 'christmas';
+  }
+  return christmasMode ? 'christmas' : 'regular';
+}
+
+export interface ChristmasGiftSpot {
+  key: string;
+  label: string;
+  tabTarget: 'home' | 'powers' | 'elections' | 'comms' | 'maps' | 'more';
+  subTarget?: string;
+  rewardGBP: number;
+}
+
+export const CHRISTMAS_GIFTS_UK: ChristmasGiftSpot[] = [
+  { key: 'buckingham', label: 'Portões de Buckingham', tabTarget: 'powers', subTarget: 'crown', rewardGBP: 350 },
+  { key: 'downing10', label: 'Sede do Governo (Downing Street)', tabTarget: 'powers', subTarget: 'executive', rewardGBP: 250 },
+  { key: 'westminster', label: 'Torre do Relógio (Comuns)', tabTarget: 'powers', subTarget: 'commons', rewardGBP: 300 },
+  { key: 'supremecourt', label: 'Suprema Corte do Reino Unido', tabTarget: 'powers', subTarget: 'judiciary', rewardGBP: 200 },
+  { key: 'urna_uk', label: 'Comissão Eleitoral', tabTarget: 'elections', rewardGBP: 250 },
+  { key: 'gazette', label: 'Gazeta Oficial do Reino Unido', tabTarget: 'comms', subTarget: 'gazette', rewardGBP: 200 },
+  { key: 'boe', label: 'Banco Central do Reino Unido', tabTarget: 'more', subTarget: 'bank', rewardGBP: 450 },
+  { key: 'companies', label: 'Registro Comercial (Empresas)', tabTarget: 'more', subTarget: 'companies', rewardGBP: 250 },
+];
+
+export const NEW_YEAR_GIFTS_UK: ChristmasGiftSpot[] = [
+  { key: 'london_eye', label: 'Fogos no Rio Tâmisa (Londres)', tabTarget: 'maps', rewardGBP: 400 },
+  { key: 'big_ben_midnight', label: 'Badaladas da Meia-Noite no Parlamento', tabTarget: 'powers', subTarget: 'commons', rewardGBP: 350 },
+  { key: 'buckingham_ny', label: 'Brinde Real em Buckingham', tabTarget: 'powers', subTarget: 'crown', rewardGBP: 350 },
+  { key: 'downing10_ny', label: 'Mensagem de Ano Novo do Governo', tabTarget: 'powers', subTarget: 'executive', rewardGBP: 250 },
+  { key: 'edinburgh_hogmanay', label: 'Festival de Ano Novo em Edimburgo', tabTarget: 'powers', subTarget: 'devolved', rewardGBP: 300 },
+  { key: 'gazette_ny', label: 'Gazeta Oficial · Edição de Ano Novo', tabTarget: 'comms', subTarget: 'gazette', rewardGBP: 200 },
+  { key: 'boe_ny', label: 'Banco Central & Tesouro Real', tabTarget: 'more', subTarget: 'bank', rewardGBP: 450 },
+  { key: 'universities_ny', label: 'Bolsas de Ano Novo · Universidades', tabTarget: 'more', subTarget: 'education', rewardGBP: 250 },
+];
+
+export function getSeasonalGifts(seasonMode: UkSeasonMode): ChristmasGiftSpot[] {
+  return seasonMode === 'new_year' ? NEW_YEAR_GIFTS_UK : CHRISTMAS_GIFTS_UK;
+}
+
+export const OFFICIAL_JOURNAL_POWERS = [
+  { id: 'royal_proclamation', label: 'Gazeta Oficial · Família Real', short: 'Família Real', badge: 'Coroa Real' },
+  { id: 'downing_street', label: 'Gazeta Oficial · Governo & Secretarias', short: 'Governo & Secretarias', badge: 'Executivo da União' },
+  { id: 'act_of_parliament', label: 'Gazeta Oficial · Parlamento (Westminster)', short: 'Parlamento', badge: 'Legislativo da União' },
+  { id: 'regional_gazette', label: 'Gazeta Oficial · Casas Legislativas Regionais', short: 'Assembleias Regionais', badge: 'Poder Regional' },
+  { id: 'supreme_court', label: 'Gazeta Oficial · Suprema Corte', short: 'Suprema Corte', badge: 'Judiciário' },
+  { id: 'electoral_commission', label: 'Gazeta Oficial · Comissão Eleitoral', short: 'Comissão Eleitoral', badge: 'Comissão Eleitoral' },
+] as const;
+
+export function formatGBP(amount: number): string {
+  return new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'GBP',
+    maximumFractionDigits: 0,
+  }).format(amount);
+}
+
+export const COMPANY_SECTORS = [
+  { id: 'real_estate', label: 'Imobiliária & Incorporação', short: 'Imobiliária' },
+  { id: 'bank', label: 'Banco & Instituição Financeira', short: 'Banco' },
+  { id: 'law_firm', label: 'Escritório de Advocacia', short: 'Advocacia' },
+  { id: 'polling', label: 'Instituto de Pesquisas Políticas', short: 'Pesquisas' },
+  { id: 'media', label: 'Jornal & Imprensa Independente', short: 'Jornal' },
+  { id: 'education', label: 'Universidade Privada', short: 'Universidade' },
+] as const;
+
+export function getSectorLabel(sector: string): string {
+  const found = COMPANY_SECTORS.find((s) => s.id === sector);
+  if (found) return found.label;
+  if (sector === 'finance' || sector === 'brokerage') return 'Banco & Instituição Financeira';
+  if (sector === 'tech') return 'Empresa Comercial';
+  return 'Empresa';
+}
+
+export function londonTimeNow(): string {
+  const now = new Date();
+  const dateStr = new Intl.DateTimeFormat('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    timeZone: 'Europe/London',
+  }).format(now);
+  const timeStr = new Intl.DateTimeFormat('pt-BR', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    timeZone: 'Europe/London',
+  }).format(now);
+  return `${dateStr} ${timeStr} Londres`;
+}
+
+export function randomId(prefix = 'id'): string {
+  return `${prefix}_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
+}

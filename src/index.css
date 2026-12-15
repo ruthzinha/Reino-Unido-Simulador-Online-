@@ -1,0 +1,87 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    /* Rich Royal Sapphire & Union Crimson Colorful Canvas — Zero White / Zero Beige */
+    --paper: #0A1836;
+    --paper-2: #112652;
+    --card: #152D60;
+    --ink: #F4F7FD;
+    --ink-soft: #B2C4E6;
+    --royal-navy: #07142E;
+    --union-blue: #012169;
+    --union-red: #C8102E;
+    --crown-gold: #C68A1A;
+    --crown-gold-light: #F3C45B;
+    --emerald: #10B981;
+    --indigo: #4B3FD0;
+    --line: #284782;
+    --font-display: 'Fraunces', Georgia, serif;
+    --font-body: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'IBM Plex Mono', monospace;
+  }
+
+  .dark {
+    /* Deep Imperial Midnight Mode — Also 100% Colorful & Zero White */
+    --paper: #060D1E;
+    --paper-2: #0D1936;
+    --card: #112145;
+    --ink: #F1F5FD;
+    --ink-soft: #9FB4DB;
+    --line: #233A6B;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background-color: var(--paper);
+    background-image:
+      radial-gradient(90% 55% at 10% 4%, rgba(30, 79, 181, 0.42) 0px, transparent 58%),
+      radial-gradient(75% 48% at 92% 10%, rgba(200, 16, 46, 0.30) 0px, transparent 55%),
+      radial-gradient(70% 50% at 50% 96%, rgba(198, 138, 26, 0.18) 0px, transparent 60%);
+    background-attachment: fixed;
+    color: var(--ink);
+    font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .dark body {
+    background-image:
+      radial-gradient(90% 55% at 12% 8%, rgba(29, 78, 216, 0.28) 0px, transparent 58%),
+      radial-gradient(75% 48% at 88% 14%, rgba(185, 28, 28, 0.22) 0px, transparent 52%),
+      radial-gradient(70% 50% at 50% 94%, rgba(232, 184, 75, 0.14) 0px, transparent 58%);
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono-num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Royal Winter Snowfall & Festive Lights */
+@keyframes ldSnow {
+  0% { transform: translateY(-10vh) translateX(0px); opacity: 0; }
+  12% { opacity: 0.85; }
+  100% { transform: translateY(108vh) translateX(24px); opacity: 0.15; }
+}
+
+@keyframes natalBulb {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.55; transform: scale(0.92); }
+}
+
+.natal-bulb {
+  animation: natalBulb 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

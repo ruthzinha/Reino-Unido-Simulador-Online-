@@ -1,0 +1,151 @@
+{
+  "adminClaimed": true,
+  "adminUserId": "royal_5a8a94f1611f",
+  "adminRecoveryHash": "2745733df7390cc72e8748e458890488:c5af3e9f1559d5348c1d9151944d1ec55333ef365660e8da15c76871bbe65fcaa5f375b528ab93d464a2a1a073d9be7abc2914292bc220087cf97a5f4bdd3415",
+  "world": {
+    "epoch": 1797074942168,
+    "day": 1,
+    "monarchName": "Ruth · Família Real do Reino Unido",
+    "crownSpeech": "Meu Governo priorizará a estabilidade da Libra Esterlina, o equilíbrio orçamentário e o respeito ao Parlamento de Westminster e às Regiões.",
+    "treasuryBalance": 500000000,
+    "bankRate": 4.75,
+    "gdpGrowth": 1.8,
+    "inflation": 2.3,
+    "unemployment": 4.1,
+    "publicDebtPct": 97.4,
+    "parliamentDissolved": false,
+    "pmUserId": "",
+    "pmName": "",
+    "deputyPmUserId": "",
+    "deputyPmName": "",
+    "speakerCommonsUserId": "",
+    "speakerCommonsName": "",
+    "lordSpeakerUserId": "",
+    "lordSpeakerName": "",
+    "supremeCourtPresidentId": "",
+    "supremeCourtPresidentName": "",
+    "centralBankGovernorId": "",
+    "centralBankGovernorName": "",
+    "cabinet": {},
+    "nations": {
+      "england": {
+        "firstMinisterId": "",
+        "firstMinisterName": "",
+        "treasuryBalance": 120000000,
+        "taxRate": 20
+      },
+      "scotland": {
+        "firstMinisterId": "",
+        "firstMinisterName": "",
+        "treasuryBalance": 42000000,
+        "taxRate": 21
+      },
+      "wales": {
+        "firstMinisterId": "",
+        "firstMinisterName": "",
+        "treasuryBalance": 24000000,
+        "taxRate": 20
+      },
+      "northern_ireland": {
+        "firstMinisterId": "",
+        "firstMinisterName": "",
+        "treasuryBalance": 18000000,
+        "taxRate": 20
+      }
+    },
+    "christmasMode": true,
+    "electoralCommission": [],
+    "obrOffice": [],
+    "budgets": [],
+    "legislativeSessions": [],
+    "sessionMinutes": [],
+    "minutas": [],
+    "parties": {},
+    "updatedAt": 1797075126201
+  },
+  "citizens": {
+    "royal_5a8a94f1611f": {
+      "userId": "royal_5a8a94f1611f",
+      "politicalName": "Ruth",
+      "gender": "feminino",
+      "ukIdNumber": "RU-2026-000001",
+      "party": "IND",
+      "nation": "england",
+      "constituency": "Westminster & Londres",
+      "avatar": "👑",
+      "slogan": "Deus Salve o Reino Unido · Pela Coroa e pelo Parlamento",
+      "bio": "Família Real e Administradora Geral do Reino Unido.",
+      "royalTitle": "Sua Majestade · Família Real",
+      "roleBadge": "Família Real · Administradora do Jogo",
+      "isRoyalty": true,
+      "balanceGBP": 250350,
+      "savingsGBP": 0,
+      "creditScore": 999,
+      "approvedBar": true,
+      "universityDegree": "Política, Filosofia e Economia (Oxford)",
+      "suspended": false,
+      "createdAt": 1797075093848,
+      "updatedAt": 1797075126201
+    }
+  },
+  "bills": [],
+  "billVotes": {},
+  "elections": [
+    {
+      "id": "elec_starter_commons",
+      "title": "Eleição Geral da Câmara dos Comuns (11 Assentos)",
+      "office": "commons_mps",
+      "seatsCount": 11,
+      "nationScope": "uk",
+      "status": "candidacy",
+      "createdBy": "system",
+      "candidates": [],
+      "ballots": {},
+      "createdAt": 1797074942168,
+      "updatedAt": 1797074942168
+    },
+    {
+      "id": "elec_starter_pm",
+      "title": "Eleição para Primeiro-Ministro (10 Downing Street)",
+      "office": "pm_commons",
+      "seatsCount": 1,
+      "nationScope": "uk",
+      "status": "candidacy",
+      "createdBy": "system",
+      "candidates": [],
+      "ballots": {},
+      "createdAt": 1797074942168,
+      "updatedAt": 1797074942168
+    }
+  ],
+  "gazette": [
+    {
+      "id": "gaz_starter_001",
+      "type": "royal_proclamation",
+      "title": "Abertura da Legislatura de Westminster",
+      "body": "O Parlamento do Reino Unido inicia seus trabalhos em Londres sob a liderança da Família Real. Cidadãos já podem se filiar a partidos, disputar eleições e fundar companhias.",
+      "authorId": "system",
+      "authorName": "Coroa Real",
+      "createdAt": 1797074942168
+    }
+  ],
+  "posts": [],
+  "chats": {
+    "westminster_geral": [],
+    "commons_plenario": [],
+    "royal_audience": []
+  },
+  "courtCases": [],
+  "companies": [],
+  "transactions": [],
+  "christmasClaims": [
+    {
+      "userId": "royal_5a8a94f1611f",
+      "day": 1,
+      "giftKey": "buckingham",
+      "locationName": "Portões de Buckingham",
+      "rewardGBP": 350,
+      "createdAt": 1797075126201
+    }
+  ]
+}

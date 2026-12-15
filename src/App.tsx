@@ -1,0 +1,1005 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Bell, BookOpen, Eye, Lock, Moon, Plus, Search, Sun, X } from 'lucide-react';
+import { SOCIAL_NETWORK_NAME, getUkSeasonMode, londonTimeNow } from './data/ukData';
+import type { Bill, Citizen, GameSnapshot } from './types/game';
+import {
+  connectFirebaseWithConfig,
+  disconnectFirebase,
+  fetchServerFirebaseConfig,
+  type FirebaseRuntimeConfig,
+} from './services/firebaseCdn';
+import {
+  readStoredPlayerUid,
+  subscribeToFirestoreWorld,
+  writeStoredPlayerUid,
+} from './services/firestoreSync';
+import {
+  checkPlayerApproval,
+  claimChristmasGift,
+  fetchWorldState,
+  logoutSession,
+  markNotificationsRead,
+  toggleFollowCitizen,
+  voteOnBill,
+} from './services/worldService';
+import { formatRelativeTime } from './utils/citizenOffices';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { ChristmasLoadingScreen } from './components/ChristmasLoadingScreen';
+import { AuthOnboarding } from './components/AuthOnboarding';
+import { PublicProfileModal } from './components/PublicProfileModal';
+import { CreateActionModal, type CreateActionTarget } from './components/CreateActionModal';
+import { DirectoryModal } from './components/DirectoryModal';
+import { TutorialModal } from './components/TutorialModal';
+import { ChristmasLightsSvg, CrownSvg, NewYearLightsSvg, UnionJackSvg } from './components/UkSymbols';
+import { HomeView } from './components/views/HomeView';
+import { PowersView } from './components/views/PowersView';
+import { ElectionsView } from './components/views/ElectionsView';
+import { CommsView } from './components/views/CommsView';
+import { MapasView } from './components/views/MapasView';
+import { MoreView } from './components/views/MoreView';
+
+type MainTab = 'home' | 'powers' | 'elections' | 'comms' | 'maps' | 'more';
+
+const SESSION_STORAGE_KEY = 'reino_unido_session_token';
+
+function readStoredToken(): string | null {
+  try {
+    return window.localStorage.getItem(SESSION_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredToken(token: string | null): void {
+  try {
+    if (token) window.localStorage.setItem(SESSION_STORAGE_KEY, token);
+    else window.localStorage.removeItem(SESSION_STORAGE_KEY);
+  } catch {
+    // ignore storage restriction
+  }
+}
+
+function ReinoUnidoApp() {
+  const [snapshot, setSnapshot] = useState<GameSnapshot | null>(null);
+  const [sessionToken, setSessionToken] = useState<string | null>(() => readStoredToken());
+  const [firebaseReady, setFirebaseReady] = useState(false);
+  const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
+  const [loadingStep, setLoadingStep] = useState(0);
+  const [bootDone, setBootDone] = useState(false);
+
+  const [tab, setTab] = useState<MainTab>('home');
+  const [subTarget, setSubTarget] = useState<string | undefined>(undefined);
+  const [clock, setClock] = useState(londonTimeNow());
+  const [darkMode, setDarkMode] = useState(false);
+  const [citizenPreviewMode, setCitizenPreviewMode] = useState(false);
+  const [directoryOpen, setDirectoryOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [profileModalCitizen, setProfileModalCitizen] = useState<Citizen | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  const tokenRef = useRef<string | null>(null);
+  tokenRef.current = sessionToken;
+  const snapshotRef = useRef<GameSnapshot | null>(null);
+  snapshotRef.current = snapshot;
+
+  function showToast(msg: string) {
+    setToastMsg(msg);
+    setTimeout(() => {
+      setToastMsg((prev) => (prev === msg ? null : prev));
+    }, 3600);
+  }
+
+  const applySnapshot = useCallback((next: GameSnapshot) => {
+    if (next.currentUser === null) {
+      writeStoredPlayerUid(null);
+      setSessionToken(null);
+      tokenRef.current = null;
+      writeStoredToken(null);
+      setRecoveryCode(null);
+      setCitizenPreviewMode(false);
+    } else {
+      if (next.sessionToken) {
+        setSessionToken(next.sessionToken);
+        tokenRef.current = next.sessionToken;
+        writeStoredToken(next.sessionToken);
+      }
+      if (next.recoveryCode) {
+        setRecoveryCode(next.recoveryCode);
+      }
+    }
+    setSnapshot(next);
+  }, []);
+
+  const refreshState = useCallback(async () => {
+    try {
+      const data = await fetchWorldState(tokenRef.current);
+      setSnapshot(data);
+      return data;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const [checkingApproval, setCheckingApproval] = useState(false);
+
+  const handleVerifyNow = useCallback(async () => {
+    const currentCitizen = snapshotRef.current?.currentUser;
+    if (!currentCitizen?.userId) return;
+    setCheckingApproval(true);
+    try {
+      const nextSnap = await checkPlayerApproval(currentCitizen.userId, currentCitizen.email, tokenRef.current);
+      if (nextSnap && nextSnap.currentUser) {
+        setSnapshot(nextSnap);
+        const status = nextSnap.currentUser.approvalStatus;
+        if (status === 'approved') {
+          showToast('Sua conta foi aprovada pela Família Real! Entrando no Reino Unido...');
+          return;
+        } else if (status === 'rejected') {
+          showToast('Seu cadastro foi recusado pela Administração da Família Real.');
+          return;
+        }
+      } else {
+        await refreshState();
+      }
+      showToast('Sua solicitação continua em análise pela Família Real. Aguarde a aprovação.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Não foi possível verificar no momento.');
+    } finally {
+      setCheckingApproval(false);
+    }
+  }, [refreshState, showToast]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+  }, [darkMode]);
+
+  useEffect(() => {
+    const id = setInterval(() => setClock(londonTimeNow()), 10000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Initial bootstrap + Firebase auto-connect + 25-second Christmas UK loading experience
+  useEffect(() => {
+    let active = true;
+    const savedToken = readStoredToken();
+
+    fetchServerFirebaseConfig()
+      .then(async (cfg) => {
+        if (!active) return;
+        if (cfg) {
+          try {
+            await connectFirebaseWithConfig(cfg);
+            if (active) setFirebaseReady(true);
+            return;
+          } catch {
+            await disconnectFirebase().catch(() => {});
+          }
+        }
+        const data = await fetchWorldState(savedToken);
+        if (active) setSnapshot(data);
+      })
+      .catch(() => {
+        fetchWorldState(savedToken)
+          .then((data) => active && setSnapshot(data))
+          .catch(() => {});
+      });
+
+    const t1 = setTimeout(() => active && setLoadingStep(1), 3000);
+    const t2 = setTimeout(() => active && setLoadingStep(2), 6000);
+    const t3 = setTimeout(() => active && setLoadingStep(3), 9000);
+    const t4 = setTimeout(() => active && setLoadingStep(4), 12000);
+    const tDone = setTimeout(() => active && setBootDone(true), 15000);
+
+    return () => {
+      active = false;
+      clearTimeout(t1);
+      clearTimeout(t2);
+      clearTimeout(t3);
+      clearTimeout(t4);
+      clearTimeout(tDone);
+    };
+  }, []);
+
+  // Real-time Firestore multiplayer subscription when Firebase is configured
+  const prevApprovalRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!firebaseReady) return;
+    let recovered = false;
+    const unsubscribe = subscribeToFirestoreWorld(
+      () => readStoredPlayerUid(),
+      (nextSnap) => {
+        const nextStatus = nextSnap.currentUser?.approvalStatus || null;
+        if (prevApprovalRef.current === 'pending' && nextStatus === 'approved') {
+          showToast('Sua conta foi aceita pela Família Real! Bem-vindo(a) ao Reino Unido.');
+        }
+        prevApprovalRef.current = nextStatus;
+        setSnapshot(nextSnap);
+      },
+      () => {
+        if (!snapshotRef.current && !recovered) {
+          recovered = true;
+          void disconnectFirebase().then(() => {
+            setFirebaseReady(false);
+            void refreshState();
+            showToast('Firestore indisponível. Voltando ao modo local para você acessar o Painel.');
+          });
+        }
+      }
+    );
+    return unsubscribe;
+  }, [firebaseReady, refreshState]);
+
+  // Live WebSocket sync (local mode + real-time Firebase config broadcast across phones)
+  useEffect(() => {
+    let closed = false;
+    let ws: WebSocket | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+    function connect() {
+      if (closed) return;
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const url = `${proto}//${window.location.host}/ws`;
+      try {
+        ws = new WebSocket(url);
+        ws.onmessage = async (event) => {
+          try {
+            const payload = JSON.parse(event.data as string);
+            if (payload?.type === 'firebase_config') {
+              const cfg = payload.config as FirebaseRuntimeConfig | null;
+              if (cfg) {
+                try {
+                  await connectFirebaseWithConfig(cfg);
+                  setFirebaseReady(true);
+                } catch {
+                  // ignore
+                }
+              } else {
+                await disconnectFirebase();
+                setFirebaseReady(false);
+                void refreshState();
+              }
+            } else if (payload?.type === 'state_update' && !firebaseReady) {
+              void refreshState();
+            }
+          } catch {
+            // ignore non-json
+          }
+        };
+        ws.onclose = () => {
+          if (!closed) {
+            retryTimer = setTimeout(connect, 2500);
+          }
+        };
+      } catch {
+        retryTimer = setTimeout(connect, 3000);
+      }
+    }
+
+    connect();
+    return () => {
+      closed = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      if (ws && ws.readyState < WebSocket.CLOSING) {
+        ws.close();
+      }
+    };
+  }, [refreshState, firebaseReady]);
+
+  const me = snapshot?.currentUser || null;
+  const world = snapshot?.world || null;
+  const citizens = snapshot?.citizens || [];
+  const bills = snapshot?.bills || [];
+  const cpis = snapshot?.cpis || [];
+  const elections = snapshot?.elections || [];
+  const gazette = snapshot?.gazette || [];
+  const posts = snapshot?.posts || [];
+  const chats = snapshot?.chats || {};
+  const courtCases = snapshot?.courtCases || [];
+  const companies = snapshot?.companies || [];
+  const transactions = snapshot?.transactions || [];
+  const notaryDocs = snapshot?.notaryDocs || [];
+  const approvals = snapshot?.approvals || [];
+  const polls = snapshot?.polls || [];
+  const lotteryTickets = snapshot?.lotteryTickets || [];
+  const claims = snapshot?.claims || [];
+  const notifications = snapshot?.notifications || [];
+
+  const isRealRoyalOwner = Boolean(me?.isRoyalty);
+  const isRoyalAdmin = isRealRoyalOwner && !citizenPreviewMode;
+  const unreadNotifs = me
+    ? notifications.filter((n) => !n.readBy?.includes(me.userId)).length
+    : 0;
+  const myMediaCompanies = me
+    ? companies.filter(
+        (c) =>
+          c.sector === 'media' &&
+          c.authorized &&
+          (c.ownerId === me.userId || (c.employees || []).some((e) => e.userId === me.userId))
+      )
+    : [];
+
+  function navigateTo(nextTab: MainTab, sub?: string) {
+    setSubTarget(sub);
+    setTab(nextTab);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function handleAuthenticated(next: GameSnapshot) {
+    applySnapshot(next);
+    if (next.currentUser?.isRoyalty) {
+      showToast(`Coroa assumida! Bem-vinda ao Reino Unido, ${next.currentUser.politicalName}.`);
+    } else {
+      showToast(`Bem-vindo(a) ao Reino Unido, ${next.currentUser?.politicalName || ''}!`);
+    }
+  }
+
+  async function handleLogout() {
+    try {
+      await logoutSession(sessionToken);
+    } catch {
+      // ignore
+    }
+    writeStoredPlayerUid(null);
+    setSessionToken(null);
+    tokenRef.current = null;
+    writeStoredToken(null);
+    setRecoveryCode(null);
+    setCitizenPreviewMode(false);
+    if (firebaseReady) {
+      setSnapshot((prev) => (prev ? { ...prev, currentUser: null } : null));
+      return;
+    }
+    const data = await refreshState();
+    if (!data) {
+      setSnapshot((prev) => (prev ? { ...prev, currentUser: null } : null));
+    }
+  }
+
+  async function handleVoteBill(bill: Bill, choice: 'aye' | 'no' | 'abstain') {
+    if (!me) return;
+    try {
+      const next = await voteOnBill(bill.id, choice, sessionToken);
+      applySnapshot(next);
+      const label = choice === 'aye' ? 'Sim' : choice === 'no' ? 'Não' : 'Abstenção';
+      showToast(`Voto (${label}) registrado em ${bill.number}.`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Não foi possível votar.');
+    }
+  }
+
+  async function handleClaimGift(giftKey: string, label: string, rewardGBP: number) {
+    if (!me || !world) return;
+    try {
+      const next = await claimChristmasGift(giftKey, label, rewardGBP, sessionToken);
+      applySnapshot(next);
+      const season = getUkSeasonMode(world.christmasMode);
+      showToast(
+        season === 'new_year'
+          ? `Brinde de Ano Novo em ${label}: +£${rewardGBP} creditados!`
+          : `Presente de Natal em ${label}: +£${rewardGBP} creditados!`
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Benefício já recolhido hoje.');
+    }
+  }
+
+  async function handleToggleFollow(targetId: string) {
+    try {
+      const next = await toggleFollowCitizen(targetId, sessionToken);
+      applySnapshot(next);
+      const updatedMe = next.currentUser;
+      const nowFollowing = updatedMe?.followingIds?.includes(targetId);
+      showToast(nowFollowing ? 'Você começou a seguir este perfil!' : 'Deixou de seguir.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Não foi possível seguir.');
+    }
+  }
+
+  async function handleOpenNotifications() {
+    setNotificationsOpen(true);
+    if (unreadNotifs > 0) {
+      try {
+        const next = await markNotificationsRead(sessionToken);
+        applySnapshot(next);
+      } catch {
+        // ignore read error
+      }
+    }
+  }
+
+  if (!bootDone) {
+    return (
+      <ChristmasLoadingScreen
+        stepIndex={loadingStep}
+        ready={loadingStep >= 4}
+        christmasMode={snapshot?.world?.christmasMode}
+      />
+    );
+  }
+
+  if (!me) {
+    return (
+      <AuthOnboarding
+        adminClaimed={Boolean(snapshot?.adminClaimed)}
+        onAuthenticated={handleAuthenticated}
+      />
+    );
+  }
+
+  if (!world) {
+    return (
+      <ChristmasLoadingScreen
+        stepIndex={3}
+        ready={false}
+        christmasMode={snapshot?.world?.christmasMode}
+      />
+    );
+  }
+
+  if (me.approvalStatus === 'pending' && !isRealRoyalOwner) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6 bg-[var(--paper)]">
+        <div className="max-w-md w-full bg-[var(--card)] border border-amber-400/40 rounded-3xl p-6 space-y-4 text-center shadow-2xl">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#012169] flex items-center justify-center border border-amber-300/30">
+            <CrownSvg className="w-8 h-8" />
+          </div>
+          <h2 className="font-display text-xl font-bold text-white">Aguardando Aceitação da Família Real</h2>
+          <p className="text-xs text-[var(--ink-soft)] leading-relaxed">
+            Olá, <strong className="text-white">{me.politicalName}</strong>! Sua solicitação de entrada no <strong className="text-amber-300">Reino Unido</strong> foi enviada com status <code className="font-mono-num text-amber-200">pendente</code> para a Administradora da Família Real.
+          </p>
+          {firebaseReady && (
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-[11px] font-semibold text-emerald-300">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span>Conectado em tempo real · Esta tela libera automaticamente quando aceita</span>
+            </div>
+          )}
+          <div className="flex items-center justify-center gap-2 pt-2">
+            <button
+              type="button"
+              disabled={checkingApproval}
+              onClick={() => void handleVerifyNow()}
+              className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold disabled:opacity-50"
+            >
+              {checkingApproval ? 'Verificando no Firebase...' : 'Verificar Agora'}
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="px-4 py-2 rounded-xl border border-[var(--line)] text-xs font-medium text-white"
+            >
+              Sair
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if ((me.suspended || me.approvalStatus === 'rejected') && !isRealRoyalOwner) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6 bg-[var(--paper)]">
+        <div className="max-w-md w-full bg-[var(--card)] border border-rose-400/40 rounded-2xl p-6 space-y-3 text-center">
+          <CrownSvg className="w-8 h-8 mx-auto" />
+          <h2 className="font-display text-xl font-semibold text-white">
+            {me.approvalStatus === 'rejected'
+              ? 'Cadastro Recusado pela Coroa'
+              : 'Cidadania Suspensa pela Coroa'}
+          </h2>
+          <p className="text-xs text-[var(--ink-soft)]">
+            Seu registro político foi recusado ou suspenso pela Administração da Família Real.
+          </p>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="px-4 py-2 rounded-lg border border-[var(--line)] text-xs font-medium text-white"
+          >
+            Sair
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const liveModalCitizen = profileModalCitizen
+    ? citizens.find((c) => c.userId === profileModalCitizen.userId) || profileModalCitizen
+    : null;
+
+  return (
+    <div className="min-h-screen bg-[var(--paper)] text-[var(--ink)] flex flex-col">
+      {/* Governa-style Deep Royal Navy Topbar with Gold Bottom Border & Christmas Fairy Lights */}
+      <header className="sticky top-0 z-30 bg-[#081736]/95 backdrop-blur-md border-b-[3px] border-[#E0AE49] shadow-md">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 h-15 flex items-center justify-between gap-2 sm:gap-4">
+          {/* Zone 1: Round Seal + Wordmark + London Clock */}
+          <button
+            type="button"
+            onClick={() => navigateTo('home')}
+            className="flex items-center gap-2 text-left whitespace-nowrap shrink-0"
+          >
+            <div className="w-8 h-8 rounded-full bg-[#012169] border border-amber-300/60 flex items-center justify-center overflow-hidden shadow-xs">
+              <UnionJackSvg className="w-6 h-4" />
+            </div>
+            <div>
+              <span className="font-display text-base sm:text-lg font-bold tracking-tight text-white block leading-none">
+                Reino Unido
+              </span>
+              <span className="text-[10px] font-mono-num text-amber-200/80 block mt-0.5">
+                {clock}
+              </span>
+            </div>
+          </button>
+
+          {/* Zone 2: Main Social & Political Navigation Links */}
+          <nav className="hidden md:flex items-center gap-5 text-sm font-medium">
+            {[
+              { id: 'home', label: 'Início' },
+              { id: 'comms', label: SOCIAL_NETWORK_NAME },
+              { id: 'powers', label: 'Poderes' },
+              { id: 'elections', label: 'Eleições' },
+              { id: 'maps', label: 'Mapas' },
+              { id: 'more', label: 'Mais' },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => navigateTo(item.id as MainTab)}
+                className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
+                  tab === item.id
+                    ? 'border-[#E0AE49] text-white font-bold'
+                    : 'border-transparent text-blue-100/75 hover:text-white'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+
+          {/* Zone 3: Governa-inspired Utility Actions + + Criar + Coroa/Perfil */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {isRealRoyalOwner && (
+              <button
+                type="button"
+                onClick={() => setCitizenPreviewMode((v) => !v)}
+                title={citizenPreviewMode ? 'Voltar ao Modo Coroa Admin' : 'Simular Cidadão Comum'}
+                className={`hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors ${
+                  citizenPreviewMode
+                    ? 'bg-sky-500/25 border-sky-300/50 text-sky-200'
+                    : 'bg-white/10 border-white/20 text-amber-200 hover:bg-white/20'
+                }`}
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>{citizenPreviewMode ? 'Modo Cidadão' : 'Ver Cidadão'}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setCreateOpen(true)}
+              aria-label="Criar"
+              title="Criar publicação, empresa, lei..."
+              className="hidden md:inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-gradient-to-r from-[#C8102E] to-[#9E0B24] hover:brightness-110 text-white text-xs font-bold whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Criar</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setDirectoryOpen(true)}
+              aria-label="Buscar Cidadãos e Jornais"
+              title="Buscar Cidadãos e Jornais"
+              className="w-8 h-8 rounded-full bg-white/12 border border-white/20 text-white hover:bg-white/22 flex items-center justify-center transition-colors"
+            >
+              <Search className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTutorialOpen(true)}
+              aria-label="Guia do Reino Unido"
+              title="Como jogar"
+              className="w-8 h-8 rounded-full bg-white/12 border border-white/20 text-white hover:bg-white/22 flex items-center justify-center transition-colors"
+            >
+              <BookOpen className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={handleOpenNotifications}
+              aria-label="Notificações"
+              title="Notificações"
+              className="relative w-8 h-8 rounded-full bg-white/12 border border-white/20 text-white hover:bg-white/22 flex items-center justify-center transition-colors"
+            >
+              <Bell className="w-4 h-4" />
+              {unreadNotifs > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold font-mono-num flex items-center justify-center">
+                  {unreadNotifs > 9 ? '9+' : unreadNotifs}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setDarkMode((d) => !d)}
+              aria-label="Alternar paleta noturna"
+              title="Alternar paleta de cores"
+              className="w-8 h-8 rounded-full bg-white/12 border border-white/20 text-white hover:bg-white/22 flex items-center justify-center transition-colors"
+            >
+              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+
+            {isRoyalAdmin ? (
+              <button
+                type="button"
+                onClick={() => navigateTo('more', 'royal_admin')}
+                className="px-3 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold whitespace-nowrap shrink-0 flex items-center gap-1.5"
+              >
+                <CrownSvg className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Painel da Coroa</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => navigateTo('more', 'profile')}
+                className="px-3 py-1.5 rounded-full bg-[#C8102E] hover:bg-[#A60C25] text-white text-xs font-bold whitespace-nowrap shrink-0"
+              >
+                Meu Perfil
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Automatic UK Seasonal Lights (Christmas until Dec 25; New Year Dec 26 - Jan 6) */}
+        {(() => {
+          const season = getUkSeasonMode(world.christmasMode);
+          if (season === 'new_year') {
+            return (
+              <div className="max-w-6xl mx-auto px-4">
+                <NewYearLightsSvg />
+              </div>
+            );
+          }
+          if (season === 'christmas') {
+            return (
+              <div className="max-w-6xl mx-auto px-4">
+                <ChristmasLightsSvg />
+              </div>
+            );
+          }
+          return null;
+        })()}
+      </header>
+
+      {/* Prison Status Notice */}
+      {me.imprisoned && !me.isRoyalty && (
+        <div className="bg-rose-600/25 border-b border-rose-400/45 px-4 py-2.5 text-xs text-rose-100">
+          <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Lock className="w-4 h-4 text-rose-300 shrink-0" />
+              <span>
+                <strong>Cumprindo pena no Sistema Penitenciário</strong>{' '}
+                {me.prisonUntilDay ? `(até o Dia ${me.prisonUntilDay})` : ''}:{' '}
+                {me.prisonReason || 'Condenação judicial'} — impedido(a) de votar, candidatar-se ou publicar até soltura ou Habeas Corpus.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigateTo('powers', 'judiciary')}
+              className="px-3 py-1 rounded-full bg-rose-500 hover:bg-rose-400 text-white font-bold text-[11px]"
+            >
+              Ver Suprema Corte / Habeas Corpus
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Citizen Preview Banner if Royal Owner toggled preview */}
+      {isRealRoyalOwner && citizenPreviewMode && (
+        <div className="bg-sky-500/20 border-b border-sky-400/35 px-4 py-2 text-xs text-sky-100">
+          <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <span>
+              <strong>Modo Cidadão Comum ativo:</strong> você está visualizando o Reino Unido como um jogador comum.
+            </span>
+            <button
+              type="button"
+              onClick={() => setCitizenPreviewMode(false)}
+              className="px-3 py-1 rounded-full bg-amber-400 text-slate-950 font-bold text-[11px]"
+            >
+              Voltar à Coroa Admin
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* One-time Royal Recovery Code Banner after Admin Claim */}
+      {recoveryCode && isRealRoyalOwner && (
+        <div className="bg-amber-500/20 border-b border-amber-400/40 px-4 py-2.5 text-xs text-amber-100">
+          <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <CrownSvg className="w-4 h-4 shrink-0" />
+              <span>
+                <strong>Código Real da Administração:</strong>{' '}
+                <code className="font-mono-num px-2 py-0.5 rounded bg-black/35 text-amber-300 font-bold select-all">
+                  {recoveryCode}
+                </code>{' '}
+                — Guarde este código caso queira entrar como Família Real em outro dispositivo.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setRecoveryCode(null)}
+              className="px-2.5 py-1 rounded border border-amber-300/40 text-[11px] font-medium hover:bg-white/10"
+            >
+              Já anotei
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Main Content */}
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 pb-28 md:pb-10">
+        {tab === 'home' && (
+          <HomeView
+            world={world}
+            me={me}
+            citizens={citizens}
+            bills={bills}
+            elections={elections}
+            posts={posts}
+            gazette={gazette}
+            polls={polls}
+            approvals={approvals}
+            claims={claims}
+            companies={companies}
+            chats={chats}
+            isRoyalAdmin={isRoyalAdmin}
+            sessionToken={sessionToken}
+            onSnapshot={applySnapshot}
+            onNavigate={navigateTo}
+            onOpenProfile={(c) => setProfileModalCitizen(c)}
+            onOpenTutorial={() => setTutorialOpen(true)}
+            onVoteBill={handleVoteBill}
+            onClaimGift={handleClaimGift}
+            onNotify={showToast}
+          />
+        )}
+
+        {tab === 'powers' && (
+          <PowersView
+            key={subTarget || 'default'}
+            initialSub={subTarget}
+            world={world}
+            me={me}
+            citizens={citizens}
+            bills={bills}
+            cpis={cpis}
+            elections={elections}
+            gazette={gazette}
+            courtCases={courtCases}
+            claims={claims}
+            companies={companies}
+            isRoyalAdmin={isRoyalAdmin}
+            sessionToken={sessionToken}
+            onSnapshot={applySnapshot}
+            onVoteBill={handleVoteBill}
+            onClaimGift={handleClaimGift}
+            onOpenRoyalAdmin={() => navigateTo('more', 'royal_admin')}
+            onNavigate={navigateTo}
+            onNotify={showToast}
+          />
+        )}
+
+        {tab === 'elections' && (
+          <ElectionsView
+            world={world}
+            me={me}
+            citizens={citizens}
+            elections={elections}
+            gazette={gazette}
+            claims={claims}
+            isRoyalAdmin={isRoyalAdmin}
+            sessionToken={sessionToken}
+            onSnapshot={applySnapshot}
+            onClaimGift={handleClaimGift}
+            onNotify={showToast}
+          />
+        )}
+
+        {tab === 'maps' && (
+          <MapasView
+            world={world}
+            citizens={citizens}
+            me={me}
+            onNavigate={navigateTo}
+          />
+        )}
+
+        {tab === 'comms' && (
+          <CommsView
+            key={subTarget || 'default'}
+            initialSub={subTarget}
+            world={world}
+            me={me}
+            citizens={citizens}
+            companies={companies}
+            posts={posts}
+            gazette={gazette}
+            chats={chats}
+            claims={claims}
+            isRoyalAdmin={isRoyalAdmin}
+            sessionToken={sessionToken}
+            onSnapshot={applySnapshot}
+            onOpenProfile={(c) => setProfileModalCitizen(c)}
+            onOpenDirectory={() => setDirectoryOpen(true)}
+            onClaimGift={handleClaimGift}
+            onNotify={showToast}
+          />
+        )}
+
+        {tab === 'more' && (
+          <MoreView
+            key={subTarget || 'default'}
+            initialSub={subTarget}
+            world={world}
+            me={me}
+            citizens={citizens}
+            companies={companies}
+            transactions={transactions}
+            notaryDocs={notaryDocs}
+            approvals={approvals}
+            polls={polls}
+            lotteryTickets={lotteryTickets}
+            claims={claims}
+            bills={bills}
+            isRoyalAdmin={isRoyalAdmin}
+            isRealRoyalOwner={isRealRoyalOwner}
+            citizenPreviewMode={citizenPreviewMode}
+            snapshot={snapshot}
+            firebaseReady={firebaseReady}
+            sessionToken={sessionToken}
+            recoveryCode={recoveryCode}
+            onSnapshot={applySnapshot}
+            onFirebaseConnected={() => setFirebaseReady(true)}
+            onFirebaseDisconnected={() => setFirebaseReady(false)}
+            onLogout={handleLogout}
+            onTogglePreviewMode={() => setCitizenPreviewMode((v) => !v)}
+            onOpenTutorial={() => setTutorialOpen(true)}
+            onClaimGift={handleClaimGift}
+            onNotify={showToast}
+          />
+        )}
+      </main>
+
+      {/* Mobile Floating + Criar Button */}
+      <button
+        type="button"
+        onClick={() => setCreateOpen(true)}
+        aria-label="Criar"
+        className="md:hidden fixed bottom-16 right-4 z-30 w-13 h-13 rounded-full bg-gradient-to-br from-[#C8102E] to-amber-500 text-white shadow-xl border-2 border-amber-200/60 flex items-center justify-center hover:scale-105 transition-transform"
+      >
+        <Plus className="w-6 h-6" />
+      </button>
+
+      {/* Mobile Bottom Navigation */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#081736]/95 backdrop-blur-md border-t border-[var(--line)] grid grid-cols-6">
+        {[
+          { id: 'home', label: 'Início' },
+          { id: 'comms', label: 'Rede' },
+          { id: 'powers', label: 'Poderes' },
+          { id: 'elections', label: 'Eleições' },
+          { id: 'maps', label: 'Mapas' },
+          { id: 'more', label: 'Mais' },
+        ].map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => navigateTo(item.id as MainTab)}
+            className={`py-3 text-[11px] font-semibold text-center ${
+              tab === item.id ? 'text-amber-300 font-bold' : 'text-blue-100/70'
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </nav>
+
+      {/* Create Action Sheet (+ Criar) */}
+      <CreateActionModal
+        open={createOpen}
+        myMediaCompanies={myMediaCompanies}
+        onClose={() => setCreateOpen(false)}
+        onSelect={(target: CreateActionTarget) => navigateTo(target.tab, target.sub)}
+      />
+
+      {/* Search & Directory Modal */}
+      <DirectoryModal
+        open={directoryOpen}
+        me={me}
+        citizens={citizens}
+        companies={companies}
+        world={world}
+        onClose={() => setDirectoryOpen(false)}
+        onOpenProfile={(c) => setProfileModalCitizen(c)}
+        onToggleFollow={handleToggleFollow}
+        onOpenJornais={() => navigateTo('comms', 'jornais')}
+      />
+
+      {/* Tutorial Modal */}
+      <TutorialModal open={tutorialOpen} onClose={() => setTutorialOpen(false)} />
+
+      {/* Notifications Drawer Modal */}
+      {notificationsOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setNotificationsOpen(false)}
+        >
+          <div
+            className="bg-[var(--card)] border border-[var(--line)] rounded-3xl max-w-md w-full max-h-[80vh] flex flex-col overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-[#081736] border-b border-[var(--line)] flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Bell className="w-4 h-4 text-amber-300" />
+                <h3 className="font-display text-lg font-bold text-white">Notificações do Reino</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNotificationsOpen(false)}
+                className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center"
+                aria-label="Fechar notificações"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 overflow-y-auto divide-y divide-[var(--line)]">
+              {notifications.length === 0 ? (
+                <p className="text-center text-xs text-[var(--ink-soft)] py-8">
+                  Nenhuma notificação recente no Reino Unido.
+                </p>
+              ) : (
+                notifications.slice(0, 25).map((n) => (
+                  <div key={n.id} className="py-3 first:pt-0 last:pb-0 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-amber-200">{n.title}</span>
+                      <span className="text-[10px] text-[var(--ink-soft)]">
+                        {formatRelativeTime(n.createdAt)}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[var(--ink)]">{n.body}</p>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Global Public Profile Modal */}
+      <PublicProfileModal
+        citizen={liveModalCitizen}
+        me={me}
+        citizens={citizens}
+        world={world}
+        bills={bills}
+        onClose={() => setProfileModalCitizen(null)}
+        onToggleFollow={handleToggleFollow}
+      />
+
+      {/* Toast Notification */}
+      {toastMsg && (
+        <div className="fixed bottom-16 md:bottom-6 right-4 z-50 px-4 py-2.5 rounded-xl bg-[#081736] text-white text-xs font-medium shadow-lg border border-amber-400/40">
+          {toastMsg}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <ReinoUnidoApp />
+    </ErrorBoundary>
+  );
+}
