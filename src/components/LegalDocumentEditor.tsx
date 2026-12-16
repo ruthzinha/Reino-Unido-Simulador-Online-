@@ -21,7 +21,7 @@ import {
   formatParagraphLabel,
   toRoman,
 } from '../utils/legalDocument';
-import { RoyalBritishSealSvg } from './UkSymbols';
+import { RoyalBritishSealSvg, RoyalCoatOfArmsSvg, RoyalSealBadge } from './UkSymbols';
 
 interface LegalDocumentEditorProps {
   kind: 'bill' | 'decree' | 'royal_decree';
@@ -601,7 +601,9 @@ export function LegalDocumentView({
 
           {royalSeal && (
             <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border border-amber-400/60 bg-gradient-to-br from-amber-500/20 via-yellow-500/10 to-amber-600/20 shadow-[0_0_16px_rgba(245,158,11,0.18)] shrink-0">
-              <RoyalBritishSealSvg className="w-16 h-16 shrink-0 drop-shadow-[0_0_12px_rgba(245,158,11,0.55)]" />
+              <div className="relative flex items-center justify-center p-2 rounded-xl bg-amber-500/30 border border-amber-400/50 shrink-0">
+                <RoyalCoatOfArmsSvg className="w-12 h-12 shrink-0 drop-shadow-[0_0_8px_rgba(245,158,11,0.6)]" />
+              </div>
               <div className="text-[10px] space-y-0.5">
                 <div className="font-bold uppercase tracking-wider text-amber-300">
                   Selo Real Dourado · {royalSeal.titleLabel}

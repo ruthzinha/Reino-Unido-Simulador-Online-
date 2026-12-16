@@ -327,4 +327,39 @@ export function RoyalBritishSealSvg({ className = 'w-20 h-20' }: { className?: s
   );
 }
 
+export function RoyalCoatOfArmsSvg({ className = 'w-10 h-10' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 100 100" className={className} fill="none" aria-label="Brasão Real do Reino Unido">
+      <path d="M50 8L62 18H38Z" fill="#E8B84B" stroke="#92400E" strokeWidth="1.5" />
+      <circle cx="50" cy="8" r="2.5" fill="#C8102E" />
+      <path d="M30 22H70V58C70 72 50 82 50 82C50 82 30 72 30 58V22Z" fill="#012169" stroke="#E8B84B" strokeWidth="2.5" />
+      <path d="M50 22V82M30 42H70" stroke="#E8B84B" strokeWidth="1.5" />
+      <path d="M37 30H43M37 34H43M37 38H43" stroke="#FDE68A" strokeWidth="1.2" strokeLinecap="round" />
+      <path d="M57 50H63M57 54H63M57 58H63" stroke="#FDE68A" strokeWidth="1.2" strokeLinecap="round" />
+      <circle cx="60" cy="32" r="4" fill="#C8102E" />
+      <path d="M37 54C37 50 43 50 43 54V66H39" stroke="#FDE68A" strokeWidth="1.5" fill="none" />
+      <path d="M39 58H43M39 62H43" stroke="#FDE68A" strokeWidth="1" />
+      <path d="M18 35C12 35 10 45 14 55C18 65 24 70 24 75" stroke="#E8B84B" strokeWidth="3" strokeLinecap="round" fill="none" />
+      <circle cx="15" cy="32" r="3.5" fill="#E8B84B" />
+      <path d="M82 35C88 35 90 45 86 55C82 65 76 70 76 75" stroke="#CBD5E1" strokeWidth="3" strokeLinecap="round" fill="none" />
+      <path d="M88 28L92 20" stroke="#E8B84B" strokeWidth="2" strokeLinecap="round" />
+      <circle cx="85" cy="32" r="3" fill="#CBD5E1" />
+      <path d="M42 16L50 10L58 16L56 22H44Z" fill="#FBBF24" stroke="#92400E" strokeWidth="1" />
+      <circle cx="50" cy="8" r="1.5" fill="#C8102E" />
+      <path d="M22 86H78C82 86 84 92 78 94H22C16 92 18 86 22 86Z" fill="#C8102E" stroke="#E8B84B" strokeWidth="1" />
+      <text x="50" y="92" fill="#FDE68A" fontSize="5" fontWeight="800" textAnchor="middle">DIEU ET MON DROIT</text>
+    </svg>
+  );
+}
+
+export function RoyalSealBadge({ className = 'w-24 h-24' }: { className?: string }) {
+  return (
+    <div className={`relative flex flex-col items-center justify-center p-2 rounded-full bg-gradient-to-br from-amber-200 via-amber-500 to-amber-700 shadow-lg border-2 border-amber-300 ${className}`}>
+      <div className="absolute inset-1 rounded-full border border-dashed border-amber-900/40 pointer-events-none" />
+      <RoyalCoatOfArmsSvg className="w-10 h-10 drop-shadow-sm z-10" />
+      <span className="text-[7px] font-extrabold text-amber-950 tracking-wider uppercase mt-0.5 z-10">Selo Real · Sancionado</span>
+    </div>
+  );
+}
+
 
