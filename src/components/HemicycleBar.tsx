@@ -1,5 +1,5 @@
 import React from 'react';
-import { getParty } from '../data/ukData';
+import { getParty, isUnaffiliatedParty } from '../data/ukData';
 import type { SeatHolder } from '../types/game';
 
 interface HemicycleBarProps {
@@ -23,13 +23,21 @@ export function HemicycleBar({
   const filled = seats.length;
 
   // Group seats by party
-  const partyCounts: Record<string, { code: string; name: string; color: string; count: number }> = {};
+  const partyCounts: Record<string, { code: string; name: string; color: string; count: number; unaffiliated?: boolean }> = {};
   for (const s of seats) {
+    const unaffiliated = isUnaffiliatedParty(s.party);
     const p = getParty(s.party);
-    if (!partyCounts[p.code]) {
-      partyCounts[p.code] = { code: p.code, name: p.shortName, color: p.color, count: 0 };
+    const key = unaffiliated ? 'UNAFFILIATED' : p.code;
+    if (!partyCounts[key]) {
+      partyCounts[key] = {
+        code: key,
+        name: unaffiliated ? 'Sem partido' : p.shortName,
+        color: unaffiliated ? '#64748B' : p.color,
+        count: 0,
+        unaffiliated,
+      };
     }
-    partyCounts[p.code].count += 1;
+    partyCounts[key].count += 1;
   }
   const sortedParties = Object.values(partyCounts).sort((a, b) => b.count - a.count);
 
@@ -93,6 +101,7 @@ export function HemicycleBar({
               </div>
             );
           }
+          const unaffiliated = isUnaffiliatedParty(seat.party);
           const p = getParty(seat.party);
           return (
             <button
@@ -103,12 +112,18 @@ export function HemicycleBar({
             >
               <div className="flex items-center justify-between gap-1">
                 <span className="text-[10px] font-mono-num text-[var(--ink-soft)]">#{idx + 1}</span>
-                <span
-                  className="px-1.5 py-0.5 rounded text-[9px] font-bold text-white"
-                  style={{ backgroundColor: p.color }}
-                >
-                  {p.code}
-                </span>
+                {!unaffiliated ? (
+                  <span
+                    className="px-1.5 py-0.5 rounded text-[9px] font-bold text-white"
+                    style={{ backgroundColor: p.color }}
+                  >
+                    {p.code}
+                  </span>
+                ) : (
+                  <span className="text-[9px] font-medium text-[var(--ink-soft)]">
+                    Sem partido
+                  </span>
+                )}
               </div>
               <div className="text-xs font-semibold truncate text-[var(--ink)] mt-1">{seat.nome}</div>
             </button>

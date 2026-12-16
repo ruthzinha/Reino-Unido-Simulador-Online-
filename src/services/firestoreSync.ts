@@ -1,8 +1,9 @@
-import { UK_PARTIES, type NationId } from '../data/ukData';
+import { UK_PARTIES, getNotaryFees, type NationId } from '../data/ukData';
 import type {
   AgoraPost,
   AppNotification,
   ApprovalRating,
+  BankAccount,
   BankTransaction,
   Bill,
   ChatMessage,
@@ -21,6 +22,7 @@ import type {
   NotaryDocument,
   OpinionPoll,
   ParliamentaryCPI,
+  PropertyRentalListing,
   SessionMinutes,
   WorldState,
 } from '../types/game';
@@ -135,6 +137,33 @@ export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen 
     bankId: typeof raw.bankId === 'string' ? raw.bankId : undefined,
     bankName: typeof raw.bankName === 'string' ? raw.bankName : undefined,
     bankAccountNumber: typeof raw.bankAccountNumber === 'string' ? raw.bankAccountNumber : undefined,
+    bankAccounts: (() => {
+      const parsed: BankAccount[] = Array.isArray(raw.bankAccounts)
+        ? (raw.bankAccounts as BankAccount[])
+            .filter((a) => a && typeof a.bankId === 'string' && typeof a.accountNumber === 'string')
+            .map((a) => ({
+              id: a.id || a.bankId,
+              bankId: a.bankId,
+              bankName: a.bankName || 'Banco Parceiro',
+              accountNumber: a.accountNumber,
+              isPrimary: Boolean(a.isPrimary),
+              openedAt: typeof a.openedAt === 'number' ? a.openedAt : createdAt,
+            }))
+        : [];
+      if (parsed.length === 0 && typeof raw.bankId === 'string' && raw.bankId && typeof raw.bankAccountNumber === 'string' && raw.bankAccountNumber) {
+        parsed.push({
+          id: raw.bankId,
+          bankId: raw.bankId,
+          bankName: typeof raw.bankName === 'string' && raw.bankName ? raw.bankName : 'Banco Parceiro',
+          accountNumber: raw.bankAccountNumber,
+          isPrimary: true,
+          openedAt: createdAt,
+        });
+      } else if (parsed.length > 0 && !parsed.some((a) => a.isPrimary)) {
+        parsed[0].isPrimary = true;
+      }
+      return parsed;
+    })(),
     balanceGBP: parsedBalance,
     savingsGBP: typeof raw.savingsGBP === 'number' ? raw.savingsGBP : 0,
     loanGBP: typeof raw.loanGBP === 'number' ? raw.loanGBP : 0,
@@ -145,6 +174,8 @@ export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen 
     universityDegree: typeof raw.universityDegree === 'string' ? raw.universityDegree : '',
     universityDiplomas: Array.isArray(raw.universityDiplomas) ? (raw.universityDiplomas as Citizen['universityDiplomas']) : [],
     ownedProperties: Array.isArray(raw.ownedProperties) ? (raw.ownedProperties as string[]) : [],
+    residencePropertyId: typeof raw.residencePropertyId === 'string' && raw.residencePropertyId ? raw.residencePropertyId : undefined,
+    residencePropertyName: typeof raw.residencePropertyName === 'string' && raw.residencePropertyName ? raw.residencePropertyName : undefined,
     lastRentDay: typeof raw.lastRentDay === 'number' ? raw.lastRentDay : 0,
     suspended: Boolean(raw.suspended),
     familySurname: typeof raw.familySurname === 'string' ? raw.familySurname : '',
@@ -198,6 +229,7 @@ export function citizenToFirestoreDoc(c: Citizen, serverTimestampVal: unknown): 
     bankId: c.bankId || '',
     bankName: c.bankName || '',
     bankAccountNumber: c.bankAccountNumber || '',
+    bankAccounts: c.bankAccounts || [],
     balanceGBP: c.balanceGBP,
     savingsGBP: c.savingsGBP,
     loanGBP: c.loanGBP,
@@ -208,6 +240,8 @@ export function citizenToFirestoreDoc(c: Citizen, serverTimestampVal: unknown): 
     universityDegree: c.universityDegree || '',
     universityDiplomas: c.universityDiplomas || [],
     ownedProperties: c.ownedProperties || [],
+    residencePropertyId: c.residencePropertyId || '',
+    residencePropertyName: c.residencePropertyName || '',
     lastRentDay: c.lastRentDay || 0,
     suspended: Boolean(c.suspended),
     familySurname: c.familySurname || '',
@@ -267,6 +301,10 @@ export function defaultWorldState(): WorldState {
     auditOffice: [],
     electoralCommission: [],
     monetaryCommittee: [],
+    notaryHeadId: null,
+    notaryHeadName: null,
+    notaryStaff: [],
+    notaryFees: getNotaryFees(),
     organApplicants: {
       supremeCourt: [],
       cps: [],
@@ -364,6 +402,9 @@ function splitWorldAndCargos(world: WorldState, adminMeta?: { adminClaimed: bool
     auditOffice: world.auditOffice || [],
     electoralCommission: world.electoralCommission || [],
     monetaryCommittee: world.monetaryCommittee || [],
+    notaryHeadId: world.notaryHeadId || null,
+    notaryHeadName: world.notaryHeadName || null,
+    notaryStaff: world.notaryStaff || [],
     organApplicants: world.organApplicants || {},
     sabatinas: world.sabatinas || [],
     updatedAtMs: Date.now(),
@@ -383,6 +424,7 @@ function splitWorldAndCargos(world: WorldState, adminMeta?: { adminClaimed: bool
     publicDebtPct: world.publicDebtPct ?? 96.4,
     lotteryJackpotGBP: world.lotteryJackpotGBP ?? 5000,
     companyFoundationFeeGBP: world.companyFoundationFeeGBP ?? 500,
+    notaryFees: getNotaryFees(world.notaryFees),
     parliamentDissolved: Boolean(world.parliamentDissolved),
     nations: world.nations || defaultWorldState().nations,
     decrees: world.decrees || [],
@@ -519,6 +561,7 @@ export async function seedFirestoreFromSnapshot(snapshot: GameSnapshot, adminEma
         companies: { items: snapshot.companies || [] },
         transactions: { items: snapshot.transactions || [] },
         notaryDocs: { items: snapshot.notaryDocs || [] },
+        propertyRentals: { items: snapshot.propertyRentals || [] },
         approvals: { items: snapshot.approvals || [] },
         polls: { items: snapshot.polls || [] },
         lotteryTickets: { items: snapshot.lotteryTickets || [] },
@@ -566,6 +609,7 @@ function assembleSnapshotFromSlices(
     publicDebtPct: typeof m.publicDebtPct === 'number' ? m.publicDebtPct : baseWorld.publicDebtPct,
     lotteryJackpotGBP: typeof m.lotteryJackpotGBP === 'number' ? m.lotteryJackpotGBP : baseWorld.lotteryJackpotGBP,
     companyFoundationFeeGBP: typeof m.companyFoundationFeeGBP === 'number' ? m.companyFoundationFeeGBP : baseWorld.companyFoundationFeeGBP,
+    notaryFees: getNotaryFees(m.notaryFees as Partial<WorldState['notaryFees']>),
     parliamentDissolved: Boolean(m.parliamentDissolved),
     nations: (m.nations as WorldState['nations']) || baseWorld.nations,
     decrees: Array.isArray(m.decrees) ? (m.decrees as WorldState['decrees']) : [],
@@ -604,6 +648,9 @@ function assembleSnapshotFromSlices(
     auditOffice: Array.isArray(cg.auditOffice) ? (cg.auditOffice as WorldState['auditOffice']) : [],
     electoralCommission: Array.isArray(cg.electoralCommission) ? (cg.electoralCommission as WorldState['electoralCommission']) : [],
     monetaryCommittee: Array.isArray(cg.monetaryCommittee) ? (cg.monetaryCommittee as WorldState['monetaryCommittee']) : [],
+    notaryHeadId: (cg.notaryHeadId as string | null) ?? null,
+    notaryHeadName: (cg.notaryHeadName as string | null) ?? null,
+    notaryStaff: Array.isArray(cg.notaryStaff) ? (cg.notaryStaff as WorldState['notaryStaff']) : [],
     organApplicants: (cg.organApplicants as WorldState['organApplicants']) || baseWorld.organApplicants,
     sabatinas: Array.isArray(cg.sabatinas) ? (cg.sabatinas as WorldState['sabatinas']) : [],
     updatedAt: tsToMillis(m.updatedAtMs ?? m.updatedAt),
@@ -632,6 +679,7 @@ function assembleSnapshotFromSlices(
 
   const billVotersMap = new Map<string, Set<string>>();
   const electionVotersMap = new Map<string, Set<string>>();
+  const electionVotesByNationMap = new Map<string, Partial<Record<NationId, Record<string, number>>>>();
   for (const v of slices.votos.values()) {
     if (v.kind === 'lei') {
       if (!billVotersMap.has(v.targetId)) billVotersMap.set(v.targetId, new Set());
@@ -639,6 +687,15 @@ function assembleSnapshotFromSlices(
     } else if (v.kind === 'eleicao') {
       if (!electionVotersMap.has(v.targetId)) electionVotersMap.set(v.targetId, new Set());
       electionVotersMap.get(v.targetId)!.add(v.userId);
+      const voterNation = (v as { nation?: NationId }).nation;
+      const candId = (v as { candidateId?: string }).candidateId;
+      if (voterNation && candId) {
+        const byNat = electionVotesByNationMap.get(v.targetId) || {};
+        const natCounts = byNat[voterNation] || {};
+        natCounts[candId] = (natCounts[candId] || 0) + 1;
+        byNat[voterNation] = natCounts;
+        electionVotesByNationMap.set(v.targetId, byNat);
+      }
     }
   }
 
@@ -672,9 +729,15 @@ function assembleSnapshotFromSlices(
       const hasVoted = Boolean(
         playerUid && (el.hasVoted || electionVotersMap.get(el.id)?.has(playerUid))
       );
+      const liveVotesByNation = electionVotesByNationMap.get(el.id);
+      const mergedVotesByNation =
+        liveVotesByNation && Object.keys(liveVotesByNation).length > 0
+          ? liveVotesByNation
+          : el.votesByNation;
       return {
         ...el,
         candidates: mergedCands,
+        votesByNation: mergedVotesByNation,
         hasVoted,
       };
     })
@@ -749,6 +812,7 @@ function assembleSnapshotFromSlices(
       ? allTx.filter((t) => currentUser.isRoyalty || t.fromId === currentUser.userId || t.toId === currentUser.userId)
       : [],
     notaryDocs: getExtra<NotaryDocument>('notaryDocs'),
+    propertyRentals: getExtra<PropertyRentalListing>('propertyRentals'),
     approvals: getExtra<ApprovalRating>('approvals'),
     polls: getExtra<OpinionPoll>('polls'),
     lotteryTickets: getExtra<LotteryTicket>('lotteryTickets'),

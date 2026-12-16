@@ -27,8 +27,10 @@ import {
   formatGBP,
   getNation,
   getParty,
+  getPartyCodeOrLabel,
   getSeasonalGifts,
   getUkSeasonMode,
+  isUnaffiliatedParty,
 } from '../../data/ukData';
 import type {
   AgoraPost,
@@ -1110,12 +1112,18 @@ export function CommsView({
                                   {isVerified && (
                                     <BadgeCheck className="w-4 h-4 text-sky-400 shrink-0" aria-label="Verificado" />
                                   )}
-                                  <span
-                                    className="px-2 py-0.5 rounded text-[10px] font-bold text-white"
-                                    style={{ backgroundColor: partyObj.color }}
-                                  >
-                                    {liveAuthor?.party || p.authorParty}
-                                  </span>
+                                  {!isUnaffiliatedParty(liveAuthor?.party || p.authorParty) ? (
+                                    <span
+                                      className="px-2 py-0.5 rounded text-[10px] font-bold text-white"
+                                      style={{ backgroundColor: partyObj.color }}
+                                    >
+                                      {getPartyCodeOrLabel(liveAuthor?.party || p.authorParty)}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] text-[var(--ink-soft)]">
+                                      Sem partido
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="text-[11px] text-[var(--ink-soft)] truncate">
                                   @{liveAuthor?.handle || p.authorHandle || p.authorId.slice(0, 8)} ·{' '}
@@ -1345,7 +1353,7 @@ export function CommsView({
             ) : allowedJournalTypes.length === 0 ? (
               <div className="p-3 rounded-xl bg-[var(--paper-2)] border border-[var(--line)] text-xs text-[var(--ink-soft)] space-y-1.5">
                 <p>
-                  Apenas integrantes de um Poder (Família Real, PM/Ministros, Parlamento, Assembleias Regionais, Suprema Corte ou Comissão Eleitoral) publicam aqui.
+                  Apenas integrantes de um Poder (Família Real, PM/Ministros, Parlamento, Parlamentos Regionais, Suprema Corte ou Comissão Eleitoral) publicam aqui.
                 </p>
                 <p className="text-amber-200">
                   Para criar e publicar no seu próprio jornal, abra uma empresa no setor <strong>Jornais & Mídia</strong> e acesse o filtro <strong>Jornais</strong> na {SOCIAL_NETWORK_NAME}.
@@ -1519,7 +1527,7 @@ export function CommsView({
                         m.authorId === me.userId ? 'text-amber-300' : 'text-[var(--ink-soft)]'
                       }`}
                     >
-                      {m.authorName} ({m.authorParty}) {m.authorTitle ? `· ${m.authorTitle}` : ''}
+                      {m.authorName} ({getPartyCodeOrLabel(m.authorParty)}) {m.authorTitle ? `· ${m.authorTitle}` : ''}
                     </div>
                     <div>{m.text}</div>
                   </div>

@@ -1,18 +1,21 @@
-import React, { useState } from 'react';
-import { Compass, Landmark, MapPin, Users, ZoomIn, ZoomOut } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { BarChart3, Compass, Landmark, MapPin, Users, ZoomIn, ZoomOut } from 'lucide-react';
 import {
   UK_NATIONS,
   formatGBP,
   getNation,
   getParty,
+  getPartyCodeOrLabel,
+  isUnaffiliatedParty,
   type NationId,
 } from '../data/ukData';
-import type { Citizen, WorldState } from '../types/game';
+import type { Citizen, Election, ElectionCandidate, WorldState } from '../types/game';
 import { CitizenAvatar, CrownSvg, UnionJackSvg } from './UkSymbols';
 
 interface UkMapProps {
   world: WorldState;
   citizens: Citizen[];
+  election?: Election | null;
   initialNation?: NationId;
   onSelectNationPower?: (nationId: NationId) => void;
 }
@@ -22,6 +25,22 @@ interface DistrictPin {
   x: number;
   y: number;
   isCapital?: boolean;
+}
+
+interface NationCandidateTally {
+  candidate: ElectionCandidate;
+  votes: number;
+}
+
+interface NationElectoralSummary {
+  nationId: NationId;
+  totalVotes: number;
+  leader: ElectionCandidate | null;
+  leaderVotes: number;
+  fillColor: string;
+  partyCode: string | null;
+  partyLabel: string;
+  breakdown: NationCandidateTally[];
 }
 
 const REGION_GEO: Record<
@@ -89,18 +108,169 @@ const REGION_GEO: Record<
   },
 };
 
+const NEUTRAL_NO_VOTES_COLOR = '#334155';
+const UNAFFILIATED_LEADER_COLOR = '#64748B';
+
+function computeNationSummary(
+  election: Election | null | undefined,
+  nationId: NationId
+): NationElectoralSummary {
+  if (!election) {
+    return {
+      nationId,
+      totalVotes: 0,
+      leader: null,
+      leaderVotes: 0,
+      fillColor: NEUTRAL_NO_VOTES_COLOR,
+      partyCode: null,
+      partyLabel: 'Sem pleito selecionado',
+      breakdown: [],
+    };
+  }
+
+  const validCandidates = (election.candidates || []).filter(
+    (c) => c.status !== 'rejected' && c.status !== 'revoked'
+  );
+  const candMap = new Map(validCandidates.map((c) => [c.userId, c]));
+  const natVotesRecord = election.votesByNation?.[nationId];
+
+  let breakdown: NationCandidateTally[] = [];
+
+  if (natVotesRecord && Object.keys(natVotesRecord).length > 0) {
+    breakdown = Object.entries(natVotesRecord)
+      .map(([candId, votes]) => {
+        const cand = candMap.get(candId);
+        return cand && votes > 0 ? { candidate: cand, votes } : null;
+      })
+      .filter((x): x is NationCandidateTally => Boolean(x))
+      .sort((a, b) => b.votes - a.votes);
+  }
+
+  // Fallback when per-voter nation map isn't populated (legacy ballots or regional candidate totals)
+  if (breakdown.length === 0) {
+    if (election.nationScope === nationId) {
+      breakdown = validCandidates
+        .filter((c) => (c.votesCount || 0) > 0)
+        .map((c) => ({ candidate: c, votes: c.votesCount || 0 }))
+        .sort((a, b) => b.votes - a.votes);
+    } else if (election.nationScope === 'uk') {
+      const sameNationCands = validCandidates
+        .filter((c) => c.nation === nationId && (c.votesCount || 0) > 0)
+        .map((c) => ({ candidate: c, votes: c.votesCount || 0 }))
+        .sort((a, b) => b.votes - a.votes);
+
+      if (sameNationCands.length > 0) {
+        breakdown = sameNationCands;
+      } else if (nationId === 'england') {
+        const overall = validCandidates
+          .filter((c) => (c.votesCount || 0) > 0)
+          .map((c) => ({ candidate: c, votes: c.votesCount || 0 }))
+          .sort((a, b) => b.votes - a.votes);
+        breakdown = overall;
+      }
+    }
+  }
+
+  const totalVotes = breakdown.reduce((acc, item) => acc + item.votes, 0);
+  const top = breakdown[0] || null;
+
+  if (!top || top.votes === 0) {
+    return {
+      nationId,
+      totalVotes: 0,
+      leader: null,
+      leaderVotes: 0,
+      fillColor: NEUTRAL_NO_VOTES_COLOR,
+      partyCode: null,
+      partyLabel: 'Aguardando votos',
+      breakdown,
+    };
+  }
+
+  const unaffiliated = isUnaffiliatedParty(top.candidate.party);
+  const partyObj = getParty(top.candidate.party);
+  return {
+    nationId,
+    totalVotes,
+    leader: top.candidate,
+    leaderVotes: top.votes,
+    fillColor: unaffiliated ? UNAFFILIATED_LEADER_COLOR : partyObj.color,
+    partyCode: unaffiliated ? null : partyObj.code,
+    partyLabel: unaffiliated ? 'Sem partido' : partyObj.shortName,
+    breakdown,
+  };
+}
+
 export function UkMap({
   world,
   citizens,
+  election = null,
   initialNation = 'england',
   onSelectNationPower,
 }: UkMapProps) {
-  const [selectedNation, setSelectedNation] = useState<NationId>(initialNation);
-  const [mapScope, setMapScope] = useState<'uk' | 'region'>('uk');
+  const defaultNation: NationId =
+    election && election.nationScope !== 'uk' ? election.nationScope : initialNation;
+
+  const [selectedNation, setSelectedNation] = useState<NationId>(defaultNation);
+  const [mapScope, setMapScope] = useState<'uk' | 'region'>(() =>
+    election && election.nationScope !== 'uk' ? 'region' : 'uk'
+  );
   const [selectedDistrict, setSelectedDistrict] = useState<string>('');
+
+  useEffect(() => {
+    if (election && election.nationScope !== 'uk') {
+      setSelectedNation(election.nationScope);
+      setMapScope('region');
+    } else if (election && election.nationScope === 'uk') {
+      setMapScope('uk');
+    }
+  }, [election?.id, election?.nationScope]);
+
+  const nationSummaries = useMemo(() => {
+    const entries = UK_NATIONS.map((n) => [n.id, computeNationSummary(election, n.id)] as const);
+    return Object.fromEntries(entries) as Record<NationId, NationElectoralSummary>;
+  }, [election]);
+
+  const activeTotalElectionVotes = useMemo(() => {
+    if (!election) return 0;
+    return (election.candidates || []).reduce((acc, c) => acc + (c.votesCount || 0), 0);
+  }, [election]);
+
+  const overallLeader = useMemo(() => {
+    if (!election) return null;
+    const sorted = [...(election.candidates || [])]
+      .filter((c) => c.status !== 'rejected' && c.status !== 'revoked')
+      .sort((a, b) => (b.votesCount || 0) - (a.votesCount || 0));
+    return sorted[0] && (sorted[0].votesCount || 0) > 0 ? sorted[0] : null;
+  }, [election]);
+
+  const activePartyLegend = useMemo(() => {
+    const seen = new Map<string, { key: string; label: string; color: string }>();
+    for (const n of UK_NATIONS) {
+      const sum = nationSummaries[n.id];
+      if (!sum.leader) continue;
+      if (sum.partyCode) {
+        if (!seen.has(sum.partyCode)) {
+          seen.set(sum.partyCode, {
+            key: sum.partyCode,
+            label: `${sum.partyCode} · ${sum.partyLabel}`,
+            color: sum.fillColor,
+          });
+        }
+      } else if (!seen.has('unaffiliated')) {
+        seen.set('unaffiliated', {
+          key: 'unaffiliated',
+          label: 'Sem partido',
+          color: UNAFFILIATED_LEADER_COLOR,
+        });
+      }
+    }
+    return Array.from(seen.values());
+  }, [nationSummaries]);
 
   const nationObj = getNation(selectedNation);
   const regionGeo = REGION_GEO[selectedNation];
+  const selectedSummary = nationSummaries[selectedNation];
   const natState = world.nations?.[selectedNation];
   const nationCitizens = citizens.filter((c) => c.nation === selectedNation);
   const devolvedSeats = world.devolvedSeats?.[selectedNation] || [];
@@ -119,85 +289,95 @@ export function UkMap({
     setSelectedDistrict(REGION_GEO[id].districts[0].name);
   }
 
+  const visibleMapNations =
+    mapScope === 'region' ? UK_NATIONS.filter((n) => n.id === selectedNation) : UK_NATIONS;
+
   return (
     <div className="bg-[var(--card)] border border-[var(--line)] rounded-3xl overflow-hidden shadow-xs">
       {/* Map Header Bar */}
       <div className="p-4 sm:p-5 bg-gradient-to-r from-[#081733] via-[#0B2358] to-[#4B1022] text-white flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <UnionJackSvg className="w-7 h-4.5" />
-          <div>
+          <div className="min-w-0">
             <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-              Geografia Política · União & Regiões
+              {election ? `Apuração Visual · ${election.title}` : 'Apuração & Geografia Eleitoral'}
             </div>
-            <h3 className="font-display text-lg sm:text-xl font-bold leading-tight">
+            <h3 className="font-display text-lg sm:text-xl font-bold leading-tight truncate">
               {mapScope === 'uk'
-                ? 'Mapa do Reino Unido & Capitais'
-                : `Mapa Regional: ${nationObj.name} (${nationObj.capital})`}
+                ? 'Mapa da União · Resultado por Nação'
+                : `Mapa Regional · ${nationObj.name}`}
             </h3>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 bg-black/25 p-1 rounded-xl border border-white/15">
+        <div className="flex flex-wrap items-center gap-1.5 bg-black/25 p-1 rounded-xl border border-white/15 shrink-0">
           <button
             type="button"
             onClick={() => setMapScope('uk')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
               mapScope === 'uk' ? 'bg-amber-400 text-slate-950' : 'text-white/85 hover:bg-white/10'
             }`}
           >
             <ZoomOut className="w-3.5 h-3.5" />
-            <span>Mapa do País (União)</span>
+            <span>Mapa da União</span>
           </button>
           <button
             type="button"
             onClick={() => setMapScope('region')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
               mapScope === 'region' ? 'bg-amber-400 text-slate-950' : 'text-white/85 hover:bg-white/10'
             }`}
           >
             <ZoomIn className="w-3.5 h-3.5" />
-            <span>Mapa da Região</span>
+            <span>Mapa Regional</span>
           </button>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12">
-        {/* Left Interactive SVG Map Canvas */}
-        <div className="lg:col-span-7 p-4 sm:p-5 bg-gradient-to-b from-[#0D2142] to-[#08152C] text-white relative flex flex-col justify-between min-h-[370px]">
-          {/* Nation Quick Pills */}
+        {/* Left Interactive SVG Electoral Map */}
+        <div className="lg:col-span-7 p-4 sm:p-5 bg-gradient-to-b from-[#0D2142] to-[#08152C] text-white relative flex flex-col justify-between min-h-[380px]">
           <div className="flex flex-wrap items-center justify-between gap-2 z-10 mb-2">
             <div className="flex flex-wrap gap-1.5">
-              {UK_NATIONS.map((n) => (
-                <button
-                  key={n.id}
-                  type="button"
-                  onClick={() => handleNationClick(n.id)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all flex items-center gap-1.5 ${
-                    selectedNation === n.id
-                      ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-xs'
-                      : 'bg-white/10 text-white border-white/15 hover:bg-white/20'
-                  }`}
-                >
-                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: n.color }} />
-                  <span>{n.name}</span>
-                </button>
-              ))}
+              {UK_NATIONS.map((n) => {
+                const natSum = nationSummaries[n.id];
+                return (
+                  <button
+                    key={n.id}
+                    type="button"
+                    onClick={() => handleNationClick(n.id)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                      selectedNation === n.id
+                        ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-xs'
+                        : 'bg-white/10 text-white border-white/15 hover:bg-white/20'
+                    }`}
+                  >
+                    <span
+                      className="w-2.5 h-2.5 rounded-full border border-white/40"
+                      style={{ backgroundColor: natSum.fillColor }}
+                    />
+                    <span>{n.name}</span>
+                  </button>
+                );
+              })}
             </div>
             <div className="flex items-center gap-1 text-[11px] text-amber-200/90">
               <Compass className="w-3.5 h-3.5" />
-              <span>{mapScope === 'uk' ? 'Toque em uma nação' : 'Toque em um distrito'}</span>
+              <span>{mapScope === 'uk' ? 'Toque em uma nação' : 'Mapa exclusivo da região'}</span>
             </div>
           </div>
 
-          {/* Interactive SVG */}
           <div className="flex-1 flex items-center justify-center">
             <svg
               viewBox={mapScope === 'uk' ? '15 10 325 415' : regionGeo.zoomViewBox}
               className="w-full max-h-[360px] drop-shadow-xl transition-all duration-300"
               role="img"
-              aria-label={mapScope === 'uk' ? 'Mapa Interativo do Reino Unido' : `Mapa da Região ${nationObj.name}`}
+              aria-label={
+                mapScope === 'uk'
+                  ? 'Mapa Eleitoral da União'
+                  : `Mapa Eleitoral Regional de ${nationObj.name}`
+              }
             >
-              {/* Subtle Sea Grid Lines */}
               <defs>
                 <pattern id="seaGrid" width="24" height="24" patternUnits="userSpaceOnUse">
                   <path d="M 24 0 L 0 0 0 24" fill="none" stroke="rgba(255,255,255,0.05)" strokeWidth="0.6" />
@@ -205,29 +385,29 @@ export function UkMap({
               </defs>
               <rect x="0" y="0" width="400" height="440" fill="url(#seaGrid)" />
 
-              {/* 4 Nation Polygons */}
-              {UK_NATIONS.map((n) => {
+              {visibleMapNations.map((n) => {
                 const geo = REGION_GEO[n.id];
                 const isSel = selectedNation === n.id;
-                const dimmed = mapScope === 'region' && !isSel;
+                const sum = nationSummaries[n.id];
+                const badgeText = sum.leader
+                  ? sum.partyCode || 'Sem partido'
+                  : 'Sem votos';
                 return (
                   <g
                     key={n.id}
                     onClick={() => handleNationClick(n.id)}
-                    className="cursor-pointer transition-opacity"
-                    style={{ opacity: dimmed ? 0.18 : 1 }}
+                    className="cursor-pointer transition-all"
                   >
                     <path
                       d={geo.nationalPath}
-                      fill={n.color}
-                      fillOpacity={isSel ? 0.92 : 0.62}
+                      fill={sum.fillColor}
+                      fillOpacity={isSel || mapScope === 'region' ? 0.92 : 0.78}
                       stroke={isSel ? '#FBBF24' : '#E2E8F0'}
-                      strokeWidth={isSel ? 2.4 : 1.1}
+                      strokeWidth={isSel ? 2.4 : 1.2}
                       strokeLinejoin="round"
                     />
                     {mapScope === 'uk' && (
                       <>
-                        {/* Capital Marker */}
                         <circle
                           cx={geo.capitalCoord.x}
                           cy={geo.capitalCoord.y}
@@ -238,21 +418,32 @@ export function UkMap({
                         />
                         <text
                           x={geo.labelCoord.x}
-                          y={geo.labelCoord.y}
+                          y={geo.labelCoord.y - 4}
                           textAnchor="middle"
                           fill="#FFFFFF"
                           fontSize="10"
                           fontWeight="700"
-                          style={{ textShadow: '0 1px 3px rgba(0,0,0,0.85)' }}
+                          style={{ textShadow: '0 1px 3px rgba(0,0,0,0.9)' }}
                         >
                           {n.name}
+                        </text>
+                        <text
+                          x={geo.labelCoord.x}
+                          y={geo.labelCoord.y + 8}
+                          textAnchor="middle"
+                          fill="#FDE68A"
+                          fontSize="7.6"
+                          fontWeight="800"
+                          style={{ textShadow: '0 1px 3px rgba(0,0,0,0.95)' }}
+                        >
+                          {badgeText} {sum.totalVotes > 0 ? `(${sum.totalVotes})` : ''}
                         </text>
                         <text
                           x={geo.capitalCoord.x}
                           y={geo.capitalCoord.y - 7}
                           textAnchor="middle"
                           fill="#FDE68A"
-                          fontSize="8"
+                          fontSize="7.4"
                           fontWeight="700"
                           style={{ textShadow: '0 1px 3px rgba(0,0,0,0.9)' }}
                         >
@@ -264,7 +455,6 @@ export function UkMap({
                 );
               })}
 
-              {/* District Pins inside Zoomed Region Mode */}
               {mapScope === 'region' &&
                 regionGeo.districts.map((dist) => {
                   const isActiveDist = dist.name === activeDistrictName;
@@ -303,57 +493,165 @@ export function UkMap({
             </svg>
           </div>
 
-          {/* Union vs Regional Distinction Strip */}
-          <div className="mt-2 pt-3 border-t border-white/15 flex flex-wrap items-center justify-between gap-2 text-[11px] text-blue-100/90">
-            <div className="flex items-center gap-1.5">
-              <CrownSvg className="w-4 h-4" />
-              <span>
-                <strong>União (Westminster · Londres):</strong> Coroa, Comuns, Lordes, PM ({world.pmName || 'Em Eleição'})
-              </span>
+          {/* Electoral Color Legend + Scope Toggle */}
+          <div className="mt-2 pt-3 border-t border-white/15 space-y-2 text-[11px] text-blue-100/90">
+            <div className="flex flex-wrap items-center gap-3">
+              {activePartyLegend.map((item) => (
+                <div key={item.key} className="flex items-center gap-1.5">
+                  <span
+                    className="w-2.5 h-2.5 rounded-xs border border-white/30"
+                    style={{ backgroundColor: item.color }}
+                  />
+                  <span className="font-semibold text-white">{item.label}</span>
+                </div>
+              ))}
+              <div className="flex items-center gap-1.5">
+                <span
+                  className="w-2.5 h-2.5 rounded-xs border border-white/25"
+                  style={{ backgroundColor: NEUTRAL_NO_VOTES_COLOR }}
+                />
+                <span className="text-blue-200/75">Sem votos apurados</span>
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setMapScope(mapScope === 'uk' ? 'region' : 'uk')}
-              className="text-amber-300 font-bold hover:underline"
-            >
-              {mapScope === 'uk' ? `Ampliar ${nationObj.name} →` : '← Ver Todo Reino Unido'}
-            </button>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <CrownSvg className="w-4 h-4" />
+                <span>
+                  {election ? (
+                    <>
+                      <strong>Total Geral:</strong>{' '}
+                      <span className="font-mono-num">{activeTotalElectionVotes} voto(s)</span>
+                      {overallLeader && (
+                        <>
+                          {' '}
+                          · Líder:{' '}
+                          <strong className="text-amber-300">{overallLeader.politicalName}</strong>
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <strong>União (Westminster):</strong> PM ({world.pmName || 'Vago'})
+                    </>
+                  )}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMapScope(mapScope === 'uk' ? 'region' : 'uk')}
+                className="text-amber-300 font-bold hover:underline"
+              >
+                {mapScope === 'uk' ? `Ver Mapa Regional (${nationObj.name}) →` : '← Ver Mapa da União'}
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* Right Region & Capital Details Panel */}
+        {/* Right Electoral Tally & Region Details Panel */}
         <div className="lg:col-span-5 p-5 space-y-4 bg-[var(--card)]">
           <div className="flex items-start justify-between gap-3">
             <div>
               <div className="flex items-center gap-2">
                 <span
                   className="px-2 py-0.5 rounded text-[10px] font-bold text-white"
-                  style={{ backgroundColor: nationObj.color }}
+                  style={{ backgroundColor: selectedSummary.fillColor }}
                 >
-                  {nationObj.symbol}
+                  {selectedSummary.leader
+                    ? selectedSummary.partyCode || 'Sem partido'
+                    : nationObj.symbol}
                 </span>
                 <span className="text-xs font-bold text-[var(--ink-soft)]">
                   Capital: {nationObj.capital}
                 </span>
               </div>
               <h4 className="font-display text-xl font-bold mt-1">{nationObj.name}</h4>
-              <div className="text-xs text-[var(--ink-soft)]">{nationObj.assemblyName}</div>
+              <div className="text-xs text-[var(--ink-soft)]">
+                {nationObj.id === 'england'
+                  ? 'Governo da União (Westminster)'
+                  : nationObj.legislatureName}
+              </div>
             </div>
-            {onSelectNationPower && (
+            {onSelectNationPower && nationObj.id !== 'england' && (
               <button
                 type="button"
                 onClick={() => onSelectNationPower(selectedNation)}
                 className="px-3 py-1.5 rounded-xl bg-[#012169] text-white text-xs font-bold shrink-0"
               >
-                Abrir Região
+                Abrir Parlamento
               </button>
             )}
           </div>
 
+          {/* Regional Electoral Breakdown */}
+          {election && (
+            <div className="p-3.5 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-2.5">
+              <div className="flex items-center justify-between text-xs font-bold">
+                <span className="flex items-center gap-1.5 text-amber-300">
+                  <BarChart3 className="w-3.5 h-3.5" />
+                  <span>Apuração em {nationObj.name}</span>
+                </span>
+                <span className="font-mono-num text-[11px] text-[var(--ink-soft)]">
+                  {selectedSummary.totalVotes} voto(s)
+                </span>
+              </div>
+
+              {selectedSummary.breakdown.length === 0 ? (
+                <p className="text-[11px] text-[var(--ink-soft)]">
+                  Nenhum voto computado para {nationObj.name} neste pleito ainda.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {selectedSummary.breakdown.slice(0, 5).map((item) => {
+                    const unaffiliated = isUnaffiliatedParty(item.candidate.party);
+                    const pObj = getParty(item.candidate.party);
+                    const barColor = unaffiliated ? UNAFFILIATED_LEADER_COLOR : pObj.color;
+                    const pct =
+                      selectedSummary.totalVotes > 0
+                        ? Math.round((item.votes / selectedSummary.totalVotes) * 100)
+                        : 0;
+                    return (
+                      <div key={item.candidate.userId} className="space-y-1 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            {!unaffiliated ? (
+                              <span
+                                className="px-1.5 py-0.5 rounded text-[9px] font-bold text-white shrink-0"
+                                style={{ backgroundColor: pObj.color }}
+                              >
+                                {pObj.code}
+                              </span>
+                            ) : (
+                              <span className="text-[10px] text-[var(--ink-soft)] shrink-0">
+                                Sem partido ·
+                              </span>
+                            )}
+                            <span className="font-semibold text-white truncate">
+                              {item.candidate.politicalName}
+                            </span>
+                          </div>
+                          <span className="font-mono-num text-[11px] font-bold shrink-0">
+                            {pct}% ({item.votes})
+                          </span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-[var(--line)] overflow-hidden">
+                          <div
+                            className="h-full transition-all duration-500"
+                            style={{ width: `${pct}%`, backgroundColor: barColor }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Union vs Region KPIs */}
           <div className="grid grid-cols-2 gap-2.5">
             <div className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)]">
-              <div className="text-[11px] text-[var(--ink-soft)]">Liderança Regional</div>
+              <div className="text-[11px] text-[var(--ink-soft)]">Liderança Executiva</div>
               <div className="text-xs font-bold mt-0.5 truncate">
                 {selectedNation === 'england'
                   ? world.pmName || 'Governo da União'
@@ -438,6 +736,7 @@ export function UkMap({
               <div className="space-y-2 max-h-32 overflow-y-auto">
                 {districtCitizens.slice(0, 6).map((c) => {
                   const p = getParty(c.party);
+                  const unaffiliated = isUnaffiliatedParty(c.party);
                   return (
                     <div key={c.userId} className="flex items-center justify-between gap-2 text-xs">
                       <div className="flex items-center gap-2 min-w-0">
@@ -457,12 +756,18 @@ export function UkMap({
                           </div>
                         </div>
                       </div>
-                      <span
-                        className="px-1.5 py-0.5 rounded text-[10px] font-bold text-white shrink-0"
-                        style={{ backgroundColor: p.color }}
-                      >
-                        {c.party}
-                      </span>
+                      {unaffiliated ? (
+                        <span className="text-[10px] text-[var(--ink-soft)] shrink-0">
+                          Sem partido
+                        </span>
+                      ) : (
+                        <span
+                          className="px-1.5 py-0.5 rounded text-[10px] font-bold text-white shrink-0"
+                          style={{ backgroundColor: p.color }}
+                        >
+                          {getPartyCodeOrLabel(c.party)}
+                        </span>
+                      )}
                     </div>
                   );
                 })}

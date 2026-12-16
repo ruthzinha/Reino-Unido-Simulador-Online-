@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   Ban,
@@ -20,9 +20,11 @@ import {
   formatGBP,
   getNation,
   getParty,
+  getPartyCodeOrLabel,
   getSeasonalGifts,
   getUkSeasonMode,
   isPeerageTitle,
+  isUnaffiliatedParty,
   type NationId,
 } from '../../data/ukData';
 import type {
@@ -46,7 +48,9 @@ import {
   respondCoalition,
   updateElectionCalendar,
 } from '../../services/worldService';
-import { GiftBoxSvg, UnionJackSvg } from '../UkSymbols';
+import { ElectionTallyPanel } from '../ElectionTallyPanel';
+import { UkMap } from '../UkMap';
+import { CitizenAvatar, GiftBoxSvg, UnionJackSvg } from '../UkSymbols';
 
 interface ElectionsViewProps {
   world: WorldState;
@@ -55,6 +59,7 @@ interface ElectionsViewProps {
   elections: Election[];
   gazette?: GazetteEntry[];
   claims: ChristmasClaim[];
+  initialSub?: string;
   isRoyalAdmin: boolean;
   sessionToken: string | null;
   onSnapshot: (snap: GameSnapshot) => void;
@@ -62,14 +67,23 @@ interface ElectionsViewProps {
   onNotify: (msg: string) => void;
 }
 
-const OFFICE_LABELS: Record<ElectionOffice, string> = {
+const SELECTABLE_OFFICES: Array<{ value: ElectionOffice; label: string }> = [
+  { value: 'commons_mps', label: 'Câmara dos Comuns (Casa Baixa)' },
+  { value: 'lords_peers', label: 'Câmara dos Lordes (Casa Alta)' },
+  { value: 'pm_commons', label: 'Primeiro-Ministro (10 Downing Street)' },
+  { value: 'fm_scotland', label: 'Parlamento da Escócia (Edimburgo)' },
+  { value: 'fm_wales', label: 'Parlamento do País de Gales (Cardiff)' },
+  { value: 'fm_ni', label: 'Parlamento / Assembleia da Irlanda do Norte (Belfast)' },
+];
+
+const OFFICE_LABELS: Partial<Record<ElectionOffice, string>> = {
   commons_mps: 'Câmara dos Comuns (Casa Baixa)',
   lords_peers: 'Câmara dos Lordes (Casa Alta)',
   pm_commons: 'Primeiro-Ministro (10 Downing Street)',
-  fm_scotland: 'Parlamento Escocês (Edimburgo)',
-  fm_wales: 'Parlamento Galês (Cardiff)',
-  fm_ni: 'Assembleia da Irlanda do Norte (Belfast)',
-  mayor_london: 'Prefeitura de Londres (Grande Londres)',
+  fm_scotland: 'Parlamento da Escócia (Edimburgo)',
+  fm_wales: 'Parlamento do País de Gales (Cardiff)',
+  fm_ni: 'Parlamento / Assembleia da Irlanda do Norte (Belfast)',
+  mayor_london: 'Jurisdição da União (Westminster)',
 };
 
 const CANDIDATE_STATUS_META: Record<
@@ -97,15 +111,18 @@ const CANDIDATE_STATUS_META: Record<
 export function ElectionsView({
   world,
   me,
+  citizens = [],
   elections,
   gazette = [],
   claims,
+  initialSub,
   isRoyalAdmin,
   sessionToken,
   onSnapshot,
   onClaimGift,
   onNotify,
 }: ElectionsViewProps) {
+  const mapSectionRef = useRef<HTMLDivElement | null>(null);
   const [selectedElectionId, setSelectedElectionId] = useState<string>(elections[0]?.id || '');
   const [manifesto, setManifesto] = useState('');
   const [newTitle, setNewTitle] = useState('Eleição Geral da Câmara dos Comuns');
@@ -154,6 +171,17 @@ export function ElectionsView({
     isPeerageTitle(me.royalTitle) ||
     (world.lordsSeats || []).some((s) => s.userId === me.userId);
   const isImprisoned = Boolean(me.imprisoned && !me.isRoyalty);
+
+  const citizensById = useMemo(
+    () => new Map(citizens.map((c) => [c.userId, c])),
+    [citizens]
+  );
+
+  useEffect(() => {
+    if (initialSub === 'map' && mapSectionRef.current) {
+      mapSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [initialSub]);
 
   const activeElection =
     elections.find((e) => e.id === selectedElectionId) || elections[0] || null;
@@ -454,7 +482,7 @@ export function ElectionsView({
           </div>
           <div className="text-[var(--ink-soft)]">
             {commissionHasMembers
-              ? commissionMembers.map((m) => `${m.nome} (${m.party})`).join(' · ')
+              ? commissionMembers.map((m) => `${m.nome} (${getPartyCodeOrLabel(m.party)})`).join(' · ')
               : 'Comissão atualmente sem membros — o Administrador pode abrir pleitos e editar o calendário provisoriamente ou indicar integrantes via Sabatina em Poderes → Justiça & Órgãos.'}
           </div>
         </div>
@@ -647,18 +675,17 @@ export function ElectionsView({
                   onChange={(e) => {
                     const nextOff = e.target.value as ElectionOffice;
                     setNewOffice(nextOff);
-                    setNewTitle(OFFICE_LABELS[nextOff]);
+                    setNewTitle(OFFICE_LABELS[nextOff] || 'Eleição Oficial');
                     if (nextOff === 'fm_scotland') setNewScope('scotland');
                     else if (nextOff === 'fm_wales') setNewScope('wales');
                     else if (nextOff === 'fm_ni') setNewScope('northern_ireland');
-                    else if (nextOff === 'mayor_london') setNewScope('england');
                     else setNewScope('uk');
                   }}
                   className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
                 >
-                  {Object.entries(OFFICE_LABELS).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
+                  {SELECTABLE_OFFICES.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
                     </option>
                   ))}
                 </select>
@@ -945,15 +972,19 @@ export function ElectionsView({
                             votesCount: 0,
                           },
                         ]
-                      ).map((w) => (
-                        <span
-                          key={w.userId}
-                          className="px-2.5 py-1 rounded-lg text-white text-xs font-bold"
-                          style={{ backgroundColor: getParty(w.party).color }}
-                        >
-                          {w.politicalName} ({w.party}) · {w.votesCount} voto(s)
-                        </span>
-                      ))}
+                      ).map((w) => {
+                        const unaffiliated = isUnaffiliatedParty(w.party);
+                        const wParty = getParty(w.party);
+                        return (
+                          <span
+                            key={w.userId}
+                            className="px-2.5 py-1 rounded-lg text-white text-xs font-bold"
+                            style={{ backgroundColor: unaffiliated ? '#475569' : wParty.color }}
+                          >
+                            {w.politicalName} ({unaffiliated ? 'Sem partido' : wParty.shortName}) · {w.votesCount} voto(s)
+                          </span>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -1012,7 +1043,10 @@ export function ElectionsView({
                 ) : (
                   <div className="space-y-2.5">
                     {candidates.map((cand) => {
+                      const cit = citizensById.get(cand.userId);
+                      const unaffiliated = isUnaffiliatedParty(cand.party);
                       const partyObj = getParty(cand.party);
+                      const barColor = unaffiliated ? '#64748B' : partyObj.color;
                       const pct =
                         totalVotes > 0 ? Math.round((cand.votesCount / totalVotes) * 100) : 0;
                       const st = cand.status || 'pending';
@@ -1025,24 +1059,40 @@ export function ElectionsView({
                           className="p-4 rounded-2xl border border-[var(--line)] bg-[var(--paper)] space-y-2.5"
                         >
                           <div className="flex items-start justify-between gap-3">
-                            <div>
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span
-                                  className="px-2 py-0.5 rounded text-[10px] font-bold text-white"
-                                  style={{ backgroundColor: partyObj.color }}
-                                >
-                                  {cand.party}
-                                </span>
-                                <span className="font-bold text-sm">{cand.politicalName}</span>
-                                <span
-                                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${statusMeta.className}`}
-                                >
-                                  {statusMeta.label}
-                                </span>
-                              </div>
-                              <div className="text-[11px] text-[var(--ink-soft)] mt-0.5">
-                                {getNation(cand.nation).name} · {cand.constituency}
-                              </div>
+                            <div className="flex items-start gap-3 min-w-0">
+                              <CitizenAvatar
+                                avatarUrl={cit?.avatarUrl}
+                                avatar={cit?.avatar}
+                                name={cand.politicalName}
+                                partyColor={barColor}
+                                sizeClass="w-11 h-11"
+                                textClass="text-lg"
+                                roundedClass="rounded-xl"
+                              />
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  {!unaffiliated ? (
+                                    <span
+                                      className="px-2 py-0.5 rounded text-[10px] font-bold text-white"
+                                      style={{ backgroundColor: partyObj.color }}
+                                    >
+                                      {partyObj.code}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[11px] font-medium text-[var(--ink-soft)]">
+                                      Sem partido
+                                    </span>
+                                  )}
+                                  <span className="font-bold text-sm">{cand.politicalName}</span>
+                                  <span
+                                    className={`px-2 py-0.5 rounded text-[10px] font-bold ${statusMeta.className}`}
+                                  >
+                                    {statusMeta.label}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] text-[var(--ink-soft)] mt-0.5">
+                                  {getNation(cand.nation).name} · {cand.constituency}
+                                </div>
                               {cand.manifesto && <p className="text-xs mt-1">{cand.manifesto}</p>}
                               {cand.judgmentReason && (
                                 <div className="mt-1.5 p-2 rounded-lg bg-[var(--card)] border border-[var(--line)] text-[11px] text-[var(--ink-soft)]">
@@ -1052,6 +1102,7 @@ export function ElectionsView({
                                   {cand.judgmentReason}
                                 </div>
                               )}
+                              </div>
                             </div>
                             <div className="text-right shrink-0">
                               <div className="font-mono-num text-sm font-bold">
@@ -1063,12 +1114,12 @@ export function ElectionsView({
                             </div>
                           </div>
 
-                          <div className="w-full h-2 rounded-full bg-[var(--line)] overflow-hidden">
-                            <div
-                              className="h-full transition-all duration-300"
-                              style={{ width: `${pct}%`, backgroundColor: partyObj.color }}
-                            />
-                          </div>
+                            <div className="w-full h-2 rounded-full bg-[var(--line)] overflow-hidden">
+                              <div
+                                className="h-full transition-all duration-300"
+                                style={{ width: `${pct}%`, backgroundColor: barColor }}
+                              />
+                            </div>
 
                           {canManageElections && (
                             <div className="p-3 rounded-xl bg-[var(--card)] border border-[var(--line)] space-y-2">
@@ -1149,6 +1200,31 @@ export function ElectionsView({
             </>
           )}
         </div>
+      </div>
+
+      {/* Painel Animado de Apuração ao Vivo ("Estilo TV") */}
+      {activeElection && (
+        <ElectionTallyPanel
+          election={activeElection}
+          citizens={citizens}
+          onJumpToMap={() =>
+            mapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+          }
+        />
+      )}
+
+      {/* Mapa Eleitoral Oficial (União & Regional por Cores Partidárias) */}
+      <div id="election-map-section" ref={mapSectionRef}>
+        <UkMap
+          world={world}
+          citizens={citizens}
+          election={activeElection}
+          initialNation={
+            activeElection && activeElection.nationScope !== 'uk'
+              ? activeElection.nationScope
+              : me.nation
+          }
+        />
       </div>
 
       {/* Mural Público: Comissão Eleitoral — Decisões e Boletim Oficial */}
@@ -1252,7 +1328,7 @@ export function ElectionsView({
             <p className="text-xs text-blue-100">
               Confirmar seu voto secreto em{' '}
               <strong className="text-amber-300">
-                {confirmCandidate.politicalName} ({confirmCandidate.party})
+                {confirmCandidate.politicalName} ({getPartyCodeOrLabel(confirmCandidate.party)})
               </strong>{' '}
               para <strong>{activeElection.title}</strong>?
             </p>

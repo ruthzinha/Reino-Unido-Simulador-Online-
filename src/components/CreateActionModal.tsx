@@ -18,7 +18,6 @@ export type CreateActionTarget =
   | { tab: 'comms'; sub?: string }
   | { tab: 'powers'; sub?: string }
   | { tab: 'elections'; sub?: string }
-  | { tab: 'maps'; sub?: string }
   | { tab: 'more'; sub?: string };
 
 interface CreateActionModalProps {
@@ -108,11 +107,11 @@ export function CreateActionModal({
     },
     {
       id: 'maps',
-      label: 'Mapas da União & Regiões',
-      subtitle: 'Inglaterra, Escócia, Gales e Irlanda do N.',
+      label: 'Apuração & Mapa Eleitoral',
+      subtitle: 'Resultados da União, Escócia, Gales e I. do Norte',
       icon: Compass,
       color: 'from-[#065F46] to-[#064E3B]',
-      target: { tab: 'maps' },
+      target: { tab: 'elections', sub: 'map' },
     },
     {
       id: 'poll',

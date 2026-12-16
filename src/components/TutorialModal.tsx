@@ -16,7 +16,7 @@ const TOPICS = [
     text: [
       'A Rede Britânia é a praça política e social do Reino Unido. Siga parlamentares, ministros, jornalistas e outros cidadãos para montar seu feed.',
       'Em "Jornais", donos e jornalistas contratados de empresas de Mídia criam veículos com nome próprio e publicam matérias independentes.',
-      'Cada Poder (Família Real, 1º-Ministro, Parlamento, Casas Regionais, Suprema Corte e Comissão Eleitoral) publica seus atos na Gazeta Oficial do Reino Unido, separada da imprensa.',
+      'Cada Poder (Família Real, 1º-Ministro, Parlamento, Parlamentos Regionais, Suprema Corte e Comissão Eleitoral) publica seus atos na Gazeta Oficial do Reino Unido, separada da imprensa.',
     ],
   },
   {
@@ -27,7 +27,7 @@ const TOPICS = [
     text: [
       'A Câmara dos Comuns aprova leis e o Orçamento do Governo por Mandato; a Câmara dos Lordes (cujos assentos exigem Título de Nobreza da Coroa) revisa antes da Sanção Real.',
       '10 Downing Street nomeia Secretários de Estado, publica Decretos, abre Licitações e envia o Orçamento, fiscalizado pelo Tribunal de Contas e Escritório Fiscal.',
-      'Inglaterra, Escócia, País de Gales e Irlanda do Norte possuem Casas Legislativas Regionais próprias na aba dedicada "Mapas".',
+      'A Inglaterra responde diretamente ao Governo da União (Westminster), enquanto Escócia, País de Gales e Irlanda do Norte possuem Parlamentos Regionais próprios na aba "Poderes".',
     ],
   },
   {
@@ -47,8 +47,8 @@ const TOPICS = [
     icon: Vote,
     color: 'from-[#C8102E] to-[#7A091B]',
     text: [
-      'Novos cidadãos iniciam Sem Partido (IND). Na aba Partidos você se filia, vota na Mesa Diretora (Presidente, Vice e Secretário-Geral) e forma alianças entre partidos da União e Regionais.',
-      'A Comissão Eleitoral organiza o calendário com datas de Candidatura, Campanha, Votação e Posse. O partido com maioria nos Comuns faz o Presidente Primeiro-Ministro.',
+      'Novos cidadãos iniciam Sem partido. Na aba Partidos você se filia, vota na Mesa Diretora (Presidente, Vice e Secretário-Geral) e forma alianças entre partidos da União e Regionais.',
+      'A Comissão Eleitoral organiza o calendário e divulga a apuração em tempo real com gráfico e Mapa Eleitoral na aba Eleições. O partido com maioria nos Comuns forma o Governo em 10 Downing Street.',
       'Sem maioria absoluta nos Comuns, abre-se prazo de 2 dias para negociação de coalizão. Membros da Câmara dos Lordes não podem concorrer a cargos eletivos.',
     ],
   },

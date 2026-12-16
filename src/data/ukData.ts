@@ -14,6 +14,7 @@ export const INSTITUTION_CAPACITIES = {
   auditOffice: 3,
   electoralCommission: 3,
   monetaryCommittee: 3,
+  notary: 4,
 } as const;
 
 export type PartyScope = 'union' | 'regional' | 'neutral';
@@ -43,6 +44,18 @@ export const UK_PARTIES: UKParty[] = [
 
 export function getParty(code?: string): UKParty {
   return UK_PARTIES.find((p) => p.code === code) || UK_PARTIES[UK_PARTIES.length - 1];
+}
+
+export function isUnaffiliatedParty(code?: string | null): boolean {
+  return !code || code === 'IND';
+}
+
+export function getPartyDisplayLabel(code?: string | null): string {
+  return isUnaffiliatedParty(code) ? 'Sem partido' : getParty(code!).shortName;
+}
+
+export function getPartyCodeOrLabel(code?: string | null): string {
+  return isUnaffiliatedParty(code) ? 'Sem partido' : String(code);
 }
 
 export function canPartyRunInScope(partyCode: string | undefined, nationScope: 'uk' | NationId): { ok: boolean; reason?: string } {
@@ -118,12 +131,12 @@ export const UK_NATIONS: UKNation[] = [
     id: 'england',
     name: 'Inglaterra',
     capital: 'Londres',
-    assemblyName: 'Assembleia da Grande Londres & Inglaterra',
-    legislatureName: 'Assembleia da Grande Londres & Inglaterra',
-    legislatureSeat: 'Londres · Palácio de Westminster / City Hall',
+    assemblyName: 'Jurisdição Direta da União (Westminster)',
+    legislatureName: 'Parlamento da União (Westminster)',
+    legislatureSeat: 'Londres · Palácio de Westminster',
     legislatureBanner: UK_ASSETS.westminster,
-    executiveName: 'Governo da União & Prefeitura da Grande Londres',
-    executiveSeat: '10 Downing Street / City Hall · Londres',
+    executiveName: 'Governo da União (10 Downing Street)',
+    executiveSeat: '10 Downing Street · Westminster, Londres',
     executiveBanner: UK_ASSETS.downingStreet,
     defaultConstituencies: ['Westminster & Londres', 'Manchester Central', 'Birmingham Sul', 'Oxford Leste', 'Liverpool'],
     symbol: 'Rosa Inglesa',
@@ -163,8 +176,8 @@ export const UK_NATIONS: UKNation[] = [
     id: 'northern_ireland',
     name: 'Irlanda do Norte',
     capital: 'Belfast',
-    assemblyName: 'Assembleia da Irlanda do Norte (Stormont)',
-    legislatureName: 'Assembleia da Irlanda do Norte (Stormont)',
+    assemblyName: 'Parlamento / Assembleia da Irlanda do Norte (Stormont)',
+    legislatureName: 'Parlamento / Assembleia da Irlanda do Norte (Stormont)',
     legislatureSeat: 'Edifício do Parlamento (Stormont) · Belfast',
     legislatureBanner: UK_ASSETS.niStormontAssembly,
     executiveName: 'Executivo da Irlanda do Norte (Castelo de Stormont)',
@@ -175,6 +188,9 @@ export const UK_NATIONS: UKNation[] = [
     color: '#0D9488',
   },
 ];
+
+export const REGIONAL_PARLIAMENT_NATIONS = UK_NATIONS.filter((n) => n.id !== 'england');
+export const REGIONAL_PARLIAMENT_IDS: NationId[] = ['scotland', 'wales', 'northern_ireland'];
 
 export function getNation(id?: string): UKNation {
   return UK_NATIONS.find((n) => n.id === id) || UK_NATIONS[0];
@@ -504,7 +520,7 @@ export function getUkSeasonMode(christmasMode?: boolean, now = new Date()): UkSe
 export interface ChristmasGiftSpot {
   key: string;
   label: string;
-  tabTarget: 'home' | 'powers' | 'elections' | 'comms' | 'maps' | 'more';
+  tabTarget: 'home' | 'powers' | 'elections' | 'comms' | 'more';
   subTarget?: string;
   rewardGBP: number;
 }
@@ -521,7 +537,7 @@ export const CHRISTMAS_GIFTS_UK: ChristmasGiftSpot[] = [
 ];
 
 export const NEW_YEAR_GIFTS_UK: ChristmasGiftSpot[] = [
-  { key: 'london_eye', label: 'Fogos no Rio Tâmisa (Londres)', tabTarget: 'maps', rewardGBP: 400 },
+  { key: 'london_eye', label: 'Fogos no Rio Tâmisa (Londres)', tabTarget: 'elections', subTarget: 'map', rewardGBP: 400 },
   { key: 'big_ben_midnight', label: 'Badaladas da Meia-Noite no Parlamento', tabTarget: 'powers', subTarget: 'commons', rewardGBP: 350 },
   { key: 'buckingham_ny', label: 'Brinde Real em Buckingham', tabTarget: 'powers', subTarget: 'crown', rewardGBP: 350 },
   { key: 'downing10_ny', label: 'Mensagem de Ano Novo do Governo', tabTarget: 'powers', subTarget: 'executive', rewardGBP: 250 },
@@ -539,7 +555,7 @@ export const OFFICIAL_JOURNAL_POWERS = [
   { id: 'royal_proclamation', label: 'Gazeta Oficial · Família Real', short: 'Família Real', badge: 'Coroa Real' },
   { id: 'downing_street', label: 'Gazeta Oficial · Governo & Secretarias', short: 'Governo & Secretarias', badge: 'Executivo da União' },
   { id: 'act_of_parliament', label: 'Gazeta Oficial · Parlamento (Westminster)', short: 'Parlamento', badge: 'Legislativo da União' },
-  { id: 'regional_gazette', label: 'Gazeta Oficial · Casas Legislativas Regionais', short: 'Assembleias Regionais', badge: 'Poder Regional' },
+  { id: 'regional_gazette', label: 'Gazeta Oficial · Parlamentos Regionais', short: 'Parlamentos Regionais', badge: 'Poder Regional' },
   { id: 'supreme_court', label: 'Gazeta Oficial · Suprema Corte', short: 'Suprema Corte', badge: 'Judiciário' },
   { id: 'electoral_commission', label: 'Gazeta Oficial · Comissão Eleitoral', short: 'Comissão Eleitoral', badge: 'Comissão Eleitoral' },
 ] as const;
@@ -583,6 +599,30 @@ export function londonTimeNow(): string {
     timeZone: 'Europe/London',
   }).format(now);
   return `${dateStr} ${timeStr} Londres`;
+}
+
+export const DEFAULT_NOTARY_FEES = {
+  surnameGBP: 40,
+  birthCertGBP: 35,
+  marriageGBP: 100,
+  divorceGBP: 120,
+  siblingGBP: 30,
+  procuracaoGBP: 50,
+  certidaoGBP: 40,
+  contratoGBP: 60,
+} as const;
+
+export function getNotaryFees(raw?: Partial<Record<keyof typeof DEFAULT_NOTARY_FEES, number>> | null) {
+  return {
+    surnameGBP: typeof raw?.surnameGBP === 'number' && raw.surnameGBP >= 0 ? Math.round(raw.surnameGBP) : DEFAULT_NOTARY_FEES.surnameGBP,
+    birthCertGBP: typeof raw?.birthCertGBP === 'number' && raw.birthCertGBP >= 0 ? Math.round(raw.birthCertGBP) : DEFAULT_NOTARY_FEES.birthCertGBP,
+    marriageGBP: typeof raw?.marriageGBP === 'number' && raw.marriageGBP >= 0 ? Math.round(raw.marriageGBP) : DEFAULT_NOTARY_FEES.marriageGBP,
+    divorceGBP: typeof raw?.divorceGBP === 'number' && raw.divorceGBP >= 0 ? Math.round(raw.divorceGBP) : DEFAULT_NOTARY_FEES.divorceGBP,
+    siblingGBP: typeof raw?.siblingGBP === 'number' && raw.siblingGBP >= 0 ? Math.round(raw.siblingGBP) : DEFAULT_NOTARY_FEES.siblingGBP,
+    procuracaoGBP: typeof raw?.procuracaoGBP === 'number' && raw.procuracaoGBP >= 0 ? Math.round(raw.procuracaoGBP) : DEFAULT_NOTARY_FEES.procuracaoGBP,
+    certidaoGBP: typeof raw?.certidaoGBP === 'number' && raw.certidaoGBP >= 0 ? Math.round(raw.certidaoGBP) : DEFAULT_NOTARY_FEES.certidaoGBP,
+    contratoGBP: typeof raw?.contratoGBP === 'number' && raw.contratoGBP >= 0 ? Math.round(raw.contratoGBP) : DEFAULT_NOTARY_FEES.contratoGBP,
+  };
 }
 
 export function randomId(prefix = 'id'): string {

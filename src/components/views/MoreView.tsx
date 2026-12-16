@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
   Award,
+  BadgeCheck,
   Banknote,
   BarChart3,
   BookOpen,
@@ -10,6 +11,8 @@ import {
   Building2,
   Camera,
   CheckCircle2,
+  Edit3,
+  FileCheck2,
   FileText,
   GraduationCap,
   Heart,
@@ -17,6 +20,7 @@ import {
   Landmark,
   LineChart,
   LogOut,
+  MapPin,
   Search,
   Sparkles,
   Ticket,
@@ -29,20 +33,25 @@ import {
 import {
   BAR_EXAM_QUESTIONS,
   COMPANY_SECTORS,
+  INSTITUTION_CAPACITIES,
   UK_AVATARS,
   UK_NATIONS,
   UK_PARTIES,
   UK_PROPERTIES_CATALOG,
   formatGBP,
   getNation,
+  getNotaryFees,
   getParty,
+  getPartyCodeOrLabel,
   getSeasonalGifts,
   getSectorLabel,
   getUkSeasonMode,
+  isUnaffiliatedParty,
   type NationId,
 } from '../../data/ukData';
 import type {
   ApprovalRating,
+  BankAccount,
   BankTransaction,
   Bill,
   ChristmasClaim,
@@ -52,11 +61,14 @@ import type {
   GameSnapshot,
   LotteryTicket,
   NotaryDocument,
+  NotaryFeesConfig,
   OpinionPoll,
+  PropertyRentalListing,
   WorldState,
 } from '../../types/game';
 import {
   affiliateParty,
+  appointNotaryStaff,
   authorizeCompany,
   bankLoanAction,
   buyProperty,
@@ -75,20 +87,26 @@ import {
   divorceCivilMarriage,
   executeCompanyAction,
   launchCompanyIPO,
+  leaveRentedProperty,
   manageCompanyEmployee,
+  managePropertyRental,
+  moveIntoProperty,
   moveSavingsGilts,
   openBankAccount,
   openPartyBoardElection,
   passBarExam,
   placeLotteryBet,
   proposeMarriage,
+  registerBirthCertificate,
   registerFamilySurname,
   registerFiliation,
+  rentListedProperty,
   requestSibling,
   resignOffice,
   respondMarriage,
   respondSibling,
   sendBankTransfer,
+  setPrimaryBankAccount,
   submitApprovalRating,
   submitTenderProposal,
   togglePartyAlliance,
@@ -96,21 +114,30 @@ import {
   updateBrokerageFees,
   updateCompanySharesOffer,
   updateMyProfile,
+  updateNotaryFees,
   voteOpinionPoll,
   votePartyBoard,
 } from '../../services/worldService';
+import {
+  buildIntelligentBirthCertificateCopy,
+  formatParentRoleLabel,
+  getNotaryAuthority,
+} from '../../utils/birthCertificate';
 import { formatRelativeTime, getCitizenOffices, getResignableOffices } from '../../utils/citizenOffices';
 import {
+  formatUkIdNumber,
   GENDER_OPTIONS,
   type GenderType,
   getGenderLabel,
   getGenderedCitizenNoun,
   getGenderedFamilyRole,
   getGenderedMaritalStatus,
+  normalizeGender,
 } from '../../utils/gender';
 import { resizeImageToDataUrl } from '../../utils/imageUpload';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
-import { BritishDiplomaCard, CompaniesHouseCertificateCard, OfficialCertificateModal, UkIdentityCard } from '../UkIdentityCard';
+import { ProfileDocumentsSection, type ProfileCredentialsTab } from '../ProfileDocumentsSection';
+import { OfficialCertificateModal, UkIdentityCard } from '../UkIdentityCard';
 import { CitizenAvatar, CrownSvg, GiftBoxSvg } from '../UkSymbols';
 import { RoyalAdminView } from './RoyalAdminView';
 import { UniversitiesPanel } from './UniversitiesPanel';
@@ -236,6 +263,8 @@ export function MoreView({
   const resolvedInitialSub: MoreSub =
     initialSub === 'oxford'
       ? 'education'
+      : initialSub === 'profile_edit'
+      ? 'profile'
       : validSubs.has(initialSub as MoreSub)
       ? (initialSub as MoreSub)
       : 'hub';
@@ -256,6 +285,9 @@ export function MoreView({
   const [transferDesc, setTransferDesc] = useState('');
   const [giltsAmount, setGiltsAmount] = useState('250');
   const [loanAmount, setLoanAmount] = useState('500');
+
+  // Properties & Rentals state
+  const [rentPriceDrafts, setRentPriceDrafts] = useState<Record<string, string>>({});
 
   // Lottery state
   const [lotNums, setLotNums] = useState<number[]>([3, 7, 14]);
@@ -295,10 +327,11 @@ export function MoreView({
   const [allianceTargetDrafts, setAllianceTargetDrafts] = useState<Record<string, string>>({});
 
   // Notary & Civil Registry state
-  const [notarySubTab, setNotarySubTab] = useState<'civil' | 'docs'>('civil');
-  const [notType, setNotType] = useState<NotaryDocument['type']>('contrato');
+  const [notarySubTab, setNotarySubTab] = useState<'civil' | 'docs' | 'gestao'>('civil');
+  const [notType, setNotType] = useState<NotaryDocument['type']>('procuracao');
   const [notTitle, setNotTitle] = useState('');
   const [notParties, setNotParties] = useState(me.politicalName);
+  const [notTargetUid, setNotTargetUid] = useState('');
   const [notBody, setNotBody] = useState('');
   const [notDocUrl, setNotDocUrl] = useState('');
   const [notPdfName, setNotPdfName] = useState('');
@@ -310,6 +343,42 @@ export function MoreView({
   const [filiationRole, setFiliationRole] = useState<'filho' | 'pai_mae'>('pai_mae');
   const [filiationInheritSurname, setFiliationInheritSurname] = useState(true);
   const [siblingTargetUid, setSiblingTargetUid] = useState('');
+  const [birthChildUid, setBirthChildUid] = useState('');
+  const [birthParent1Uid, setBirthParent1Uid] = useState('');
+  const [birthParent1Type, setBirthParent1Type] = useState<'biologico' | 'adotivo'>('biologico');
+  const [birthParent2Uid, setBirthParent2Uid] = useState('');
+  const [birthParent2Type, setBirthParent2Type] = useState<'biologico' | 'adotivo'>('biologico');
+  const [birthInheritedSurname, setBirthInheritedSurname] = useState('');
+  const [birthParent1NewSurname, setBirthParent1NewSurname] = useState('');
+  const [birthParent2NewSurname, setBirthParent2NewSurname] = useState('');
+  const [notaryAppointUid, setNotaryAppointUid] = useState('');
+  const [notaryAppointRole, setNotaryAppointRole] = useState<'appoint_head' | 'appoint_staff'>('appoint_head');
+  const notaryFees = getNotaryFees(world.notaryFees);
+  const notaryAuth = getNotaryAuthority(world, me);
+  const isPMInMore = world.pmUserId === me.userId && !me.isRoyalty;
+  const [feeDraft, setFeeDraft] = useState<Record<keyof NotaryFeesConfig, string>>(() => ({
+    surnameGBP: String(notaryFees.surnameGBP),
+    birthCertGBP: String(notaryFees.birthCertGBP),
+    marriageGBP: String(notaryFees.marriageGBP),
+    divorceGBP: String(notaryFees.divorceGBP),
+    siblingGBP: String(notaryFees.siblingGBP),
+    procuracaoGBP: String(notaryFees.procuracaoGBP),
+    certidaoGBP: String(notaryFees.certidaoGBP),
+    contratoGBP: String(notaryFees.contratoGBP),
+  }));
+  useEffect(() => {
+    const cur = getNotaryFees(world.notaryFees);
+    setFeeDraft({
+      surnameGBP: String(cur.surnameGBP),
+      birthCertGBP: String(cur.birthCertGBP),
+      marriageGBP: String(cur.marriageGBP),
+      divorceGBP: String(cur.divorceGBP),
+      siblingGBP: String(cur.siblingGBP),
+      procuracaoGBP: String(cur.procuracaoGBP),
+      certidaoGBP: String(cur.certidaoGBP),
+      contratoGBP: String(cur.contratoGBP),
+    });
+  }, [world.notaryFees]);
   const [certPreview, setCertPreview] = useState<{
     title: string;
     protocol: string;
@@ -328,6 +397,9 @@ export function MoreView({
   const [pollOptsRaw, setPollOptsRaw] = useState('Aprovo, Reprovo, Indeciso');
 
   // Profile state
+  const [profileSubTab, setProfileSubTab] = useState<'docs' | 'diplomas' | 'edit'>(
+    initialSub === 'profile_edit' ? 'edit' : 'docs'
+  );
   const [profName, setProfName] = useState(me.politicalName);
   const [profGender, setProfGender] = useState<GenderType>(me.gender || 'masculino');
   const [profHandle, setProfHandle] = useState(me.handle || '');
@@ -340,6 +412,34 @@ export function MoreView({
   const [confirmResign, setConfirmResign] = useState(false);
   const [deleteStep, setDeleteStep] = useState<0 | 1 | 2>(0);
   const [deleteText, setDeleteText] = useState('');
+
+  useEffect(() => {
+    setProfName(me.politicalName);
+    setProfGender(me.gender || 'masculino');
+    setProfHandle(me.handle || '');
+    setProfNation(me.nation);
+    setProfConst(me.constituency || 'Westminster & Londres');
+    setProfSlogan(me.slogan || '');
+    setProfBio(me.bio || '');
+    setProfAvatar(me.avatar || '🇬🇧');
+    setProfAvatarUrl(me.avatarUrl || '');
+  }, [me.userId, me.updatedAt, me.nation]);
+
+  const liveMe: Citizen = useMemo(
+    () => ({
+      ...me,
+      politicalName: profName.trim() || me.politicalName,
+      gender: profGender,
+      handle: profHandle || me.handle,
+      nation: profNation,
+      constituency: profConst,
+      slogan: profSlogan,
+      bio: profBio,
+      avatar: profAvatar,
+      avatarUrl: profAvatarUrl,
+    }),
+    [me, profName, profGender, profHandle, profNation, profConst, profSlogan, profBio, profAvatar, profAvatarUrl]
+  );
 
   const [busy, setBusy] = useState(false);
 
@@ -373,7 +473,34 @@ export function MoreView({
       ),
     [authorizedCompanies]
   );
-  const myBrokerage = brokerages.find((b) => b.id === (me.bankId || me.brokerageId)) || null;
+  const myBankAccounts: BankAccount[] = useMemo(() => {
+    const arr = Array.isArray(me.bankAccounts)
+      ? me.bankAccounts.filter((a) => a && a.bankId && a.accountNumber)
+      : [];
+    if (arr.length > 0) {
+      const hasP = arr.some((a) => a.isPrimary);
+      return arr.map((a, idx) => ({ ...a, isPrimary: hasP ? Boolean(a.isPrimary) : idx === 0 }));
+    }
+    if (me.bankId && me.bankAccountNumber) {
+      return [
+        {
+          id: me.bankId,
+          bankId: me.bankId,
+          bankName: me.bankName || 'Banco Parceiro',
+          accountNumber: me.bankAccountNumber,
+          isPrimary: true,
+          openedAt: me.createdAt || Date.now(),
+        },
+      ];
+    }
+    return [];
+  }, [me.bankAccounts, me.bankId, me.bankName, me.bankAccountNumber, me.createdAt]);
+  const primaryBankAccount = myBankAccounts.find((a) => a.isPrimary) || myBankAccounts[0] || null;
+  const myBrokerage = brokerages.find((b) => b.id === (primaryBankAccount?.bankId || me.bankId || me.brokerageId)) || null;
+  const propertyRentals: PropertyRentalListing[] = useMemo(
+    () => (Array.isArray(snapshot?.propertyRentals) ? snapshot.propertyRentals : []),
+    [snapshot?.propertyRentals]
+  );
   const myOwnedAuthorizedCompanies = useMemo(
     () => authorizedCompanies.filter((c) => c.ownerId === me.userId),
     [authorizedCompanies, me.userId]
@@ -501,8 +628,8 @@ export function MoreView({
         },
         {
           id: 'notary' as const,
-          title: 'Cartório Civil & Família',
-          desc: `Sobrenome, Casamento, Irmãos, Filiação & ${notaryDocs.length} ato(s)`,
+          title: 'Cartório Público Civil & Família',
+          desc: `Certidão de Nascimento, Sobrenome, Casamento & ${notaryDocs.length} ato(s)`,
           color: 'from-slate-600 to-slate-800',
           icon: FileText,
         },
@@ -827,6 +954,99 @@ export function MoreView({
     }
   }
 
+  async function handleRegisterBirthCertificate(e: React.FormEvent) {
+    e.preventDefault();
+    if (!birthChildUid || !birthParent1Uid) return;
+    setBusy(true);
+    try {
+      const next = await registerBirthCertificate(
+        {
+          childUserId: birthChildUid,
+          parent1UserId: birthParent1Uid,
+          parent1Type: birthParent1Type,
+          parent2UserId: birthParent2Uid || undefined,
+          parent2Type: birthParent2Uid ? birthParent2Type : undefined,
+          inheritedSurname: birthInheritedSurname.trim() || undefined,
+          parent1NewSurname: birthParent1NewSurname.trim() || undefined,
+          parent2NewSurname: birthParent2NewSurname.trim() || undefined,
+        },
+        sessionToken
+      );
+      onSnapshot(next);
+      setBirthChildUid('');
+      setBirthParent1Uid('');
+      setBirthParent2Uid('');
+      setBirthInheritedSurname('');
+      setBirthParent1NewSurname('');
+      setBirthParent2NewSurname('');
+      onNotify('Certidão de Nascimento emitida e vinculada ao perfil dos envolvidos!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao registrar Certidão de Nascimento.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveNotaryFees(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const parsed: Partial<NotaryFeesConfig> = {
+        surnameGBP: Math.max(0, Number(feeDraft.surnameGBP) || 0),
+        birthCertGBP: Math.max(0, Number(feeDraft.birthCertGBP) || 0),
+        marriageGBP: Math.max(0, Number(feeDraft.marriageGBP) || 0),
+        divorceGBP: Math.max(0, Number(feeDraft.divorceGBP) || 0),
+        siblingGBP: Math.max(0, Number(feeDraft.siblingGBP) || 0),
+        procuracaoGBP: Math.max(0, Number(feeDraft.procuracaoGBP) || 0),
+        certidaoGBP: Math.max(0, Number(feeDraft.certidaoGBP) || 0),
+        contratoGBP: Math.max(0, Number(feeDraft.contratoGBP) || 0),
+      };
+      const next = await updateNotaryFees(parsed, sessionToken);
+      onSnapshot(next);
+      onNotify('Tabela de taxas do Cartório Público atualizada!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao salvar taxas.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAppointNotaryInView(e: React.FormEvent) {
+    e.preventDefault();
+    if (!notaryAppointUid) return;
+    setBusy(true);
+    try {
+      const next = await appointNotaryStaff(
+        { userId: notaryAppointUid, action: notaryAppointRole },
+        sessionToken
+      );
+      onSnapshot(next);
+      setNotaryAppointUid('');
+      onNotify('Nomeação no Cartório Público concluída!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao nomear servidor do Cartório.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleNotaryStaffActionInView(userId: string, action: 'appoint_head' | 'dismiss') {
+    setBusy(true);
+    try {
+      const next = await appointNotaryStaff({ userId, action }, sessionToken);
+      onSnapshot(next);
+      onNotify(
+        action === 'dismiss'
+          ? 'Servidor exonerado do Cartório Público.'
+          : 'Responsável pelo Cartório Público atualizado!'
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro na gestão do Cartório.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleLotteryBet(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -1067,9 +1287,22 @@ export function MoreView({
     try {
       const next = await openBankAccount(compId, sessionToken);
       onSnapshot(next);
-      onNotify('Conta bancária e de investimentos aberta com sucesso!');
+      onNotify('Conta bancária aberta com sucesso!');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao abrir conta bancária.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSetPrimaryBankAccount(accountId: string) {
+    setBusy(true);
+    try {
+      const next = await setPrimaryBankAccount(accountId, sessionToken);
+      onSnapshot(next);
+      onNotify('Conta Bancária Principal atualizada! Aluguéis e recebimentos irão direto para ela.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao definir conta principal.');
     } finally {
       setBusy(false);
     }
@@ -1117,7 +1350,7 @@ export function MoreView({
     try {
       const next = await buyProperty(propId, sessionToken);
       onSnapshot(next);
-      onNotify('Escritura de imóvel registrada!');
+      onNotify('Escritura de imóvel registrada! Clique em "Morar aqui" se desejar torná-lo sua residência oficial.');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro na aquisição.');
     } finally {
@@ -1138,6 +1371,63 @@ export function MoreView({
     }
   }
 
+  async function handleMoveIntoProperty(propertyId: string, listingId?: string) {
+    setBusy(true);
+    try {
+      const next = await moveIntoProperty(propertyId, listingId, sessionToken);
+      onSnapshot(next);
+      const natName = next.currentUser ? getNation(next.currentUser.nation).name : '';
+      onNotify(`Residência oficial atualizada! Sua região ativa agora é ${natName}.`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao definir residência.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleManagePropertyRental(propertyId: string, forRent: boolean, priceGBP: number) {
+    setBusy(true);
+    try {
+      const next = await managePropertyRental(propertyId, { forRent, rentPriceGBP: priceGBP }, sessionToken);
+      onSnapshot(next);
+      onNotify(
+        forRent
+          ? `Imóvel anunciado para aluguel por ${formatGBP(priceGBP)}!`
+          : 'Imóvel removido do mercado de aluguel.'
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao configurar aluguel.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRentListedProperty(listingId: string) {
+    setBusy(true);
+    try {
+      const next = await rentListedProperty(listingId, sessionToken);
+      onSnapshot(next);
+      onNotify('Casa alugada com sucesso! O pagamento foi transferido para a conta principal do proprietário. Clique em "Morar aqui" para se mudar!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao alugar casa.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleLeaveRentedProperty(listingId: string) {
+    setBusy(true);
+    try {
+      const next = await leaveRentedProperty(listingId, sessionToken);
+      onSnapshot(next);
+      onNotify('Contrato de aluguel encerrado.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao encerrar aluguel.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleCreateNotary(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -1151,16 +1441,18 @@ export function MoreView({
           docUrl: notDocUrl.trim() || undefined,
           pdfName: notPdfName || undefined,
           pdfDataUrl: notPdfDataUrl || undefined,
+          involvedUserIds: notTargetUid ? [me.userId, notTargetUid] : [me.userId],
         },
         sessionToken
       );
       onSnapshot(next);
       setNotTitle('');
       setNotBody('');
+      setNotTargetUid('');
       setNotDocUrl('');
       setNotPdfName('');
       setNotPdfDataUrl('');
-      onNotify('Documento lavrado no Cartório Real!');
+      onNotify('Ato registrado no Cartório Público do Reino Unido!');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao lavrar documento.');
     } finally {
@@ -1866,40 +2158,91 @@ export function MoreView({
             </div>
           </div>
 
-          <div className="rounded-2xl bg-[var(--card)] border border-[var(--line)] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-3">
-              <Banknote className="w-5 h-5 text-amber-300 shrink-0" />
-              <div>
-                <div className="font-bold text-white">
-                  {me.bankName ? `Conta Bancária Ativa: ${me.bankName}` : 'Você ainda não possui conta em banco privado'}
-                </div>
-                <div className="text-[var(--ink-soft)] font-mono-num">
-                  {me.bankAccountNumber
-                    ? `Agência & Conta: ${me.bankAccountNumber}`
-                    : 'Escolha um banco autorizado abaixo para emitir seu número de conta e operar na Bolsa.'}
+          <div className="rounded-2xl bg-[var(--card)] border border-[var(--line)] p-5 space-y-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <Banknote className="w-5 h-5 text-amber-300 shrink-0" />
+                <div>
+                  <div className="font-bold text-white text-sm">
+                    {primaryBankAccount
+                      ? `Conta Bancária Principal: ${primaryBankAccount.bankName}`
+                      : 'Você ainda não possui conta em banco privado'}
+                  </div>
+                  <div className="text-[var(--ink-soft)] font-mono-num mt-0.5">
+                    {primaryBankAccount
+                      ? `Conta ${primaryBankAccount.accountNumber} · Recebimentos de aluguéis de imóveis caem automaticamente nesta conta`
+                      : 'Escolha um banco autorizado abaixo para emitir seu número de conta e definir sua conta principal.'}
+                  </div>
                 </div>
               </div>
             </div>
+
+            {myBankAccounts.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {myBankAccounts.map((acc) => (
+                  <div
+                    key={acc.id}
+                    className={`p-3.5 rounded-xl border flex flex-col justify-between gap-2 ${
+                      acc.isPrimary
+                        ? 'bg-emerald-500/12 border-emerald-400/50'
+                        : 'bg-[var(--paper)] border-[var(--line)]'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-white truncate">{acc.bankName}</span>
+                        {acc.isPrimary && (
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-bold shrink-0">
+                            Conta Principal
+                          </span>
+                        )}
+                      </div>
+                      <div className="font-mono-num text-[11px] text-[var(--ink-soft)] mt-1">
+                        {acc.accountNumber}
+                      </div>
+                    </div>
+                    {!acc.isPrimary && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleSetPrimaryBankAccount(acc.id)}
+                        className="w-full py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-bold whitespace-nowrap"
+                      >
+                        Definir como Conta Principal
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
             {brokerages.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {brokerages.map((bk) => {
-                  const isMine = (me.bankId || me.brokerageId) === bk.id;
-                  return (
-                    <button
-                      key={bk.id}
-                      type="button"
-                      disabled={busy || isMine}
-                      onClick={() => handleOpenBrokerage(bk.id)}
-                      className={`px-3 py-1.5 rounded-xl text-[11px] font-bold ${
-                        isMine
-                          ? 'bg-emerald-600/30 border border-emerald-400/50 text-emerald-200'
-                          : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
-                      }`}
-                    >
-                      {isMine ? `✓ ${bk.name}` : `Abrir Conta: ${bk.name} (${formatGBP(bk.openingFeeGBP ?? 0)})`}
-                    </button>
-                  );
-                })}
+              <div className="pt-3 border-t border-[var(--line)] space-y-2">
+                <div className="text-[11px] font-semibold text-[var(--ink-soft)]">
+                  Bancos Autorizados Disponíveis para Abertura de Conta
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {brokerages.map((bk) => {
+                    const alreadyOpened = myBankAccounts.some((a) => a.bankId === bk.id);
+                    return (
+                      <button
+                        key={bk.id}
+                        type="button"
+                        disabled={busy || alreadyOpened}
+                        onClick={() => handleOpenBrokerage(bk.id)}
+                        className={`px-3 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap ${
+                          alreadyOpened
+                            ? 'bg-emerald-600/25 border border-emerald-400/40 text-emerald-200'
+                            : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+                        }`}
+                      >
+                        {alreadyOpened
+                          ? `✓ Conta aberta: ${bk.name}`
+                          : `Abrir Conta: ${bk.name} (${formatGBP(bk.openingFeeGBP ?? 0)})`}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
           </div>
@@ -1915,7 +2258,7 @@ export function MoreView({
               >
                 <option value="">Selecionar cidadão...</option>
                 {citizens.filter((c) => c.userId !== me.userId).map((c) => (
-                  <option key={c.userId} value={c.userId}>{c.politicalName} ({c.party})</option>
+                  <option key={c.userId} value={c.userId}>{c.politicalName} ({getPartyCodeOrLabel(c.party)})</option>
                 ))}
               </select>
               <input
@@ -2841,61 +3184,341 @@ export function MoreView({
         </div>
       )}
 
-      {/* IMÓVEIS & ALUGUÉIS */}
-      {sub === 'properties' && (
-        <div className="space-y-4">
-          <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="font-display text-lg font-bold">Imóveis do Reino Unido</h3>
-              <p className="text-xs text-[var(--ink-soft)]">
-                Adquira propriedades em Londres, Edimburgo, Cardiff e Belfast e receba aluguel diário.
-              </p>
-            </div>
-            {me.ownedProperties?.length > 0 && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleCollectRent}
-                className="px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold"
-              >
-                Recolher Aluguéis de Hoje
-              </button>
-            )}
-          </div>
+      {/* IMÓVEIS, MORADIA & ALUGUÉIS */}
+      {sub === 'properties' && (() => {
+        const myOwnedIds = me.ownedProperties || [];
+        const myRentedListings = propertyRentals.filter((r) => r.tenantId === me.userId);
+        const marketListings = propertyRentals.filter(
+          (r) => r.forRent && !r.tenantId && r.ownerId !== me.userId
+        );
+        const activeNationObj = getNation(me.nation);
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {UK_PROPERTIES_CATALOG.map((p) => {
-              const owned = me.ownedProperties?.includes(p.id);
-              return (
-                <div key={p.id} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">{p.tier}</span>
-                    <span className="font-mono-num text-xs font-bold text-emerald-400">+{formatGBP(p.dailyRentGBP)}/dia</span>
-                  </div>
-                  <div>
-                    <div className="font-bold text-sm">{p.name}</div>
-                    <div className="text-xs text-[var(--ink-soft)]">{p.location}</div>
-                  </div>
-                  {owned ? (
-                    <div className="py-2 text-center rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs font-bold">
-                      Imóvel Adquirido
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => handleBuyProperty(p.id)}
-                      className="w-full py-2 rounded-xl bg-[#012169] text-white text-xs font-bold"
-                    >
-                      Comprar por {formatGBP(p.priceGBP)}
-                    </button>
-                  )}
+        return (
+          <div className="space-y-6">
+            {/* Cabeçalho + Residência Atual */}
+            <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-display text-lg font-bold text-white">
+                    Casas, Moradia Oficial & Mercado de Aluguéis
+                  </h3>
+                  <p className="text-xs text-[var(--ink-soft)]">
+                    Compre ou alugue um imóvel e clique em <strong>Morar aqui</strong> para defini-lo como sua residência oficial e ativar sua região nos Poderes.
+                  </p>
                 </div>
-              );
-            })}
+                {myOwnedIds.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleCollectRent}
+                    className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold whitespace-nowrap shrink-0"
+                  >
+                    Recolher Renda Imobiliária Diária
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div className="p-3.5 rounded-xl bg-[var(--paper)] border border-amber-400/35 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Home className="w-5 h-5 text-amber-300 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-[11px] text-[var(--ink-soft)]">Minha Residência Oficial</div>
+                      <div className="font-bold text-white truncate">
+                        {me.residencePropertyName || 'Nenhuma residência selecionada'}
+                      </div>
+                      <div className="text-[11px] text-amber-200 mt-0.5">
+                        Região ativa nos Poderes: <strong>{activeNationObj.name}</strong>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Banknote className="w-5 h-5 text-emerald-300 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-[11px] text-[var(--ink-soft)]">Conta Bancária Principal para Aluguéis</div>
+                      <div className="font-bold text-white truncate">
+                        {primaryBankAccount
+                          ? `${primaryBankAccount.bankName} · ${primaryBankAccount.accountNumber}`
+                          : 'Nenhuma conta principal definida'}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSub('bank')}
+                    className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 border border-[var(--line)] text-[11px] font-bold text-white whitespace-nowrap shrink-0"
+                  >
+                    {primaryBankAccount ? 'Gerenciar Banco' : 'Definir Conta'}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Minhas Casas (Adquiridas e Alugadas) */}
+            {(myOwnedIds.length > 0 || myRentedListings.length > 0) && (
+              <div className="space-y-3">
+                <h4 className="font-display text-base font-bold text-white">
+                  Minhas Casas & Residências ({myOwnedIds.length + myRentedListings.length})
+                </h4>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {myOwnedIds.map((pid) => {
+                    const p = UK_PROPERTIES_CATALOG.find((item) => item.id === pid);
+                    if (!p) return null;
+                    const nat = getNation(p.nation);
+                    const listing = propertyRentals.find(
+                      (r) => r.ownerId === me.userId && r.propertyId === p.id
+                    );
+                    const isLivingHere = me.residencePropertyId === p.id;
+                    const draftPrice =
+                      rentPriceDrafts[p.id] ?? String(listing?.rentPriceGBP ?? p.dailyRentGBP);
+                    const parsedPrice = Math.max(10, Math.round(Number(draftPrice) || p.dailyRentGBP));
+
+                    return (
+                      <div
+                        key={`own_${p.id}`}
+                        className={`bg-[var(--card)] border rounded-2xl p-4 space-y-3 ${
+                          isLivingHere ? 'border-amber-400/60' : 'border-[var(--line)]'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="text-[11px] font-semibold text-emerald-300">
+                              Imóvel Próprio · {nat.name} · {p.tier}
+                            </div>
+                            <div className="font-bold text-sm text-white mt-0.5">{p.name}</div>
+                            <div className="text-xs text-[var(--ink-soft)]">{p.location}</div>
+                          </div>
+                          {isLivingHere ? (
+                            <span className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[11px] font-bold whitespace-nowrap shrink-0">
+                              ✓ Residência Atual
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleMoveIntoProperty(p.id)}
+                              className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold whitespace-nowrap shrink-0"
+                            >
+                              Morar aqui
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="pt-3 border-t border-[var(--line)] space-y-2.5 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-[var(--ink-soft)]">Status de Aluguel:</span>
+                            <span className="font-bold text-white">
+                              {listing?.tenantId
+                                ? `Alugado por ${listing.tenantName}`
+                                : listing?.forRent
+                                ? 'Disponível para Alugar'
+                                : 'Não anunciado'}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <label className="text-[11px] text-[var(--ink-soft)] shrink-0">
+                              Valor (£):
+                            </label>
+                            <input
+                              type="number"
+                              min={10}
+                              max={1000000}
+                              value={draftPrice}
+                              onChange={(e) =>
+                                setRentPriceDrafts((prev) => ({ ...prev, [p.id]: e.target.value }))
+                              }
+                              className="w-28 px-2.5 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] font-mono-num text-white text-xs"
+                            />
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                handleManagePropertyRental(
+                                  p.id,
+                                  Boolean(listing?.forRent),
+                                  parsedPrice
+                                )
+                              }
+                              className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold whitespace-nowrap"
+                            >
+                              Salvar Valor
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                handleManagePropertyRental(
+                                  p.id,
+                                  !listing?.forRent,
+                                  parsedPrice
+                                )
+                              }
+                              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap ${
+                                listing?.forRent
+                                  ? 'bg-rose-600/80 hover:bg-rose-600 text-white'
+                                  : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                              }`}
+                            >
+                              {listing?.forRent ? 'Remover do Aluguel' : 'Colocar para Alugar'}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {myRentedListings.map((r) => {
+                    const nat = getNation(r.nation);
+                    const isLivingHere = me.residencePropertyId === r.id;
+                    return (
+                      <div
+                        key={`rent_${r.id}`}
+                        className={`bg-[var(--card)] border rounded-2xl p-4 space-y-3 ${
+                          isLivingHere ? 'border-amber-400/60' : 'border-[var(--line)]'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="text-[11px] font-semibold text-sky-300">
+                              Casa Alugada · {nat.name} · Senhorio: {r.ownerName}
+                            </div>
+                            <div className="font-bold text-sm text-white mt-0.5">{r.propertyName}</div>
+                            <div className="text-xs text-[var(--ink-soft)]">
+                              {r.location} · Aluguel pago: <span className="font-mono-num text-emerald-300">{formatGBP(r.rentPriceGBP)}</span>
+                            </div>
+                          </div>
+                          {isLivingHere ? (
+                            <span className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[11px] font-bold whitespace-nowrap shrink-0">
+                              ✓ Residência Atual
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleMoveIntoProperty(r.propertyId, r.id)}
+                              className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold whitespace-nowrap shrink-0"
+                            >
+                              Morar aqui
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="pt-2 border-t border-[var(--line)] flex justify-end">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleLeaveRentedProperty(r.id)}
+                            className="px-3 py-1.5 rounded-lg border border-rose-400/40 text-rose-200 hover:bg-rose-500/15 text-[11px] font-bold whitespace-nowrap"
+                          >
+                            Encerrar Aluguel
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Casas Disponíveis para Alugar (Mercado entre Jogadores) */}
+            <div className="space-y-3">
+              <h4 className="font-display text-base font-bold text-white">
+                Casas Disponíveis para Alugar ({marketListings.length})
+              </h4>
+              {marketListings.length === 0 ? (
+                <div className="p-4 rounded-2xl bg-[var(--card)] border border-[var(--line)] text-xs text-[var(--ink-soft)]">
+                  Nenhum proprietário anunciou casas para aluguel no momento. Você também pode comprar um imóvel abaixo e anunciá-lo para aluguel.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {marketListings.map((r) => {
+                    const nat = getNation(r.nation);
+                    return (
+                      <div key={r.id} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-4 space-y-3">
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="font-bold text-sky-300">{nat.name} · {r.tier}</span>
+                          <span className="font-mono-num font-bold text-emerald-300">{formatGBP(r.rentPriceGBP)}</span>
+                        </div>
+                        <div>
+                          <div className="font-bold text-sm text-white">{r.propertyName}</div>
+                          <div className="text-xs text-[var(--ink-soft)]">{r.location}</div>
+                          <div className="text-[11px] text-[var(--ink-soft)] mt-1">
+                            Proprietário: <strong className="text-white">{r.ownerName}</strong>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleRentListedProperty(r.id)}
+                          className="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold whitespace-nowrap"
+                        >
+                          Alugar Casa ({formatGBP(r.rentPriceGBP)})
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Catálogo para Compra */}
+            <div className="space-y-3">
+              <h4 className="font-display text-base font-bold text-white">
+                Catálogo Imobiliário para Compra
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {UK_PROPERTIES_CATALOG.map((p) => {
+                  const owned = myOwnedIds.includes(p.id);
+                  const isLivingHere = me.residencePropertyId === p.id;
+                  const nat = getNation(p.nation);
+                  return (
+                    <div key={p.id} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-4 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-emerald-300">{nat.name} · {p.tier}</span>
+                        <span className="font-mono-num text-xs font-bold text-emerald-400">+{formatGBP(p.dailyRentGBP)}/dia</span>
+                      </div>
+                      <div>
+                        <div className="font-bold text-sm text-white">{p.name}</div>
+                        <div className="text-xs text-[var(--ink-soft)]">{p.location}</div>
+                      </div>
+                      {owned ? (
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1 py-2 text-center rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs font-bold">
+                            Imóvel Adquirido
+                          </div>
+                          {!isLivingHere && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleMoveIntoProperty(p.id)}
+                              className="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold whitespace-nowrap shrink-0"
+                            >
+                              Morar aqui
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleBuyProperty(p.id)}
+                          className="w-full py-2 rounded-xl bg-[#012169] hover:bg-[#0B2358] text-white text-xs font-bold"
+                        >
+                          Comprar por {formatGBP(p.priceGBP)}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* PARTIDOS POLÍTICOS, MESAS DIRETORAS & ALIANÇAS */}
       {sub === 'parties' && (
@@ -2922,7 +3545,7 @@ export function MoreView({
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {UK_PARTIES.map((p) => {
+            {UK_PARTIES.filter((p) => p.code !== 'IND').map((p) => {
               const members = citizens.filter((c) => c.party === p.code);
               const isMine = me.party === p.code;
               const rec = world.parties?.[p.code];
@@ -3208,210 +3831,755 @@ export function MoreView({
         </div>
       )}
 
-      {/* CARTÓRIO CIVIL & FAMÍLIA */}
-      {sub === 'notary' && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => setNotarySubTab('civil')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold border ${
-                notarySubTab === 'civil'
-                  ? 'bg-rose-600 text-white border-rose-500'
-                  : 'bg-[var(--card)] border-[var(--line)] text-[var(--ink-soft)]'
-              }`}
-            >
-              Registro Civil & Família
-            </button>
-            <button
-              type="button"
-              onClick={() => setNotarySubTab('docs')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold border ${
-                notarySubTab === 'docs'
-                  ? 'bg-[#012169] text-white border-blue-400/50'
-                  : 'bg-[var(--card)] border-[var(--line)] text-[var(--ink-soft)]'
-              }`}
-            >
-              Atos, Procurações & Certidões ({notaryDocs.length})
-            </button>
-          </div>
+      {/* CARTÓRIO PÚBLICO CIVIL & FAMÍLIA */}
+      {sub === 'notary' && (() => {
+        const birthChild = citizens.find((c) => c.userId === birthChildUid);
+        const birthP1 = citizens.find((c) => c.userId === birthParent1Uid);
+        const birthP2 = citizens.find((c) => c.userId === birthParent2Uid);
+        const p1EffectiveSurname = birthParent1NewSurname.trim() || birthP1?.familySurname || '';
+        const p2EffectiveSurname = birthParent2NewSurname.trim() || birthP2?.familySurname || '';
+        const combinedEffectiveSurname =
+          p1EffectiveSurname && p2EffectiveSurname && p1EffectiveSurname !== p2EffectiveSurname
+            ? `${p1EffectiveSurname} ${p2EffectiveSurname}`.slice(0, 40)
+            : p1EffectiveSurname || p2EffectiveSurname;
+        const effectiveInheritedSurname =
+          birthInheritedSurname.trim() || birthChild?.familySurname || combinedEffectiveSurname || '';
 
-          {notarySubTab === 'civil' ? (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              {/* Surname & Marriage */}
-              <div className="lg:col-span-6 space-y-4">
-                <form onSubmit={handleSaveSurname} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
-                  <div className="flex items-center gap-2">
-                    <Heart className="w-4 h-4 text-rose-400" />
-                    <h3 className="font-display text-lg font-bold">Sobrenome & Estado Civil</h3>
+        const birthPreview =
+          birthChild && birthP1
+            ? buildIntelligentBirthCertificateCopy({
+                childName: birthChild.politicalName,
+                childGender: birthChild.gender,
+                childSurname: effectiveInheritedSurname,
+                childUserId: birthChild.userId,
+                childCreatedAt: birthChild.createdAt,
+                childUkIdNumber: birthChild.ukIdNumber,
+                nationId: birthChild.nation,
+                constituency: birthChild.constituency,
+                parents: [
+                  {
+                    userId: birthP1.userId,
+                    name: birthP1.politicalName,
+                    gender: normalizeGender(birthP1.gender),
+                    relationType: birthParent1Type,
+                    familySurname: p1EffectiveSurname || undefined,
+                  },
+                  ...(birthP2
+                    ? [
+                        {
+                          userId: birthP2.userId,
+                          name: birthP2.politicalName,
+                          gender: normalizeGender(birthP2.gender),
+                          relationType: birthParent2Type,
+                          familySurname: p2EffectiveSurname || undefined,
+                        },
+                      ]
+                    : []),
+                ],
+                inheritedSurname: effectiveInheritedSurname || undefined,
+              })
+            : null;
+
+        const canSubmitBirthCert =
+          Boolean(birthChild && birthP1) &&
+          (notaryAuth.canManage ||
+            me.userId === birthParent1Uid ||
+            me.userId === birthParent2Uid ||
+            me.userId === birthChildUid);
+
+        const activeNotaryFee =
+          notType === 'procuracao'
+            ? notaryFees.procuracaoGBP
+            : notType === 'certidao'
+            ? notaryFees.certidaoGBP
+            : notType === 'contrato'
+            ? notaryFees.contratoGBP
+            : 0;
+
+        const nonRoyaltyCitizensList = citizens.filter((c) => !c.isRoyalty);
+
+        return (
+          <div className="space-y-4">
+            {/* Banner Institucional do Cartório Público */}
+            <div className="bg-gradient-to-r from-[#0F234A] via-[#012169] to-[#16346B] border border-amber-300/35 rounded-2xl p-4 sm:p-5 text-white shadow-sm space-y-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                    <Landmark className="w-3.5 h-3.5" />
+                    <span>Instituição Pública do Reino Unido · Não Empresarial</span>
                   </div>
-                  <div className="text-xs text-[var(--ink-soft)]">
-                    Sobrenome atual: <strong>{me.familySurname || 'Não registrado'}</strong> · Estado civil:{' '}
-                    <strong>{getGenderedMaritalStatus(me.maritalStatus, me.gender, me.spouseName)}</strong>
+                  <h2 className="font-display text-xl sm:text-2xl font-bold mt-0.5">
+                    Cartório Público Civil & Registro de Família
+                  </h2>
+                  <p className="text-xs text-blue-100/85 mt-0.5">
+                    Nomeações sob responsabilidade do Primeiro-Ministro ({notaryAuth.staff.length}/{INSTITUTION_CAPACITIES.notary} tabeliães). Todas as taxas são recolhidas ao Tesouro do Reino Unido.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-2 text-xs">
+                  {notaryAuth.isHead && (
+                    <span className="px-3 py-1.5 rounded-xl bg-amber-400 text-slate-950 font-bold">
+                      Você é o(a) Responsável pelo Cartório
+                    </span>
+                  )}
+                  {!notaryAuth.isHead && notaryAuth.isStaff && (
+                    <span className="px-3 py-1.5 rounded-xl bg-emerald-400/20 border border-emerald-300/40 text-emerald-100 font-bold">
+                      Tabelião(ã) Público(a) Nomeado(a)
+                    </span>
+                  )}
+                  {notaryAuth.isAdminFallback && (
+                    <span className="px-3 py-1.5 rounded-xl bg-amber-400/20 border border-amber-300/50 text-amber-200 font-bold">
+                      Administração em Exercício Automático (Cargo Vago)
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs pt-1 border-t border-white/15">
+                <div className="p-2.5 rounded-xl bg-black/25 border border-white/10">
+                  <span className="text-[10px] uppercase tracking-wider text-blue-200/75 block">Responsável Atual</span>
+                  <strong className="text-white">
+                    {notaryAuth.hasAppointedStaff
+                      ? `${notaryAuth.headName} (Nomeado pelo PM)`
+                      : 'Administração do Jogo (Assume automaticamente enquanto vago)'}
+                  </strong>
+                </div>
+                <div className="p-2.5 rounded-xl bg-black/25 border border-white/10">
+                  <span className="text-[10px] uppercase tracking-wider text-blue-200/75 block">
+                    Tabeliães / Funcionários Nomeados ({notaryAuth.staff.length}/{INSTITUTION_CAPACITIES.notary})
+                  </span>
+                  {notaryAuth.hasAppointedStaff ? (
+                    <div className="flex flex-wrap gap-1.5 mt-1">
+                      {notaryAuth.staff.map((s) => (
+                        <span
+                          key={s.userId}
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            s.userId === notaryAuth.headId
+                              ? 'bg-amber-400 text-slate-950'
+                              : 'bg-white/15 text-white'
+                          }`}
+                        >
+                          {s.nome} {s.userId === notaryAuth.headId ? '· Chefe' : ''}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="text-amber-200">
+                      Vagas abertas — aguardando nomeação pelo Primeiro-Ministro
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Sub-abas do Cartório */}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setNotarySubTab('civil')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold border ${
+                  notarySubTab === 'civil'
+                    ? 'bg-rose-600 text-white border-rose-500'
+                    : 'bg-[var(--card)] border-[var(--line)] text-[var(--ink-soft)]'
+                }`}
+              >
+                Certidão de Nascimento, Sobrenome & Família
+              </button>
+              <button
+                type="button"
+                onClick={() => setNotarySubTab('docs')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold border ${
+                  notarySubTab === 'docs'
+                    ? 'bg-[#012169] text-white border-blue-400/50'
+                    : 'bg-[var(--card)] border-[var(--line)] text-[var(--ink-soft)]'
+                }`}
+              >
+                Atos, Procurações & Certidões ({notaryDocs.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setNotarySubTab('gestao')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold border ${
+                  notarySubTab === 'gestao'
+                    ? 'bg-amber-400 text-slate-950 border-amber-300'
+                    : 'bg-[var(--card)] border-[var(--line)] text-[var(--ink-soft)]'
+                }`}
+              >
+                Cargos, Nomeações & Taxas (£)
+              </button>
+            </div>
+
+            {notarySubTab === 'civil' && (
+              <div className="space-y-5">
+                {/* Sistema Inteligente de Certidão de Nascimento e Filiação */}
+                <form
+                  onSubmit={handleRegisterBirthCertificate}
+                  className="bg-[var(--card)] border border-amber-400/35 rounded-2xl p-5 space-y-4 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] pb-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <FileCheck2 className="w-4 h-4 text-amber-300" />
+                        <h3 className="font-display text-lg font-bold">
+                          Sistema Inteligente de Certidão de Nascimento & Filiação
+                        </h3>
+                      </div>
+                      <p className="text-[var(--ink-soft)] mt-0.5">
+                        Lê automaticamente o gênero do perfil do(a) filho(a) e dos até dois responsáveis (Pai e Mãe, Dois Pais, Duas Mães ou apenas 1 responsável), aplica vínculo biológico ou adotivo e herda o sobrenome familiar.
+                      </p>
+                    </div>
+                    <span className="px-3 py-1 rounded-xl bg-amber-400/15 border border-amber-400/40 text-amber-200 font-bold font-mono-num">
+                      Taxa: {formatGBP(notaryFees.birthCertGBP)}
+                    </span>
                   </div>
-                  <div className="flex gap-2">
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    {/* Filho(a) */}
+                    <div className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2">
+                      <div className="font-bold text-amber-300 uppercase tracking-wider text-[10px]">
+                        1. Filho(a) Registrado(a)
+                      </div>
+                      <select
+                        required
+                        value={birthChildUid}
+                        onChange={(e) => {
+                          setBirthChildUid(e.target.value);
+                          const c = citizens.find((x) => x.userId === e.target.value);
+                          if (c?.familySurname && !birthInheritedSurname) {
+                            setBirthInheritedSurname(c.familySurname);
+                          }
+                        }}
+                        className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)]"
+                      >
+                        <option value="">Selecionar filho(a)...</option>
+                        {citizens.map((c) => (
+                          <option key={c.userId} value={c.userId}>
+                            {c.politicalName} {c.familySurname ? `(${c.familySurname})` : ''} · {getGenderLabel(c.gender)}
+                          </option>
+                        ))}
+                      </select>
+                      {birthChild && (
+                        <div className="text-[11px] text-blue-100/85">
+                          Gênero no Perfil: <strong className="text-white">{getGenderLabel(birthChild.gender)}</strong> · Sobrenome atual:{' '}
+                          <strong>{birthChild.familySurname || 'Sem sobrenome'}</strong>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Responsável / Genitor 1 */}
+                    <div className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2">
+                      <div className="font-bold text-emerald-300 uppercase tracking-wider text-[10px]">
+                        2. Responsável / Genitor(a) 1 (Obrigatório)
+                      </div>
+                      <select
+                        required
+                        value={birthParent1Uid}
+                        onChange={(e) => setBirthParent1Uid(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)]"
+                      >
+                        <option value="">Selecionar 1º responsável...</option>
+                        {citizens
+                          .filter((c) => c.userId !== birthChildUid && c.userId !== birthParent2Uid)
+                          .map((c) => (
+                            <option key={c.userId} value={c.userId}>
+                              {c.politicalName} {c.familySurname ? `(${c.familySurname})` : ''} · {getGenderLabel(c.gender)}
+                            </option>
+                          ))}
+                      </select>
+                      <select
+                        value={birthParent1Type}
+                        onChange={(e) => setBirthParent1Type(e.target.value as 'biologico' | 'adotivo')}
+                        className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)]"
+                      >
+                        <option value="biologico">Vínculo Biológico(a)</option>
+                        <option value="adotivo">Vínculo Adotivo(a)</option>
+                      </select>
+                      {birthP1 && (
+                        <>
+                          <div className="text-[11px] text-emerald-200">
+                            Papel na certidão: <strong>{formatParentRoleLabel(birthP1.gender, birthParent1Type)}</strong>
+                          </div>
+                          <input
+                            type="text"
+                            value={birthParent1NewSurname}
+                            onChange={(e) => setBirthParent1NewSurname(e.target.value)}
+                            placeholder={
+                              birthP1.familySurname
+                                ? `Sobrenome atual: ${birthP1.familySurname}`
+                                : 'Definir sobrenome familiar deste responsável (opcional)'
+                            }
+                            className="w-full px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--card)] text-[11px]"
+                          />
+                        </>
+                      )}
+                    </div>
+
+                    {/* Responsável / Genitor 2 */}
+                    <div className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2">
+                      <div className="font-bold text-sky-300 uppercase tracking-wider text-[10px]">
+                        3. Responsável / Genitor(a) 2 (Opcional)
+                      </div>
+                      <select
+                        value={birthParent2Uid}
+                        onChange={(e) => setBirthParent2Uid(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)]"
+                      >
+                        <option value="">Apenas 1 responsável (não informar 2º)</option>
+                        {citizens
+                          .filter((c) => c.userId !== birthChildUid && c.userId !== birthParent1Uid)
+                          .map((c) => (
+                            <option key={c.userId} value={c.userId}>
+                              {c.politicalName} {c.familySurname ? `(${c.familySurname})` : ''} · {getGenderLabel(c.gender)}
+                            </option>
+                          ))}
+                      </select>
+                      {birthParent2Uid && (
+                        <>
+                          <select
+                            value={birthParent2Type}
+                            onChange={(e) => setBirthParent2Type(e.target.value as 'biologico' | 'adotivo')}
+                            className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)]"
+                          >
+                            <option value="biologico">Vínculo Biológico(a)</option>
+                            <option value="adotivo">Vínculo Adotivo(a)</option>
+                          </select>
+                          {birthP2 && (
+                            <>
+                              <div className="text-[11px] text-sky-200">
+                                Papel na certidão: <strong>{formatParentRoleLabel(birthP2.gender, birthParent2Type)}</strong>
+                              </div>
+                              <input
+                                type="text"
+                                value={birthParent2NewSurname}
+                                onChange={(e) => setBirthParent2NewSurname(e.target.value)}
+                                placeholder={
+                                  birthP2.familySurname
+                                    ? `Sobrenome atual: ${birthP2.familySurname}`
+                                    : 'Definir sobrenome familiar deste responsável (opcional)'
+                                }
+                                className="w-full px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--card)] text-[11px]"
+                              />
+                            </>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Herança de Sobrenome Familiar */}
+                  <div className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-xs">Herança de Sobrenome Familiar do(a) Filho(a)</span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {p1EffectiveSurname && (
+                          <button
+                            type="button"
+                            onClick={() => setBirthInheritedSurname(p1EffectiveSurname)}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 text-[11px] font-bold"
+                          >
+                            Herdar de {birthP1?.politicalName.split(' ')[0]} ({p1EffectiveSurname})
+                          </button>
+                        )}
+                        {p2EffectiveSurname && (
+                          <button
+                            type="button"
+                            onClick={() => setBirthInheritedSurname(p2EffectiveSurname)}
+                            className="px-2.5 py-1 rounded-lg bg-sky-500/15 border border-sky-400/40 text-sky-200 text-[11px] font-bold"
+                          >
+                            Herdar de {birthP2?.politicalName.split(' ')[0]} ({p2EffectiveSurname})
+                          </button>
+                        )}
+                        {p1EffectiveSurname && p2EffectiveSurname && p1EffectiveSurname !== p2EffectiveSurname && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setBirthInheritedSurname(`${p1EffectiveSurname} ${p2EffectiveSurname}`.slice(0, 40))
+                            }
+                            className="px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[11px] font-bold"
+                          >
+                            Combinar ({p1EffectiveSurname} {p2EffectiveSurname})
+                          </button>
+                        )}
+                      </div>
+                    </div>
                     <input
                       type="text"
-                      required
-                      value={surnameInput}
-                      onChange={(e) => setSurnameInput(e.target.value)}
-                      placeholder="Ex: Windsor, Almeida, Lancaster..."
-                      className="flex-1 px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                      value={birthInheritedSurname}
+                      onChange={(e) => setBirthInheritedSurname(e.target.value)}
+                      placeholder="Sobrenome familiar herdado/registrado para o(a) filho(a) (ex: Windsor, Lancaster)..."
+                      className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)]"
                     />
-                    <button type="submit" disabled={busy} className="px-4 py-2 rounded-xl bg-[#012169] text-white text-xs font-bold">
-                      Averbar Sobrenome
-                    </button>
                   </div>
+
+                  {/* Pré-visualização automática adaptada ao gênero */}
+                  {birthPreview && (
+                    <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-400/40 space-y-1.5">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                        Pré-visualização da Certidão (Leitura Automática de Gênero)
+                      </div>
+                      <div className="font-bold text-white">{birthPreview.title}</div>
+                      <p className="text-blue-100/90 leading-relaxed">{birthPreview.body}</p>
+                    </div>
+                  )}
+
+                  {!canSubmitBirthCert && birthChild && birthP1 && (
+                    <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 text-rose-200">
+                      Somente o(a) Tabelião(ã)/Responsável do Cartório, o Administrador (quando vago) ou um dos genitores/registrado pode emitir esta certidão.
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={busy || !canSubmitBirthCert}
+                    className="w-full py-2.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold disabled:opacity-50"
+                  >
+                    Emitir Certidão de Nascimento & Registrar Filiação ({formatGBP(notaryFees.birthCertGBP)})
+                  </button>
                 </form>
 
-                {/* Pending Marriage Proposals */}
-                {(me.marriageProposals || []).length > 0 && (
-                  <div className="bg-rose-500/15 border border-rose-400/40 rounded-2xl p-4 space-y-2.5 text-xs">
-                    <div className="font-bold text-rose-200">
-                      Pedidos de Casamento Civil Recebidos ({(me.marriageProposals || []).length})
-                    </div>
-                    {(me.marriageProposals || []).map((prop) => (
-                      <div key={prop.id} className="p-3 rounded-xl bg-[var(--card)] border border-[var(--line)] space-y-2">
-                        <div>
-                          <strong>{prop.fromName}</strong>
-                          {prop.fromSurname ? ` (${prop.fromSurname})` : ''} convidou você para casamento civil igualitário.
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                  {/* Sobrenome Familiar, Casamento & Irmandade */}
+                  <div className="lg:col-span-6 space-y-4">
+                    <form onSubmit={handleSaveSurname} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Heart className="w-4 h-4 text-rose-400" />
+                          <h3 className="font-display text-lg font-bold">Sobrenome Familiar & Estado Civil</h3>
                         </div>
+                        <span className="text-[11px] font-mono-num text-amber-300 font-bold">
+                          Taxa: {formatGBP(notaryFees.surnameGBP)}
+                        </span>
+                      </div>
+                      <div className="text-xs text-[var(--ink-soft)]">
+                        Sobrenome atual: <strong>{me.familySurname || 'Não registrado'}</strong> · Estado civil:{' '}
+                        <strong>{getGenderedMaritalStatus(me.maritalStatus, me.gender, me.spouseName)}</strong>
+                      </div>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          required
+                          value={surnameInput}
+                          onChange={(e) => setSurnameInput(e.target.value)}
+                          placeholder="Ex: Windsor, Almeida, Lancaster..."
+                          className="flex-1 px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                        />
+                        <button type="submit" disabled={busy} className="px-4 py-2 rounded-xl bg-[#012169] text-white text-xs font-bold">
+                          Averbar ({formatGBP(notaryFees.surnameGBP)})
+                        </button>
+                      </div>
+                    </form>
+
+                    {/* Pending Marriage Proposals */}
+                    {(me.marriageProposals || []).length > 0 && (
+                      <div className="bg-rose-500/15 border border-rose-400/40 rounded-2xl p-4 space-y-2.5 text-xs">
+                        <div className="font-bold text-rose-200">
+                          Pedidos de Casamento Civil Recebidos ({(me.marriageProposals || []).length}) · Taxa: {formatGBP(notaryFees.marriageGBP)}
+                        </div>
+                        {(me.marriageProposals || []).map((prop) => (
+                          <div key={prop.id} className="p-3 rounded-xl bg-[var(--card)] border border-[var(--line)] space-y-2">
+                            <div>
+                              <strong>{prop.fromName}</strong>
+                              {prop.fromSurname ? ` (${prop.fromSurname})` : ''} convidou você para casamento civil igualitário.
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleRespondMarriage(prop.id, true, true)}
+                                className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold"
+                              >
+                                Aceitar c/ Sobrenome do Cônjuge
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleRespondMarriage(prop.id, true, false)}
+                                className="px-3 py-1.5 rounded-lg bg-sky-600 text-white font-bold"
+                              >
+                                Aceitar Mantendo Sobrenome
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleRespondMarriage(prop.id, false, false)}
+                                className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-bold"
+                              >
+                                Recusar
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {me.maritalStatus === 'casado' ? (
+                      <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="font-bold text-sm">Certidão de Casamento Civil</div>
+                          <span className="text-[11px] font-mono-num text-rose-300 font-bold">
+                            Divórcio: {formatGBP(notaryFees.divorceGBP)}
+                          </span>
+                        </div>
+                        <p className="text-[var(--ink-soft)]">
+                          Estado civil: <strong>{getGenderedMaritalStatus(me.maritalStatus, me.gender, me.spouseName)}</strong>.
+                        </p>
                         <div className="flex flex-wrap gap-2">
                           <button
                             type="button"
-                            disabled={busy}
-                            onClick={() => handleRespondMarriage(prop.id, true, true)}
-                            className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold"
+                            onClick={() =>
+                              setCertPreview({
+                                title: 'Certidão de Casamento Civil',
+                                protocol: `CAS-${me.userId.slice(0, 6).toUpperCase()}`,
+                                issuedAt: Date.now(),
+                                parties: `${me.politicalName} & ${me.spouseName || 'Cônjuge'}`,
+                                body: `Certificamos que ${me.politicalName} encontra-se oficialmente ${getGenderedMaritalStatus(
+                                  me.maritalStatus,
+                                  me.gender,
+                                  me.spouseName
+                                )} perante o Cartório Público do Reino Unido.`,
+                              })
+                            }
+                            className="px-4 py-2 rounded-xl bg-amber-400 text-slate-950 font-bold"
                           >
-                            Aceitar c/ Sobrenome do Cônjuge
+                            Visualizar Certidão
                           </button>
                           <button
                             type="button"
                             disabled={busy}
-                            onClick={() => handleRespondMarriage(prop.id, true, false)}
-                            className="px-3 py-1.5 rounded-lg bg-sky-600 text-white font-bold"
+                            onClick={handleDivorce}
+                            className="px-4 py-2 rounded-xl bg-rose-600 text-white font-bold"
                           >
-                            Aceitar Mantendo Sobrenome
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => handleRespondMarriage(prop.id, false, false)}
-                            className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-bold"
-                          >
-                            Recusar
+                            Averbar Divórcio ({formatGBP(notaryFees.divorceGBP)})
                           </button>
                         </div>
                       </div>
-                    ))}
-                  </div>
-                )}
+                    ) : (
+                      <form onSubmit={handleProposeMarriage} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="font-display text-base font-bold">Casamento Civil Igualitário</h3>
+                          <span className="text-[11px] font-mono-num text-rose-300 font-bold">
+                            Taxa na celebração: {formatGBP(notaryFees.marriageGBP)}
+                          </span>
+                        </div>
+                        <select
+                          required
+                          value={marriageTargetUid}
+                          onChange={(e) => setMarriageTargetUid(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
+                        >
+                          <option value="">Selecionar cônjuge...</option>
+                          {citizens
+                            .filter((c) => c.userId !== me.userId && c.maritalStatus !== 'casado')
+                            .map((c) => (
+                              <option key={c.userId} value={c.userId}>
+                                {c.politicalName} {c.familySurname ? `(${c.familySurname})` : ''}
+                              </option>
+                            ))}
+                        </select>
+                        <button type="submit" disabled={busy || !marriageTargetUid} className="w-full py-2.5 rounded-xl bg-rose-600 text-white font-bold">
+                          Enviar Pedido de Casamento Civil
+                        </button>
+                      </form>
+                    )}
 
-                {me.maritalStatus === 'casado' ? (
-                  <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 text-xs">
-                    <div className="font-bold text-sm">Certidão de Casamento Civil</div>
-                    <p className="text-[var(--ink-soft)]">
-                      Estado civil: <strong>{getGenderedMaritalStatus(me.maritalStatus, me.gender, me.spouseName)}</strong>.
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setCertPreview({
-                            title: 'Certidão de Casamento Civil',
-                            protocol: `CAS-${me.userId.slice(0, 6).toUpperCase()}`,
-                            issuedAt: Date.now(),
-                            parties: `${me.politicalName} & ${me.spouseName || 'Cônjuge'}`,
-                            body: `Certificamos que ${me.politicalName} encontra-se oficialmente ${getGenderedMaritalStatus(
-                              me.maritalStatus,
-                              me.gender,
-                              me.spouseName
-                            )} perante o Cartório Civil do Reino Unido.`,
-                          })
-                        }
-                        className="px-4 py-2 rounded-xl bg-amber-400 text-slate-950 font-bold"
-                      >
-                        Visualizar Certidão
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={handleDivorce}
-                        className="px-4 py-2 rounded-xl bg-rose-600 text-white font-bold"
-                      >
-                        Averbar Divórcio Civil
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <form onSubmit={handleProposeMarriage} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 text-xs">
-                    <h3 className="font-display text-base font-bold">Casamento Civil Igualitário</h3>
-                    <select
-                      required
-                      value={marriageTargetUid}
-                      onChange={(e) => setMarriageTargetUid(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
-                    >
-                      <option value="">Selecionar cônjuge...</option>
-                      {citizens
-                        .filter((c) => c.userId !== me.userId && c.maritalStatus !== 'casado')
-                        .map((c) => (
-                          <option key={c.userId} value={c.userId}>
-                            {c.politicalName} {c.familySurname ? `(${c.familySurname})` : ''}
-                          </option>
+                    {/* Pending Sibling Requests */}
+                    {(me.siblingRequests || []).length > 0 && (
+                      <div className="bg-sky-500/15 border border-sky-400/40 rounded-2xl p-4 space-y-2.5 text-xs">
+                        <div className="font-bold text-sky-200">
+                          Pedidos de Irmandade Recebidos ({(me.siblingRequests || []).length}) · Taxa: {formatGBP(notaryFees.siblingGBP)}
+                        </div>
+                        {(me.siblingRequests || []).map((req) => (
+                          <div key={req.id} className="p-3 rounded-xl bg-[var(--card)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-2">
+                            <span>
+                              <strong>{req.fromName}</strong>
+                              {req.fromSurname ? ` (${req.fromSurname})` : ''} solicitou registro de irmandade civil.
+                            </span>
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleRespondSibling(req.id, true)}
+                                className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-bold"
+                              >
+                                Aceitar ({formatGBP(notaryFees.siblingGBP)})
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleRespondSibling(req.id, false)}
+                                className="px-3 py-1 rounded-lg bg-rose-600 text-white font-bold"
+                              >
+                                Recusar
+                              </button>
+                            </div>
+                          </div>
                         ))}
-                    </select>
-                    <button type="submit" disabled={busy || !marriageTargetUid} className="w-full py-2.5 rounded-xl bg-rose-600 text-white font-bold">
-                      Enviar Pedido de Casamento Civil
-                    </button>
-                  </form>
-                )}
-
-                {/* Pending Sibling Requests */}
-                {(me.siblingRequests || []).length > 0 && (
-                  <div className="bg-sky-500/15 border border-sky-400/40 rounded-2xl p-4 space-y-2.5 text-xs">
-                    <div className="font-bold text-sky-200">
-                      Pedidos de Irmandade Recebidos ({(me.siblingRequests || []).length})
-                    </div>
-                    {(me.siblingRequests || []).map((req) => (
-                      <div key={req.id} className="p-3 rounded-xl bg-[var(--card)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-2">
-                        <span>
-                          <strong>{req.fromName}</strong>
-                          {req.fromSurname ? ` (${req.fromSurname})` : ''} solicitou registro de irmandade civil.
-                        </span>
-                        <div className="flex gap-2">
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => handleRespondSibling(req.id, true)}
-                            className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-bold"
-                          >
-                            Aceitar
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => handleRespondSibling(req.id, false)}
-                            className="px-3 py-1 rounded-lg bg-rose-600 text-white font-bold"
-                          >
-                            Recusar
-                          </button>
-                        </div>
                       </div>
-                    ))}
-                  </div>
-                )}
+                    )}
 
-                {/* Direct Sibling Link Request */}
-                <form onSubmit={handleRequestSibling} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 text-xs">
-                  <h3 className="font-display text-base font-bold">Reconhecimento de Irmandade</h3>
+                    {/* Direct Sibling Link Request */}
+                    <form onSubmit={handleRequestSibling} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="font-display text-base font-bold">Reconhecimento de Irmandade</h3>
+                        <span className="text-[11px] font-mono-num text-sky-300 font-bold">
+                          Taxa: {formatGBP(notaryFees.siblingGBP)}
+                        </span>
+                      </div>
+                      <select
+                        required
+                        value={siblingTargetUid}
+                        onChange={(e) => setSiblingTargetUid(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
+                      >
+                        <option value="">Selecionar irmão(ã)...</option>
+                        {citizens
+                          .filter((c) => c.userId !== me.userId)
+                          .map((c) => (
+                            <option key={c.userId} value={c.userId}>
+                              {c.politicalName} {c.familySurname ? `(${c.familySurname})` : ''}
+                            </option>
+                          ))}
+                      </select>
+                      <button type="submit" disabled={busy || !siblingTargetUid} className="w-full py-2.5 rounded-xl bg-sky-700 text-white font-bold">
+                        Enviar Pedido de Irmandade
+                      </button>
+                    </form>
+                  </div>
+
+                  {/* Filiação Direta & Árvore Familiar */}
+                  <div className="lg:col-span-6 space-y-4">
+                    <form onSubmit={handleRegisterFiliation} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="font-display text-lg font-bold">Averbação Rápida de Filiação</h3>
+                        <span className="text-[11px] font-mono-num text-amber-300 font-bold">
+                          Taxa: {formatGBP(notaryFees.birthCertGBP)}
+                        </span>
+                      </div>
+                      <select
+                        required
+                        value={filiationTargetUid}
+                        onChange={(e) => setFiliationTargetUid(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
+                      >
+                        <option value="">Selecionar familiar...</option>
+                        {citizens
+                          .filter((c) => c.userId !== me.userId)
+                          .map((c) => (
+                            <option key={c.userId} value={c.userId}>
+                              {c.politicalName}
+                            </option>
+                          ))}
+                      </select>
+                      <div className="grid grid-cols-2 gap-2">
+                        <select
+                          value={filiationType}
+                          onChange={(e) => setFiliationType(e.target.value as 'biologico' | 'adotivo' | 'afetivo')}
+                          className="px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
+                        >
+                          <option value="biologico">Biológica</option>
+                          <option value="adotivo">Adotiva</option>
+                          <option value="afetivo">Socioafetiva</option>
+                        </select>
+                        <select
+                          value={filiationRole}
+                          onChange={(e) => setFiliationRole(e.target.value as 'filho' | 'pai_mae')}
+                          className="px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
+                        >
+                          <option value="filho">Esta pessoa é meu filho / minha filha</option>
+                          <option value="pai_mae">Esta pessoa é meu pai / minha mãe</option>
+                        </select>
+                      </div>
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={filiationInheritSurname}
+                          onChange={(e) => setFiliationInheritSurname(e.target.checked)}
+                        />
+                        <span>Herdar / compartilhar sobrenome de família no registro</span>
+                      </label>
+                      <button type="submit" disabled={busy || !filiationTargetUid} className="w-full py-2.5 rounded-xl bg-[#012169] text-white font-bold">
+                        Averbar Filiação Civil ({formatGBP(notaryFees.birthCertGBP)})
+                      </button>
+                    </form>
+
+                    <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-2.5 text-xs">
+                      <h3 className="font-display text-base font-bold">
+                        Minha Árvore & Vínculos Familiares ({(me.familyLinks || []).length})
+                      </h3>
+                      {(me.familyLinks || []).length === 0 ? (
+                        <p className="text-[var(--ink-soft)]">Nenhum vínculo familiar registrado ainda.</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {(me.familyLinks || []).map((link) => {
+                            const targetCit = citizens.find((c) => c.userId === link.targetUserId);
+                            const roleLabel = getGenderedFamilyRole(link.relation, targetCit?.gender);
+                            return (
+                              <div key={link.id} className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex items-center justify-between gap-2">
+                                <div>
+                                  <div className="font-bold">{link.targetName}</div>
+                                  <div className="text-[11px] text-[var(--ink-soft)]">
+                                    {roleLabel} · Vínculo {link.type}
+                                    {link.adoptedSurname ? ` · Sobrenome: ${link.adoptedSurname}` : ''}
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCertPreview({
+                                      title: `Certidão de ${
+                                        link.relation === 'irmao' ? 'Irmandade' : 'Nascimento & Filiação'
+                                      }`,
+                                      protocol: `REG-${link.id.slice(-6).toUpperCase()}`,
+                                      issuedAt: link.createdAt,
+                                      parties: `${me.politicalName} · ${link.targetName}`,
+                                      body: `Averbação oficial de vínculo familiar (${roleLabel}, modalidade ${link.type}) entre ${me.politicalName} e ${link.targetName}${
+                                        link.adoptedSurname ? `, com sobrenome familiar ${link.adoptedSurname}` : ''
+                                      }.`,
+                                    })
+                                  }
+                                  className="px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold shrink-0"
+                                >
+                                  Certidão
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {notarySubTab === 'docs' && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <form onSubmit={handleCreateNotary} className="lg:col-span-5 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 h-fit">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-display text-lg font-bold">Lavrar Ato no Cartório</h3>
+                    <span className="text-xs font-mono-num text-amber-300 font-bold">
+                      Taxa: {formatGBP(activeNotaryFee)}
+                    </span>
+                  </div>
                   <select
-                    required
-                    value={siblingTargetUid}
-                    onChange={(e) => setSiblingTargetUid(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
+                    value={notType}
+                    onChange={(e) => setNotType(e.target.value as NotaryDocument['type'])}
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
                   >
-                    <option value="">Selecionar irmão(ã)...</option>
+                    <option value="procuracao">Procuração Pública ({formatGBP(notaryFees.procuracaoGBP)})</option>
+                    <option value="certidao">Certidão Oficial ({formatGBP(notaryFees.certidaoGBP)})</option>
+                    <option value="contrato">Contrato Civil / Escritura Pública ({formatGBP(notaryFees.contratoGBP)})</option>
+                  </select>
+                  <select
+                    value={notTargetUid}
+                    onChange={(e) => {
+                      setNotTargetUid(e.target.value);
+                      const c = citizens.find((x) => x.userId === e.target.value);
+                      if (c) setNotParties(`${me.politicalName} & ${c.politicalName}`);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                  >
+                    <option value="">Vincular ao perfil de outro cidadão (opcional)...</option>
                     {citizens
                       .filter((c) => c.userId !== me.userId)
                       .map((c) => (
@@ -3420,102 +4588,114 @@ export function MoreView({
                         </option>
                       ))}
                   </select>
-                  <button type="submit" disabled={busy || !siblingTargetUid} className="w-full py-2.5 rounded-xl bg-sky-700 text-white font-bold">
-                    Enviar Pedido de Irmandade
-                  </button>
-                </form>
-              </div>
-
-              {/* Filiation & Family Tree */}
-              <div className="lg:col-span-6 space-y-4">
-                <form onSubmit={handleRegisterFiliation} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 text-xs">
-                  <h3 className="font-display text-lg font-bold">Filiação (Biológica, Adotiva ou Afetiva)</h3>
-                  <select
+                  <input
+                    type="text"
                     required
-                    value={filiationTargetUid}
-                    onChange={(e) => setFiliationTargetUid(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
-                  >
-                    <option value="">Selecionar familiar...</option>
-                    {citizens
-                      .filter((c) => c.userId !== me.userId)
-                      .map((c) => (
-                        <option key={c.userId} value={c.userId}>
-                          {c.politicalName}
-                        </option>
-                      ))}
-                  </select>
-                  <div className="grid grid-cols-2 gap-2">
-                    <select
-                      value={filiationType}
-                      onChange={(e) => setFiliationType(e.target.value as 'biologico' | 'adotivo' | 'afetivo')}
-                      className="px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
-                    >
-                      <option value="biologico">Biológica</option>
-                      <option value="adotivo">Adotiva</option>
-                      <option value="afetivo">Socioafetiva</option>
-                    </select>
-                    <select
-                      value={filiationRole}
-                      onChange={(e) => setFiliationRole(e.target.value as 'filho' | 'pai_mae')}
-                      className="px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
-                    >
-                      <option value="filho">Esta pessoa é meu filho / minha filha</option>
-                      <option value="pai_mae">Esta pessoa é meu pai / minha mãe</option>
-                    </select>
-                  </div>
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={filiationInheritSurname}
-                      onChange={(e) => setFiliationInheritSurname(e.target.checked)}
-                    />
-                    <span>Herdar / compartilhar sobrenome de família no registro</span>
-                  </label>
-                  <button type="submit" disabled={busy || !filiationTargetUid} className="w-full py-2.5 rounded-xl bg-[#012169] text-white font-bold">
-                    Averbar Filiação Civil
+                    value={notTitle}
+                    onChange={(e) => setNotTitle(e.target.value)}
+                    placeholder="Título do documento"
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                  />
+                  <input
+                    type="text"
+                    required
+                    value={notParties}
+                    onChange={(e) => setNotParties(e.target.value)}
+                    placeholder="Partes envolvidas"
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                  />
+                  <textarea
+                    rows={3}
+                    required
+                    value={notBody}
+                    onChange={(e) => setNotBody(e.target.value)}
+                    placeholder="Termos e cláusulas civis..."
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                  />
+                  <AttachmentPicker
+                    compact
+                    docUrl={notDocUrl}
+                    pdfName={notPdfName}
+                    pdfDataUrl={notPdfDataUrl}
+                    onChangeDocUrl={setNotDocUrl}
+                    onChangePdf={(name, data) => {
+                      setNotPdfName(name);
+                      setNotPdfDataUrl(data);
+                    }}
+                    onError={onNotify}
+                  />
+                  <button type="submit" disabled={busy} className="w-full py-2.5 rounded-xl bg-[#012169] text-white text-xs font-bold">
+                    Registrar no Cartório ({formatGBP(activeNotaryFee)})
                   </button>
                 </form>
 
-                <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-2.5 text-xs">
-                  <h3 className="font-display text-base font-bold">
-                    Minha Árvore & Vínculos Familiares ({(me.familyLinks || []).length})
-                  </h3>
-                  {(me.familyLinks || []).length === 0 ? (
-                    <p className="text-[var(--ink-soft)]">Nenhum vínculo familiar registrado ainda.</p>
+                <div className="lg:col-span-7 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
+                  <h3 className="font-display text-lg font-bold">Atos & Certidões Lavradas ({notaryDocs.length})</h3>
+                  {notaryDocs.length === 0 ? (
+                    <p className="text-xs text-[var(--ink-soft)]">Nenhum documento lavrado ainda.</p>
                   ) : (
-                    <div className="space-y-2">
-                      {(me.familyLinks || []).map((link) => {
-                        const targetCit = citizens.find((c) => c.userId === link.targetUserId);
-                        const roleLabel = getGenderedFamilyRole(link.relation, targetCit?.gender);
+                    <div className="space-y-2.5 max-h-[32rem] overflow-y-auto">
+                      {notaryDocs.map((d) => {
+                        let displayBody = d.body;
+                        let displayParties = d.parties;
+                        if (d.type === 'nascimento' && d.birthDetails) {
+                          const targetChild = citizens.find((c) => c.userId === d.birthDetails!.childUserId);
+                          if (targetChild) {
+                            const liveParents = d.birthDetails.parents.map((p) => {
+                              const liveP = citizens.find((c) => c.userId === p.userId);
+                              return {
+                                ...p,
+                                name: liveP?.politicalName || p.name,
+                                gender: normalizeGender(liveP?.gender || p.gender),
+                                familySurname: liveP?.familySurname || p.familySurname,
+                              };
+                            });
+                            const dyn = buildIntelligentBirthCertificateCopy({
+                              childName: targetChild.politicalName,
+                              childGender: targetChild.gender,
+                              childSurname: targetChild.familySurname,
+                              childUserId: targetChild.userId,
+                              childCreatedAt: targetChild.createdAt,
+                              childUkIdNumber: targetChild.ukIdNumber,
+                              nationId: targetChild.nation,
+                              constituency: targetChild.constituency,
+                              parents: liveParents,
+                              inheritedSurname: targetChild.familySurname || d.birthDetails.inheritedSurname,
+                            });
+                            displayBody = dyn.body;
+                            displayParties = dyn.parties;
+                          }
+                        }
                         return (
-                          <div key={link.id} className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex items-center justify-between gap-2">
-                            <div>
-                              <div className="font-bold">{link.targetName}</div>
-                              <div className="text-[11px] text-[var(--ink-soft)]">
-                                {roleLabel} · Vínculo {link.type}
-                                {link.adoptedSurname ? ` · Sobrenome: ${link.adoptedSurname}` : ''}
-                              </div>
+                          <div key={d.id} className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs space-y-1.5">
+                            <div className="flex flex-wrap justify-between gap-2 font-bold">
+                              <span>
+                                {d.protocol} · {d.type.toUpperCase()}
+                                {typeof d.feePaidGBP === 'number' && d.feePaidGBP > 0 ? ` · Taxa £${d.feePaidGBP}` : ''}
+                              </span>
+                              <span>{d.authorName}</span>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setCertPreview({
-                                  title: `Certidão de ${
-                                    link.relation === 'irmao' ? 'Irmandade' : 'Nascimento & Filiação'
-                                  }`,
-                                  protocol: `REG-${link.id.slice(-6).toUpperCase()}`,
-                                  issuedAt: link.createdAt,
-                                  parties: `${me.politicalName} · ${link.targetName}`,
-                                  body: `Averbação oficial de vínculo familiar (${roleLabel}, modalidade ${link.type}) entre ${me.politicalName} e ${link.targetName}${
-                                    link.adoptedSurname ? `, com sobrenome familiar ${link.adoptedSurname}` : ''
-                                  }.`,
-                                })
-                              }
-                              className="px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold shrink-0"
-                            >
-                              Certidão
-                            </button>
+                            <div className="text-sm font-bold">{d.title}</div>
+                            <div className="text-[var(--ink-soft)]">Partes: {displayParties}</div>
+                            <p>{displayBody}</p>
+                            <AttachmentBadges docUrl={d.docUrl} pdfName={d.pdfName} pdfDataUrl={d.pdfDataUrl} />
+                            <div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setCertPreview({
+                                    title: d.title,
+                                    protocol: d.protocol,
+                                    issuedAt: d.createdAt,
+                                    parties: displayParties,
+                                    body: displayBody,
+                                  })
+                                }
+                                className="mt-1 px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold"
+                              >
+                                Visualizar Certidão Oficial
+                              </button>
+                            </div>
                           </div>
                         );
                       })}
@@ -3523,113 +4703,195 @@ export function MoreView({
                   )}
                 </div>
               </div>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              <form onSubmit={handleCreateNotary} className="lg:col-span-5 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 h-fit">
-                <h3 className="font-display text-lg font-bold">Lavrar Ato no Cartório</h3>
-                <select
-                  value={notType}
-                  onChange={(e) => setNotType(e.target.value as NotaryDocument['type'])}
-                  className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                >
-                  <option value="contrato">Contrato Político / Aliança</option>
-                  <option value="procuracao">Procuração Pública</option>
-                  <option value="certidao">Certidão Oficial</option>
-                </select>
-                <input
-                  type="text"
-                  required
-                  value={notTitle}
-                  onChange={(e) => setNotTitle(e.target.value)}
-                  placeholder="Título do documento"
-                  className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                />
-                <input
-                  type="text"
-                  required
-                  value={notParties}
-                  onChange={(e) => setNotParties(e.target.value)}
-                  placeholder="Partes envolvidas"
-                  className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                />
-                <textarea
-                  rows={3}
-                  required
-                  value={notBody}
-                  onChange={(e) => setNotBody(e.target.value)}
-                  placeholder="Termos e cláusulas..."
-                  className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                />
-                <AttachmentPicker
-                  compact
-                  docUrl={notDocUrl}
-                  pdfName={notPdfName}
-                  pdfDataUrl={notPdfDataUrl}
-                  onChangeDocUrl={setNotDocUrl}
-                  onChangePdf={(name, data) => {
-                    setNotPdfName(name);
-                    setNotPdfDataUrl(data);
-                  }}
-                  onError={onNotify}
-                />
-                <button type="submit" disabled={busy} className="w-full py-2.5 rounded-xl bg-[#012169] text-white text-xs font-bold">
-                  Registrar no Cartório
-                </button>
-              </form>
+            )}
 
-              <div className="lg:col-span-7 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
-                <h3 className="font-display text-lg font-bold">Atos & Certidões Lavradas ({notaryDocs.length})</h3>
-                {notaryDocs.length === 0 ? (
-                  <p className="text-xs text-[var(--ink-soft)]">Nenhum documento lavrado ainda.</p>
-                ) : (
-                  <div className="space-y-2.5 max-h-[32rem] overflow-y-auto">
-                    {notaryDocs.map((d) => (
-                      <div key={d.id} className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs space-y-1.5">
-                        <div className="flex justify-between font-bold">
-                          <span>{d.protocol} · {d.type.toUpperCase()}</span>
-                          <span>{d.authorName}</span>
-                        </div>
-                        <div className="text-sm font-bold">{d.title}</div>
-                        <div className="text-[var(--ink-soft)]">Partes: {d.parties}</div>
-                        <p>{d.body}</p>
-                        <AttachmentBadges docUrl={d.docUrl} pdfName={d.pdfName} pdfDataUrl={d.pdfDataUrl} />
-                        <div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setCertPreview({
-                                title: d.title,
-                                protocol: d.protocol,
-                                issuedAt: d.createdAt,
-                                parties: d.parties,
-                                body: d.body,
-                              })
-                            }
-                            className="mt-1 px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold"
-                          >
-                            Visualizar Certidão Oficial
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+            {notarySubTab === 'gestao' && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs">
+                {/* Vagas e Nomeações do Primeiro-Ministro */}
+                <div className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
+                  <div>
+                    <h3 className="font-display text-lg font-bold">
+                      Quadro de Tabeliães & Nomeações ({notaryAuth.staff.length}/{INSTITUTION_CAPACITIES.notary})
+                    </h3>
+                    <p className="text-[var(--ink-soft)] mt-0.5">
+                      O Primeiro-Ministro nomeia o(a) Responsável e até {INSTITUTION_CAPACITIES.notary} tabeliães públicos. Na ausência de funcionários nomeados, a Administração assume automaticamente as funções do Cartório.
+                    </p>
                   </div>
-                )}
-              </div>
-            </div>
-          )}
 
-          <OfficialCertificateModal
-            open={Boolean(certPreview)}
-            onClose={() => setCertPreview(null)}
-            title={certPreview?.title || ''}
-            protocol={certPreview?.protocol || ''}
-            issuedAt={certPreview?.issuedAt || Date.now()}
-            parties={certPreview?.parties}
-            body={certPreview?.body || ''}
-          />
-        </div>
-      )}
+                  {isPMInMore ? (
+                    <form onSubmit={handleAppointNotaryInView} className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2.5">
+                      <div className="font-bold text-amber-300">Nomear Servidor(a) Público(a) do Cartório</div>
+                      <select
+                        value={notaryAppointUid}
+                        onChange={(e) => setNotaryAppointUid(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)]"
+                      >
+                        <option value="">Selecionar cidadão...</option>
+                        {nonRoyaltyCitizensList.map((c) => (
+                          <option key={c.userId} value={c.userId}>
+                            {c.politicalName} ({getPartyCodeOrLabel(c.party)})
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={notaryAppointRole}
+                        onChange={(e) => setNotaryAppointRole(e.target.value as 'appoint_head' | 'appoint_staff')}
+                        className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)]"
+                      >
+                        <option value="appoint_head">Responsável pelo Cartório (Tabelião-Chefe)</option>
+                        <option value="appoint_staff">Tabelião(ã) / Funcionário(a)</option>
+                      </select>
+                      <button
+                        type="submit"
+                        disabled={busy || !notaryAppointUid}
+                        className="w-full py-2 rounded-xl bg-[#012169] text-white font-bold disabled:opacity-50"
+                      >
+                        Confirmar Nomeação
+                      </button>
+                    </form>
+                  ) : (
+                    <div className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-[var(--ink-soft)]">
+                      {world.pmName
+                        ? `Nomeações exclusivas do(a) Primeiro-Ministro(a): ${world.pmName}.`
+                        : 'Aguardando eleição do Primeiro-Ministro para nomeação de tabeliães.'}
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    {!notaryAuth.hasAppointedStaff ? (
+                      <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-400/40 text-amber-100">
+                        Nenhum funcionário nomeado. O Administrador do jogo responde automaticamente pelo Cartório até que o Primeiro-Ministro nomeie alguém.
+                      </div>
+                    ) : (
+                      notaryAuth.staff.map((member) => {
+                        const isHeadMember = member.userId === notaryAuth.headId;
+                        return (
+                          <div
+                            key={member.userId}
+                            className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-2"
+                          >
+                            <div>
+                              <div className="font-bold text-white flex items-center gap-2">
+                                <span>{member.nome}</span>
+                                <span
+                                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                    isHeadMember ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-blue-100'
+                                  }`}
+                                >
+                                  {isHeadMember ? 'Responsável' : 'Tabelião'}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-[var(--ink-soft)]">
+                                {isUnaffiliatedParty(member.party) ? 'Sem partido' : `Partido ${member.party}`} · Nomeado no Dia {member.appointedDay}
+                              </div>
+                            </div>
+                            {isPMInMore && (
+                              <div className="flex gap-1.5">
+                                {!isHeadMember && (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => handleNotaryStaffActionInView(member.userId, 'appoint_head')}
+                                    className="px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold"
+                                  >
+                                    Promover a Responsável
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => handleNotaryStaffActionInView(member.userId, 'dismiss')}
+                                  className="px-2.5 py-1 rounded-lg bg-rose-600/20 border border-rose-400/40 text-rose-200 text-[10px] font-bold"
+                                >
+                                  Exonerar
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+
+                {/* Tabela & Configuração de Taxas do Cartório */}
+                <div className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
+                  <div>
+                    <h3 className="font-display text-lg font-bold">
+                      Tabela de Taxas do Cartório Público (£)
+                    </h3>
+                    <p className="text-[var(--ink-soft)] mt-0.5">
+                      {notaryAuth.canConfigureFees
+                        ? 'Você possui autoridade para ajustar os preços cobrados em cada serviço e documento emitido.'
+                        : `Somente ${
+                            notaryAuth.hasAppointedStaff ? notaryAuth.headName : 'o Administrador (cargo vago)'
+                          } pode alterar os valores das taxas.`}
+                    </p>
+                  </div>
+
+                  <form onSubmit={handleSaveNotaryFees} className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {[
+                        { key: 'birthCertGBP', label: 'Certidão de Nascimento & Filiação (£)' },
+                        { key: 'surnameGBP', label: 'Registro de Sobrenome Familiar (£)' },
+                        { key: 'marriageGBP', label: 'Certidão de Casamento Civil (£)' },
+                        { key: 'divorceGBP', label: 'Averbação de Divórcio (£)' },
+                        { key: 'siblingGBP', label: 'Certidão de Irmandade (£)' },
+                        { key: 'procuracaoGBP', label: 'Procuração Pública (£)' },
+                        { key: 'certidaoGBP', label: 'Certidão Oficial Avulsa (£)' },
+                        { key: 'contratoGBP', label: 'Contrato Civil / Escritura Pública (£)' },
+                      ].map((item) => {
+                        const k = item.key as keyof NotaryFeesConfig;
+                        return (
+                          <label key={k} className="block p-2.5 rounded-xl bg-[var(--paper)] border border-[var(--line)]">
+                            <span className="text-[11px] text-[var(--ink-soft)] block mb-1">{item.label}</span>
+                            {notaryAuth.canConfigureFees ? (
+                              <input
+                                type="number"
+                                min={0}
+                                step={1}
+                                value={feeDraft[k]}
+                                onChange={(e) => setFeeDraft((prev) => ({ ...prev, [k]: e.target.value }))}
+                                className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--card)] font-mono-num font-bold"
+                              />
+                            ) : (
+                              <div className="font-mono-num font-bold text-sm text-amber-300">
+                                {formatGBP(notaryFees[k])}
+                              </div>
+                            )}
+                          </label>
+                        );
+                      })}
+                    </div>
+
+                    {notaryAuth.canConfigureFees && (
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold disabled:opacity-50"
+                      >
+                        Salvar Novas Taxas do Cartório
+                      </button>
+                    )}
+                  </form>
+                </div>
+              </div>
+            )}
+
+            <OfficialCertificateModal
+              open={Boolean(certPreview)}
+              onClose={() => setCertPreview(null)}
+              title={certPreview?.title || ''}
+              subtitle="Cartório Público · Registro Civil do Reino Unido"
+              protocol={certPreview?.protocol || ''}
+              issuedAt={certPreview?.issuedAt || Date.now()}
+              parties={certPreview?.parties}
+              body={certPreview?.body || ''}
+              signer="Cartório Público & Registro Civil do Reino Unido"
+            />
+          </div>
+        );
+      })()}
 
       {/* UNIVERSIDADES PÚBLICAS, PRIVADAS & ORDEM DOS ADVOGADOS */}
       {sub === 'education' && (
@@ -3807,7 +5069,7 @@ export function MoreView({
                         roundedClass="rounded-lg"
                       />
                       <span className="font-bold truncate">
-                        {c.politicalName} ({c.party})
+                        {c.politicalName} ({getPartyCodeOrLabel(c.party)})
                       </span>
                     </div>
                     <span className="font-mono-num font-bold text-amber-300 shrink-0">
@@ -3838,7 +5100,7 @@ export function MoreView({
                         roundedClass="rounded-lg"
                       />
                       <span className="font-bold truncate">
-                        {c.politicalName} ({c.party})
+                        {c.politicalName} ({getPartyCodeOrLabel(c.party)})
                       </span>
                     </div>
                     <span className="font-mono-num font-bold text-emerald-300 shrink-0">
@@ -3851,347 +5113,493 @@ export function MoreView({
         </div>
       )}
 
-      {/* MEU PERFIL & CARTEIRA DE IDENTIDADE */}
+      {/* MEU PERFIL, DOCUMENTOS & DIPLOMAS */}
       {sub === 'profile' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <form onSubmit={handleSaveProfile} className="lg:col-span-7 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
-            <h3 className="font-display text-lg font-bold">Editar Meu Perfil Político</h3>
-
-            <div className="p-4 rounded-2xl bg-[var(--paper)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3.5">
+        <div className="space-y-5">
+          {/* Profile Hero Summary */}
+          <div className="rounded-3xl bg-gradient-to-br from-[#0B1E45] via-[#132B5E] to-[#4A1025] border border-amber-300/30 p-5 sm:p-6 text-white shadow-lg space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="flex items-center gap-4 min-w-0">
                 <CitizenAvatar
-                  avatarUrl={profAvatarUrl}
-                  avatar={profAvatar}
-                  name={profName}
-                  partyColor={getParty(me.party).color}
-                  sizeClass="w-16 h-16"
-                  textClass="text-3xl"
+                  avatarUrl={liveMe.avatarUrl}
+                  avatar={liveMe.avatar}
+                  name={liveMe.politicalName}
+                  partyColor={getParty(liveMe.party).color}
+                  sizeClass="w-16 h-16 sm:w-20 sm:h-20"
+                  textClass="text-3xl sm:text-4xl"
+                  roundedClass="rounded-2xl"
                 />
-                <div>
-                  <div className="font-bold text-sm">{profName || me.politicalName}</div>
-                  <div className="text-xs text-[var(--ink-soft)]">
-                    @{profHandle || me.handle || me.userId.slice(0, 8)} · {getNation(profNation).name} · {getGenderLabel(profGender)}
+                <div className="min-w-0 space-y-1">
+                  <div className="flex items-center gap-1.5">
+                    <h2 className="font-display text-xl sm:text-2xl font-bold truncate">
+                      {liveMe.politicalName}
+                      {liveMe.familySurname ? ` ${liveMe.familySurname}` : ''}
+                    </h2>
+                    {liveMe.verified && <BadgeCheck className="w-4 h-4 text-sky-400 shrink-0" />}
+                    {(liveMe.isRoyalty || liveMe.isRoyalMember) && (
+                      <CrownSvg className="w-4 h-4 shrink-0" />
+                    )}
+                  </div>
+                  <div className="text-xs font-mono-num text-amber-200/85 truncate">
+                    @{liveMe.handle || liveMe.userId.slice(0, 8)} ·{' '}
+                    {liveMe.ukIdNumber || formatUkIdNumber(liveMe.userId, liveMe.createdAt)} ·{' '}
+                    {getGenderLabel(liveMe.gender)}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-blue-100/90">
+                    {!isUnaffiliatedParty(liveMe.party) ? (
+                      <span
+                        className="px-2 py-0.5 rounded text-[10px] font-bold text-white"
+                        style={{ backgroundColor: getParty(liveMe.party).color }}
+                      >
+                        {getParty(liveMe.party).shortName}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-blue-200/80 font-medium">
+                        Sem partido
+                      </span>
+                    )}
+                    <span>·</span>
+                    <span className="inline-flex items-center gap-1">
+                      <MapPin className="w-3.5 h-3.5 text-amber-300" />
+                      {getNation(liveMe.nation).name} ({liveMe.constituency || getNation(liveMe.nation).capital})
+                    </span>
                   </div>
                 </div>
               </div>
+
               <div className="flex flex-wrap items-center gap-2">
-                <label className="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#012169] hover:bg-[#0B2358] text-white text-xs font-bold">
-                  <Camera className="w-3.5 h-3.5" />
-                  <span>{profAvatarUrl ? 'Mudar Foto de Perfil' : 'Colocar Foto de Perfil'}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleProfilePhotoPick}
-                    className="hidden"
-                  />
-                </label>
-                {profAvatarUrl && (
-                  <button
-                    type="button"
-                    onClick={() => setProfAvatarUrl('')}
-                    className="px-3 py-2 rounded-xl border border-[var(--line)] text-xs font-semibold hover:bg-[var(--paper-2)]"
-                  >
-                    Remover Foto
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setProfileSubTab(profileSubTab === 'edit' ? 'docs' : 'edit')}
+                  className="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>{profileSubTab === 'edit' ? 'Ver Meus Documentos' : 'Editar Perfil'}</span>
+                </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="block">
-                <span className="text-xs text-[var(--ink-soft)]">Nome no Jogo</span>
-                <input
-                  type="text"
-                  required
-                  value={profName}
-                  onChange={(e) => setProfName(e.target.value)}
-                  className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                />
-              </label>
-              <label className="block">
-                <span className="text-xs text-[var(--ink-soft)]">Gênero (Flexão de Títulos & Documentos)</span>
-                <select
-                  value={profGender}
-                  onChange={(e) => setProfGender(e.target.value as GenderType)}
-                  className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                >
-                  {GENDER_OPTIONS.map((g) => (
-                    <option key={g.value} value={g.value}>
-                      {g.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block">
-                <span className="text-xs text-[var(--ink-soft)]">@Nome de Usuário na Rede Britânia</span>
-                <input
-                  type="text"
-                  value={profHandle}
-                  onChange={(e) => setProfHandle(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
-                  placeholder="ex: ruth_uk"
-                  className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs font-mono-num"
-                />
-              </label>
-              <div className="block">
-                <span className="text-xs text-[var(--ink-soft)]">Filiação Partidária</span>
-                <div className="mt-1 flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs">
-                  <span className="font-bold truncate">{getParty(me.party).name}</span>
-                  <button
-                    type="button"
-                    onClick={() => setSub('parties')}
-                    className="text-sky-300 font-bold hover:underline shrink-0"
-                  >
-                    Partidos →
-                  </button>
-                </div>
-              </div>
-              <label className="block">
-                <span className="text-xs text-[var(--ink-soft)]">Nação & Capital</span>
-                <select
-                  value={profNation}
-                  onChange={(e) => {
-                    const nextNat = e.target.value as NationId;
-                    setProfNation(nextNat);
-                    const natObj = getNation(nextNat);
-                    if (natObj.defaultConstituencies.length > 0) {
-                      setProfConst(natObj.defaultConstituencies[0]);
-                    }
-                  }}
-                  className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                >
-                  {UK_NATIONS.map((n) => (
-                    <option key={n.id} value={n.id}>
-                      {n.name} ({n.capital})
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block">
-                <span className="text-xs text-[var(--ink-soft)]">Distrito Eleitoral</span>
-                <select
-                  value={profConst}
-                  onChange={(e) => setProfConst(e.target.value)}
-                  className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                >
-                  {getNation(profNation).defaultConstituencies.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <input
-              type="text"
-              value={profSlogan}
-              onChange={(e) => setProfSlogan(e.target.value)}
-              placeholder="Slogan político"
-              className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-            />
-            <textarea
-              rows={3}
-              value={profBio}
-              onChange={(e) => setProfBio(e.target.value)}
-              placeholder="Biografia..."
-              className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-            />
-            <div>
-              <span className="text-xs text-[var(--ink-soft)] block mb-1.5">Emblema alternativo</span>
-              <div className="flex flex-wrap gap-1.5">
-                {UK_AVATARS.map((av) => (
-                  <button
-                    key={av}
-                    type="button"
-                    onClick={() => setProfAvatar(av)}
-                    className={`w-9 h-9 rounded-xl border text-base ${profAvatar === av ? 'border-amber-400 bg-amber-400/20' : 'border-[var(--line)]'}`}
-                  >
-                    {av}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <button type="submit" disabled={busy} className="px-5 py-2.5 rounded-xl bg-[#012169] hover:bg-[#0B2358] text-white text-xs font-bold">
-              Salvar Alterações
-            </button>
-          </form>
-
-          <div className="lg:col-span-5 space-y-4">
-            <UkIdentityCard citizen={me} />
-
-            <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
-              <h3 className="font-display text-lg font-bold">Credenciais, Cargo & Conta</h3>
-              <div className="text-xs space-y-2">
-                <div>
-                  <strong>Cargo / Título Atual:</strong>{' '}
-                  {myOffices[0] || getGenderedCitizenNoun(me.gender)}
-                </div>
-                {me.isRoyalMember && (
-                  <div><strong>Casa Real:</strong> {me.royalHouseRole || 'Membro da Família Real'} (pode outorgar títulos)</div>
-                )}
-                <div><strong>Formação:</strong> {me.universityDegree || 'Nenhuma concluída ainda'}</div>
-                <div><strong>Ordem dos Advogados:</strong> {me.approvedBar ? 'Habilitado(a)' : 'Não habilitado(a)'}</div>
-                {me.bankName && (
-                  <div><strong>Banco:</strong> {me.bankName} ({me.bankAccountNumber})</div>
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/10 text-xs">
+              <div className="text-blue-100">
+                <span className="text-blue-200/75">Cargo / Título Atual:</span>{' '}
+                <strong className="text-white">{myOffices[0] || getGenderedCitizenNoun(liveMe.gender)}</strong>
+                {liveMe.slogan && (
+                  <span className="ml-2 italic text-amber-200/90">· “{liveMe.slogan}”</span>
                 )}
               </div>
+              <div className="font-mono-num text-amber-200 font-semibold">
+                {formatGBP((liveMe.balanceGBP || 0) + (liveMe.savingsGBP || 0))} · {liveMe.popularity} pts
+              </div>
+            </div>
 
-              {(me.universityDiplomas || []).length > 0 && (
-                <div className="space-y-2">
-                  {(me.universityDiplomas || []).slice(0, 2).map((dip) => (
-                    <BritishDiplomaCard key={dip.id} diploma={dip} citizen={me} />
-                  ))}
-                </div>
-              )}
-
-              {myCerts.length > 0 && (
-                <div className="space-y-2 pt-2 border-t border-[var(--line)]">
-                  <div className="text-xs font-bold text-amber-300">
-                    Certificados de Incorporação · Companies House ({myCerts.length})
-                  </div>
-                  {myCerts.map((cert) => (
-                    <CompaniesHouseCertificateCard key={cert.id} cert={cert} citizen={me} />
-                  ))}
-                </div>
-              )}
-
-              {!isRoyalAdmin && resignableOffices.length > 0 && (
-                <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-400/35 space-y-2 text-xs">
-                  <div className="font-bold text-amber-200">Renunciar ao Cargo Público</div>
-                  {!confirmResign ? (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmResign(true)}
-                      className="w-full py-2 rounded-lg bg-amber-500 text-slate-950 font-bold"
-                    >
-                      Renunciar ao Cargo
-                    </button>
-                  ) : (
-                    <div className="space-y-2">
-                      <p className="text-[11px] text-amber-100">
-                        Confirma sua renúncia de <strong>{resignableOffices.join(', ')}</strong>? O cargo ficará vago imediatamente no banco e uma nota será publicada na Gazeta Oficial do Reino Unido.
-                      </p>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={handleResignOffice}
-                          className="flex-1 py-1.5 rounded-lg bg-rose-600 text-white font-bold"
-                        >
-                          Confirmar Renúncia
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmResign(false)}
-                          className="px-3 py-1.5 rounded-lg border border-[var(--line)] text-white"
-                        >
-                          Cancelar
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {isRealRoyalOwner && (
-                <div className="p-3.5 rounded-xl bg-amber-500/15 border border-amber-400/40 space-y-2 text-xs">
-                  <div className="font-bold flex items-center gap-1.5 text-amber-200">
-                    <CrownSvg className="w-4 h-4" /> Modo de Visualização
-                  </div>
-                  <button
-                    type="button"
-                    onClick={onTogglePreviewMode}
-                    className="px-3 py-1.5 rounded-lg bg-[#1B4299] hover:bg-[#2352BA] text-white font-bold"
-                  >
-                    {citizenPreviewMode ? 'Voltar ao Modo Coroa Admin' : 'Simular Visão de Cidadão Comum'}
-                  </button>
-                </div>
-              )}
+            {/* Abas do Perfil: Documentos | Certificados e Diplomas | Editar Perfil & Conta */}
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/15" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={profileSubTab === 'docs'}
+                onClick={() => setProfileSubTab('docs')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors border ${
+                  profileSubTab === 'docs'
+                    ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-xs'
+                    : 'bg-black/25 text-blue-100/85 border-white/15 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <FileCheck2 className="w-3.5 h-3.5" />
+                <span>Documentos</span>
+              </button>
 
               <button
                 type="button"
-                onClick={onLogout}
-                className="w-full py-2.5 rounded-xl border border-amber-300/40 text-amber-200 font-bold text-xs hover:bg-amber-400/15 flex items-center justify-center gap-1.5"
+                role="tab"
+                aria-selected={profileSubTab === 'diplomas'}
+                onClick={() => setProfileSubTab('diplomas')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors border ${
+                  profileSubTab === 'diplomas'
+                    ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-xs'
+                    : 'bg-black/25 text-blue-100/85 border-white/15 hover:bg-white/10 hover:text-white'
+                }`}
               >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>Sair da Sessão</span>
+                <GraduationCap className="w-3.5 h-3.5" />
+                <span>Certificados e Diplomas</span>
               </button>
 
-              {!isRealRoyalOwner && (
-                <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 space-y-2 text-xs">
-                  <div className="font-bold text-rose-200 flex items-center gap-1.5">
-                    <AlertTriangle className="w-4 h-4" /> Excluir Minha Conta
-                  </div>
-                  {deleteStep === 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setDeleteStep(1)}
-                      className="w-full py-2 rounded-lg border border-rose-400/50 text-rose-200 hover:bg-rose-600/20 font-bold flex items-center justify-center gap-1.5"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Excluir Minha Conta</span>
-                    </button>
-                  )}
-                  {deleteStep === 1 && (
-                    <div className="space-y-2">
-                      <p className="text-[11px] text-rose-100">
-                        Tem certeza? Todos os seus cargos serão liberados e seus dados removidos permanentemente.
-                      </p>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setDeleteStep(2)}
-                          className="flex-1 py-1.5 rounded-lg bg-rose-600 text-white font-bold"
-                        >
-                          Sim, Prosseguir
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeleteStep(0)}
-                          className="px-3 py-1.5 rounded-lg border border-[var(--line)]"
-                        >
-                          Voltar
-                        </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={profileSubTab === 'edit'}
+                onClick={() => setProfileSubTab('edit')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors border ${
+                  profileSubTab === 'edit'
+                    ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-xs'
+                    : 'bg-black/25 text-blue-100/85 border-white/15 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>Editar Perfil & Conta</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Conteúdo das Abas Documentos / Certificados e Diplomas */}
+          {(profileSubTab === 'docs' || profileSubTab === 'diplomas') && (
+            <div className="bg-[var(--card)] border border-[var(--line)] rounded-3xl p-5 sm:p-6">
+              <ProfileDocumentsSection
+                citizen={liveMe}
+                citizens={citizens}
+                notaryDocs={notaryDocs}
+                incorporationCertificates={incorporationCerts}
+                activeTab={profileSubTab as ProfileCredentialsTab}
+                onTabChange={(nextTab) => setProfileSubTab(nextTab)}
+                showTabsBar={false}
+                variant="page"
+              />
+            </div>
+          )}
+
+          {/* Aba Editar Perfil & Conta */}
+          {profileSubTab === 'edit' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              <form onSubmit={handleSaveProfile} className="lg:col-span-7 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
+                <h3 className="font-display text-lg font-bold">Editar Meu Perfil Político</h3>
+
+                <div className="p-4 rounded-2xl bg-[var(--paper)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3.5">
+                    <CitizenAvatar
+                      avatarUrl={profAvatarUrl}
+                      avatar={profAvatar}
+                      name={profName}
+                      partyColor={getParty(me.party).color}
+                      sizeClass="w-16 h-16"
+                      textClass="text-3xl"
+                    />
+                    <div>
+                      <div className="font-bold text-sm">{profName || me.politicalName}</div>
+                      <div className="text-xs text-[var(--ink-soft)]">
+                        @{profHandle || me.handle || me.userId.slice(0, 8)} · {getNation(profNation).name} · {getGenderLabel(profGender)}
                       </div>
                     </div>
-                  )}
-                  {deleteStep === 2 && (
-                    <div className="space-y-2">
-                      <p className="text-[11px] text-rose-100">
-                        Segunda confirmação: digite <strong>EXCLUIR</strong> abaixo para confirmar.
-                      </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#012169] hover:bg-[#0B2358] text-white text-xs font-bold">
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>{profAvatarUrl ? 'Mudar Foto de Perfil' : 'Colocar Foto de Perfil'}</span>
                       <input
-                        type="text"
-                        value={deleteText}
-                        onChange={(e) => setDeleteText(e.target.value)}
-                        placeholder="Digite EXCLUIR"
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--paper)] border border-rose-400/50 text-white"
+                        type="file"
+                        accept="image/*"
+                        onChange={handleProfilePhotoPick}
+                        className="hidden"
                       />
-                      <div className="flex gap-2">
+                    </label>
+                    {profAvatarUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setProfAvatarUrl('')}
+                        className="px-3 py-2 rounded-xl border border-[var(--line)] text-xs font-semibold hover:bg-[var(--paper-2)]"
+                      >
+                        Remover Foto
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="block">
+                    <span className="text-xs text-[var(--ink-soft)]">Nome no Jogo</span>
+                    <input
+                      type="text"
+                      required
+                      value={profName}
+                      onChange={(e) => setProfName(e.target.value)}
+                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-xs text-[var(--ink-soft)]">Gênero (Flexão de Títulos & Documentos)</span>
+                    <select
+                      value={profGender}
+                      onChange={(e) => setProfGender(e.target.value as GenderType)}
+                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                    >
+                      {GENDER_OPTIONS.map((g) => (
+                        <option key={g.value} value={g.value}>
+                          {g.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="text-xs text-[var(--ink-soft)]">@Nome de Usuário na Rede Britânia</span>
+                    <input
+                      type="text"
+                      value={profHandle}
+                      onChange={(e) => setProfHandle(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
+                      placeholder="ex: ruth_uk"
+                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs font-mono-num"
+                    />
+                  </label>
+                  <div className="block">
+                    <span className="text-xs text-[var(--ink-soft)]">Filiação Partidária</span>
+                    <div className="mt-1 flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs">
+                      <span className="font-bold truncate">
+                        {isUnaffiliatedParty(me.party) ? 'Sem partido' : getParty(me.party).name}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSub('parties')}
+                        className="text-sky-300 font-bold hover:underline shrink-0"
+                      >
+                        Partidos →
+                      </button>
+                    </div>
+                  </div>
+                  <label className="block">
+                    <span className="text-xs text-[var(--ink-soft)]">Nação & Capital</span>
+                    <select
+                      value={profNation}
+                      onChange={(e) => {
+                        const nextNat = e.target.value as NationId;
+                        setProfNation(nextNat);
+                        const natObj = getNation(nextNat);
+                        if (natObj.defaultConstituencies.length > 0) {
+                          setProfConst(natObj.defaultConstituencies[0]);
+                        }
+                      }}
+                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                    >
+                      {UK_NATIONS.map((n) => (
+                        <option key={n.id} value={n.id}>
+                          {n.name} ({n.capital})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="text-xs text-[var(--ink-soft)]">Distrito Eleitoral</span>
+                    <select
+                      value={profConst}
+                      onChange={(e) => setProfConst(e.target.value)}
+                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                    >
+                      {getNation(profNation).defaultConstituencies.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <input
+                  type="text"
+                  value={profSlogan}
+                  onChange={(e) => setProfSlogan(e.target.value)}
+                  placeholder="Slogan político"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                />
+                <textarea
+                  rows={3}
+                  value={profBio}
+                  onChange={(e) => setProfBio(e.target.value)}
+                  placeholder="Biografia..."
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                />
+                <div>
+                  <span className="text-xs text-[var(--ink-soft)] block mb-1.5">Emblema alternativo</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {UK_AVATARS.map((av) => (
+                      <button
+                        key={av}
+                        type="button"
+                        onClick={() => setProfAvatar(av)}
+                        className={`w-9 h-9 rounded-xl border text-base ${profAvatar === av ? 'border-amber-400 bg-amber-400/20' : 'border-[var(--line)]'}`}
+                      >
+                        {av}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <button type="submit" disabled={busy} className="px-5 py-2.5 rounded-xl bg-[#012169] hover:bg-[#0B2358] text-white text-xs font-bold">
+                  Salvar Alterações
+                </button>
+              </form>
+
+              <div className="lg:col-span-5 space-y-4">
+                <UkIdentityCard citizen={liveMe} onClick={() => setProfileSubTab('docs')} />
+
+                <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
+                  <h3 className="font-display text-lg font-bold">Credenciais, Cargo & Conta</h3>
+                  <div className="text-xs space-y-2">
+                    <div>
+                      <strong>Cargo / Título Atual:</strong>{' '}
+                      {myOffices[0] || getGenderedCitizenNoun(liveMe.gender)}
+                    </div>
+                    {me.isRoyalMember && (
+                      <div><strong>Casa Real:</strong> {me.royalHouseRole || 'Membro da Família Real'} (pode outorgar títulos)</div>
+                    )}
+                    <div><strong>Formação:</strong> {me.universityDegree || 'Nenhuma concluída ainda'}</div>
+                    <div><strong>Ordem dos Advogados:</strong> {me.approvedBar ? 'Habilitado(a)' : 'Não habilitado(a)'}</div>
+                    {me.bankName && (
+                      <div><strong>Banco:</strong> {me.bankName} ({me.bankAccountNumber})</div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setProfileSubTab('docs')}
+                      className="flex-1 py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold"
+                    >
+                      Ver Documentos
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setProfileSubTab('diplomas')}
+                      className="flex-1 py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold"
+                    >
+                      Ver Diplomas ({(me.universityDiplomas || []).length})
+                    </button>
+                  </div>
+
+                  {!isRoyalAdmin && resignableOffices.length > 0 && (
+                    <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-400/35 space-y-2 text-xs">
+                      <div className="font-bold text-amber-200">Renunciar ao Cargo Público</div>
+                      {!confirmResign ? (
                         <button
                           type="button"
-                          disabled={busy || deleteText.trim().toUpperCase() !== 'EXCLUIR'}
-                          onClick={handleDeleteAccount}
-                          className="flex-1 py-1.5 rounded-lg bg-rose-600 text-white font-bold disabled:opacity-45"
+                          onClick={() => setConfirmResign(true)}
+                          className="w-full py-2 rounded-lg bg-amber-500 text-slate-950 font-bold"
                         >
-                          Confirmar Exclusão Definitiva
+                          Renunciar ao Cargo
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDeleteStep(0);
-                            setDeleteText('');
-                          }}
-                          className="px-3 py-1.5 rounded-lg border border-[var(--line)]"
-                        >
-                          Cancelar
-                        </button>
+                      ) : (
+                        <div className="space-y-2">
+                          <p className="text-[11px] text-amber-100">
+                            Confirma sua renúncia de <strong>{resignableOffices.join(', ')}</strong>? O cargo ficará vago imediatamente no banco e uma nota será publicada na Gazeta Oficial do Reino Unido.
+                          </p>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={handleResignOffice}
+                              className="flex-1 py-1.5 rounded-lg bg-rose-600 text-white font-bold"
+                            >
+                              Confirmar Renúncia
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmResign(false)}
+                              className="px-3 py-1.5 rounded-lg border border-[var(--line)] text-white"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {isRealRoyalOwner && (
+                    <div className="p-3.5 rounded-xl bg-amber-500/15 border border-amber-400/40 space-y-2 text-xs">
+                      <div className="font-bold flex items-center gap-1.5 text-amber-200">
+                        <CrownSvg className="w-4 h-4" /> Modo de Visualização
                       </div>
+                      <button
+                        type="button"
+                        onClick={onTogglePreviewMode}
+                        className="px-3 py-1.5 rounded-lg bg-[#1B4299] hover:bg-[#2352BA] text-white font-bold"
+                      >
+                        {citizenPreviewMode ? 'Voltar ao Modo Coroa Admin' : 'Simular Visão de Cidadão Comum'}
+                      </button>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={onLogout}
+                    className="w-full py-2.5 rounded-xl border border-amber-300/40 text-amber-200 font-bold text-xs hover:bg-amber-400/15 flex items-center justify-center gap-1.5"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Sair da Sessão</span>
+                  </button>
+
+                  {!isRealRoyalOwner && (
+                    <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 space-y-2 text-xs">
+                      <div className="font-bold text-rose-200 flex items-center gap-1.5">
+                        <AlertTriangle className="w-4 h-4" /> Excluir Minha Conta
+                      </div>
+                      {deleteStep === 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setDeleteStep(1)}
+                          className="w-full py-2 rounded-lg border border-rose-400/50 text-rose-200 hover:bg-rose-600/20 font-bold flex items-center justify-center gap-1.5"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Excluir Minha Conta</span>
+                        </button>
+                      )}
+                      {deleteStep === 1 && (
+                        <div className="space-y-2">
+                          <p className="text-[11px] text-rose-100">
+                            Tem certeza? Todos os seus cargos serão liberados e seus dados removidos permanentemente.
+                          </p>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setDeleteStep(2)}
+                              className="flex-1 py-1.5 rounded-lg bg-rose-600 text-white font-bold"
+                            >
+                              Sim, Prosseguir
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteStep(0)}
+                              className="px-3 py-1.5 rounded-lg border border-[var(--line)]"
+                            >
+                              Voltar
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      {deleteStep === 2 && (
+                        <div className="space-y-2">
+                          <p className="text-[11px] text-rose-100">
+                            Segunda confirmação: digite <strong>EXCLUIR</strong> abaixo para confirmar.
+                          </p>
+                          <input
+                            type="text"
+                            value={deleteText}
+                            onChange={(e) => setDeleteText(e.target.value)}
+                            placeholder="Digite EXCLUIR"
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--paper)] border border-rose-400/50 text-white"
+                          />
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              disabled={busy || deleteText.trim().toUpperCase() !== 'EXCLUIR'}
+                              onClick={handleDeleteAccount}
+                              className="flex-1 py-1.5 rounded-lg bg-rose-600 text-white font-bold disabled:opacity-45"
+                            >
+                              Confirmar Exclusão Definitiva
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDeleteStep(0);
+                                setDeleteText('');
+                              }}
+                              className="px-3 py-1.5 rounded-lg border border-[var(--line)]"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
-              )}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       )}
 

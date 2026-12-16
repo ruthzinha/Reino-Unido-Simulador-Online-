@@ -28,8 +28,10 @@ import {
   formatGBP,
   getNation,
   getParty,
+  getPartyCodeOrLabel,
   getSeasonalGifts,
   getUkSeasonMode,
+  isUnaffiliatedParty,
 } from '../../data/ukData';
 import type {
   AgoraPost,
@@ -77,7 +79,7 @@ interface HomeViewProps {
   isRoyalAdmin: boolean;
   sessionToken: string | null;
   onSnapshot: (snap: GameSnapshot) => void;
-  onNavigate: (tab: 'home' | 'powers' | 'elections' | 'comms' | 'maps' | 'more', sub?: string) => void;
+  onNavigate: (tab: 'home' | 'powers' | 'elections' | 'comms' | 'more', sub?: string) => void;
   onOpenProfile: (citizen: Citizen) => void;
   onOpenTutorial: () => void;
   onVoteBill: (bill: Bill, choice: 'aye' | 'no' | 'abstain') => Promise<void>;
@@ -231,8 +233,8 @@ export function HomeView({
       title: `${myNation.name} · ${myNation.capital}`,
       subtitle: 'Inglaterra · Escócia · Gales · Irlanda do Norte',
       body: 'Explore os mapas dedicados do Reino Unido e das Regiões com distritos eleitorais e casas legislativas.',
-      ctaLabel: 'Abrir Espaço Mapas',
-      ctaAction: () => onNavigate('maps'),
+      ctaLabel: 'Abrir Mapa Eleitoral',
+      ctaAction: () => onNavigate('elections', 'map'),
     },
     {
       id: 'st_christmas',
@@ -422,7 +424,7 @@ export function HomeView({
       label: 'Mapas',
       gradient: 'from-pink-500 to-rose-700',
       icon: Compass,
-      onClick: () => onNavigate('maps'),
+      onClick: () => onNavigate('elections', 'map'),
     },
     {
       label: 'Como Jogar',
@@ -599,7 +601,7 @@ export function HomeView({
 
                 <button
                   type="button"
-                  onClick={() => onNavigate('more', 'profile')}
+                  onClick={() => onNavigate('more', 'profile_edit')}
                   className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-semibold shrink-0 transition-colors"
                 >
                   Editar Perfil
@@ -1036,12 +1038,18 @@ export function HomeView({
                                 {(liveAuthor?.verified || p.authorVerified) && (
                                   <BadgeCheck className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                                 )}
-                                <span
-                                  className="px-2 py-0.5 rounded text-[10px] font-bold text-white"
-                                  style={{ backgroundColor: partyObj.color }}
-                                >
-                                  {liveAuthor?.party || p.authorParty}
-                                </span>
+                                {!isUnaffiliatedParty(liveAuthor?.party || p.authorParty) ? (
+                                  <span
+                                    className="px-2 py-0.5 rounded text-[10px] font-bold text-white"
+                                    style={{ backgroundColor: partyObj.color }}
+                                  >
+                                    {getPartyCodeOrLabel(liveAuthor?.party || p.authorParty)}
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] text-[var(--ink-soft)]">
+                                    Sem partido
+                                  </span>
+                                )}
                               </div>
                               <div className="text-[11px] text-[var(--ink-soft)] truncate">
                                 {activeCargo || getGenderedCitizenNoun(liveAuthor?.gender)} ·{' '}
@@ -1584,7 +1592,7 @@ export function HomeView({
                   <div className="space-y-2 max-h-60 overflow-y-auto">
                     {generalChat.slice(-15).map((m) => (
                       <div key={m.id} className="p-2.5 rounded-xl bg-[var(--paper-2)] border border-[var(--line)] text-xs">
-                        <span className="font-bold text-amber-300">{m.authorName} ({m.authorParty}): </span>
+                        <span className="font-bold text-amber-300">{m.authorName} ({getPartyCodeOrLabel(m.authorParty)}): </span>
                         <span>{m.text}</span>
                       </div>
                     ))}

@@ -14,6 +14,7 @@ import type {
   LegislativeHouseId,
   MinutaType,
   NotaryDocument,
+  NotaryFeesConfig,
   PostAuthorProfileType,
   SabatinaEntry,
 } from '../types/game';
@@ -24,6 +25,7 @@ import {
   fsAddPoliceInquiryNote,
   fsApplyForOrgan,
   fsAppointCabinetMinister,
+  fsAppointNotaryStaff,
   fsAppointUniversityStaff,
   fsAuthorizeCompany,
   fsAwardPublicTender,
@@ -63,9 +65,12 @@ import {
   fsFinalizeUniversityCourse,
   fsGradeCourseStudent,
   fsJudgeElectionCandidate,
+  fsLeaveRentedProperty,
   fsLikeAgoraPost,
+  fsManagePropertyRental,
   fsMarkNotificationsRead,
   fsMarkSessionAttendance,
+  fsMoveIntoProperty,
   fsMoveSavingsGilts,
   fsNominateSabatina,
   fsNotaryDivorce,
@@ -90,7 +95,9 @@ import {
   fsPublishCentralBankMinute,
   fsPublishGazette,
   fsRegisterAsCandidate,
+  fsRegisterBirthCertificate,
   fsRegisterCitizen,
+  fsRentListedProperty,
   fsRepostAgoraPost,
   fsRepresentCourtCase,
   fsRequestSibling,
@@ -106,6 +113,7 @@ import {
   fsSendBankTransfer,
   fsSendChatMessage,
   fsSetBankRate,
+  fsSetPrimaryBankAccount,
   fsSubmitApprovalRating,
   fsSubmitCpsComplaint,
   fsSubmitTenderProposal,
@@ -117,6 +125,7 @@ import {
   fsUpdateCompanyRecord,
   fsUpdateElectionCalendar,
   fsUpdateMyProfile,
+  fsUpdateNotaryFees,
   fsUpdateUniversitySettings,
   fsVoteBudget,
   fsVoteOnBill,
@@ -980,6 +989,11 @@ export function openBankAccount(compId: string, token?: string | null): Promise<
   return apiRequest<GameSnapshot>(`/api/banks/${compId}/open-account`, 'POST', token, {});
 }
 
+export function setPrimaryBankAccount(accountId: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsSetPrimaryBankAccount(accountId);
+  return apiRequest<GameSnapshot>('/api/banks/primary', 'POST', token, { accountId });
+}
+
 export function openBrokerageAccount(compId: string, token?: string | null): Promise<GameSnapshot> {
   return openBankAccount(compId, token);
 }
@@ -1045,6 +1059,37 @@ export function collectPropertyRent(token?: string | null): Promise<GameSnapshot
   return apiRequest<GameSnapshot>('/api/properties/collect', 'POST', token, {});
 }
 
+export function moveIntoProperty(
+  propertyId: string,
+  listingId?: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsMoveIntoProperty(propertyId, listingId);
+  return apiRequest<GameSnapshot>('/api/properties/move-in', 'POST', token, { propertyId, listingId });
+}
+
+export function managePropertyRental(
+  propertyId: string,
+  payload: { forRent: boolean; rentPriceGBP: number },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsManagePropertyRental(propertyId, payload);
+  return apiRequest<GameSnapshot>('/api/properties/rental-config', 'POST', token, {
+    propertyId,
+    ...payload,
+  });
+}
+
+export function rentListedProperty(listingId: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsRentListedProperty(listingId);
+  return apiRequest<GameSnapshot>('/api/properties/rent', 'POST', token, { listingId });
+}
+
+export function leaveRentedProperty(listingId: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsLeaveRentedProperty(listingId);
+  return apiRequest<GameSnapshot>('/api/properties/leave-rent', 'POST', token, { listingId });
+}
+
 export function placeLotteryBet(numbers: number[], token?: string | null): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsPlaceLotteryBet(numbers);
   return apiRequest<GameSnapshot>('/api/lottery/bet', 'POST', token, { numbers });
@@ -1059,6 +1104,7 @@ export function createNotaryDoc(
     docUrl?: string;
     pdfName?: string;
     pdfDataUrl?: string;
+    involvedUserIds?: string[];
   },
   token?: string | null
 ): Promise<GameSnapshot> {
@@ -1368,4 +1414,37 @@ export function requestSibling(targetUserId: string, token?: string | null): Pro
 export function respondSibling(requestId: string, accept: boolean, token?: string | null): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsRespondSibling(requestId, accept);
   return apiRequest<GameSnapshot>('/api/notary/siblings/respond', 'POST', token, { requestId, accept });
+}
+
+export function appointNotaryStaff(
+  payload: { userId: string; action: 'appoint_head' | 'appoint_staff' | 'dismiss' },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsAppointNotaryStaff(payload);
+  return apiRequest<GameSnapshot>('/api/notary/staff', 'POST', token, payload);
+}
+
+export function updateNotaryFees(
+  fees: Partial<NotaryFeesConfig>,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsUpdateNotaryFees(fees);
+  return apiRequest<GameSnapshot>('/api/notary/fees', 'POST', token, fees);
+}
+
+export function registerBirthCertificate(
+  payload: {
+    childUserId: string;
+    parent1UserId: string;
+    parent1Type: 'biologico' | 'adotivo';
+    parent2UserId?: string;
+    parent2Type?: 'biologico' | 'adotivo';
+    inheritedSurname?: string;
+    parent1NewSurname?: string;
+    parent2NewSurname?: string;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsRegisterBirthCertificate(payload);
+  return apiRequest<GameSnapshot>('/api/notary/birth-certificate', 'POST', token, payload);
 }

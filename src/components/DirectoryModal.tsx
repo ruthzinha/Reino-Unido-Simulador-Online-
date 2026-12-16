@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { BadgeCheck, Newspaper, Search, UserCheck, UserPlus, X } from 'lucide-react';
-import { getNation, getParty } from '../data/ukData';
+import { getNation, getParty, getPartyCodeOrLabel, isUnaffiliatedParty } from '../data/ukData';
 import type { Citizen, Company, WorldState } from '../types/game';
 import { getCitizenOffices } from '../utils/citizenOffices';
 import { CitizenAvatar, CrownSvg } from './UkSymbols';
@@ -37,7 +37,7 @@ export function DirectoryModal({
     const q = query.trim().toLowerCase();
     return citizens.filter((c) => {
       if (!q) return true;
-      const party = getParty(c.party).shortName.toLowerCase();
+      const party = isUnaffiliatedParty(c.party) ? 'sem partido' : getParty(c.party).shortName.toLowerCase();
       const nation = getNation(c.nation).name.toLowerCase();
       const handle = (c.handle || '').toLowerCase();
       return (
@@ -172,7 +172,7 @@ export function DirectoryModal({
                           )}
                         </div>
                         <div className="text-[11px] text-amber-200/80 truncate">
-                          @{c.handle || c.userId.slice(0, 8)} · {c.party}
+                          @{c.handle || c.userId.slice(0, 8)} · {getPartyCodeOrLabel(c.party)}
                         </div>
                         <div className="text-[11px] text-[var(--ink-soft)] truncate">
                           {primaryOffice} · {getNation(c.nation).name}

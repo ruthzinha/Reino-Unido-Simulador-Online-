@@ -145,6 +145,30 @@ export interface AppNotification {
   createdAt: number;
 }
 
+export interface OpenContract {
+  id: string;
+  title: string;
+  companyId: string;
+  companyName: string;
+  description: string;
+  amountGBP: number;
+  authorId: string;
+  authorName: string;
+  createdAt: number;
+}
+
+export interface MandateAuditRecord {
+  cycle: number;
+  startedDay: number;
+  endedDay: number;
+  initialTreasury: number;
+  finalTreasury: number;
+  totalSalariesPaidGBP: number;
+  totalContractsSignedGBP: number;
+  auditedVerdict?: 'favorable' | 'reservations' | 'irregular';
+  auditorName?: string;
+}
+
 export type LegislativeHouseId =
   | 'commons'
   | 'lords'
@@ -269,6 +293,10 @@ export interface WorldState {
   obrOffice?: SeatHolder[];
   electoralCommission?: SeatHolder[];
   monetaryCommittee: SeatHolder[];
+  notaryHeadId?: string | null;
+  notaryHeadName?: string | null;
+  notaryStaff?: SeatHolder[];
+  notaryFees?: NotaryFeesConfig;
   organApplicants: Record<string, SeatHolder[]>;
   sabatinas: SabatinaEntry[];
   nations?: Record<NationId, DevolvedNationState>;
@@ -282,11 +310,26 @@ export interface WorldState {
   centralBankMinutes?: CentralBankMinute[];
   cpsComplaints?: CpsComplaint[];
   policeInquiries?: PoliceInquiry[];
+  mandateDurationDays?: number;
+  mandateStartedDay?: number;
+  mandateAudits?: MandateAuditRecord[];
+  openContracts?: OpenContract[];
   auditReports?: AuditReport[];
   parties?: Record<string, PartyRecord>;
   hungParliament?: HungParliamentState | null;
   christmasMode: boolean;
   updatedAt?: number;
+}
+
+export interface NotaryFeesConfig {
+  surnameGBP: number;
+  birthCertGBP: number;
+  marriageGBP: number;
+  divorceGBP: number;
+  siblingGBP: number;
+  procuracaoGBP: number;
+  certidaoGBP: number;
+  contratoGBP: number;
 }
 
 export interface PartyBoardElection {
@@ -541,6 +584,7 @@ export interface Citizen {
   bankId?: string;
   bankName?: string;
   bankAccountNumber?: string;
+  bankAccounts?: BankAccount[];
   balanceGBP: number;
   savingsGBP: number;
   loanGBP: number;
@@ -551,6 +595,8 @@ export interface Citizen {
   universityDegree?: string;
   universityDiplomas?: UniversityDiploma[];
   ownedProperties: string[];
+  residencePropertyId?: string;
+  residencePropertyName?: string;
   lastRentDay?: number;
   suspended: boolean;
   familySurname?: string;
@@ -660,6 +706,7 @@ export interface Election {
   winners?: { userId: string; politicalName: string; party: string; votesCount: number }[];
   createdBy: string;
   candidates?: ElectionCandidate[];
+  votesByNation?: Partial<Record<NationId, Record<string, number>>>;
   hasVoted?: boolean;
   createdAt?: number;
   updatedAt?: number;
@@ -900,6 +947,22 @@ export interface BankTransaction {
   createdAt?: number;
 }
 
+export interface BirthCertificateParentRecord {
+  userId: string;
+  name: string;
+  gender?: GenderType;
+  relationType: 'biologico' | 'adotivo';
+  familySurname?: string;
+}
+
+export interface BirthCertificateMetadata {
+  childUserId: string;
+  childName: string;
+  childGender?: GenderType;
+  inheritedSurname?: string;
+  parents: BirthCertificateParentRecord[];
+}
+
 export interface NotaryDocument {
   id: string;
   protocol: string;
@@ -907,6 +970,9 @@ export interface NotaryDocument {
   title: string;
   parties: string;
   body: string;
+  involvedUserIds?: string[];
+  feePaidGBP?: number;
+  birthDetails?: BirthCertificateMetadata;
   docUrl?: string;
   pdfName?: string;
   pdfDataUrl?: string;
@@ -965,6 +1031,32 @@ export interface IncorporationCertificate {
   createdAt: number;
 }
 
+export interface BankAccount {
+  id: string;
+  bankId: string;
+  bankName: string;
+  accountNumber: string;
+  isPrimary: boolean;
+  openedAt: number;
+}
+
+export interface PropertyRentalListing {
+  id: string;
+  propertyId: string;
+  propertyName: string;
+  location: string;
+  nation: NationId;
+  tier: string;
+  ownerId: string;
+  ownerName: string;
+  forRent: boolean;
+  rentPriceGBP: number;
+  tenantId?: string | null;
+  tenantName?: string | null;
+  rentedAt?: number;
+  updatedAt: number;
+}
+
 export interface GameSnapshot {
   adminClaimed: boolean;
   currentUser: Citizen | null;
@@ -982,6 +1074,9 @@ export interface GameSnapshot {
   incorporationCertificates?: IncorporationCertificate[];
   transactions?: BankTransaction[];
   notaryDocs?: NotaryDocument[];
+  propertyRentals?: PropertyRentalListing[];
+  openContracts?: OpenContract[];
+  mandateAudits?: MandateAuditRecord[];
   approvals?: ApprovalRating[];
   polls?: OpinionPoll[];
   lotteryTickets?: LotteryTicket[];

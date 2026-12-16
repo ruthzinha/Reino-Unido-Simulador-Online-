@@ -96,14 +96,23 @@ const SABATINA_ORGAN_LABELS: Record<SabatinaEntry['organ'], string> = {
   stateCompanyPresident: 'Presidência de Empresa Estatal',
 };
 
-const OFFICE_LABELS: Record<ElectionOffice, string> = {
+const SELECTABLE_OFFICES: Array<{ value: ElectionOffice; label: string }> = [
+  { value: 'commons_mps', label: 'Câmara dos Comuns (Casa Baixa)' },
+  { value: 'lords_peers', label: 'Câmara dos Lordes (Casa Alta)' },
+  { value: 'pm_commons', label: 'Primeiro-Ministro (10 Downing Street)' },
+  { value: 'fm_scotland', label: 'Parlamento da Escócia (Edimburgo)' },
+  { value: 'fm_wales', label: 'Parlamento do País de Gales (Cardiff)' },
+  { value: 'fm_ni', label: 'Parlamento / Assembleia da Irlanda do Norte (Belfast)' },
+];
+
+const OFFICE_LABELS: Partial<Record<ElectionOffice, string>> = {
   commons_mps: 'Câmara dos Comuns (Casa Baixa)',
   lords_peers: 'Câmara dos Lordes (Casa Alta)',
   pm_commons: 'Primeiro-Ministro (10 Downing Street)',
-  fm_scotland: 'Parlamento Escocês (Edimburgo)',
-  fm_wales: 'Parlamento Galês (Cardiff)',
-  fm_ni: 'Assembleia da Irlanda do Norte (Belfast)',
-  mayor_london: 'Prefeitura de Londres (Grande Londres)',
+  fm_scotland: 'Parlamento da Escócia (Edimburgo)',
+  fm_wales: 'Parlamento do País de Gales (Cardiff)',
+  fm_ni: 'Parlamento / Assembleia da Irlanda do Norte (Belfast)',
+  mayor_london: 'Jurisdição da União (Westminster)',
 };
 
 const CANDIDATE_STATUS_META: Record<
@@ -337,12 +346,18 @@ export function JudiciaryOrgansPanel({
                       ? ' · Presidência da Corte'
                       : ''}
                   </span>
-                  <span
-                    className="text-[10px] font-bold px-2 py-0.5 rounded bg-[var(--card)]"
-                    style={{ color: getParty(m.party).color }}
-                  >
-                    {m.party === 'IND' ? 'Sem Partido' : m.party}
-                  </span>
+                  {m.party === 'IND' ? (
+                    <span className="text-[10px] font-medium text-[var(--ink-soft)]">
+                      Sem partido
+                    </span>
+                  ) : (
+                    <span
+                      className="text-[10px] font-bold px-2 py-0.5 rounded bg-[var(--card)]"
+                      style={{ color: getParty(m.party).color }}
+                    >
+                      {m.party}
+                    </span>
+                  )}
                 </div>
               ))
             )}
@@ -356,7 +371,7 @@ export function JudiciaryOrgansPanel({
               <Lock className="w-3.5 h-3.5 shrink-0 text-amber-300" />
               <span>
                 {requiresInd
-                  ? 'Ingresso exclusivo por indicação oficial (PM ou Coroa), Sem Partido (IND) e Sabatina'
+                  ? 'Ingresso exclusivo por indicação oficial (PM ou Coroa), sem filiação partidária e Sabatina'
                   : 'Ingresso exclusivo por indicação oficial (PM ou Coroa) e aprovação em Sabatina'}
               </span>
             </div>
@@ -1240,7 +1255,7 @@ export function JudiciaryOrgansPanel({
                     <option value="">Alvo / Paciente cidadão (opcional)...</option>
                     {nonRoyaltyCitizens.map((cit) => (
                       <option key={cit.userId} value={cit.userId}>
-                        {cit.politicalName} ({cit.party}){cit.imprisoned ? ' · PRESO' : ''}
+                        {cit.politicalName} ({cit.party === 'IND' ? 'Sem partido' : cit.party}){cit.imprisoned ? ' · PRESO' : ''}
                       </option>
                     ))}
                   </select>
@@ -1497,7 +1512,7 @@ export function JudiciaryOrgansPanel({
                     <option value="">Selecionar jogador denunciado (opcional)...</option>
                     {nonRoyaltyCitizens.map((c) => (
                       <option key={c.userId} value={c.userId}>
-                        {c.politicalName} ({c.party})
+                        {c.politicalName} ({c.party === 'IND' ? 'Sem partido' : c.party})
                       </option>
                     ))}
                   </select>
@@ -1681,7 +1696,7 @@ export function JudiciaryOrgansPanel({
                     <option value="">Selecionar jogador investigado (opcional)...</option>
                     {nonRoyaltyCitizens.map((c) => (
                       <option key={c.userId} value={c.userId}>
-                        {c.politicalName} ({c.party})
+                        {c.politicalName} ({c.party === 'IND' ? 'Sem partido' : c.party})
                       </option>
                     ))}
                   </select>
@@ -1939,18 +1954,15 @@ export function JudiciaryOrgansPanel({
                         if (off === 'fm_scotland') setElecScope('scotland');
                         else if (off === 'fm_wales') setElecScope('wales');
                         else if (off === 'fm_ni') setElecScope('northern_ireland');
-                        else if (off === 'mayor_london') setElecScope('england');
                         else setElecScope('uk');
                       }}
                       className="px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
                     >
-                      <option value="commons_mps">Câmara dos Comuns (Casa Baixa)</option>
-                      <option value="lords_peers">Câmara dos Lordes (Casa Alta)</option>
-                      <option value="pm_commons">Primeiro-Ministro</option>
-                      <option value="fm_scotland">Parlamento da Escócia</option>
-                      <option value="fm_wales">Parlamento de Gales</option>
-                      <option value="fm_ni">Assembleia da Irlanda do Norte</option>
-                      <option value="mayor_london">Prefeitura de Londres</option>
+                      {SELECTABLE_OFFICES.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
                     </select>
                     <select
                       value={elecScope}

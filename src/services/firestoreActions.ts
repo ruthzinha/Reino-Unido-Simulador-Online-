@@ -10,7 +10,9 @@ import {
   UK_PARTIES,
   UK_PROPERTIES_CATALOG,
   canPartyRunInScope,
+  formatGBP,
   getNation,
+  getNotaryFees,
   getParty,
   getSectorLabel,
   isPeerageTitle,
@@ -23,8 +25,11 @@ import type {
   AppNotification,
   ApprovalRating,
   AuditReport,
+  BankAccount,
   BankTransaction,
   Bill,
+  BirthCertificateMetadata,
+  BirthCertificateParentRecord,
   BudgetAuditOpinion,
   CentralBankMinute,
   ChatMessage,
@@ -50,11 +55,14 @@ import type {
   MinisterialMinuta,
   MinutaType,
   NotaryDocument,
+  NotaryFeesConfig,
   OpinionPoll,
+  OpenContract,
   ParliamentaryCPI,
   PartyRecord,
   PoliceInquiry,
   PostAuthorProfileType,
+  PropertyRentalListing,
   PublicTender,
   RoyalSealStamp,
   SabatinaEntry,
@@ -83,6 +91,10 @@ import {
   normalizeGender,
   type GenderType,
 } from '../utils/gender';
+import {
+  buildIntelligentBirthCertificateCopy,
+  getNotaryAuthority,
+} from '../utils/birthCertificate';
 import {
   OperationType,
   handleFirestoreError,
@@ -786,8 +798,15 @@ function clearUserOfficesFromWorld(w: WorldState, uid: string): { world: WorldSt
   next.obrOffice = filterSeat(next.obrOffice || [], 'Comitê de Responsabilidade Orçamentária');
   next.electoralCommission = filterSeat(next.electoralCommission || [], 'Comissão Eleitoral');
   next.monetaryCommittee = filterSeat(next.monetaryCommittee || [], 'Banco Central / Comitê Monetário');
-  for (const nat of ['england', 'scotland', 'wales', 'northern_ireland'] as NationId[]) {
-    next.devolvedSeats[nat] = filterSeat(next.devolvedSeats[nat] || [], `Assembleia Regional (${getNation(nat).name})`);
+  const hadNotary = (next.notaryStaff || []).some((s) => s.userId === uid) || next.notaryHeadId === uid;
+  next.notaryStaff = (next.notaryStaff || []).filter((s) => s.userId !== uid);
+  if (next.notaryHeadId === uid) {
+    next.notaryHeadId = next.notaryStaff[0]?.userId || null;
+    next.notaryHeadName = next.notaryStaff[0]?.nome || null;
+  }
+  if (hadNotary) vacatedLabels.push('Cartório Público');
+  for (const nat of ['scotland', 'wales', 'northern_ireland'] as NationId[]) {
+    next.devolvedSeats[nat] = filterSeat(next.devolvedSeats[nat] || [], `Parlamento Regional (${getNation(nat).name})`);
     if (next.nations?.[nat]?.firstMinisterId === uid) {
       next.nations[nat] = { ...next.nations[nat], firstMinisterId: null, firstMinisterName: null };
       vacatedLabels.push(`Primeiro-Ministro Regional (${getNation(nat).name})`);
@@ -971,6 +990,9 @@ export async function fsProposeBill(payload: {
   assertNotImprisoned(me);
   if (me.isRoyalty) throw new Error('A Coroa não apresenta projetos de lei — apenas sanciona ou veta.');
   if (snap.world.parliamentDissolved) throw new Error('Parlamento dissolvido pela Coroa.');
+  if (payload.nationScope !== 'uk' && payload.nationScope !== me.nation) {
+    throw new Error('Você só pode protocolar projetos regionais da região onde reside atualmente.');
+  }
 
   const { firestoreMod, db } = getActiveBundleOrThrow();
   const num = String((snap.bills?.length || 0) + 1).padStart(3, '0');
@@ -1395,10 +1417,11 @@ export async function fsJudgeElectionCandidate(
 
   const decisionLabel =
     decision === 'approved' ? 'DEFERIDA' : decision === 'rejected' ? 'INDEFERIDA' : 'CASSADA';
+  const partyTag = !cand.party || cand.party === 'IND' ? 'Sem partido' : cand.party;
   const gazetteEntry: GazetteEntry = {
     id: genId('gaz'),
     type: 'electoral_commission',
-    title: `Candidatura ${decisionLabel}: ${cand.politicalName} (${cand.party})`,
+    title: `Candidatura ${decisionLabel}: ${cand.politicalName} (${partyTag})`,
     body: `Pleito: ${elec.title}. Decisão da Comissão Eleitoral: Candidatura ${decisionLabel}. Justificativa: ${finalReason}`,
     authorId: me.userId,
     authorName: me.politicalName,
@@ -1502,6 +1525,15 @@ export async function fsCastElectionBallot(electionId: string, candidateId: stri
   const nextCandidates = (elec.candidates || []).map((c) =>
     c.userId === candidateId ? { ...c, votesCount: (c.votesCount || 0) + 1 } : c
   );
+  const prevVotesByNation = elec.votesByNation || {};
+  const prevNatMap = prevVotesByNation[me.nation] || {};
+  const nextVotesByNation: Partial<Record<NationId, Record<string, number>>> = {
+    ...prevVotesByNation,
+    [me.nation]: {
+      ...prevNatMap,
+      [candidateId]: (prevNatMap[candidateId] || 0) + 1,
+    },
+  };
 
   const batch = firestoreMod.writeBatch(db);
   batch.set(voteRef, {
@@ -1521,6 +1553,7 @@ export async function fsCastElectionBallot(electionId: string, candidateId: stri
   );
   batch.update(firestoreMod.doc(db, 'eleicoes', electionId), {
     candidates: nextCandidates,
+    votesByNation: nextVotesByNation,
     updatedAtMs: Date.now(),
     updatedAt: firestoreMod.serverTimestamp(),
   });
@@ -1533,7 +1566,9 @@ export async function fsCastElectionBallot(electionId: string, candidateId: stri
 
   return buildUpdatedSnapshot({
     elections: (snap.elections || []).map((e) =>
-      e.id === electionId ? { ...e, candidates: nextCandidates, hasVoted: true } : e
+      e.id === electionId
+        ? { ...e, candidates: nextCandidates, votesByNation: nextVotesByNation, hasVoted: true }
+        : e
     ),
   });
 }
@@ -1675,11 +1710,12 @@ export async function fsAdvanceElectionPhase(
       { merge: true }
     );
 
+    const topPartyTag = !top.party || top.party === 'IND' ? 'Sem partido' : top.party;
     await pushGazetteDoc({
       id: genId('gaz'),
       type: 'electoral_commission',
       title: `Resultado Oficial: ${elec.title}`,
-      body: `Vencedor(a): ${top.politicalName} (${top.party}) com ${top.votesCount} voto(s).`,
+      body: `Vencedor(a): ${top.politicalName} (${topPartyTag}) com ${top.votesCount} voto(s).`,
       authorId: me.userId,
       authorName: me.politicalName,
       createdAt: Date.now(),
@@ -2382,6 +2418,9 @@ export async function fsCreateExecutiveDecree(payload: {
   if (!isMonarch && !isPM && !isFM) {
     throw new Error('Apenas o Monarca, Primeiro-Ministro(a) ou Chefe Regional assina decretos.');
   }
+  if (!isMonarch && !isPM && payload.scope !== 'uk' && payload.scope !== me.nation) {
+    throw new Error('Você só pode expedir decretos regionais da região onde reside atualmente.');
+  }
   const { firestoreMod, db } = getActiveBundleOrThrow();
   const att = cleanAttachmentInput(payload);
   const id = genId('dec');
@@ -2514,6 +2553,13 @@ export async function fsCreateLegislativeSession(payload: {
   const { snap, me } = requireSnapshotAndMe();
   assertNotImprisoned(me);
   const w = snap.world;
+  if (
+    !me.isRoyalty &&
+    (payload.house === 'scotland' || payload.house === 'wales' || payload.house === 'northern_ireland') &&
+    payload.house !== me.nation
+  ) {
+    throw new Error('Acesso restrito ao Parlamento da região onde você reside atualmente.');
+  }
   const meta = getHouseMeta(w, payload.house);
   const isPresiding =
     me.isRoyalty ||
@@ -3229,29 +3275,72 @@ export async function fsCreateCompany(name: string, certificateId: string): Prom
   });
 }
 
+function getCitizenBankAccounts(c: Citizen): BankAccount[] {
+  const existing = Array.isArray(c.bankAccounts) ? c.bankAccounts.filter((a) => a && a.bankId && a.accountNumber) : [];
+  if (existing.length > 0) {
+    const hasPrimary = existing.some((a) => a.isPrimary);
+    return existing.map((a, idx) => ({ ...a, isPrimary: hasPrimary ? Boolean(a.isPrimary) : idx === 0 }));
+  }
+  if (c.bankId && c.bankAccountNumber) {
+    return [
+      {
+        id: c.bankId,
+        bankId: c.bankId,
+        bankName: c.bankName || 'Banco Parceiro',
+        accountNumber: c.bankAccountNumber,
+        isPrimary: true,
+        openedAt: c.createdAt || Date.now(),
+      },
+    ];
+  }
+  return [];
+}
+
+function getCitizenPrimaryBankAccount(c: Citizen): BankAccount | null {
+  const accounts = getCitizenBankAccounts(c);
+  if (accounts.length === 0) return null;
+  return accounts.find((a) => a.isPrimary) || accounts[0];
+}
+
 export async function fsOpenBankAccount(compId: string): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
   const list = await getExtrasArray<Company>('companies');
   const bank = list.find((c) => c.id === compId && c.authorized && (c.sector === 'bank' || c.sector === 'brokerage'));
   if (!bank) throw new Error('Banco ou instituição financeira autorizada não encontrado.');
+  const existingAccounts = getCitizenBankAccounts(me);
+  if (existingAccounts.some((a) => a.bankId === bank.id)) {
+    throw new Error('Você já possui uma conta aberta neste banco.');
+  }
   const fee = bank.openingFeeGBP || 0;
   if (me.balanceGBP < fee) throw new Error(`Saldo insuficiente para taxa de abertura (£${fee}).`);
   const accNum = `RU-BCO-${bank.companyNumber.replace(/\D/g, '').slice(-3) || '100'}-${Math.floor(1000 + Math.random() * 8999)}`;
+  const newAcc: BankAccount = {
+    id: bank.id,
+    bankId: bank.id,
+    bankName: bank.name,
+    accountNumber: accNum,
+    isPrimary: existingAccounts.length === 0 || !existingAccounts.some((a) => a.isPrimary),
+    openedAt: Date.now(),
+  };
+  const nextAccounts = [...existingAccounts, newAcc];
+  const primaryAcc = nextAccounts.find((a) => a.isPrimary) || newAcc;
   const { firestoreMod, db } = getActiveBundleOrThrow();
   const updatedMe: Citizen = {
     ...me,
     balanceGBP: me.balanceGBP - fee,
-    bankId: bank.id,
-    bankName: bank.name,
-    bankAccountNumber: accNum,
-    brokerageId: bank.id,
+    bankId: primaryAcc.bankId,
+    bankName: primaryAcc.bankName,
+    bankAccountNumber: primaryAcc.accountNumber,
+    brokerageId: primaryAcc.bankId,
+    bankAccounts: nextAccounts,
   };
   await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
     balanceGBP: updatedMe.balanceGBP,
-    bankId: bank.id,
-    bankName: bank.name,
-    bankAccountNumber: accNum,
-    brokerageId: bank.id,
+    bankId: primaryAcc.bankId,
+    bankName: primaryAcc.bankName,
+    bankAccountNumber: primaryAcc.accountNumber,
+    brokerageId: primaryAcc.bankId,
+    bankAccounts: nextAccounts,
     updatedAt: firestoreMod.serverTimestamp(),
   });
   const nextList = list.map((c) =>
@@ -3269,6 +3358,36 @@ export async function fsOpenBankAccount(compId: string): Promise<GameSnapshot> {
     currentUser: updatedMe,
     citizens: (snap.citizens || []).map((c) => (c.userId === me.userId ? updatedMe : c)),
     companies: nextList,
+  });
+}
+
+export async function fsSetPrimaryBankAccount(accountId: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const accounts = getCitizenBankAccounts(me);
+  if (accounts.length === 0) throw new Error('Você ainda não possui contas bancárias abertas.');
+  const target = accounts.find((a) => a.id === accountId || a.bankId === accountId);
+  if (!target) throw new Error('Conta bancária não encontrada.');
+  const nextAccounts = accounts.map((a) => ({ ...a, isPrimary: a.id === target.id }));
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const updatedMe: Citizen = {
+    ...me,
+    bankId: target.bankId,
+    bankName: target.bankName,
+    bankAccountNumber: target.accountNumber,
+    brokerageId: target.bankId,
+    bankAccounts: nextAccounts,
+  };
+  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
+    bankId: target.bankId,
+    bankName: target.bankName,
+    bankAccountNumber: target.accountNumber,
+    brokerageId: target.bankId,
+    bankAccounts: nextAccounts,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+  return buildUpdatedSnapshot({
+    currentUser: updatedMe,
+    citizens: (snap.citizens || []).map((c) => (c.userId === me.userId ? updatedMe : c)),
   });
 }
 
@@ -3454,7 +3573,233 @@ export async function fsCollectPropertyRent(): Promise<GameSnapshot> {
     lastRentDay: snap.world.day,
     updatedAt: firestoreMod.serverTimestamp(),
   });
-  return buildUpdatedSnapshot({ currentUser: updated });
+  return buildUpdatedSnapshot({
+    currentUser: updated,
+    citizens: (snap.citizens || []).map((c) => (c.userId === me.userId ? updated : c)),
+  });
+}
+
+export async function fsMoveIntoProperty(propertyId: string, listingId?: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const prop = UK_PROPERTIES_CATALOG.find((p) => p.id === propertyId);
+  if (!prop) throw new Error('Imóvel não encontrado.');
+
+  const isOwner = (me.ownedProperties || []).includes(propertyId);
+  const rentals = await getExtrasArray<PropertyRentalListing>('propertyRentals');
+  const rentedListing = rentals.find(
+    (r) => r.tenantId === me.userId && (listingId ? r.id === listingId : r.propertyId === propertyId)
+  );
+  if (!isOwner && !rentedListing) {
+    throw new Error('Você precisa possuir ou alugar este imóvel antes de morar nele.');
+  }
+
+  const residenceKey = rentedListing && !isOwner ? rentedListing.id : propertyId;
+  const targetNation = prop.nation;
+  const natObj = getNation(targetNation);
+  const nextConstituency =
+    me.nation === targetNation && me.constituency
+      ? me.constituency
+      : natObj.defaultConstituencies[0] || me.constituency;
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const updatedMe: Citizen = {
+    ...me,
+    residencePropertyId: residenceKey,
+    residencePropertyName: prop.name,
+    nation: targetNation,
+    constituency: nextConstituency,
+    updatedAt: Date.now(),
+  };
+  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
+    residencePropertyId: residenceKey,
+    residencePropertyName: prop.name,
+    nation: targetNation,
+    constituency: nextConstituency,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+  return buildUpdatedSnapshot({
+    currentUser: updatedMe,
+    citizens: (snap.citizens || []).map((c) => (c.userId === me.userId ? updatedMe : c)),
+  });
+}
+
+export async function fsManagePropertyRental(
+  propertyId: string,
+  payload: { forRent: boolean; rentPriceGBP: number }
+): Promise<GameSnapshot> {
+  const { me } = requireSnapshotAndMe();
+  const prop = UK_PROPERTIES_CATALOG.find((p) => p.id === propertyId);
+  if (!prop) throw new Error('Imóvel não encontrado.');
+  if (!(me.ownedProperties || []).includes(propertyId)) {
+    throw new Error('Você não é o proprietário deste imóvel.');
+  }
+  const rentPriceGBP = Math.round(Number(payload.rentPriceGBP) || 0);
+  if (rentPriceGBP < 10 || rentPriceGBP > 1_000_000) {
+    throw new Error('Defina um valor de aluguel válido entre £10 e £1.000.000.');
+  }
+  if (payload.forRent) {
+    const primaryAcc = getCitizenPrimaryBankAccount(me);
+    if (!primaryAcc) {
+      throw new Error(
+        'Configure e defina uma Conta Bancária Principal na aba Banco antes de colocar sua casa para alugar.'
+      );
+    }
+  }
+
+  const rentals = await getExtrasArray<PropertyRentalListing>('propertyRentals');
+  const listingId = `${me.userId}__${propertyId}`;
+  const existing = rentals.find((r) => r.id === listingId);
+  const nextListing: PropertyRentalListing = {
+    id: listingId,
+    propertyId: prop.id,
+    propertyName: prop.name,
+    location: prop.location,
+    nation: prop.nation,
+    tier: prop.tier,
+    ownerId: me.userId,
+    ownerName: me.politicalName,
+    forRent: Boolean(payload.forRent),
+    rentPriceGBP,
+    tenantId: payload.forRent ? existing?.tenantId || null : null,
+    tenantName: payload.forRent ? existing?.tenantName || null : null,
+    rentedAt: payload.forRent ? existing?.rentedAt : undefined,
+    updatedAt: Date.now(),
+  };
+
+  const nextRentals = existing
+    ? rentals.map((r) => (r.id === listingId ? nextListing : r))
+    : [nextListing, ...rentals];
+  await setExtrasArray('propertyRentals', nextRentals);
+  return buildUpdatedSnapshot({ propertyRentals: nextRentals });
+}
+
+export async function fsRentListedProperty(listingId: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const rentals = await getExtrasArray<PropertyRentalListing>('propertyRentals');
+  const listing = rentals.find((r) => r.id === listingId);
+  if (!listing || !listing.forRent) {
+    throw new Error('Este imóvel não está mais disponível para aluguel.');
+  }
+  if (listing.ownerId === me.userId) {
+    throw new Error('Você já é o proprietário deste imóvel.');
+  }
+  if (listing.tenantId) {
+    throw new Error('Esta casa já está alugada por outro cidadão.');
+  }
+  if (me.balanceGBP < listing.rentPriceGBP) {
+    throw new Error(`Saldo insuficiente para pagar o aluguel (£${listing.rentPriceGBP}).`);
+  }
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const ownerSnap = await firestoreMod.getDoc(firestoreMod.doc(db, 'jogadores', listing.ownerId));
+  const owner = ownerSnap.exists()
+    ? docToCitizen(ownerSnap.id, ownerSnap.data() as Record<string, unknown>)
+    : (snap.citizens || []).find((c) => c.userId === listing.ownerId);
+  if (!owner) {
+    throw new Error('Proprietário do imóvel não localizado.');
+  }
+  const ownerPrimaryAcc = getCitizenPrimaryBankAccount(owner);
+  if (!ownerPrimaryAcc) {
+    throw new Error(
+      'O proprietário ainda não possui uma Conta Bancária Principal definida para receber o aluguel.'
+    );
+  }
+
+  const nextTenantBalance = me.balanceGBP - listing.rentPriceGBP;
+  const nextOwnerBalance = owner.balanceGBP + listing.rentPriceGBP;
+  const updatedMe: Citizen = { ...me, balanceGBP: nextTenantBalance, updatedAt: Date.now() };
+  const updatedOwner: Citizen = { ...owner, balanceGBP: nextOwnerBalance, updatedAt: Date.now() };
+
+  const batch = firestoreMod.writeBatch(db);
+  batch.update(firestoreMod.doc(db, 'jogadores', me.userId), {
+    balanceGBP: nextTenantBalance,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+  batch.update(firestoreMod.doc(db, 'jogadores', owner.userId), {
+    balanceGBP: nextOwnerBalance,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+  await batch.commit();
+
+  const updatedListing: PropertyRentalListing = {
+    ...listing,
+    tenantId: me.userId,
+    tenantName: me.politicalName,
+    rentedAt: Date.now(),
+    updatedAt: Date.now(),
+  };
+  const nextRentals = rentals.map((r) => (r.id === listingId ? updatedListing : r));
+  await setExtrasArray('propertyRentals', nextRentals);
+
+  const txList = await getExtrasArray<BankTransaction>('transactions');
+  const tx: BankTransaction = {
+    id: genId('tx'),
+    fromId: me.userId,
+    fromName: me.politicalName,
+    toId: owner.userId,
+    toName: `${owner.politicalName} · ${ownerPrimaryAcc.bankName}`,
+    amountGBP: listing.rentPriceGBP,
+    category: 'property',
+    description: `Aluguel de ${listing.propertyName} creditado na Conta Principal ${ownerPrimaryAcc.bankName} (${ownerPrimaryAcc.accountNumber})`,
+    claimed: true,
+    createdAt: Date.now(),
+  };
+  const nextTx = [tx, ...txList];
+  await setExtrasArray('transactions', nextTx);
+
+  await pushNotificationDoc(
+    owner.userId,
+    'Aluguel Recebido na Conta Principal',
+    `${me.politicalName} alugou "${listing.propertyName}" por £${listing.rentPriceGBP}. O valor foi creditado diretamente na sua conta principal (${ownerPrimaryAcc.bankName} · ${ownerPrimaryAcc.accountNumber}).`,
+    'more'
+  );
+
+  const nextCitizens = (snap.citizens || []).map((c) =>
+    c.userId === me.userId ? updatedMe : c.userId === owner.userId ? updatedOwner : c
+  );
+  return buildUpdatedSnapshot({
+    currentUser: updatedMe,
+    citizens: nextCitizens,
+    propertyRentals: nextRentals,
+    transactions: nextTx.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId),
+  });
+}
+
+export async function fsLeaveRentedProperty(listingId: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const rentals = await getExtrasArray<PropertyRentalListing>('propertyRentals');
+  const listing = rentals.find((r) => r.id === listingId);
+  if (!listing || listing.tenantId !== me.userId) {
+    throw new Error('Contrato de aluguel não encontrado para sua conta.');
+  }
+  const nextRentals = rentals.map((r) =>
+    r.id === listingId
+      ? { ...r, tenantId: null, tenantName: null, rentedAt: undefined, updatedAt: Date.now() }
+      : r
+  );
+  await setExtrasArray('propertyRentals', nextRentals);
+
+  let updatedMe = me;
+  if (me.residencePropertyId === listing.id) {
+    const { firestoreMod, db } = getActiveBundleOrThrow();
+    updatedMe = {
+      ...me,
+      residencePropertyId: undefined,
+      residencePropertyName: undefined,
+      updatedAt: Date.now(),
+    };
+    await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
+      residencePropertyId: '',
+      residencePropertyName: '',
+      updatedAt: firestoreMod.serverTimestamp(),
+    });
+  }
+  return buildUpdatedSnapshot({
+    currentUser: updatedMe,
+    citizens: (snap.citizens || []).map((c) => (c.userId === me.userId ? updatedMe : c)),
+    propertyRentals: nextRentals,
+  });
 }
 
 export async function fsCreateNotaryDoc(payload: {
@@ -3465,25 +3810,57 @@ export async function fsCreateNotaryDoc(payload: {
   docUrl?: string;
   pdfName?: string;
   pdfDataUrl?: string;
+  involvedUserIds?: string[];
+  birthDetails?: BirthCertificateMetadata;
+  skipFee?: boolean;
+  feePaidGBP?: number;
 }): Promise<GameSnapshot> {
-  const { me } = requireSnapshotAndMe();
+  const { snap, me } = requireSnapshotAndMe();
+  const fees = getNotaryFees(snap.world.notaryFees);
+  const autoFee =
+    payload.type === 'procuracao'
+      ? fees.procuracaoGBP
+      : payload.type === 'certidao'
+      ? fees.certidaoGBP
+      : payload.type === 'contrato'
+      ? fees.contratoGBP
+      : 0;
+  const feeToCharge = payload.skipFee ? 0 : autoFee;
+  const chargeRes = await chargeNotaryFee(
+    snap,
+    me,
+    feeToCharge,
+    `Taxa Cartorial · ${payload.title.trim().slice(0, 80)}`
+  );
   const list = await getExtrasArray<NotaryDocument>('notaryDocs');
   const att = cleanAttachmentInput(payload);
+  const involved = Array.from(
+    new Set([me.userId, ...(payload.involvedUserIds || [])].filter(Boolean))
+  );
   const item: NotaryDocument = {
     id: genId('not'),
     protocol: `RU-CART-${String(list.length + 1).padStart(4, '0')}`,
     type: payload.type,
     title: payload.title.trim().slice(0, 120),
     parties: payload.parties.trim().slice(0, 160),
-    body: payload.body.trim().slice(0, 1000),
+    body: payload.body.trim().slice(0, 1400),
     ...att,
+    involvedUserIds: involved,
+    feePaidGBP: payload.feePaidGBP ?? chargeRes.feePaid,
+    ...(payload.birthDetails ? { birthDetails: payload.birthDetails } : {}),
     authorId: me.userId,
     authorName: me.politicalName,
     createdAt: Date.now(),
   };
   const next = [item, ...list];
   await setExtrasArray('notaryDocs', next);
-  return buildUpdatedSnapshot({ notaryDocs: next });
+  return buildUpdatedSnapshot({
+    currentUser: chargeRes.nextMe,
+    citizens: chargeRes.nextCitizens,
+    world: chargeRes.nextWorld,
+    notaryDocs: next,
+    transactions: chargeRes.nextTransactions,
+  });
 }
 
 export async function fsPlaceLotteryBet(numbers: number[]): Promise<GameSnapshot> {
@@ -4788,26 +5165,418 @@ export async function fsCompanyAction(compId: string, title: string, amountGBP =
   });
 }
 
-// Civil Registry (Surname, Equal Marriage, Divorce, Filiation)
+// Public Civil Registry & Notary (Staffing, Fees, Birth Certificates, Surname, Marriage, Divorce, Filiation)
+async function chargeNotaryFee(
+  snap: GameSnapshot,
+  me: Citizen,
+  rawFeeGBP: number,
+  description: string
+): Promise<{
+  nextMe: Citizen;
+  nextCitizens: Citizen[];
+  nextWorld: WorldState;
+  nextTransactions: BankTransaction[];
+  feePaid: number;
+}> {
+  const feePaid = Math.max(0, Math.round(rawFeeGBP || 0));
+  if (feePaid === 0) {
+    return {
+      nextMe: me,
+      nextCitizens: snap.citizens || [],
+      nextWorld: snap.world,
+      nextTransactions: snap.transactions || [],
+      feePaid: 0,
+    };
+  }
+  if (me.balanceGBP < feePaid) {
+    throw new Error(`Saldo insuficiente (£${feePaid}) para pagar a taxa do Cartório Público.`);
+  }
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const nextBalance = me.balanceGBP - feePaid;
+  const nextTreasury = (snap.world.treasuryBalance || 0) + feePaid;
+  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
+    balanceGBP: nextBalance,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    { treasuryBalance: nextTreasury, updatedAt: firestoreMod.serverTimestamp() },
+    { merge: true }
+  );
+  const txList = await getExtrasArray<BankTransaction>('transactions');
+  const tx: BankTransaction = {
+    id: genId('tx'),
+    fromId: me.userId,
+    fromName: me.politicalName,
+    toId: 'treasury',
+    toName: 'Cartório Público · Tesouro do Reino Unido',
+    amountGBP: feePaid,
+    category: 'tax',
+    description: description.slice(0, 140),
+    claimed: true,
+    createdAt: Date.now(),
+  };
+  const nextTransactions = [tx, ...txList].slice(0, 200);
+  await setExtrasArray('transactions', nextTransactions);
+
+  const nextMe: Citizen = { ...me, balanceGBP: nextBalance };
+  const nextCitizens = (snap.citizens || []).map((c) => (c.userId === me.userId ? nextMe : c));
+  const nextWorld: WorldState = { ...snap.world, treasuryBalance: nextTreasury };
+  return { nextMe, nextCitizens, nextWorld, nextTransactions, feePaid };
+}
+
+export async function fsAppointNotaryStaff(payload: {
+  userId: string;
+  action: 'appoint_head' | 'appoint_staff' | 'dismiss';
+}): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  if (me.isRoyalty || snap.world.pmUserId !== me.userId) {
+    throw new Error('Somente o(a) Primeiro-Ministro(a) eleito(a) pode nomear ou exonerar o(a) responsável e funcionários do Cartório Público.');
+  }
+  const target = (snap.citizens || []).find((c) => c.userId === payload.userId);
+  if (!target) throw new Error('Cidadão não encontrado.');
+  if (payload.action !== 'dismiss' && target.isRoyalty) {
+    throw new Error('A Família Real não ocupa cargos de carreira no Cartório Público; ela assume apenas em caso de vacância.');
+  }
+
+  let nextStaff = [...(snap.world.notaryStaff || [])];
+  let nextHeadId = snap.world.notaryHeadId || null;
+  let nextHeadName = snap.world.notaryHeadName || null;
+
+  if (payload.action === 'dismiss') {
+    nextStaff = nextStaff.filter((s) => s.userId !== target.userId);
+    if (nextHeadId === target.userId) {
+      nextHeadId = nextStaff[0]?.userId || null;
+      nextHeadName = nextStaff[0]?.nome || null;
+    }
+  } else {
+    const already = nextStaff.some((s) => s.userId === target.userId);
+    if (!already) {
+      if (nextStaff.length >= INSTITUTION_CAPACITIES.notary) {
+        throw new Error(`O Cartório Público já atingiu o limite máximo de ${INSTITUTION_CAPACITIES.notary} tabeliães nomeados.`);
+      }
+      nextStaff.push({
+        userId: target.userId,
+        nome: target.politicalName,
+        party: target.party,
+        nation: target.nation,
+        appointedDay: snap.world.day,
+      });
+    }
+    if (payload.action === 'appoint_head' || !nextHeadId) {
+      nextHeadId = target.userId;
+      nextHeadName = target.politicalName;
+    }
+  }
+
+  const world: WorldState = {
+    ...snap.world,
+    notaryStaff: nextStaff,
+    notaryHeadId: nextHeadId,
+    notaryHeadName: nextHeadName,
+  };
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'cargos', 'westminster'),
+    { ...buildCargosDocFromWorld(world), updatedAt: firestoreMod.serverTimestamp() },
+    { merge: true }
+  );
+  return buildUpdatedSnapshot({ world });
+}
+
+export async function fsUpdateNotaryFees(feesPatch: Partial<NotaryFeesConfig>): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const auth = getNotaryAuthority(snap.world, me);
+  if (!auth.canConfigureFees) {
+    throw new Error('Somente o(a) Responsável pelo Cartório Público (ou o Administrador enquanto vago) pode configurar as taxas cartoriais.');
+  }
+  const nextFees = getNotaryFees({ ...getNotaryFees(snap.world.notaryFees), ...feesPatch });
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    { notaryFees: nextFees, updatedAt: firestoreMod.serverTimestamp() },
+    { merge: true }
+  );
+  return buildUpdatedSnapshot({ world: { ...snap.world, notaryFees: nextFees } });
+}
+
+export async function fsRegisterBirthCertificate(payload: {
+  childUserId: string;
+  parent1UserId: string;
+  parent1Type: 'biologico' | 'adotivo';
+  parent2UserId?: string;
+  parent2Type?: 'biologico' | 'adotivo';
+  inheritedSurname?: string;
+  parent1NewSurname?: string;
+  parent2NewSurname?: string;
+}): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const citizens = snap.citizens || [];
+  const child = citizens.find((c) => c.userId === payload.childUserId);
+  const parent1 = citizens.find((c) => c.userId === payload.parent1UserId);
+  const parent2 = payload.parent2UserId ? citizens.find((c) => c.userId === payload.parent2UserId) : undefined;
+
+  if (!child) throw new Error('Selecione um(a) cidadão(ã) válido(a) para o campo Filho(a).');
+  if (!parent1) throw new Error('Selecione ao menos um(a) responsável/genitor(a).');
+  if (child.userId === parent1.userId || (parent2 && (child.userId === parent2.userId || parent1.userId === parent2.userId))) {
+    throw new Error('Filho(a) e responsáveis devem ser cidadãos distintos.');
+  }
+
+  const auth = getNotaryAuthority(snap.world, me);
+  const isFamilyActor =
+    me.userId === parent1.userId || (parent2 ? me.userId === parent2.userId : false) || me.userId === child.userId;
+  if (!auth.canManage && !isFamilyActor) {
+    throw new Error('Somente o(a) Tabelião(ã)/Responsável do Cartório, o Administrador (quando vago) ou um dos responsáveis pode registrar esta Certidão de Nascimento.');
+  }
+
+  const fees = getNotaryFees(snap.world.notaryFees);
+  const chargeRes = await chargeNotaryFee(
+    snap,
+    me,
+    fees.birthCertGBP,
+    `Certidão de Nascimento · ${child.politicalName}`
+  );
+
+  const p1Surname = (payload.parent1NewSurname || '').trim().slice(0, 40) || parent1.familySurname || '';
+  const p2Surname = parent2 ? ((payload.parent2NewSurname || '').trim().slice(0, 40) || parent2.familySurname || '') : '';
+  const inheritedSurname =
+    (payload.inheritedSurname || '').trim().slice(0, 40) ||
+    child.familySurname ||
+    p1Surname ||
+    p2Surname ||
+    '';
+
+  const now = Date.now();
+  const parentRecords: BirthCertificateParentRecord[] = [
+    {
+      userId: parent1.userId,
+      name: parent1.politicalName,
+      gender: normalizeGender(parent1.gender),
+      relationType: payload.parent1Type,
+      familySurname: p1Surname || undefined,
+    },
+    ...(parent2
+      ? [
+          {
+            userId: parent2.userId,
+            name: parent2.politicalName,
+            gender: normalizeGender(parent2.gender),
+            relationType: (payload.parent2Type || 'biologico') as 'biologico' | 'adotivo',
+            familySurname: p2Surname || undefined,
+          },
+        ]
+      : []),
+  ];
+
+  const parentEntries: Array<{ cit: Citizen; type: 'biologico' | 'adotivo'; surname: string }> = [
+    { cit: parent1, type: payload.parent1Type, surname: p1Surname },
+    ...(parent2 ? [{ cit: parent2, type: payload.parent2Type || 'biologico', surname: p2Surname }] : []),
+  ];
+
+  // Update bidirectional familyLinks between child and parents + sibling auto-links
+  let nextChildLinks = [...(child.familyLinks || [])];
+  const updatedParentLinksMap = new Map<string, Citizen['familyLinks']>();
+  const siblingUpdates = new Map<string, Citizen['familyLinks']>();
+
+  for (const entry of parentEntries) {
+    const pCit = entry.cit;
+    nextChildLinks = nextChildLinks.filter(
+      (l) => !(l.relation === 'pai_mae' && l.targetUserId === pCit.userId)
+    );
+    nextChildLinks.unshift({
+      id: genId('fam'),
+      type: entry.type,
+      relation: 'pai_mae',
+      targetUserId: pCit.userId,
+      targetName: pCit.politicalName,
+      adoptedSurname: inheritedSurname || undefined,
+      createdAt: now,
+    });
+
+    const pLinks = (pCit.familyLinks || []).filter(
+      (l) => !(l.relation === 'filho' && l.targetUserId === child.userId)
+    );
+    pLinks.unshift({
+      id: genId('fam'),
+      type: entry.type,
+      relation: 'filho',
+      targetUserId: child.userId,
+      targetName: child.politicalName,
+      adoptedSurname: inheritedSurname || undefined,
+      createdAt: now,
+    });
+    updatedParentLinksMap.set(pCit.userId, pLinks);
+
+    // Auto-link other children of this parent as siblings
+    const otherChildrenIds = (pCit.familyLinks || [])
+      .filter((l) => l.relation === 'filho' && l.targetUserId !== child.userId)
+      .map((l) => l.targetUserId);
+    for (const sibId of otherChildrenIds) {
+      const sibCit = chargeRes.nextCitizens.find((c) => c.userId === sibId);
+      if (!sibCit) continue;
+      if (!nextChildLinks.some((l) => l.relation === 'irmao' && l.targetUserId === sibId)) {
+        nextChildLinks.unshift({
+          id: genId('fam'),
+          type: entry.type,
+          relation: 'irmao',
+          targetUserId: sibCit.userId,
+          targetName: sibCit.politicalName,
+          createdAt: now,
+        });
+      }
+      const existingSibLinks = siblingUpdates.get(sibId) || [...(sibCit.familyLinks || [])];
+      if (!existingSibLinks.some((l) => l.relation === 'irmao' && l.targetUserId === child.userId)) {
+        existingSibLinks.unshift({
+          id: genId('fam'),
+          type: entry.type,
+          relation: 'irmao',
+          targetUserId: child.userId,
+          targetName: child.politicalName,
+          createdAt: now,
+        });
+        siblingUpdates.set(sibId, existingSibLinks);
+      }
+    }
+  }
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', child.userId), {
+    familyLinks: nextChildLinks,
+    familySurname: inheritedSurname,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+  for (const entry of parentEntries) {
+    await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', entry.cit.userId), {
+      familyLinks: updatedParentLinksMap.get(entry.cit.userId) || [],
+      familySurname: entry.surname,
+      updatedAt: firestoreMod.serverTimestamp(),
+    });
+  }
+  for (const [sibId, sibLinks] of siblingUpdates.entries()) {
+    await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', sibId), {
+      familyLinks: sibLinks,
+      updatedAt: firestoreMod.serverTimestamp(),
+    });
+  }
+
+  const certCopy = buildIntelligentBirthCertificateCopy({
+    childName: child.politicalName,
+    childGender: child.gender,
+    childSurname: inheritedSurname,
+    childUserId: child.userId,
+    childCreatedAt: child.createdAt,
+    childUkIdNumber: child.ukIdNumber,
+    nationId: child.nation,
+    constituency: child.constituency,
+    parents: parentRecords,
+    inheritedSurname: inheritedSurname || undefined,
+  });
+
+  const docsList = await getExtrasArray<NotaryDocument>('notaryDocs');
+  const involvedUserIds = Array.from(
+    new Set([child.userId, parent1.userId, ...(parent2 ? [parent2.userId] : []), me.userId])
+  );
+  const newDoc: NotaryDocument = {
+    id: genId('not'),
+    protocol: `RU-NASC-${String(docsList.length + 1).padStart(4, '0')}`,
+    type: 'nascimento',
+    title: certCopy.title,
+    parties: certCopy.parties,
+    body: certCopy.body,
+    involvedUserIds,
+    feePaidGBP: chargeRes.feePaid,
+    birthDetails: {
+      childUserId: child.userId,
+      childName: child.politicalName,
+      childGender: normalizeGender(child.gender),
+      inheritedSurname: inheritedSurname || undefined,
+      parents: parentRecords,
+    },
+    authorId: me.userId,
+    authorName: auth.isAdminFallback
+      ? `${me.politicalName} (Administração · Cartório)`
+      : auth.isStaff
+      ? `${me.politicalName} (Tabelião Público)`
+      : me.politicalName,
+    createdAt: now,
+  };
+  const nextNotaryDocs = [newDoc, ...docsList];
+  await setExtrasArray('notaryDocs', nextNotaryDocs);
+
+  const nextCitizens = chargeRes.nextCitizens.map((c) => {
+    if (c.userId === child.userId) {
+      return { ...c, familyLinks: nextChildLinks, familySurname: inheritedSurname };
+    }
+    if (c.userId === parent1.userId) {
+      return {
+        ...c,
+        familyLinks: updatedParentLinksMap.get(parent1.userId) || [],
+        familySurname: p1Surname,
+      };
+    }
+    if (parent2 && c.userId === parent2.userId) {
+      return {
+        ...c,
+        familyLinks: updatedParentLinksMap.get(parent2.userId) || [],
+        familySurname: p2Surname,
+      };
+    }
+    if (siblingUpdates.has(c.userId)) {
+      return { ...c, familyLinks: siblingUpdates.get(c.userId)! };
+    }
+    return c;
+  });
+  const nextMe = nextCitizens.find((c) => c.userId === me.userId) || chargeRes.nextMe;
+
+  return buildUpdatedSnapshot({
+    currentUser: nextMe,
+    citizens: nextCitizens,
+    world: chargeRes.nextWorld,
+    notaryDocs: nextNotaryDocs,
+    transactions: chargeRes.nextTransactions,
+  });
+}
+
 export async function fsNotarySurname(familySurname: string): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
   const surname = familySurname.trim().slice(0, 40);
   if (surname.length < 2) throw new Error('Informe um sobrenome válido.');
+  const fees = getNotaryFees(snap.world.notaryFees);
+  const chargeRes = await chargeNotaryFee(
+    snap,
+    me,
+    fees.surnameGBP,
+    `Registro de Sobrenome Familiar: ${surname}`
+  );
   const { firestoreMod, db } = getActiveBundleOrThrow();
   await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
     familySurname: surname,
     updatedAt: firestoreMod.serverTimestamp(),
   });
-  await fsCreateNotaryDoc({
+  const docsList = await getExtrasArray<NotaryDocument>('notaryDocs');
+  const item: NotaryDocument = {
+    id: genId('not'),
+    protocol: `RU-CART-${String(docsList.length + 1).padStart(4, '0')}`,
     type: 'certidao',
     title: `Registro de Sobrenome Familiar: ${surname}`,
     parties: me.politicalName,
-    body: `${me.politicalName} registrou o sobrenome "${surname}" no Registro Civil.`,
-  });
-  const updated = { ...me, familySurname: surname };
+    body: `${me.politicalName} registrou o sobrenome familiar "${surname}" no Cartório Público do Reino Unido.`,
+    involvedUserIds: [me.userId],
+    feePaidGBP: chargeRes.feePaid,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: Date.now(),
+  };
+  const nextDocs = [item, ...docsList];
+  await setExtrasArray('notaryDocs', nextDocs);
+
+  const updated = { ...chargeRes.nextMe, familySurname: surname };
   return buildUpdatedSnapshot({
     currentUser: updated,
-    citizens: (snap.citizens || []).map((c) => (c.userId === me.userId ? updated : c)),
+    citizens: chargeRes.nextCitizens.map((c) => (c.userId === me.userId ? updated : c)),
+    world: chargeRes.nextWorld,
+    notaryDocs: nextDocs,
+    transactions: chargeRes.nextTransactions,
   });
 }
 
@@ -4843,13 +5612,28 @@ export async function fsNotaryMarriageRespond(
   const { firestoreMod, db } = getActiveBundleOrThrow();
   let updatedMe: Citizen = { ...me, marriageProposals: nextProps };
   let nextCitizens = snap.citizens || [];
+  let nextWorld = snap.world;
+  let nextTransactions = snap.transactions || [];
+  let nextDocs = snap.notaryDocs || [];
 
   if (accept) {
     const partner = snap.citizens?.find((c) => c.userId === prop.fromUserId);
     if (!partner || partner.spouseId) throw new Error('O(a) pretendente não está mais disponível.');
+    const fees = getNotaryFees(snap.world.notaryFees);
+    const chargeRes = await chargeNotaryFee(
+      snap,
+      me,
+      fees.marriageGBP,
+      `Certidão de Casamento Civil: ${partner.politicalName} & ${me.politicalName}`
+    );
+    nextWorld = chargeRes.nextWorld;
+    nextTransactions = chargeRes.nextTransactions;
+    nextCitizens = chargeRes.nextCitizens;
+
     const nextSurname = adoptSpouseSurname && partner.familySurname ? partner.familySurname : me.familySurname || '';
     updatedMe = {
-      ...updatedMe,
+      ...chargeRes.nextMe,
+      marriageProposals: nextProps,
       maritalStatus: 'casado',
       spouseId: partner.userId,
       spouseName: partner.politicalName,
@@ -4864,13 +5648,24 @@ export async function fsNotaryMarriageRespond(
     nextCitizens = nextCitizens.map((c) =>
       c.userId === partner.userId ? { ...c, maritalStatus: 'casado', spouseId: me.userId, spouseName: me.politicalName } : c
     );
-    await fsCreateNotaryDoc({
+    const docsList = await getExtrasArray<NotaryDocument>('notaryDocs');
+    const item: NotaryDocument = {
+      id: genId('not'),
+      protocol: `RU-CART-${String(docsList.length + 1).padStart(4, '0')}`,
       type: 'casamento',
       title: `Certidão de Casamento Civil: ${partner.politicalName} & ${me.politicalName}`,
       parties: `${partner.politicalName} & ${me.politicalName}`,
-      body: `Casamento civil igualitário registrado no Cartório Real.`,
-    });
+      body: `Casamento civil igualitário registrado no Cartório Público do Reino Unido.`,
+      involvedUserIds: [me.userId, partner.userId],
+      feePaidGBP: chargeRes.feePaid,
+      authorId: me.userId,
+      authorName: me.politicalName,
+      createdAt: Date.now(),
+    };
+    nextDocs = [item, ...docsList];
+    await setExtrasArray('notaryDocs', nextDocs);
   }
+
   await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
     marriageProposals: updatedMe.marriageProposals || [],
     maritalStatus: updatedMe.maritalStatus || 'solteiro',
@@ -4880,15 +5675,28 @@ export async function fsNotaryMarriageRespond(
     updatedAt: firestoreMod.serverTimestamp(),
   });
   nextCitizens = nextCitizens.map((c) => (c.userId === me.userId ? updatedMe : c));
-  return buildUpdatedSnapshot({ currentUser: updatedMe, citizens: nextCitizens });
+  return buildUpdatedSnapshot({
+    currentUser: updatedMe,
+    citizens: nextCitizens,
+    world: nextWorld,
+    notaryDocs: nextDocs,
+    transactions: nextTransactions,
+  });
 }
 
 export async function fsNotaryDivorce(): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
   if (me.maritalStatus !== 'casado' || !me.spouseId) throw new Error('Você não possui casamento ativo.');
-  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const fees = getNotaryFees(snap.world.notaryFees);
   const partnerId = me.spouseId;
   const partnerName = me.spouseName || 'Cônjuge';
+  const chargeRes = await chargeNotaryFee(
+    snap,
+    me,
+    fees.divorceGBP,
+    `Averbação de Divórcio: ${me.politicalName} & ${partnerName}`
+  );
+  const { firestoreMod, db } = getActiveBundleOrThrow();
   await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
     maritalStatus: 'divorciado',
     spouseId: null,
@@ -4901,18 +5709,33 @@ export async function fsNotaryDivorce(): Promise<GameSnapshot> {
     spouseName: null,
     updatedAt: firestoreMod.serverTimestamp(),
   }).catch(() => {});
-  await fsCreateNotaryDoc({
+
+  const docsList = await getExtrasArray<NotaryDocument>('notaryDocs');
+  const item: NotaryDocument = {
+    id: genId('not'),
+    protocol: `RU-CART-${String(docsList.length + 1).padStart(4, '0')}`,
     type: 'divorcio',
     title: `Averbação de Divórcio: ${me.politicalName} & ${partnerName}`,
     parties: `${me.politicalName} & ${partnerName}`,
-    body: `Dissolução do vínculo matrimonial averbada no Cartório Real.`,
-  });
-  const updatedMe: Citizen = { ...me, maritalStatus: 'divorciado', spouseId: null, spouseName: null };
+    body: `Dissolução do vínculo matrimonial averbada no Cartório Público do Reino Unido.`,
+    involvedUserIds: [me.userId, partnerId],
+    feePaidGBP: chargeRes.feePaid,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: Date.now(),
+  };
+  const nextDocs = [item, ...docsList];
+  await setExtrasArray('notaryDocs', nextDocs);
+
+  const updatedMe: Citizen = { ...chargeRes.nextMe, maritalStatus: 'divorciado', spouseId: null, spouseName: null };
   return buildUpdatedSnapshot({
     currentUser: updatedMe,
-    citizens: (snap.citizens || []).map((c) =>
+    citizens: chargeRes.nextCitizens.map((c) =>
       c.userId === me.userId ? updatedMe : c.userId === partnerId ? { ...c, maritalStatus: 'divorciado', spouseId: null, spouseName: null } : c
     ),
+    world: chargeRes.nextWorld,
+    notaryDocs: nextDocs,
+    transactions: chargeRes.nextTransactions,
   });
 }
 
@@ -4925,6 +5748,14 @@ export async function fsNotaryFiliation(
   const { snap, me } = requireSnapshotAndMe();
   const target = snap.citizens?.find((c) => c.userId === targetUserId);
   if (!target || target.userId === me.userId) throw new Error('Cidadão inválido para filiação.');
+  const fees = getNotaryFees(snap.world.notaryFees);
+  const chargeRes = await chargeNotaryFee(
+    snap,
+    me,
+    fees.birthCertGBP,
+    `Registro de Filiação (${type}): ${me.politicalName} & ${target.politicalName}`
+  );
+
   const now = Date.now();
   const inverseRole: 'filho' | 'pai_mae' = role === 'filho' ? 'pai_mae' : 'filho';
   let mySurname = me.familySurname || '';
@@ -4959,7 +5790,7 @@ export async function fsNotaryFiliation(
   const { firestoreMod, db } = getActiveBundleOrThrow();
   const extraSiblingUpdates = new Map<string, Citizen['familyLinks']>();
   for (const sibId of otherChildrenIds) {
-    const sibCit = snap.citizens?.find((c) => c.userId === sibId);
+    const sibCit = chargeRes.nextCitizens.find((c) => c.userId === sibId);
     if (!sibCit) continue;
     if (!childLinks.some((l) => l.relation === 'irmao' && l.targetUserId === sibId)) {
       childLinks.unshift({
@@ -4999,16 +5830,28 @@ export async function fsNotaryFiliation(
     familySurname: targetSurname,
     updatedAt: firestoreMod.serverTimestamp(),
   });
-  await fsCreateNotaryDoc({
+
+  const docsList = await getExtrasArray<NotaryDocument>('notaryDocs');
+  const item: NotaryDocument = {
+    id: genId('not'),
+    protocol: `RU-CART-${String(docsList.length + 1).padStart(4, '0')}`,
     type: 'filiacao',
     title: `Registro de Filiação (${type}): ${me.politicalName} & ${target.politicalName}`,
     parties: `${me.politicalName} · ${target.politicalName}`,
-    body: `Vínculo de filiação ${type} registrado no Registro Civil.`,
-  });
-  const updatedMe: Citizen = { ...me, familyLinks: myLinks, familySurname: mySurname };
+    body: `Vínculo de filiação ${type} registrado no Cartório Público do Reino Unido.`,
+    involvedUserIds: [me.userId, target.userId],
+    feePaidGBP: chargeRes.feePaid,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: now,
+  };
+  const nextDocs = [item, ...docsList];
+  await setExtrasArray('notaryDocs', nextDocs);
+
+  const updatedMe: Citizen = { ...chargeRes.nextMe, familyLinks: myLinks, familySurname: mySurname };
   return buildUpdatedSnapshot({
     currentUser: updatedMe,
-    citizens: (snap.citizens || []).map((c) =>
+    citizens: chargeRes.nextCitizens.map((c) =>
       c.userId === me.userId
         ? updatedMe
         : c.userId === target.userId
@@ -5017,6 +5860,9 @@ export async function fsNotaryFiliation(
         ? { ...c, familyLinks: extraSiblingUpdates.get(c.userId)! }
         : c
     ),
+    world: chargeRes.nextWorld,
+    notaryDocs: nextDocs,
+    transactions: chargeRes.nextTransactions,
   });
 }
 
@@ -5056,10 +5902,26 @@ export async function fsRespondSibling(requestId: string, accept: boolean): Prom
   const { firestoreMod, db } = getActiveBundleOrThrow();
   let myLinks = [...(me.familyLinks || [])];
   let nextCitizens = snap.citizens || [];
+  let nextWorld = snap.world;
+  let nextTransactions = snap.transactions || [];
+  let nextDocs = snap.notaryDocs || [];
+  let nextBalance = me.balanceGBP;
 
   if (accept) {
     const sib = snap.citizens?.find((c) => c.userId === reqItem.fromUserId);
     if (!sib) throw new Error('Solicitante não encontrado.');
+    const fees = getNotaryFees(snap.world.notaryFees);
+    const chargeRes = await chargeNotaryFee(
+      snap,
+      me,
+      fees.siblingGBP,
+      `Certidão de Irmandade: ${sib.politicalName} & ${me.politicalName}`
+    );
+    nextBalance = chargeRes.nextMe.balanceGBP;
+    nextWorld = chargeRes.nextWorld;
+    nextTransactions = chargeRes.nextTransactions;
+    nextCitizens = chargeRes.nextCitizens;
+
     const now = Date.now();
     myLinks = [
       { id: genId('fam'), type: 'afetivo' as const, relation: 'irmao' as const, targetUserId: sib.userId, targetName: sib.politicalName, createdAt: now },
@@ -5074,12 +5936,22 @@ export async function fsRespondSibling(requestId: string, accept: boolean): Prom
       updatedAt: firestoreMod.serverTimestamp(),
     });
     nextCitizens = nextCitizens.map((c) => (c.userId === sib.userId ? { ...c, familyLinks: sibLinks } : c));
-    await fsCreateNotaryDoc({
+    const docsList = await getExtrasArray<NotaryDocument>('notaryDocs');
+    const item: NotaryDocument = {
+      id: genId('not'),
+      protocol: `RU-CART-${String(docsList.length + 1).padStart(4, '0')}`,
       type: 'irmandade',
       title: `Certidão de Irmandade: ${sib.politicalName} & ${me.politicalName}`,
       parties: `${sib.politicalName} & ${me.politicalName}`,
-      body: `Vínculo civil de irmandade reconhecido no Cartório Real do Reino Unido.`,
-    });
+      body: `Vínculo civil de irmandade reconhecido no Cartório Público do Reino Unido.`,
+      involvedUserIds: [me.userId, sib.userId],
+      feePaidGBP: chargeRes.feePaid,
+      authorId: me.userId,
+      authorName: me.politicalName,
+      createdAt: now,
+    };
+    nextDocs = [item, ...docsList];
+    await setExtrasArray('notaryDocs', nextDocs);
   }
 
   await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
@@ -5087,10 +5959,13 @@ export async function fsRespondSibling(requestId: string, accept: boolean): Prom
     familyLinks: myLinks,
     updatedAt: firestoreMod.serverTimestamp(),
   });
-  const updatedMe: Citizen = { ...me, siblingRequests: nextReqs, familyLinks: myLinks };
+  const updatedMe: Citizen = { ...me, balanceGBP: nextBalance, siblingRequests: nextReqs, familyLinks: myLinks };
   return buildUpdatedSnapshot({
     currentUser: updatedMe,
     citizens: nextCitizens.map((c) => (c.userId === me.userId ? updatedMe : c)),
+    world: nextWorld,
+    notaryDocs: nextDocs,
+    transactions: nextTransactions,
   });
 }
 
@@ -5649,12 +6524,6 @@ export async function fsReviewBudgetByAudit(
   };
   const auditReports = [report, ...(snap.world.auditReports || [])];
 
-  const { firestoreMod, db } = getActiveBundleOrThrow();
-  await firestoreMod.setDoc(
-    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
-    { budgets, auditReports, updatedAt: firestoreMod.serverTimestamp() },
-    { merge: true }
-  );
   const vLabel = verdict === 'favorable' ? 'Parecer Favorável' : verdict === 'reservations' ? 'Favorável com Ressalvas' : 'Parecer Contrário';
   await pushGazetteDoc({
     id: genId('gaz'),
@@ -5667,5 +6536,200 @@ export async function fsReviewBudgetByAudit(
     createdAt: now,
   });
   return buildUpdatedSnapshot({ world: { ...snap.world, budgets, auditReports } });
+}
+
+export async function fsCreateOpenContract(payload: {
+  title: string;
+  companyId: string;
+  description: string;
+  amountGBP: number;
+}): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const isPM = snap.world.pmUserId === me.userId;
+  const isTreasury = snap.world.cabinet?.treasury?.userId === me.userId;
+  if (!me.isRoyalty && !isPM && !isTreasury) {
+    throw new Error('Apenas o Primeiro-Ministro ou o(a) Secretário(a) do Tesouro podem firmar contratos abertos.');
+  }
+  const amountGBP = Math.round(Number(payload.amountGBP) || 0);
+  if (amountGBP <= 0) throw new Error('Valor de contrato inválido.');
+  if (snap.world.treasuryBalance < amountGBP) {
+    throw new Error(`Saldo insuficiente no Tesouro da União (£${formatGBP(snap.world.treasuryBalance)}).`);
+  }
+
+  const companies = await getExtrasArray<Company>('companies');
+  const compIdx = companies.findIndex((c) => c.id === payload.companyId && c.authorized);
+  if (compIdx === -1) throw new Error('Empresa autorizada não encontrada no Cartório.');
+  const comp = companies[compIdx];
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const contractId = genId('contract');
+  const contract: OpenContract = {
+    id: contractId,
+    title: payload.title.trim().slice(0, 100),
+    companyId: comp.id,
+    companyName: comp.name,
+    description: payload.description.trim().slice(0, 400),
+    amountGBP,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: Date.now(),
+  };
+
+  const nextContracts = [contract, ...(await getExtrasArray<OpenContract>('openContracts'))];
+  await setExtrasArray('openContracts', nextContracts);
+
+  const nextTreasury = snap.world.treasuryBalance - amountGBP;
+  const nextCompanyCash = (comp.cashGBP || 0) + amountGBP;
+  const updatedCompanies = [...companies];
+  updatedCompanies[compIdx] = { ...comp, cashGBP: nextCompanyCash, updatedAt: Date.now() };
+  await setExtrasArray('companies', updatedCompanies);
+
+  const world = { ...snap.world, treasuryBalance: nextTreasury };
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    { treasuryBalance: nextTreasury, updatedAt: firestoreMod.serverTimestamp() },
+    { merge: true }
+  );
+
+  const txList = await getExtrasArray<BankTransaction>('transactions');
+  const tx: BankTransaction = {
+    id: genId('tx'),
+    fromId: 'treasury',
+    fromName: 'Tesouro da União',
+    toId: comp.id,
+    toName: comp.name,
+    amountGBP,
+    category: 'company',
+    description: `Contrato Público: ${contract.title} (${contract.description})`,
+    claimed: true,
+    createdAt: Date.now(),
+  };
+  const nextTx = [tx, ...txList];
+  await setExtrasArray('transactions', nextTx);
+
+  await pushNotificationDoc(
+    comp.ownerId,
+    'Contrato Público Firmado',
+    `Sua empresa "${comp.name}" recebeu o contrato público "${contract.title}" no valor de ${formatGBP(amountGBP)}. Os fundos foram creditados no caixa da empresa.`,
+    'companies'
+  );
+
+  return buildUpdatedSnapshot({
+    world,
+    companies: updatedCompanies,
+    openContracts: nextContracts,
+    transactions: nextTx.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId),
+  });
+}
+
+export async function fsPayPublicPayroll(payload: { salaryGBP: number }): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const isPM = snap.world.pmUserId === me.userId;
+  const isTreasury = snap.world.cabinet?.treasury?.userId === me.userId;
+  if (!me.isRoyalty && !isPM && !isTreasury) {
+    throw new Error('Apenas o Primeiro-Ministro ou o(a) Secretário(a) do Tesouro podem autorizar a folha salarial pública.');
+  }
+  const salaryGBP = Math.round(Number(payload.salaryGBP) || 0);
+  if (salaryGBP <= 0) throw new Error('Valor de salário inválido.');
+
+  const w = snap.world;
+  const officeHolderIds = new Set<string>();
+  if (w.pmUserId) officeHolderIds.add(w.pmUserId);
+  if (w.deputyPmUserId) officeHolderIds.add(w.deputyPmUserId);
+  if (w.speakerCommonsUserId) officeHolderIds.add(w.speakerCommonsUserId);
+  if (w.lordSpeakerUserId) officeHolderIds.add(w.lordSpeakerUserId);
+  if (w.supremeCourtPresidentId) officeHolderIds.add(w.supremeCourtPresidentId);
+  if (w.centralBankGovernorId) officeHolderIds.add(w.centralBankGovernorId);
+  if (w.notaryHeadId) officeHolderIds.add(w.notaryHeadId);
+  if (w.cabinet) {
+    Object.values(w.cabinet).forEach((c) => {
+      if (c?.userId) officeHolderIds.add(c.userId);
+    });
+  }
+  (w.commonsSeats || []).forEach((s) => officeHolderIds.add(s.userId));
+  (w.lordsSeats || []).forEach((s) => officeHolderIds.add(s.userId));
+  (w.supremeCourt || []).forEach((s) => officeHolderIds.add(s.userId));
+  (w.cps || []).forEach((s) => officeHolderIds.add(s.userId));
+  (w.scotlandYard || []).forEach((s) => officeHolderIds.add(s.userId));
+  (w.auditOffice || []).forEach((s) => officeHolderIds.add(s.userId));
+  (w.obrOffice || []).forEach((s) => officeHolderIds.add(s.userId));
+  (w.electoralCommission || []).forEach((s) => officeHolderIds.add(s.userId));
+  (w.monetaryCommittee || []).forEach((s) => officeHolderIds.add(s.userId));
+  (w.notaryStaff || []).forEach((s) => officeHolderIds.add(s.userId));
+  if (w.nations) {
+    Object.values(w.nations).forEach((n) => {
+      if (n?.firstMinisterId) officeHolderIds.add(n.firstMinisterId);
+    });
+  }
+  if (w.devolvedSeats) {
+    Object.values(w.devolvedSeats).forEach((arr) => {
+      arr.forEach((s) => officeHolderIds.add(s.userId));
+    });
+  }
+
+  const holderIdsArray = Array.from(officeHolderIds);
+  const totalHolders = holderIdsArray.length;
+  if (totalHolders === 0) throw new Error('Nenhum ocupante de cargo público registrado para receber pagamento.');
+  const totalPayrollGBP = salaryGBP * totalHolders;
+  if (w.treasuryBalance < totalPayrollGBP) {
+    throw new Error(`Tesouro insuficiente para pagar folha de ${totalHolders} ocupantes (£${formatGBP(totalPayrollGBP)} necessários).`);
+  }
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const batch = firestoreMod.writeBatch(db);
+  const citizensList = snap.citizens || [];
+  const updatedCitizensMap = new Map<string, Citizen>();
+
+  const txList = await getExtrasArray<BankTransaction>('transactions');
+  const nextTx = [...txList];
+  const now = Date.now();
+
+  for (const uid of holderIdsArray) {
+    const cit = citizensList.find((c) => c.userId === uid);
+    if (!cit) continue;
+    const primaryAcc = getCitizenPrimaryBankAccount(cit);
+    const nextBalance = cit.balanceGBP + salaryGBP;
+    const updatedCit: Citizen = { ...cit, balanceGBP: nextBalance, updatedAt: now };
+    updatedCitizensMap.set(uid, updatedCit);
+    batch.update(firestoreMod.doc(db, 'jogadores', uid), {
+      balanceGBP: nextBalance,
+      updatedAt: firestoreMod.serverTimestamp(),
+    });
+
+    nextTx.unshift({
+      id: genId('tx'),
+      fromId: 'treasury',
+      fromName: 'Tesouro de Sua Majestade',
+      toId: cit.userId,
+      toName: `${cit.politicalName} · ${primaryAcc?.bankName || 'Conta Corrente'}`,
+      amountGBP: salaryGBP,
+      category: 'salary',
+      description: `Salário de Cargo Público (${formatGBP(salaryGBP)}) pago pelo Tesouro`,
+      claimed: true,
+      createdAt: now,
+    });
+  }
+
+  const nextTreasury = w.treasuryBalance - totalPayrollGBP;
+  const world = { ...w, treasuryBalance: nextTreasury };
+  batch.update(firestoreMod.doc(db, 'mundo_estado', 'reino_unido'), {
+    treasuryBalance: nextTreasury,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+
+  await batch.commit();
+  await setExtrasArray('transactions', nextTx);
+
+  const nextCitizens = citizensList.map((c) => updatedCitizensMap.get(c.userId) || c);
+  const updatedMe = updatedCitizensMap.get(me.userId) || me;
+
+  return buildUpdatedSnapshot({
+    world,
+    currentUser: updatedMe,
+    citizens: nextCitizens,
+    transactions: nextTx.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId),
+  });
 }
 

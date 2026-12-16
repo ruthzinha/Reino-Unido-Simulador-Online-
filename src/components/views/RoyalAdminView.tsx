@@ -8,6 +8,7 @@ import {
   UK_NATIONS,
   formatGBP,
   getParty,
+  getPartyCodeOrLabel,
   getSectorLabel,
 } from '../../data/ukData';
 import { BadgeCheck, CheckCircle2, Database, Server, Wifi, WifiOff, XCircle } from 'lucide-react';
@@ -832,7 +833,7 @@ export function RoyalAdminView({
                   >
                     <div>
                       <div className="text-sm font-bold">
-                        {p.avatar} {p.politicalName} ({p.party})
+                        {p.avatar} {p.politicalName} ({getPartyCodeOrLabel(p.party)})
                       </div>
                       <div className="text-xs text-[var(--ink-soft)]">
                         {UK_NATIONS.find((n) => n.id === p.nation)?.name} · {p.constituency}
@@ -975,7 +976,7 @@ export function RoyalAdminView({
           >
             {citizens.map((c) => (
               <option key={c.userId} value={c.userId}>
-                {c.politicalName} ({c.party}) · {formatGBP(c.balanceGBP)}
+                {c.politicalName} ({getPartyCodeOrLabel(c.party)}) · {formatGBP(c.balanceGBP)}
               </option>
             ))}
           </select>
@@ -1074,7 +1075,7 @@ export function RoyalAdminView({
                 <div className="min-w-0">
                   <div className="font-bold flex flex-wrap items-center gap-2">
                     <span>
-                      {c.politicalName} ({c.party}) {c.isRoyalty ? '· Monarca Admin' : c.isRoyalMember ? '· Casa Real' : ''}
+                      {c.politicalName} ({getPartyCodeOrLabel(c.party)}) {c.isRoyalty ? '· Monarca Admin' : c.isRoyalMember ? '· Casa Real' : ''}
                     </span>
                     {!c.isRoyalty && (
                       <span

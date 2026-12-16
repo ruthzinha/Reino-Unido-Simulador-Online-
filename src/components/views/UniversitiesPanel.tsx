@@ -24,7 +24,7 @@ import {
   getUniversityDisciplineLabel,
   type UniversityDiscipline,
 } from '../../data/ukData';
-import type { Citizen, Company, GameSnapshot, WorldState } from '../../types/game';
+import type { Citizen, Company, GameSnapshot, UniversityDiploma, WorldState } from '../../types/game';
 import {
   appointUniversityStaff,
   createUniversityCourse,
@@ -39,7 +39,7 @@ import {
   isUniversityExecutive,
   isUniversityProfessorOrExecutive,
 } from '../../utils/universityHelpers';
-import { BritishDiplomaCard } from '../UkIdentityCard';
+import { BritishDiplomaCard, ExpandedDiplomaModal } from '../UkIdentityCard';
 
 interface UniversitiesPanelProps {
   world: WorldState;
@@ -84,6 +84,7 @@ export const UniversitiesPanel: React.FC<UniversitiesPanelProps> = ({
   const [filterKind, setFilterKind] = useState<'all' | 'public' | 'private'>('all');
   const [expandedManagement, setExpandedManagement] = useState<Record<string, boolean>>({});
   const [expandedRegulation, setExpandedRegulation] = useState<Record<string, boolean>>({});
+  const [selectedDiploma, setSelectedDiploma] = useState<UniversityDiploma | null>(null);
 
   const [settingsDrafts, setSettingsDrafts] = useState<
     Record<string, { entryFee: string; courseFee: string; minuta: string }>
@@ -685,7 +686,7 @@ export const UniversitiesPanel: React.FC<UniversitiesPanelProps> = ({
                                 <option value="">Selecione um cidadão...</option>
                                 {activeCitizens.map((c) => (
                                   <option key={c.userId} value={c.userId}>
-                                    {c.politicalName} ({c.party})
+                                    {c.politicalName} ({c.party === 'IND' ? 'Sem partido' : c.party})
                                   </option>
                                 ))}
                               </select>
@@ -1085,11 +1086,22 @@ export const UniversitiesPanel: React.FC<UniversitiesPanelProps> = ({
             ) : (
               <div className="space-y-3">
                 {(me.universityDiplomas || []).map((dip) => (
-                  <BritishDiplomaCard key={dip.id} diploma={dip} citizen={me} />
+                  <BritishDiplomaCard
+                    key={dip.id}
+                    diploma={dip}
+                    citizen={me}
+                    onClick={() => setSelectedDiploma(dip)}
+                  />
                 ))}
               </div>
             )}
           </div>
+
+          <ExpandedDiplomaModal
+            diploma={selectedDiploma}
+            citizen={me}
+            onClose={() => setSelectedDiploma(null)}
+          />
 
           <form
             onSubmit={onBarSubmit}

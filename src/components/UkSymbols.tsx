@@ -152,6 +152,7 @@ export function CitizenAvatar({
       <img
         src={avatarUrl}
         alt={name || 'Foto de perfil'}
+        referrerPolicy="no-referrer"
         onError={() => setImgErr(true)}
         className={`${sizeClass} ${roundedClass} object-cover shrink-0 border-2 shadow-xs bg-[#081530]`}
         style={{ borderColor: partyColor }}

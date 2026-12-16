@@ -1,0 +1,289 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { BarChart3, Map as MapIcon, Trophy } from 'lucide-react';
+import {
+  getNation,
+  getParty,
+  isUnaffiliatedParty,
+} from '../data/ukData';
+import type { Citizen, Election, ElectionCandidate } from '../types/game';
+import { CitizenAvatar } from './UkSymbols';
+
+interface ElectionTallyPanelProps {
+  election: Election | null;
+  citizens: Citizen[];
+  onJumpToMap?: () => void;
+}
+
+const NEUTRAL_UNAFFILIATED_BAR = '#64748B';
+
+export function ElectionTallyPanel({
+  election,
+  citizens,
+  onJumpToMap,
+}: ElectionTallyPanelProps) {
+  const [animateBars, setAnimateBars] = useState(false);
+
+  const citizensById = useMemo(
+    () => new Map(citizens.map((c) => [c.userId, c])),
+    [citizens]
+  );
+
+  const validCandidates = useMemo<ElectionCandidate[]>(() => {
+    if (!election) return [];
+    return [...(election.candidates || [])]
+      .filter((c) => c.status !== 'rejected' && c.status !== 'revoked')
+      .sort((a, b) => (b.votesCount || 0) - (a.votesCount || 0));
+  }, [election]);
+
+  const totalVotes = useMemo(
+    () => validCandidates.reduce((acc, c) => acc + (c.votesCount || 0), 0),
+    [validCandidates]
+  );
+
+  const maxVotes = useMemo(
+    () => Math.max(1, ...validCandidates.map((c) => c.votesCount || 0)),
+    [validCandidates]
+  );
+
+  useEffect(() => {
+    setAnimateBars(false);
+    const id = window.setTimeout(() => setAnimateBars(true), 50);
+    return () => window.clearTimeout(id);
+  }, [election?.id, totalVotes]);
+
+  if (!election) {
+    return null;
+  }
+
+  const statusMeta =
+    election.status === 'voting'
+      ? { label: 'Apuração ao Vivo', cls: 'bg-emerald-500 text-slate-950' }
+      : election.status === 'finished'
+      ? { label: 'Resultado Oficial', cls: 'bg-amber-400 text-slate-950' }
+      : election.status === 'campaign'
+      ? { label: 'Fase de Campanha', cls: 'bg-sky-500 text-slate-950' }
+      : { label: 'Fase de Candidaturas', cls: 'bg-blue-600 text-white' };
+
+  const tvColumns = validCandidates.slice(0, 6);
+
+  return (
+    <section className="rounded-3xl bg-gradient-to-br from-[#07152F] via-[#0B224E] to-[#172554] border border-amber-300/30 text-white p-5 sm:p-6 shadow-md space-y-5">
+      {/* Cabeçalho estilo transmissão eleitoral */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/15 pb-3.5">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-amber-400/20 border border-amber-300/40 flex items-center justify-center shrink-0">
+            <BarChart3 className="w-5 h-5 text-amber-300" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${statusMeta.cls}`}>
+                {statusMeta.label}
+              </span>
+              <span className="text-[11px] text-blue-200/80">
+                {election.nationScope === 'uk' ? 'Todo o Reino Unido' : getNation(election.nationScope).name}
+              </span>
+            </div>
+            <h3 className="font-display text-lg sm:text-xl font-bold mt-0.5 truncate">
+              Painel de Apuração · {election.title}
+            </h3>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="px-3.5 py-1.5 rounded-xl bg-black/30 border border-white/15 text-right">
+            <div className="text-[10px] uppercase tracking-wider text-blue-200/75">
+              Votos Apurados
+            </div>
+            <div className="font-mono-num text-base font-extrabold text-amber-300">
+              {totalVotes}
+            </div>
+          </div>
+          {onJumpToMap && (
+            <button
+              type="button"
+              onClick={onJumpToMap}
+              className="px-3.5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <MapIcon className="w-4 h-4" />
+              <span>Ver no Mapa</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {validCandidates.length === 0 ? (
+        <div className="py-8 text-center text-xs text-blue-100/75">
+          Nenhum candidato habilitado na apuração deste pleito ainda.
+        </div>
+      ) : (
+        <>
+          {/* Gráfico de Colunas Animado ("Estilo TV / Globo") */}
+          <div className="rounded-2xl bg-black/25 border border-white/10 p-4 sm:p-5">
+            <div className="flex items-end justify-around gap-2 sm:gap-4 min-h-[240px] pt-4">
+              {tvColumns.map((cand, index) => {
+                const cit = citizensById.get(cand.userId);
+                const unaffiliated = isUnaffiliatedParty(cand.party);
+                const partyObj = getParty(cand.party);
+                const barColor = unaffiliated ? NEUTRAL_UNAFFILIATED_BAR : partyObj.color;
+                const votes = cand.votesCount || 0;
+                const pctExact = totalVotes > 0 ? (votes / totalVotes) * 100 : 0;
+                const pctLabel = totalVotes > 0 ? pctExact.toFixed(1).replace('.', ',') : '0,0';
+                // Relative height to leader so columns look crisp and dramatic even in small elections
+                const heightPct =
+                  votes > 0
+                    ? Math.max(18, Math.round((votes / maxVotes) * 100))
+                    : 8;
+
+                return (
+                  <div
+                    key={cand.userId}
+                    className="flex-1 min-w-[54px] max-w-[120px] flex flex-col items-center gap-2"
+                  >
+                    {/* Porcentagem + Foto do Jogador no topo da coluna */}
+                    <div className="flex flex-col items-center text-center gap-1">
+                      <span className="font-mono-num text-xs sm:text-sm font-extrabold text-amber-300">
+                        {pctLabel}%
+                      </span>
+                      <div className="relative">
+                        <CitizenAvatar
+                          avatarUrl={cit?.avatarUrl}
+                          avatar={cit?.avatar}
+                          name={cand.politicalName}
+                          partyColor={barColor}
+                          sizeClass="w-11 h-11 sm:w-13 sm:h-13"
+                          textClass="text-xl"
+                          roundedClass="rounded-2xl"
+                        />
+                        {index === 0 && votes > 0 && (
+                          <span
+                            className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-amber-400 text-slate-950 flex items-center justify-center shadow-sm"
+                            title="1º Lugar"
+                          >
+                            <Trophy className="w-3 h-3" />
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Coluna Animada */}
+                    <div className="w-full h-28 sm:h-32 rounded-xl bg-white/5 border border-white/10 flex items-end overflow-hidden p-1">
+                      <div
+                        className="w-full rounded-lg transition-all duration-700 ease-out relative overflow-hidden"
+                        style={{
+                          height: animateBars ? `${heightPct}%` : '4%',
+                          backgroundColor: barColor,
+                        }}
+                      >
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/25 via-transparent to-white/20 pointer-events-none" />
+                      </div>
+                    </div>
+
+                    {/* Nome, Votos e Partido */}
+                    <div className="text-center w-full space-y-0.5">
+                      <div className="text-[11px] sm:text-xs font-bold text-white truncate">
+                        {cand.politicalName}
+                      </div>
+                      <div className="font-mono-num text-[10px] text-blue-200/80">
+                        {votes} voto{votes === 1 ? '' : 's'}
+                      </div>
+                      {!unaffiliated ? (
+                        <span
+                          className="inline-block px-1.5 py-0.5 rounded text-[9px] font-bold text-white"
+                          style={{ backgroundColor: partyObj.color }}
+                        >
+                          {partyObj.code}
+                        </span>
+                      ) : (
+                        <span className="block text-[9px] text-blue-200/70">
+                          Sem partido
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Lista Completa Animada (Ranking Detalhado) */}
+          <div className="space-y-2.5">
+            {validCandidates.map((cand, index) => {
+              const cit = citizensById.get(cand.userId);
+              const unaffiliated = isUnaffiliatedParty(cand.party);
+              const partyObj = getParty(cand.party);
+              const barColor = unaffiliated ? NEUTRAL_UNAFFILIATED_BAR : partyObj.color;
+              const votes = cand.votesCount || 0;
+              const pctExact = totalVotes > 0 ? (votes / totalVotes) * 100 : 0;
+              const pctLabel = totalVotes > 0 ? pctExact.toFixed(1).replace('.', ',') : '0,0';
+
+              return (
+                <div
+                  key={cand.userId}
+                  className="p-3 rounded-2xl bg-black/25 border border-white/10 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="font-mono-num text-xs font-extrabold text-amber-300 w-5 shrink-0">
+                        {index + 1}º
+                      </span>
+                      <CitizenAvatar
+                        avatarUrl={cit?.avatarUrl}
+                        avatar={cit?.avatar}
+                        name={cand.politicalName}
+                        partyColor={barColor}
+                        sizeClass="w-10 h-10"
+                        textClass="text-lg"
+                        roundedClass="rounded-xl"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-bold text-white truncate">
+                            {cand.politicalName}
+                          </span>
+                          {!unaffiliated ? (
+                            <span
+                              className="px-2 py-0.5 rounded text-[10px] font-bold text-white shrink-0"
+                              style={{ backgroundColor: partyObj.color }}
+                            >
+                              {partyObj.shortName}
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-blue-200/75 shrink-0">
+                              Sem partido
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-blue-200/75 truncate">
+                          {getNation(cand.nation).name} · {cand.constituency}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <div className="font-mono-num text-sm font-extrabold text-amber-300">
+                        {pctLabel}%
+                      </div>
+                      <div className="font-mono-num text-[11px] text-blue-200/80">
+                        {votes} voto{votes === 1 ? '' : 's'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="w-full h-2.5 rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-700 ease-out"
+                      style={{
+                        width: animateBars ? `${Math.max(votes > 0 ? 3 : 0, pctExact)}%` : '0%',
+                        backgroundColor: barColor,
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

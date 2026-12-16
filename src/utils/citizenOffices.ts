@@ -9,6 +9,24 @@ import {
   inflectGender,
 } from './gender';
 
+export type PresenceStatus = 'online' | 'offline' | 'inativo';
+
+export function getCitizenPresence(citizen: Citizen): PresenceStatus {
+  const ts = typeof citizen.updatedAt === 'number' ? citizen.updatedAt : typeof citizen.createdAt === 'number' ? citizen.createdAt : 0;
+  const diffMs = Date.now() - ts;
+  if (diffMs < 5 * 60 * 1000) return 'online';
+  if (diffMs < 7 * 24 * 60 * 1000) return 'offline';
+  return 'inativo';
+}
+
+export function isCitizenEmployed(citizen: Citizen, world: WorldState): boolean {
+  if (citizen.isRoyalty || citizen.isRoyalMember) return true;
+  const offices = getCitizenOffices(citizen, world);
+  if (offices.some((o) => !o.includes('Eleitor') && !o.includes('Detento'))) return true;
+  if ((citizen.ownedProperties || []).length > 0) return true;
+  return false;
+}
+
 export function getCitizenOffices(citizen: Citizen, world: WorldState): string[] {
   const offices: string[] = [];
   const g = citizen.gender;
@@ -84,6 +102,16 @@ export function getCitizenOffices(citizen: Citizen, world: WorldState): string[]
   }
   if ((world.auditOffice || []).some((s) => s.userId === citizen.userId)) {
     offices.push(`${inflectGender(g, 'Auditor', 'Auditora', 'Auditore')} de Contas Públicas`);
+  }
+  if ((world.notaryStaff || []).some((s) => s.userId === citizen.userId)) {
+    const isNotaryHead =
+      world.notaryHeadId === citizen.userId ||
+      (!world.notaryHeadId && world.notaryStaff?.[0]?.userId === citizen.userId);
+    offices.push(
+      isNotaryHead
+        ? `${inflectGender(g, 'Tabelião-Chefe', 'Tabeliã-Chefe', 'Tabelião(ã)-Chefe')} do Cartório Público`
+        : `${inflectGender(g, 'Tabelião', 'Tabeliã', 'Tabelião(ã)')} do Cartório Público`
+    );
   }
   if (citizen.imprisoned) {
     offices.push(`${inflectGender(g, 'Detento', 'Detenta', 'Detente')} · Sistema Penitenciário`);
@@ -165,6 +193,15 @@ export function getResignableOffices(
   }
   if ((world.auditOffice || []).some((s) => s.userId === uid)) {
     offices.push(`${inflectGender(g, 'Auditor', 'Auditora', 'Auditore')} de Contas Públicas`);
+  }
+  if ((world.notaryStaff || []).some((s) => s.userId === uid)) {
+    const isNotaryHead =
+      world.notaryHeadId === uid || (!world.notaryHeadId && world.notaryStaff?.[0]?.userId === uid);
+    offices.push(
+      isNotaryHead
+        ? `${inflectGender(g, 'Tabelião-Chefe', 'Tabeliã-Chefe', 'Tabelião(ã)-Chefe')} do Cartório Público`
+        : `${inflectGender(g, 'Tabelião', 'Tabeliã', 'Tabelião(ã)')} do Cartório Público`
+    );
   }
   if (world.parties) {
     for (const [pCode, pRec] of Object.entries(world.parties)) {

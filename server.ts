@@ -200,6 +200,14 @@ interface StoredCitizen {
   bankId?: string;
   bankName?: string;
   bankAccountNumber?: string;
+  bankAccounts?: {
+    id: string;
+    bankId: string;
+    bankName: string;
+    accountNumber: string;
+    isPrimary: boolean;
+    openedAt: number;
+  }[];
   balanceGBP: number;
   savingsGBP: number;
   loanGBP: number;
@@ -221,6 +229,8 @@ interface StoredCitizen {
     graduatedAt: number;
   }[];
   ownedProperties: string[];
+  residencePropertyId?: string;
+  residencePropertyName?: string;
   lastRentDay: number;
   suspended: boolean;
   familySurname?: string;
@@ -889,6 +899,22 @@ interface GameDatabase {
   }>;
   transactions: StoredTransaction[];
   notaryDocs: StoredNotaryDoc[];
+  propertyRentals?: {
+    id: string;
+    propertyId: string;
+    propertyName: string;
+    location: string;
+    nation: NationId;
+    tier: string;
+    ownerId: string;
+    ownerName: string;
+    forRent: boolean;
+    rentPriceGBP: number;
+    tenantId?: string | null;
+    tenantName?: string | null;
+    rentedAt?: number;
+    updatedAt: number;
+  }[];
   approvals: StoredApproval[];
   polls: StoredPoll[];
   lotteryTickets: StoredLotteryTicket[];
@@ -1253,6 +1279,7 @@ function createInitialDb(): GameDatabase {
     incorporationCertificates: [],
     transactions: [],
     notaryDocs: [],
+    propertyRentals: [],
     approvals: [],
     polls: [],
     lotteryTickets: [],
@@ -1467,6 +1494,7 @@ function hydrateDb(parsed: Partial<GameDatabase>): GameDatabase {
         }))
       : [],
     notaryDocs: Array.isArray(parsed.notaryDocs) ? parsed.notaryDocs : [],
+    propertyRentals: Array.isArray(parsed.propertyRentals) ? parsed.propertyRentals : [],
     approvals: Array.isArray(parsed.approvals) ? parsed.approvals : [],
     polls: Array.isArray(parsed.polls) ? parsed.polls : [],
     lotteryTickets: Array.isArray(parsed.lotteryTickets) ? parsed.lotteryTickets : [],
@@ -1727,6 +1755,7 @@ function buildUserSnapshot(me: StoredCitizen | null) {
     ),
     transactions,
     notaryDocs: dbState.notaryDocs,
+    propertyRentals: dbState.propertyRentals || [],
     approvals: dbState.approvals,
     polls: dbState.polls,
     lotteryTickets: dbState.lotteryTickets,
@@ -1944,13 +1973,16 @@ function requireNotImprisoned(me: StoredCitizen, res: Response): boolean {
   return true;
 }
 
-const PROPERTY_PRICES: Record<string, { name: string; priceGBP: number; dailyRentGBP: number }> = {
-  prop_soho: { name: 'Apartamento em Soho', priceGBP: 1200, dailyRentGBP: 45 },
-  prop_edinburgh: { name: 'Casa Georgiana em New Town', priceGBP: 2200, dailyRentGBP: 85 },
-  prop_cardiff: { name: 'Residência da Baía de Cardiff', priceGBP: 1800, dailyRentGBP: 70 },
-  prop_belfast: { name: 'Sobrado no Bairro da Catedral', priceGBP: 1600, dailyRentGBP: 60 },
-  prop_kensington: { name: 'Mansão em Kensington', priceGBP: 5500, dailyRentGBP: 220 },
-  prop_highlands: { name: 'Castelo das Terras Altas', priceGBP: 9500, dailyRentGBP: 400 },
+const PROPERTY_PRICES: Record<
+  string,
+  { name: string; location: string; nation: NationId; tier: string; priceGBP: number; dailyRentGBP: number; defaultConstituency: string }
+> = {
+  prop_soho: { name: 'Apartamento em Soho', location: 'Londres · Inglaterra', nation: 'england', tier: 'Residencial', priceGBP: 1200, dailyRentGBP: 45, defaultConstituency: 'Westminster & Londres' },
+  prop_edinburgh: { name: 'Casa Georgiana em New Town', location: 'Edimburgo · Escócia', nation: 'scotland', tier: 'Nobre', priceGBP: 2200, dailyRentGBP: 85, defaultConstituency: 'Edimburgo & Lothian' },
+  prop_cardiff: { name: 'Residência da Baía de Cardiff', location: 'Cardiff · País de Gales', nation: 'wales', tier: 'Executivo', priceGBP: 1800, dailyRentGBP: 70, defaultConstituency: 'Cardiff & Glamorgan' },
+  prop_belfast: { name: 'Sobrado no Bairro da Catedral', location: 'Belfast · Irlanda do Norte', nation: 'northern_ireland', tier: 'Histórico', priceGBP: 1600, dailyRentGBP: 60, defaultConstituency: 'Belfast Norte & Sul' },
+  prop_kensington: { name: 'Mansão em Kensington', location: 'Londres · Inglaterra', nation: 'england', tier: 'Aristocrático', priceGBP: 5500, dailyRentGBP: 220, defaultConstituency: 'Westminster & Londres' },
+  prop_highlands: { name: 'Castelo das Terras Altas', location: 'Inverness · Escócia', nation: 'scotland', tier: 'Realengo', priceGBP: 9500, dailyRentGBP: 400, defaultConstituency: 'Terras Altas & Ilhas' },
 };
 
 const COURSE_COSTS: Record<string, { title: string; costGBP: number; bonusPop: number }> = {
@@ -6279,6 +6311,18 @@ async function startServer() {
     res.json(buildUserSnapshot(me));
   });
 
+  const getServerBankAccounts = (c: StoredCitizen) => {
+    const arr = Array.isArray(c.bankAccounts) ? c.bankAccounts.filter((a) => a && a.bankId && a.accountNumber) : [];
+    if (arr.length > 0) {
+      const hasP = arr.some((a) => a.isPrimary);
+      return arr.map((a, idx) => ({ ...a, isPrimary: hasP ? Boolean(a.isPrimary) : idx === 0 }));
+    }
+    if (c.bankId && c.bankAccountNumber) {
+      return [{ id: c.bankId, bankId: c.bankId, bankName: c.bankName || 'Banco Parceiro', accountNumber: c.bankAccountNumber, isPrimary: true, openedAt: c.createdAt }];
+    }
+    return [];
+  };
+
   const handleOpenBankAccount = (req: Request, res: Response) => {
     const me = requireAuth(req, res);
     if (!me) return;
@@ -6289,17 +6333,33 @@ async function startServer() {
       res.status(404).json({ error: 'Banco ou instituição financeira não encontrada.' });
       return;
     }
+    const existingAccounts = getServerBankAccounts(me);
+    if (existingAccounts.some((a) => a.bankId === bank.id)) {
+      res.status(400).json({ error: 'Você já possui uma conta aberta neste banco.' });
+      return;
+    }
     const fee = bank.openingFeeGBP || 0;
     if (me.balanceGBP < fee) {
       res.status(400).json({ error: `Saldo insuficiente para taxa de abertura (£${fee}).` });
       return;
     }
     const accNum = `RU-BCO-${bank.companyNumber.replace(/\D/g, '').slice(-3) || '100'}-${Math.floor(1000 + Math.random() * 8999)}`;
+    const newAcc = {
+      id: bank.id,
+      bankId: bank.id,
+      bankName: bank.name,
+      accountNumber: accNum,
+      isPrimary: existingAccounts.length === 0 || !existingAccounts.some((a) => a.isPrimary),
+      openedAt: Date.now(),
+    };
+    const nextAccounts = [...existingAccounts, newAcc];
+    const primaryAcc = nextAccounts.find((a) => a.isPrimary) || newAcc;
     me.balanceGBP -= fee;
-    me.bankId = bank.id;
-    me.bankName = bank.name;
-    me.bankAccountNumber = accNum;
-    me.brokerageId = bank.id;
+    me.bankAccounts = nextAccounts;
+    me.bankId = primaryAcc.bankId;
+    me.bankName = primaryAcc.bankName;
+    me.bankAccountNumber = primaryAcc.accountNumber;
+    me.brokerageId = primaryAcc.bankId;
     bank.cashGBP = (bank.cashGBP || 0) + fee;
     bank.clients = Array.from(new Set([...(bank.clients || []), me.userId]));
     commitAndBroadcast();
@@ -6308,6 +6368,25 @@ async function startServer() {
 
   app.post('/api/banks/:compId/open-account', handleOpenBankAccount);
   app.post('/api/brokerage/:compId/open-account', handleOpenBankAccount);
+
+  app.post('/api/banks/primary', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    const accountId = cleanStr(req.body?.accountId, 80);
+    const accounts = getServerBankAccounts(me);
+    const target = accounts.find((a) => a.id === accountId || a.bankId === accountId);
+    if (!target) {
+      res.status(404).json({ error: 'Conta bancária não encontrada.' });
+      return;
+    }
+    me.bankAccounts = accounts.map((a) => ({ ...a, isPrimary: a.id === target.id }));
+    me.bankId = target.bankId;
+    me.bankName = target.bankName;
+    me.bankAccountNumber = target.accountNumber;
+    me.brokerageId = target.bankId;
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
 
   app.post('/api/brokerage/:compId/fees', (req: Request, res: Response) => {
     const me = requireAuth(req, res);
@@ -6502,6 +6581,151 @@ async function startServer() {
     );
     me.lastRentDay = dbState.world.day;
     me.balanceGBP += totalRent;
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
+  app.post('/api/properties/move-in', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    const propertyId = cleanStr(req.body?.propertyId, 64);
+    const listingId = cleanStr(req.body?.listingId, 120);
+    const prop = PROPERTY_PRICES[propertyId];
+    if (!prop) {
+      res.status(404).json({ error: 'Imóvel não encontrado.' });
+      return;
+    }
+    const isOwner = me.ownedProperties.includes(propertyId);
+    const rentals = dbState.propertyRentals || [];
+    const rented = rentals.find((r) => r.tenantId === me.userId && (listingId ? r.id === listingId : r.propertyId === propertyId));
+    if (!isOwner && !rented) {
+      res.status(403).json({ error: 'Você precisa possuir ou alugar este imóvel antes de morar nele.' });
+      return;
+    }
+    me.residencePropertyId = rented && !isOwner ? rented.id : propertyId;
+    me.residencePropertyName = prop.name;
+    if (me.nation !== prop.nation) {
+      me.nation = prop.nation;
+      me.constituency = prop.defaultConstituency;
+    }
+    me.updatedAt = Date.now();
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
+  app.post('/api/properties/rental-config', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    const propertyId = cleanStr(req.body?.propertyId, 64);
+    const prop = PROPERTY_PRICES[propertyId];
+    if (!prop || !me.ownedProperties.includes(propertyId)) {
+      res.status(403).json({ error: 'Você não é o proprietário deste imóvel.' });
+      return;
+    }
+    const forRent = Boolean(req.body?.forRent);
+    const rentPriceGBP = Math.round(Number(req.body?.rentPriceGBP) || 0);
+    if (rentPriceGBP < 10 || rentPriceGBP > 1_000_000) {
+      res.status(400).json({ error: 'Valor de aluguel inválido.' });
+      return;
+    }
+    if (forRent && getServerBankAccounts(me).length === 0) {
+      res.status(400).json({ error: 'Configure uma Conta Bancária Principal antes de colocar a casa para alugar.' });
+      return;
+    }
+    dbState.propertyRentals = dbState.propertyRentals || [];
+    const listingId = `${me.userId}__${propertyId}`;
+    const existing = dbState.propertyRentals.find((r) => r.id === listingId);
+    const nextItem = {
+      id: listingId,
+      propertyId,
+      propertyName: prop.name,
+      location: prop.location,
+      nation: prop.nation,
+      tier: prop.tier,
+      ownerId: me.userId,
+      ownerName: me.politicalName,
+      forRent,
+      rentPriceGBP,
+      tenantId: forRent ? existing?.tenantId || null : null,
+      tenantName: forRent ? existing?.tenantName || null : null,
+      rentedAt: forRent ? existing?.rentedAt : undefined,
+      updatedAt: Date.now(),
+    };
+    if (existing) {
+      dbState.propertyRentals = dbState.propertyRentals.map((r) => (r.id === listingId ? nextItem : r));
+    } else {
+      dbState.propertyRentals.unshift(nextItem);
+    }
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
+  app.post('/api/properties/rent', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    const listingId = cleanStr(req.body?.listingId, 120);
+    dbState.propertyRentals = dbState.propertyRentals || [];
+    const listing = dbState.propertyRentals.find((r) => r.id === listingId);
+    if (!listing || !listing.forRent || listing.tenantId || listing.ownerId === me.userId) {
+      res.status(400).json({ error: 'Casa indisponível para aluguel.' });
+      return;
+    }
+    const owner = dbState.citizens[listing.ownerId];
+    if (!owner) {
+      res.status(404).json({ error: 'Proprietário não encontrado.' });
+      return;
+    }
+    const ownerAccounts = getServerBankAccounts(owner);
+    const primaryAcc = ownerAccounts.find((a) => a.isPrimary) || ownerAccounts[0];
+    if (!primaryAcc) {
+      res.status(400).json({ error: 'O proprietário não definiu uma Conta Bancária Principal.' });
+      return;
+    }
+    if (me.balanceGBP < listing.rentPriceGBP) {
+      res.status(400).json({ error: 'Saldo insuficiente para o aluguel.' });
+      return;
+    }
+    me.balanceGBP -= listing.rentPriceGBP;
+    owner.balanceGBP += listing.rentPriceGBP;
+    listing.tenantId = me.userId;
+    listing.tenantName = me.politicalName;
+    listing.rentedAt = Date.now();
+    listing.updatedAt = Date.now();
+    dbState.transactions.unshift({
+      id: newId('tx'),
+      fromId: me.userId,
+      fromName: me.politicalName,
+      toId: owner.userId,
+      toName: `${owner.politicalName} · ${primaryAcc.bankName}`,
+      amountGBP: listing.rentPriceGBP,
+      category: 'property',
+      description: `Aluguel de ${listing.propertyName} creditado na Conta Principal ${primaryAcc.bankName} (${primaryAcc.accountNumber})`,
+      claimed: true,
+      createdAt: Date.now(),
+    });
+    pushNotification(
+      owner.userId,
+      'Aluguel Recebido na Conta Principal',
+      `${me.politicalName} alugou "${listing.propertyName}" por £${listing.rentPriceGBP}, creditado na conta ${primaryAcc.bankName} (${primaryAcc.accountNumber}).`,
+      'more'
+    );
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
+  app.post('/api/properties/leave-rent', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    const listingId = cleanStr(req.body?.listingId, 120);
+    dbState.propertyRentals = (dbState.propertyRentals || []).map((r) =>
+      r.id === listingId && r.tenantId === me.userId
+        ? { ...r, tenantId: null, tenantName: null, rentedAt: undefined, updatedAt: Date.now() }
+        : r
+    );
+    if (me.residencePropertyId === listingId) {
+      me.residencePropertyId = undefined;
+      me.residencePropertyName = undefined;
+    }
     commitAndBroadcast();
     res.json(buildUserSnapshot(me));
   });

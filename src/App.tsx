@@ -41,10 +41,9 @@ import { HomeView } from './components/views/HomeView';
 import { PowersView } from './components/views/PowersView';
 import { ElectionsView } from './components/views/ElectionsView';
 import { CommsView } from './components/views/CommsView';
-import { MapasView } from './components/views/MapasView';
 import { MoreView } from './components/views/MoreView';
 
-type MainTab = 'home' | 'powers' | 'elections' | 'comms' | 'maps' | 'more';
+type MainTab = 'home' | 'powers' | 'elections' | 'comms' | 'more';
 
 const SESSION_STORAGE_KEY = 'reino_unido_session_token';
 
@@ -698,7 +697,6 @@ function ReinoUnidoApp() {
               { id: 'comms', label: SOCIAL_NETWORK_NAME },
               { id: 'powers', label: 'Poderes' },
               { id: 'elections', label: 'Eleições' },
-              { id: 'maps', label: 'Mapas' },
               { id: 'more', label: 'Mais' },
             ].map((item) => (
               <button
@@ -953,6 +951,8 @@ function ReinoUnidoApp() {
 
         {tab === 'elections' && (
           <ElectionsView
+            key={subTarget || 'default'}
+            initialSub={subTarget}
             world={world}
             me={me}
             citizens={citizens}
@@ -964,15 +964,6 @@ function ReinoUnidoApp() {
             onSnapshot={applySnapshot}
             onClaimGift={handleClaimGift}
             onNotify={showToast}
-          />
-        )}
-
-        {tab === 'maps' && (
-          <MapasView
-            world={world}
-            citizens={citizens}
-            me={me}
-            onNavigate={navigateTo}
           />
         )}
 
@@ -1032,24 +1023,13 @@ function ReinoUnidoApp() {
         )}
       </main>
 
-      {/* Mobile Floating + Criar Button */}
-      <button
-        type="button"
-        onClick={() => setCreateOpen(true)}
-        aria-label="Criar"
-        className="md:hidden fixed bottom-16 right-4 z-30 w-13 h-13 rounded-full bg-gradient-to-br from-[#C8102E] to-amber-500 text-white shadow-xl border-2 border-amber-200/60 flex items-center justify-center hover:scale-105 transition-transform"
-      >
-        <Plus className="w-6 h-6" />
-      </button>
-
       {/* Mobile Bottom Navigation */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#081736]/95 backdrop-blur-md border-t border-[var(--line)] grid grid-cols-6">
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#081736]/95 backdrop-blur-md border-t border-[var(--line)] grid grid-cols-5">
         {[
           { id: 'home', label: 'Início' },
           { id: 'comms', label: 'Rede' },
           { id: 'powers', label: 'Poderes' },
           { id: 'elections', label: 'Eleições' },
-          { id: 'maps', label: 'Mapas' },
           { id: 'more', label: 'Mais' },
         ].map((item) => (
           <button
@@ -1143,8 +1123,11 @@ function ReinoUnidoApp() {
         citizens={citizens}
         world={world}
         bills={bills}
+        notaryDocs={notaryDocs}
+        incorporationCertificates={snapshot?.incorporationCertificates || []}
         onClose={() => setProfileModalCitizen(null)}
         onToggleFollow={handleToggleFollow}
+        onEditProfile={() => navigateTo('more', 'profile_edit')}
       />
 
       {/* Toast Notification */}
