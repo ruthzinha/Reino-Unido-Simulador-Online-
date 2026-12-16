@@ -532,7 +532,9 @@ export async function fsRegisterCitizen(payload: {
     const docPayload = {
       ...citizenToFirestoreDoc(newCitizen, serverTimestamp()),
       status: 'pendente',
+      aprovado: false,
       approvalStatus: 'pending',
+      dataCadastro: serverTimestamp(),
     };
     await setDoc(doc(db, 'jogadores', uid), docPayload);
   } catch (err) {
@@ -612,10 +614,11 @@ export async function fsRoyalApproveCitizen(
   const target = snap.citizens?.find((c) => c.userId === userId);
   if (!target || target.isRoyalty) throw new Error('Jogador não encontrado.');
 
-  const statusPt = decision === 'approved' ? 'aprovado' : 'recusado';
+  const statusPt = decision === 'approved' ? 'ativo' : 'recusado';
   try {
     await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', userId), {
       status: statusPt,
+      aprovado: decision === 'approved',
       approvalStatus: decision,
       suspended: decision === 'rejected',
       updatedAtMs: Date.now(),

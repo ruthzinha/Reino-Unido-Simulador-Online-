@@ -109,7 +109,14 @@ export function RoyalAdminView({
           const raw = d.data() as Record<string, unknown>;
           const rawStatus = String(raw.status || raw.Status || '').trim().toLowerCase();
           const cit = docToCitizen(d.id, raw);
-          if (!cit.isRoyalty && (rawStatus === 'pendente' || cit.approvalStatus === 'pending')) {
+          const isPending =
+            !cit.isRoyalty &&
+            (rawStatus === 'pendente' || raw.aprovado === false || cit.approvalStatus === 'pending') &&
+            rawStatus !== 'recusado' &&
+            rawStatus !== 'ativo' &&
+            rawStatus !== 'aprovado' &&
+            raw.aprovado !== true;
+          if (isPending) {
             list.push(cit);
           }
         }
@@ -163,6 +170,16 @@ export function RoyalAdminView({
     setFbStatusMsg(null);
     try {
       const bundle = await connectFirebaseWithConfig(cfg);
+
+      // Garante signInAnonymously ANTES de tentar ler ou escrever qualquer dado no Firestore para testar a conexão
+      if (!bundle.auth.currentUser && typeof bundle.authMod.signInAnonymously === 'function') {
+        try {
+          await bundle.authMod.signInAnonymously(bundle.auth);
+        } catch (authErr) {
+          console.warn('Falha em signInAnonymously no botão Conectar e Salvar:', authErr);
+        }
+      }
+
       writeStoredPlayerUid(me.userId);
 
       const baseSnap: GameSnapshot = snapshot || {
@@ -829,7 +846,7 @@ export function RoyalAdminView({
                         onClick={() => handleApproveCitizen(p.userId, 'approved')}
                         className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
                       >
-                        Aceitar
+                        Aprovar
                       </button>
                       <button
                         type="button"

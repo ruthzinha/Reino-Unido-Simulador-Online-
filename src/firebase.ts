@@ -1,16 +1,40 @@
-import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { initializeApp, getApps, getApp } from 'firebase/app';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  setPersistence,
+  browserLocalPersistence,
+} from 'firebase/auth';
 import { initializeFirestore, doc, getDocFromServer } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
+export const firebaseConfig = {
+  apiKey: "AIzaSyDJj4X8nANASyy-xN-OLhNa3zYIIOAQDaY",
+  authDomain: "reino-unido-simulador-online.firebaseapp.com",
+  databaseURL: "https://reino-unido-simulador-online-default-rtdb.firebaseio.com",
+  projectId: "reino-unido-simulador-online",
+  storageBucket: "reino-unido-simulador-online.firebasestorage.app",
+  messagingSenderId: "577327546676",
+  appId: "1:577327546676:web:18a785bd2c064a4ec02561",
+  measurementId: "G-3STCEPEWV8",
+  firestoreDatabaseId: "",
+};
+
+const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
 export const db = initializeFirestore(
   app,
   { experimentalForceLongPolling: true },
-  firebaseConfig.firestoreDatabaseId
+  firebaseConfig.firestoreDatabaseId || undefined
 );
 export const auth = getAuth(app);
+
+// Configura persistência permanente local (browserLocalPersistence) antes de qualquer login
+if (typeof window !== 'undefined') {
+  setPersistence(auth, browserLocalPersistence).catch((err) => {
+    console.warn('Persistência local do Firebase Auth:', err);
+  });
+}
+
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 

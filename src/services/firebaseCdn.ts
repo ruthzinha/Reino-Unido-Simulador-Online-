@@ -6,23 +6,28 @@ import defaultAppletConfig from '../../firebase-applet-config.json';
 export interface FirebaseRuntimeConfig {
   apiKey: string;
   authDomain: string;
+  databaseURL?: string;
   projectId: string;
   storageBucket: string;
   messagingSenderId: string;
   appId: string;
+  measurementId?: string;
   firestoreDatabaseId?: string;
   updatedAt?: number;
 }
 
 export function getDefaultAppletFirebaseConfig(): FirebaseRuntimeConfig {
+  const conf = defaultAppletConfig as Record<string, string>;
   return {
-    apiKey: defaultAppletConfig.apiKey || '',
-    authDomain: defaultAppletConfig.authDomain || '',
-    projectId: defaultAppletConfig.projectId || '',
-    storageBucket: defaultAppletConfig.storageBucket || '',
-    messagingSenderId: defaultAppletConfig.messagingSenderId || '',
-    appId: defaultAppletConfig.appId || '',
-    firestoreDatabaseId: defaultAppletConfig.firestoreDatabaseId || '',
+    apiKey: conf.apiKey || '',
+    authDomain: conf.authDomain || '',
+    databaseURL: conf.databaseURL || '',
+    projectId: conf.projectId || '',
+    storageBucket: conf.storageBucket || '',
+    messagingSenderId: conf.messagingSenderId || '',
+    appId: conf.appId || '',
+    measurementId: conf.measurementId || '',
+    firestoreDatabaseId: conf.firestoreDatabaseId || '',
   };
 }
 
@@ -84,17 +89,15 @@ function normalizeConfig(cfg: FirebaseRuntimeConfig): FirebaseRuntimeConfig {
   if (dbId === '(default)' || dbId === 'default') {
     dbId = '';
   }
-  // Automatically apply the project's named Firestore database ID when matching the AI Studio project
-  if (projectId && projectId === defaultAppletConfig.projectId && !dbId && defaultAppletConfig.firestoreDatabaseId) {
-    dbId = defaultAppletConfig.firestoreDatabaseId;
-  }
   return {
     apiKey: cfg.apiKey.trim(),
     authDomain: (cfg.authDomain || `${projectId}.firebaseapp.com`).trim(),
+    databaseURL: (cfg.databaseURL || '').trim(),
     projectId,
     storageBucket: (cfg.storageBucket || '').trim(),
     messagingSenderId: (cfg.messagingSenderId || '').trim(),
     appId: cfg.appId.trim(),
+    measurementId: (cfg.measurementId || '').trim(),
     firestoreDatabaseId: dbId,
   };
 }
@@ -145,10 +148,12 @@ export function parseFirebaseConfigSnippet(raw: string): Partial<FirebaseRuntime
     if (jsonCandidate && typeof jsonCandidate === 'object') {
       if (typeof jsonCandidate.apiKey === 'string') result.apiKey = jsonCandidate.apiKey.trim();
       if (typeof jsonCandidate.authDomain === 'string') result.authDomain = jsonCandidate.authDomain.trim();
+      if (typeof jsonCandidate.databaseURL === 'string') result.databaseURL = jsonCandidate.databaseURL.trim();
       if (typeof jsonCandidate.projectId === 'string') result.projectId = jsonCandidate.projectId.trim();
       if (typeof jsonCandidate.storageBucket === 'string') result.storageBucket = jsonCandidate.storageBucket.trim();
       if (typeof jsonCandidate.messagingSenderId === 'string') result.messagingSenderId = String(jsonCandidate.messagingSenderId).trim();
       if (typeof jsonCandidate.appId === 'string') result.appId = jsonCandidate.appId.trim();
+      if (typeof jsonCandidate.measurementId === 'string') result.measurementId = jsonCandidate.measurementId.trim();
       if (typeof jsonCandidate.firestoreDatabaseId === 'string') {
         result.firestoreDatabaseId = jsonCandidate.firestoreDatabaseId.trim();
       }
@@ -161,10 +166,12 @@ export function parseFirebaseConfigSnippet(raw: string): Partial<FirebaseRuntime
   const keys: (keyof FirebaseRuntimeConfig)[] = [
     'apiKey',
     'authDomain',
+    'databaseURL',
     'projectId',
     'storageBucket',
     'messagingSenderId',
     'appId',
+    'measurementId',
     'firestoreDatabaseId',
   ];
   for (const key of keys) {
@@ -279,7 +286,17 @@ async function probeFirestoreRest(cfg: FirebaseRuntimeConfig): Promise<{ ok: boo
 export async function testConnection(bundle?: FirebaseBundle | null): Promise<{ ok: boolean; error?: string }> {
   const target = bundle || cachedBundle;
   if (!target) return { ok: false, error: 'Firebase não inicializado.' };
-  const { firestoreMod, db, config } = target;
+  const { firestoreMod, authMod, auth, db, config } = target;
+
+  // Sempre chama signInAnonymously ANTES de tentar ler ou escrever dados no Firestore para que request.auth nunca fique nulo
+  if (!auth.currentUser && typeof authMod.signInAnonymously === 'function') {
+    try {
+      await authMod.signInAnonymously(auth);
+    } catch (authErr) {
+      console.warn('signInAnonymously antes do teste de conexão:', authErr);
+    }
+  }
+
   try {
     await firestoreMod.getDocFromServer(firestoreMod.doc(db, 'test', 'connection'));
     return { ok: true };
@@ -345,20 +362,22 @@ export async function connectFirebaseWithConfig(cfg: FirebaseRuntimeConfig): Pro
     projectId: normalized.projectId,
     appId: normalized.appId,
   };
+  if (normalized.databaseURL) firebaseAppConfig.databaseURL = normalized.databaseURL;
   if (normalized.storageBucket) firebaseAppConfig.storageBucket = normalized.storageBucket;
   if (normalized.messagingSenderId) firebaseAppConfig.messagingSenderId = normalized.messagingSenderId;
+  if (normalized.measurementId) firebaseAppConfig.measurementId = normalized.measurementId;
 
   const app = appMod.initializeApp(firebaseAppConfig, appName);
   const db = createFirestoreInstance(firestoreMod, app, normalized.firestoreDatabaseId || undefined);
   const auth = authMod.getAuth(app);
 
-  // Best-effort anonymous auth if enabled in user's Firebase console (non-blocking)
-  try {
-    if (!auth.currentUser && typeof authMod.signInAnonymously === 'function') {
-      await authMod.signInAnonymously(auth).catch(() => {});
+  // Configura persistência local antes de autenticar
+  if (typeof authMod.setPersistence === 'function' && authMod.browserLocalPersistence) {
+    try {
+      await authMod.setPersistence(auth, authMod.browserLocalPersistence);
+    } catch {
+      // ignore
     }
-  } catch {
-    // ignore if anonymous auth is not enabled
   }
 
   const bundle: FirebaseBundle = {
@@ -406,7 +425,7 @@ export function isFirebaseConnected(): boolean {
 }
 
 export async function fetchServerFirebaseConfig(): Promise<FirebaseRuntimeConfig | null> {
-  return readLocalFirebaseConfig() || getNormalizedDefaultAppletConfig();
+  return getNormalizedDefaultAppletConfig() || readLocalFirebaseConfig();
 }
 
 export async function saveServerFirebaseConfig(

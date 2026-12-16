@@ -28,8 +28,9 @@ import {
   voteOnBill,
 } from './services/worldService';
 import { auth, db } from './firebase';
-import { onAuthStateChanged } from 'firebase/auth';
+import { getRedirectResult, onAuthStateChanged, signInAnonymously } from 'firebase/auth';
 import { collection, getDocs } from 'firebase/firestore';
+import { recoverAndDeduplicatePlayer } from './services/playerRecovery';
 import { formatRelativeTime } from './utils/citizenOffices';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ChristmasLoadingScreen } from './components/ChristmasLoadingScreen';
@@ -168,35 +169,18 @@ function ReinoUnidoApp() {
     return () => clearInterval(id);
   }, []);
 
-  // Initial bootstrap + Firebase auto-connect + 25-second Christmas UK loading experience
+  // Conexão permanente e automática com o Firebase do Reino Unido
   useEffect(() => {
     let active = true;
-    const savedToken = readStoredToken();
 
-    fetchServerFirebaseConfig()
-      .then(async (cfg) => {
+    const defaultCfg = getDefaultAppletFirebaseConfig();
+    connectFirebaseWithConfig(defaultCfg)
+      .then(async () => {
         if (!active) return;
-        if (cfg) {
-          try {
-            await connectFirebaseWithConfig(cfg);
-            if (!active) return;
-            setFirebaseReady(true);
-            const initialSnap = await fetchFirestoreSnapshotOnce(() => readStoredPlayerUid()).catch(() => null);
-            if (active && initialSnap) {
-              setSnapshot(initialSnap);
-            }
-            return;
-          } catch {
-            await disconnectFirebase().catch(() => {});
-          }
-        }
-        const data = await fetchWorldState(savedToken);
-        if (active) setSnapshot(data);
+        setFirebaseReady(true);
       })
-      .catch(() => {
-        fetchWorldState(savedToken)
-          .then((data) => active && setSnapshot(data))
-          .catch(() => {});
+      .catch((err) => {
+        console.warn('Erro na conexão automática com o Firebase:', err);
       });
 
     const t1 = setTimeout(() => active && setLoadingStep(1), 3000);
@@ -215,55 +199,112 @@ function ReinoUnidoApp() {
     };
   }, []);
 
-  // Auto-login persistent session across Android, iPhone (Safari/Chrome) and PC via Firebase Auth
+  // Suporte a retorno de redirect do Google no Safari / iOS via getRedirectResult
+  useEffect(() => {
+    let active = true;
+    getRedirectResult(auth)
+      .then(async (cred) => {
+        if (!active || !cred?.user) return;
+        const authUser = cred.user;
+        const recovered = await recoverAndDeduplicatePlayer(authUser);
+        if (!active) return;
+        if (recovered) {
+          writeStoredPlayerUid(recovered.userId);
+          const fullSnap = await fetchFirestoreSnapshotOnce(() => recovered.userId).catch(() => null);
+          if (active && fullSnap) {
+            setSnapshot(fullSnap);
+            setFirebaseReady(true);
+          }
+        } else {
+          // Processa dados de registro do sessionStorage salvos antes do redirecionamento
+          try {
+            const raw = window.sessionStorage.getItem('reino_unido_redirect_reg');
+            if (raw) {
+              window.sessionStorage.removeItem('reino_unido_redirect_reg');
+              const reg = JSON.parse(raw);
+              const cleanEmail = (authUser.email || reg.email || '').toLowerCase();
+              const isAdmin = cleanEmail === 'ruthzinha2002@gmail.com';
+              const snap = await registerCitizen({
+                name: reg.name || authUser.displayName || 'Cidadão',
+                email: cleanEmail,
+                gender: reg.gender,
+                party: reg.party,
+                nation: reg.nation,
+                constituency: reg.constituency,
+                avatar: isAdmin ? '👑' : reg.avatar,
+                avatarUrl: reg.avatarUrl || authUser.photoURL || undefined,
+                slogan: reg.slogan,
+                claimRoyalAdmin: isAdmin,
+              });
+              if (active) {
+                setSnapshot(snap);
+                setFirebaseReady(true);
+              }
+            }
+          } catch (regErr) {
+            console.warn('Erro ao processar registro pós-redirect:', regErr);
+          }
+        }
+      })
+      .catch((err) => {
+        console.warn('getRedirectResult erro:', err);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Sessão Permanente: aguarda onAuthStateChanged terminar de restaurar o usuário salvo no dispositivo
   useEffect(() => {
     let active = true;
     const unsub = onAuthStateChanged(auth, async (authUser) => {
       if (!active) return;
-      if (authUser?.email) {
-        const cleanEmail = authUser.email.trim().toLowerCase();
-        if (snapshotRef.current?.currentUser?.email?.toLowerCase() === cleanEmail) {
-          return;
-        }
 
+      if (authUser && !authUser.isAnonymous) {
+        // Usuário conectado (Google ou email): restaura sessão e carrega perfil direto sem tela de login
         try {
-          if (!isFirebaseConnected()) {
-            await connectFirebaseWithConfig(getDefaultAppletFirebaseConfig()).catch(() => {});
-          }
-          const snap = await getDocs(collection(db, 'jogadores')).catch(() => null);
-          let matched: Citizen | null = null;
-          if (snap) {
-            for (const d of snap.docs) {
-              const data = d.data() as Record<string, unknown>;
-              const docEmail = String(data.email || data.Email || data['e-mail'] || '').trim().toLowerCase();
-              if (docEmail && docEmail === cleanEmail) {
-                matched = docToCitizen(d.id, data);
-                break;
-              }
-            }
-          }
-
-          if (matched) {
-            writeStoredPlayerUid(matched.userId);
-            window.localStorage.setItem('reino_unido_local_citizen_v1', JSON.stringify(matched));
-            const fullSnap = await fetchFirestoreSnapshotOnce(() => matched!.userId).catch(() => null);
+          const recovered = await recoverAndDeduplicatePlayer(authUser);
+          if (!active) return;
+          if (recovered) {
+            writeStoredPlayerUid(recovered.userId);
+            window.localStorage.setItem('reino_unido_local_citizen_v1', JSON.stringify(recovered));
+            const fullSnap = await fetchFirestoreSnapshotOnce(() => recovered.userId).catch(() => null);
             if (active && fullSnap) {
               setSnapshot(fullSnap);
               setFirebaseReady(true);
             }
-          } else if (cleanEmail === 'ruthzinha2002@gmail.com') {
-            const royalSnap = await registerCitizen({
-              name: authUser.displayName || 'Rainha Camila Windsor',
-              email: cleanEmail,
-              claimRoyalAdmin: true,
-            }).catch(() => null);
-            if (active && royalSnap) {
-              setSnapshot(royalSnap);
-              setFirebaseReady(true);
+          } else {
+            const cleanEmail = (authUser.email || '').toLowerCase();
+            if (cleanEmail === 'ruthzinha2002@gmail.com') {
+              const royalSnap = await registerCitizen({
+                name: authUser.displayName || 'Rainha Camila Windsor',
+                email: cleanEmail,
+                claimRoyalAdmin: true,
+              }).catch(() => null);
+              if (active && royalSnap) {
+                setSnapshot(royalSnap);
+                setFirebaseReady(true);
+              }
             }
           }
         } catch (err) {
-          console.warn('onAuthStateChanged auto-login:', err);
+          console.warn('onAuthStateChanged restore:', err);
+        }
+      } else if (authUser === null) {
+        // Usuário não autenticado: restaura por UID salvo se existir
+        const localUid = readStoredPlayerUid();
+        if (localUid) {
+          const fullSnap = await fetchFirestoreSnapshotOnce(() => localUid).catch(() => null);
+          if (active && fullSnap?.currentUser) {
+            setSnapshot(fullSnap);
+            setFirebaseReady(true);
+            return;
+          }
+        }
+        // Só usa signInAnonymously se auth.currentUser for estritamente null para não sobrescrever conta real
+        if (!auth.currentUser) {
+          await signInAnonymously(auth).catch(() => {});
         }
       }
     });
@@ -271,6 +312,29 @@ function ReinoUnidoApp() {
     return () => {
       active = false;
       unsub();
+    };
+  }, []);
+
+  // Reconexão silenciosa no Safari iOS quando a aba for suspensa ou retornar ao primeiro plano
+  useEffect(() => {
+    function handleResume() {
+      if (document.visibilityState === 'visible' && isFirebaseConnected()) {
+        const uid = readStoredPlayerUid();
+        if (uid) {
+          fetchFirestoreSnapshotOnce(() => uid)
+            .then((snap) => {
+              if (snap) setSnapshot(snap);
+            })
+            .catch(() => {});
+        }
+      }
+    }
+
+    document.addEventListener('visibilitychange', handleResume);
+    window.addEventListener('pageshow', handleResume);
+    return () => {
+      document.removeEventListener('visibilitychange', handleResume);
+      window.removeEventListener('pageshow', handleResume);
     };
   }, []);
 
@@ -517,21 +581,29 @@ function ReinoUnidoApp() {
     );
   }
 
-  if (me.approvalStatus === 'pending' && !isRealRoyalOwner) {
+  const isPendingApproval =
+    !isRealRoyalOwner &&
+    (me.approvalStatus === 'pending' ||
+      (me as unknown as Record<string, unknown>).status === 'pendente' ||
+      (me as unknown as Record<string, unknown>).aprovado === false);
+
+  if (isPendingApproval) {
     return (
       <div className="min-h-screen flex items-center justify-center p-6 bg-[var(--paper)]">
         <div className="max-w-md w-full bg-[var(--card)] border border-amber-400/40 rounded-3xl p-6 space-y-4 text-center shadow-2xl">
           <div className="w-14 h-14 mx-auto rounded-2xl bg-[#012169] flex items-center justify-center border border-amber-300/30">
             <CrownSvg className="w-8 h-8" />
           </div>
-          <h2 className="font-display text-xl font-bold text-white">Aguardando Aceitação da Família Real</h2>
+          <h2 className="font-display text-xl font-bold text-white">
+            Cadastro em análise — Aguardando aprovação da Coroa/Administração
+          </h2>
           <p className="text-xs text-[var(--ink-soft)] leading-relaxed">
-            Olá, <strong className="text-white">{me.politicalName}</strong>! Sua solicitação de entrada no <strong className="text-amber-300">Reino Unido</strong> foi enviada com status <code className="font-mono-num text-amber-200">pendente</code> para a Administradora da Família Real.
+            Olá, <strong className="text-white">{me.politicalName}</strong>! Sua solicitação de entrada no <strong className="text-amber-300">Reino Unido</strong> foi enviada com status <code className="font-mono-num text-amber-200">pendente</code> para a Administração da Coroa.
           </p>
           {firebaseReady && (
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-[11px] font-semibold text-emerald-300">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>Conectado em tempo real · Esta tela libera automaticamente quando aceita</span>
+              <span>Conectado em tempo real · Esta tela libera automaticamente quando aprovada</span>
             </div>
           )}
           <div className="flex items-center justify-center gap-2 pt-2">

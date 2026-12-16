@@ -14,10 +14,11 @@ import { resizeImageToDataUrl } from '../utils/imageUpload';
 import { GENDER_OPTIONS, type GenderType } from '../utils/gender';
 import { CitizenAvatar, CrownSvg, UnionJackSvg } from './UkSymbols';
 import { auth, db } from '../firebase';
-import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+import { GoogleAuthProvider, signInWithPopup, signInWithRedirect } from 'firebase/auth';
 import { collection, getDocs } from 'firebase/firestore';
 import { connectFirebaseWithConfig, getDefaultAppletFirebaseConfig, isFirebaseConnected } from '../services/firebaseCdn';
 import { defaultWorldState, docToCitizen, fetchFirestoreSnapshotOnce, writeStoredPlayerUid } from '../services/firestoreSync';
+import { recoverAndDeduplicatePlayer } from '../services/playerRecovery';
 
 interface AuthOnboardingProps {
   adminClaimed: boolean;
@@ -72,27 +73,25 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated }:
   ) {
     const cleanEmail = targetEmail.trim().toLowerCase();
     const isAdminEmail = cleanEmail === 'ruthzinha2002@gmail.com';
-    let matchedPlayer: Citizen | null = null;
 
-    try {
-      const snap = await getDocs(collection(db, 'jogadores'));
-      for (const d of snap.docs) {
-        const data = d.data() as Record<string, unknown>;
-        const docEmail = String(data.email || data.Email || data['e-mail'] || '').trim().toLowerCase();
-        if (docEmail && docEmail === cleanEmail) {
-          matchedPlayer = docToCitizen(d.id, data);
-          break;
-        }
-      }
-    } catch (err) {
-      console.warn('Consulta ao Firestore:', err);
-    }
+    // Recupera jogador por e-mail ou recupera/deduplica a monarca mantendo o registro mais antigo
+    const currentUid = auth.currentUser?.uid || 'cit_' + Math.random().toString(36).substring(2, 10);
+    const matchedPlayer = await recoverAndDeduplicatePlayer({
+      uid: currentUid,
+      email: cleanEmail,
+      displayName: suggestedName,
+    });
 
-    // Se o e-mail já existir no Firestore (incluindo a conta da Rainha ruthzinha2002@gmail.com), entra diretamente
+    // Se o e-mail já existir no Firestore (incluindo a conta da Rainha ruthzinha2002@gmail.com), entra diretamente sem duplicar
     if (matchedPlayer) {
       writeStoredPlayerUid(matchedPlayer.userId);
       window.localStorage.setItem('reino_unido_local_citizen_v1', JSON.stringify(matchedPlayer));
       try {
+        const snap = await fetchFirestoreSnapshotOnce(() => matchedPlayer.userId).catch(() => null);
+        if (snap) {
+          onAuthenticated(snap);
+          return;
+        }
         const snapshot = await registerCitizen({
           email: cleanEmail,
           claimRoyalAdmin: isAdminEmail || matchedPlayer.isRoyalty,
@@ -100,7 +99,7 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated }:
         onAuthenticated(snapshot);
         return;
       } catch {
-        const snap = await fetchFirestoreSnapshotOnce(() => matchedPlayer!.userId).catch(() => null);
+        const snap = await fetchFirestoreSnapshotOnce(() => matchedPlayer.userId).catch(() => null);
         if (snap) {
           onAuthenticated(snap);
           return;
@@ -133,7 +132,7 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated }:
     setLoading(false);
   }
 
-  // Google Login: acionado diretamente no evento de clique do botão (sem awaits anteriores) para iPhone Safari
+  // Google Login: compatível com iPhone (Safari), Android e PC com salvamento em sessionStorage antes de redirect
   async function handleGoogleLogin(e?: React.MouseEvent) {
     if (e && typeof e.preventDefault === 'function') {
       e.preventDefault();
@@ -148,9 +147,53 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated }:
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
 
-      // Dispara o popup diretamente no stack do clique
-      const cred = await signInWithPopup(auth, provider);
-      const googleUser = cred.user;
+      // Salva temporariamente os dados de cadastro no sessionStorage para Safari / iOS
+      try {
+        window.sessionStorage.setItem(
+          'reino_unido_redirect_reg',
+          JSON.stringify({
+            name: name.trim(),
+            gender,
+            party,
+            nation,
+            constituency,
+            avatar,
+            avatarUrl,
+            slogan: slogan.trim(),
+            email: email.trim(),
+          })
+        );
+      } catch {
+        // ignore
+      }
+
+      const isIos = typeof navigator !== 'undefined' && /iPhone|iPad|iPod/i.test(navigator.userAgent);
+      const isSafari = typeof navigator !== 'undefined' && /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
+
+      let googleUser = null;
+      try {
+        // Dispara o popup diretamente no stack do clique
+        const cred = await signInWithPopup(auth, provider);
+        googleUser = cred.user;
+      } catch (popupErr: unknown) {
+        const error = popupErr as { code?: string; message?: string };
+        // Fallback automático para signInWithRedirect no Safari / iOS quando pop-up for bloqueado
+        if (
+          error?.code === 'auth/popup-blocked' ||
+          error?.code === 'auth/cancelled-popup-request' ||
+          isIos ||
+          isSafari
+        ) {
+          await signInWithRedirect(auth, provider);
+          return;
+        }
+        if (error?.code === 'auth/popup-closed-by-user') {
+          setLoading(false);
+          return;
+        }
+        throw popupErr;
+      }
+
       if (!googleUser || !googleUser.email) {
         throw new Error('Não foi possível obter o e-mail verificado da sua conta Google.');
       }
@@ -158,14 +201,6 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated }:
       await processEmailLogin(googleUser.email, googleUser.displayName, googleUser.photoURL);
     } catch (err: unknown) {
       const error = err as { code?: string; message?: string };
-      if (
-        error?.code === 'auth/popup-closed-by-user' ||
-        error?.code === 'auth/cancelled-popup-request' ||
-        error?.code === 'auth/popup-blocked'
-      ) {
-        setLoading(false);
-        return;
-      }
       setErrorMsg(error?.message || 'Falha ao autenticar com o Google. Tente novamente.');
       setLoading(false);
     }

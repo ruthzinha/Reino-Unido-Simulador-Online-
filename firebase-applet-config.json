@@ -1,12 +1,13 @@
 {
-  "projectId": "gen-lang-client-0199249259",
-  "appId": "1:800031776521:web:3421d60718336695157dd8",
-  "apiKey": "AIzaSyDxtrCZTZQ_i0k8xg5sA_7ReZHvG0UT7tU",
-  "authDomain": "gen-lang-client-0199249259.firebaseapp.com",
+  "projectId": "reino-unido-simulador-online",
+  "appId": "1:577327546676:web:18a785bd2c064a4ec02561",
+  "apiKey": "AIzaSyDJj4X8nANASyy-xN-OLhNa3zYIIOAQDaY",
+  "authDomain": "reino-unido-simulador-online.firebaseapp.com",
+  "databaseURL": "https://reino-unido-simulador-online-default-rtdb.firebaseio.com",
   "firestoreDatabaseId": "",
-  "storageBucket": "gen-lang-client-0199249259.firebasestorage.app",
-  "messagingSenderId": "800031776521",
-  "measurementId": "",
-  "oAuthClientId": "800031776521-bapg5t2iikaunpbngi7b2gi3l90jr14l.apps.googleusercontent.com",
+  "storageBucket": "reino-unido-simulador-online.firebasestorage.app",
+  "messagingSenderId": "577327546676",
+  "measurementId": "G-3STCEPEWV8",
+  "oAuthClientId": "",
   "recaptchaSiteKey": ""
 }
