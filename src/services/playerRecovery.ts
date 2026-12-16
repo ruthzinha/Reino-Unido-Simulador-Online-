@@ -61,11 +61,12 @@ function isCamilaOrAdminDoc(data: Record<string, unknown>, cleanEmail: string, i
 
 /**
  * Rotina automática de migração de conta e prevenção de contas duplicadas:
- * 1. Para Camila Windsor / Administradora: encontra todos os documentos por nome ("Camila Windsor") ou e-mail,
- *    identifica o documento antigo com o MAIOR saldo (dinheiro / balance / balanceGBP, ex: 251950),
- *    atualiza nele o uid e e-mail atuais e exclui definitivamente os documentos duplicados (ex: 150000).
- * 2. Para qualquer jogador: busca primeiro na coleção `jogadores` pelo campo `email` normalizado,
- *    atualiza o `uid` para o `user.uid` atual e exclui eventuais duplicatas sem criar segundo perfil.
+ * 1. Para Camila Windsor / Administradora: procura todos os documentos em `jogadores` com nome "Camila Windsor"
+ *    ou com o e-mail atual, seleciona a conta com MAIOR saldo de dinheiro e createdAt MAIS ANTIGO,
+ *    grava nela `email: "ruthzinha2002@gmail.com"` e `userId: user.uid` (consolidando em `jogadores/${user.uid}`
+ *    e substituindo eventual conta vazia anterior nesse ID) e apaga todas as demais duplicatas com `deleteDoc`.
+ * 2. Para qualquer jogador: busca primeiro pelo campo `email` normalizado, consolida no `user.uid` atual
+ *    e remove duplicatas sem nunca criar segundo perfil.
  */
 export async function recoverAndDeduplicatePlayer(user: {
   uid: string;
@@ -97,6 +98,7 @@ export async function recoverAndDeduplicatePlayer(user: {
 
   const emailMatchedDocs: CandidateDoc[] = [];
   const allCamilaDocs: CandidateDoc[] = [];
+  let uidDoc: CandidateDoc | null = null;
 
   for (const d of snap.docs) {
     const data = d.data() as Record<string, unknown>;
@@ -125,6 +127,9 @@ export async function recoverAndDeduplicatePlayer(user: {
       isCamilaOrRoyalty: isCamila && (cit.isRoyalty || politicalName.includes('camila windsor')),
     };
 
+    if (d.id === user.uid || data.userId === user.uid) {
+      uidDoc = candidate;
+    }
     if (docEmail && docEmail === cleanEmail) {
       emailMatchedDocs.push(candidate);
     }
@@ -138,59 +143,93 @@ export async function recoverAndDeduplicatePlayer(user: {
     emailMatchedDocs.some((c) => c.isCamilaOrRoyalty) ||
     (user.displayName || '').toLowerCase().includes('camila windsor');
 
-  const candidates = userIsCamilaOrAdmin ? allCamilaDocs : emailMatchedDocs;
+  const candidates = userIsCamilaOrAdmin ? [...allCamilaDocs] : [...emailMatchedDocs];
+  if (uidDoc && !candidates.some((c) => c.id === uidDoc!.id)) {
+    // Inclui documento vazio/anterior no user.uid para consolidação limpa caso haja outro perfil válido
+    if (candidates.length > 0) {
+      candidates.push(uidDoc);
+    }
+  }
+
   if (candidates.length === 0) {
     return null;
   }
 
-  // Ordena pelo MAIOR saldo (ex: 251950 acima de 150000), depois score institucional, depois registro mais antigo
+  // Seleciona a conta com MAIOR saldo de dinheiro e registro MAIS ANTIGO (createdAt mais antigo)
   candidates.sort((a, b) => {
     if (b.balance !== a.balance) return b.balance - a.balance;
-    if (b.score !== a.score) return b.score - a.score;
-    return a.createdAt - b.createdAt;
+    if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
+    return b.score - a.score;
   });
 
   const primary = candidates[0];
   const duplicates = candidates.slice(1);
 
-  // Exclui definitivamente todos os registros duplicados mais recentes no Firestore (ex: ficha duplicada de 150000)
+  // Consolida a conta escolhida no documento de user.uid (ex: dPkcodrJZUeEoodwpzoNrkzFfUI2)
+  // definindo email = cleanEmail e userId = user.uid, preservando saldo e createdAt originais
+  const migratedPayload: Record<string, unknown> = {
+    ...primary.data,
+    userId: user.uid,
+    uid: user.uid,
+    email: cleanEmail,
+    balanceGBP: primary.balance > 0 ? primary.balance : primary.citizen.balanceGBP,
+    createdAt: primary.data.createdAt || serverTimestamp(),
+    createdAtMs: primary.createdAt,
+    updatedAtMs: Date.now(),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (userIsCamilaOrAdmin) {
+    migratedPayload.isRoyalty = true;
+    migratedPayload.isRoyalMember = true;
+    migratedPayload.approvalStatus = 'approved';
+    migratedPayload.status = 'aprovado';
+    migratedPayload.aprovado = true;
+  }
+
+  let finalDocId = primary.id;
+  if (userIsCamilaOrAdmin || primary.id === user.uid) {
+    try {
+      await setDoc(doc(db, 'jogadores', user.uid), migratedPayload);
+      finalDocId = user.uid;
+    } catch (migErr) {
+      console.warn('Erro ao gravar conta consolidada em user.uid, atualizando doc original:', migErr);
+    }
+  }
+
+  if (finalDocId === primary.id) {
+    try {
+      await updateDoc(doc(db, 'jogadores', primary.id), {
+        uid: user.uid,
+        email: cleanEmail,
+        updatedAtMs: Date.now(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (upErr) {
+      console.warn('Erro ao atualizar uid/email no doc original:', upErr);
+    }
+  }
+
+  // Apaga o documento de origem antigo (caso tenha sido migrado para user.uid) e todas as duplicatas
+  if (finalDocId === user.uid && primary.id !== user.uid) {
+    try {
+      await deleteDoc(doc(db, 'jogadores', primary.id));
+    } catch (delOldErr) {
+      console.warn(`Erro ao remover doc antigo migrado ${primary.id}:`, delOldErr);
+    }
+  }
+
   for (const dup of duplicates) {
-    if (dup.id !== primary.id) {
+    if (dup.id !== finalDocId) {
       try {
         await deleteDoc(doc(db, 'jogadores', dup.id));
         console.log(
-          `[Migração/Deduplicação] Documento duplicado excluído: ${dup.id} (${dup.citizen.politicalName}, saldo ${dup.balance})`
+          `[Migração/Deduplicação] Conta duplicada excluída: ${dup.id} (${dup.citizen.politicalName}, saldo ${dup.balance})`
         );
       } catch (delErr) {
         console.warn(`Erro ao excluir duplicata ${dup.id}:`, delErr);
       }
     }
-  }
-
-  // Atualiza o documento original mantido com o uid atual e o email atual, sem criar segundo documento
-  const updatePayload: Record<string, unknown> = {
-    uid: user.uid,
-    email: cleanEmail,
-    updatedAtMs: Date.now(),
-    updatedAt: serverTimestamp(),
-  };
-
-  if (primary.balance > 0 && typeof primary.data.balanceGBP !== 'number') {
-    updatePayload.balanceGBP = primary.balance;
-  }
-
-  if (userIsCamilaOrAdmin) {
-    updatePayload.isRoyalty = true;
-    updatePayload.isRoyalMember = true;
-    updatePayload.approvalStatus = 'approved';
-    updatePayload.status = 'aprovado';
-    updatePayload.aprovado = true;
-  }
-
-  try {
-    await updateDoc(doc(db, 'jogadores', primary.id), updatePayload);
-  } catch (upErr) {
-    console.warn('Erro ao atualizar uid/email no documento original:', upErr);
   }
 
   if (userIsCamilaOrAdmin) {
@@ -199,7 +238,7 @@ export async function recoverAndDeduplicatePlayer(user: {
         doc(db, 'mundo_estado', 'reino_unido'),
         {
           adminClaimed: true,
-          adminUserId: primary.id,
+          adminUserId: finalDocId,
           adminUid: user.uid,
           adminEmail: cleanEmail,
           monarchName: `${primary.citizen.politicalName || 'Rainha Camila Windsor'} · Família Real do Reino Unido`,
@@ -229,7 +268,7 @@ export async function recoverAndDeduplicatePlayer(user: {
 
   const finalCitizen: Citizen = {
     ...primary.citizen,
-    userId: primary.id,
+    userId: finalDocId,
     uid: user.uid,
     email: cleanEmail,
     balanceGBP: primary.balance > 0 ? primary.balance : primary.citizen.balanceGBP,
@@ -242,7 +281,7 @@ export async function recoverAndDeduplicatePlayer(user: {
       : {}),
   };
 
-  writeStoredPlayerUid(primary.id);
+  writeStoredPlayerUid(finalDocId);
   try {
     window.localStorage.setItem('reino_unido_local_citizen_v1', JSON.stringify(finalCitizen));
   } catch {
