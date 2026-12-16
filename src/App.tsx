@@ -5,13 +5,11 @@ import type { Bill, Citizen, GameSnapshot } from './types/game';
 import {
   connectFirebaseWithConfig,
   disconnectFirebase,
-  fetchServerFirebaseConfig,
   getDefaultAppletFirebaseConfig,
   isFirebaseConnected,
   type FirebaseRuntimeConfig,
 } from './services/firebaseCdn';
 import {
-  docToCitizen,
   fetchFirestoreSnapshotOnce,
   readStoredPlayerUid,
   subscribeToFirestoreWorld,
@@ -27,9 +25,8 @@ import {
   toggleFollowCitizen,
   voteOnBill,
 } from './services/worldService';
-import { auth, db } from './firebase';
+import { auth, ensureAuthPersistence } from './firebase';
 import { getRedirectResult, onAuthStateChanged, signInAnonymously } from 'firebase/auth';
-import { collection, getDocs } from 'firebase/firestore';
 import { recoverAndDeduplicatePlayer } from './services/playerRecovery';
 import { formatRelativeTime } from './utils/citizenOffices';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -202,10 +199,14 @@ function ReinoUnidoApp() {
   // Suporte a retorno de redirect do Google no Safari / iOS via getRedirectResult
   useEffect(() => {
     let active = true;
-    getRedirectResult(auth)
+    ensureAuthPersistence()
+      .then(() => getRedirectResult(auth))
       .then(async (cred) => {
         if (!active || !cred?.user) return;
         const authUser = cred.user;
+        if (!isFirebaseConnected()) {
+          await connectFirebaseWithConfig(getDefaultAppletFirebaseConfig()).catch(() => {});
+        }
         const recovered = await recoverAndDeduplicatePlayer(authUser);
         if (!active) return;
         if (recovered) {
@@ -246,7 +247,11 @@ function ReinoUnidoApp() {
           }
         }
       })
-      .catch((err) => {
+      .catch((err: unknown) => {
+        const error = err as { code?: string };
+        if (error?.code === 'auth/account-exists-with-different-credential') {
+          showToast('Esta conta já existe com outro método de login. Entre usando o mesmo e-mail cadastrado.');
+        }
         console.warn('getRedirectResult erro:', err);
       });
 
@@ -262,8 +267,11 @@ function ReinoUnidoApp() {
       if (!active) return;
 
       if (authUser && !authUser.isAnonymous) {
-        // Usuário conectado (Google ou email): restaura sessão e carrega perfil direto sem tela de login
+        // Usuário conectado (Google ou E-mail/Senha): executa migração/deduplicação e carrega perfil original direto
         try {
+          if (!isFirebaseConnected()) {
+            await connectFirebaseWithConfig(getDefaultAppletFirebaseConfig()).catch(() => {});
+          }
           const recovered = await recoverAndDeduplicatePlayer(authUser);
           if (!active) return;
           if (recovered) {
@@ -275,7 +283,7 @@ function ReinoUnidoApp() {
               setFirebaseReady(true);
             }
           } else {
-            const cleanEmail = (authUser.email || '').toLowerCase();
+            const cleanEmail = (authUser.email || '').trim().toLowerCase();
             if (cleanEmail === 'ruthzinha2002@gmail.com') {
               const royalSnap = await registerCitizen({
                 name: authUser.displayName || 'Rainha Camila Windsor',
@@ -292,7 +300,13 @@ function ReinoUnidoApp() {
           console.warn('onAuthStateChanged restore:', err);
         }
       } else if (authUser === null) {
-        // Usuário não autenticado: restaura por UID salvo se existir
+        // Só usa signInAnonymously se authUser for estritamente null para nunca sobrescrever uma conta real
+        if (!auth.currentUser) {
+          await signInAnonymously(auth).catch(() => {});
+        }
+        if (!isFirebaseConnected()) {
+          await connectFirebaseWithConfig(getDefaultAppletFirebaseConfig()).catch(() => {});
+        }
         const localUid = readStoredPlayerUid();
         if (localUid) {
           const fullSnap = await fetchFirestoreSnapshotOnce(() => localUid).catch(() => null);
@@ -301,10 +315,6 @@ function ReinoUnidoApp() {
             setFirebaseReady(true);
             return;
           }
-        }
-        // Só usa signInAnonymously se auth.currentUser for estritamente null para não sobrescrever conta real
-        if (!auth.currentUser) {
-          await signInAnonymously(auth).catch(() => {});
         }
       }
     });

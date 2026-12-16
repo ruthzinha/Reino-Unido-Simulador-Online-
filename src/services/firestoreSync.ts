@@ -90,6 +90,14 @@ export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen 
   const isRoyalty = Boolean(raw.isRoyalty);
   const createdAt = tsToMillis(raw.createdAtMs ?? raw.createdAt);
   const uid = typeof raw.userId === 'string' && raw.userId ? raw.userId : id;
+  const authUid = typeof raw.uid === 'string' && raw.uid ? raw.uid : undefined;
+  const rawBalanceVal = raw.balanceGBP ?? raw.balance ?? raw.dinheiro ?? raw.saldo;
+  const parsedBalance =
+    typeof rawBalanceVal === 'number' && !Number.isNaN(rawBalanceVal)
+      ? rawBalanceVal
+      : typeof rawBalanceVal === 'string' && rawBalanceVal.trim() !== '' && !Number.isNaN(Number(rawBalanceVal))
+      ? Number(rawBalanceVal)
+      : 1500;
   const parsedEmail =
     typeof raw.email === 'string'
       ? raw.email.trim().toLowerCase()
@@ -101,6 +109,7 @@ export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen 
 
   return {
     userId: uid,
+    uid: authUid,
     politicalName: String(raw.politicalName || raw.nome || raw.Nome || raw.name || raw.Name || 'Cidadão'),
     gender: normalizeGender(typeof raw.gender === 'string' ? raw.gender : undefined),
     ukIdNumber: typeof raw.ukIdNumber === 'string' && raw.ukIdNumber ? raw.ukIdNumber : formatUkIdNumber(uid, createdAt),
@@ -126,7 +135,7 @@ export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen 
     bankId: typeof raw.bankId === 'string' ? raw.bankId : undefined,
     bankName: typeof raw.bankName === 'string' ? raw.bankName : undefined,
     bankAccountNumber: typeof raw.bankAccountNumber === 'string' ? raw.bankAccountNumber : undefined,
-    balanceGBP: typeof raw.balanceGBP === 'number' ? raw.balanceGBP : 1500,
+    balanceGBP: parsedBalance,
     savingsGBP: typeof raw.savingsGBP === 'number' ? raw.savingsGBP : 0,
     loanGBP: typeof raw.loanGBP === 'number' ? raw.loanGBP : 0,
     creditScore: typeof raw.creditScore === 'number' ? raw.creditScore : 720,
@@ -160,6 +169,7 @@ export function citizenToFirestoreDoc(c: Citizen, serverTimestampVal: unknown): 
   const approvalStatus = c.isRoyalty ? 'approved' : mapStatusPtToEn(statusPt, c.approvalStatus);
   return {
     userId: c.userId,
+    uid: c.uid || c.userId,
     nome: c.politicalName,
     politicalName: c.politicalName,
     gender: normalizeGender(c.gender),
@@ -603,7 +613,18 @@ function assembleSnapshotFromSlices(
     (a, b) => (a.createdAt || 0) - (b.createdAt || 0)
   );
 
-  const currentUser = playerUid ? slices.jogadores.get(playerUid) || null : null;
+  const bundleAuthUser = getFirebaseBundle()?.auth?.currentUser;
+  let currentUser = playerUid ? slices.jogadores.get(playerUid) || null : null;
+  if (!currentUser && playerUid) {
+    currentUser = citizens.find((c) => c.userId === playerUid || c.uid === playerUid) || null;
+  }
+  if (!currentUser && bundleAuthUser && !bundleAuthUser.isAnonymous) {
+    const authEmail = (bundleAuthUser.email || '').trim().toLowerCase();
+    currentUser =
+      citizens.find((c) => c.uid === bundleAuthUser.uid || c.userId === bundleAuthUser.uid) ||
+      (authEmail ? citizens.find((c) => (c.email || '').trim().toLowerCase() === authEmail) : undefined) ||
+      null;
+  }
   const adminEmailNorm = typeof m.adminEmail === 'string' && m.adminEmail ? m.adminEmail.trim().toLowerCase() : 'ruthzinha2002@gmail.com';
   const adminExists =
     Boolean(m.adminClaimed) ||

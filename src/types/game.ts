@@ -515,6 +515,7 @@ export interface UniversityDiploma {
 
 export interface Citizen {
   userId: string;
+  uid?: string;
   politicalName: string;
   gender?: GenderType;
   ukIdNumber?: string;

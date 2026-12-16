@@ -29,10 +29,15 @@ export const db = initializeFirestore(
 export const auth = getAuth(app);
 
 // Configura persistência permanente local (browserLocalPersistence) antes de qualquer login
-if (typeof window !== 'undefined') {
-  setPersistence(auth, browserLocalPersistence).catch((err) => {
-    console.warn('Persistência local do Firebase Auth:', err);
-  });
+export const persistenceReady: Promise<void> =
+  typeof window !== 'undefined'
+    ? setPersistence(auth, browserLocalPersistence).catch((err) => {
+        console.warn('Persistência local do Firebase Auth:', err);
+      })
+    : Promise.resolve();
+
+export async function ensureAuthPersistence(): Promise<void> {
+  await persistenceReady;
 }
 
 export const googleProvider = new GoogleAuthProvider();

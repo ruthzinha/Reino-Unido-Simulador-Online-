@@ -13,11 +13,16 @@ import { registerCitizen } from '../services/worldService';
 import { resizeImageToDataUrl } from '../utils/imageUpload';
 import { GENDER_OPTIONS, type GenderType } from '../utils/gender';
 import { CitizenAvatar, CrownSvg, UnionJackSvg } from './UkSymbols';
-import { auth, db } from '../firebase';
-import { GoogleAuthProvider, signInWithPopup, signInWithRedirect } from 'firebase/auth';
-import { collection, getDocs } from 'firebase/firestore';
+import { auth, ensureAuthPersistence } from '../firebase';
+import {
+  createUserWithEmailAndPassword,
+  GoogleAuthProvider,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signInWithRedirect,
+} from 'firebase/auth';
 import { connectFirebaseWithConfig, getDefaultAppletFirebaseConfig, isFirebaseConnected } from '../services/firebaseCdn';
-import { defaultWorldState, docToCitizen, fetchFirestoreSnapshotOnce, writeStoredPlayerUid } from '../services/firestoreSync';
+import { defaultWorldState, fetchFirestoreSnapshotOnce, writeStoredPlayerUid } from '../services/firestoreSync';
 import { recoverAndDeduplicatePlayer } from '../services/playerRecovery';
 
 interface AuthOnboardingProps {
@@ -27,6 +32,7 @@ interface AuthOnboardingProps {
 
 export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated }: AuthOnboardingProps) {
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showRegisterFields, setShowRegisterFields] = useState(false);
 
   const [name, setName] = useState('');
@@ -143,6 +149,7 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated }:
 
     try {
       await ensureConnected();
+      await ensureAuthPersistence();
 
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
@@ -176,7 +183,18 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated }:
         const cred = await signInWithPopup(auth, provider);
         googleUser = cred.user;
       } catch (popupErr: unknown) {
-        const error = popupErr as { code?: string; message?: string };
+        const error = popupErr as { code?: string; message?: string; customData?: { email?: string } };
+        if (error?.code === 'auth/account-exists-with-different-credential') {
+          const existingEmail = (error?.customData?.email || email || '').trim().toLowerCase();
+          if (existingEmail) {
+            setEmail(existingEmail);
+          }
+          setErrorMsg(
+            `Esta conta (${existingEmail || 'e-mail informado'}) já existe com outro método de login (E-mail/Senha). Entre abaixo usando o mesmo e-mail cadastrado para vincular seu perfil existente sem criar duplicatas.`
+          );
+          setLoading(false);
+          return;
+        }
         // Fallback automático para signInWithRedirect no Safari / iOS quando pop-up for bloqueado
         if (
           error?.code === 'auth/popup-blocked' ||
@@ -200,8 +218,16 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated }:
 
       await processEmailLogin(googleUser.email, googleUser.displayName, googleUser.photoURL);
     } catch (err: unknown) {
-      const error = err as { code?: string; message?: string };
-      setErrorMsg(error?.message || 'Falha ao autenticar com o Google. Tente novamente.');
+      const error = err as { code?: string; message?: string; customData?: { email?: string } };
+      if (error?.code === 'auth/account-exists-with-different-credential') {
+        const existingEmail = (error?.customData?.email || email || '').trim().toLowerCase();
+        if (existingEmail) setEmail(existingEmail);
+        setErrorMsg(
+          `Esta conta (${existingEmail || 'e-mail informado'}) já existe com outro método de login (E-mail/Senha). Entre usando o mesmo e-mail cadastrado para vincular seu perfil pelo campo email.`
+        );
+      } else {
+        setErrorMsg(error?.message || 'Falha ao autenticar com o Google. Tente novamente.');
+      }
       setLoading(false);
     }
   }
@@ -222,6 +248,28 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated }:
 
     try {
       await ensureConnected();
+      await ensureAuthPersistence();
+
+      if (password.trim().length > 0) {
+        try {
+          const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
+          await processEmailLogin(
+            cred.user.email || cleanEmail,
+            cred.user.displayName,
+            cred.user.photoURL
+          );
+          return;
+        } catch (authErr: unknown) {
+          const errObj = authErr as { code?: string; message?: string };
+          if (errObj?.code === 'auth/wrong-password') {
+            setErrorMsg('Senha incorreta para este e-mail. Tente novamente ou entre com o Google.');
+            setLoading(false);
+            return;
+          }
+          // Se não existir no Firebase Auth ou for perfil legado no Firestore, processa normalmente pelo Firestore
+        }
+      }
+
       await processEmailLogin(cleanEmail);
     } catch {
       setShowRegisterFields(true);
@@ -249,6 +297,59 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated }:
 
     try {
       await ensureConnected();
+      await ensureAuthPersistence();
+
+      // Bloqueio total de contas duplicadas: busca primeiro pelo campo email antes de criar qualquer registro
+      if (cleanEmail) {
+        const existingPlayer = await recoverAndDeduplicatePlayer({
+          uid: auth.currentUser?.uid || 'cit_' + Math.random().toString(36).substring(2, 10),
+          email: cleanEmail,
+          displayName: cleanName,
+        });
+        if (existingPlayer) {
+          const existingSnap = await fetchFirestoreSnapshotOnce(() => existingPlayer.userId).catch(() => null);
+          if (existingSnap) {
+            onAuthenticated(existingSnap);
+            return;
+          }
+        }
+      }
+
+      // Se o usuário informou senha (>= 6 caracteres), cria usuário no Firebase Auth tratando auth/email-already-in-use
+      if (cleanEmail && password.trim().length >= 6) {
+        try {
+          await createUserWithEmailAndPassword(auth, cleanEmail, password);
+        } catch (authErr: unknown) {
+          const errObj = authErr as { code?: string; message?: string };
+          if (errObj?.code === 'auth/email-already-in-use') {
+            try {
+              const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
+              await processEmailLogin(cred.user.email || cleanEmail, cred.user.displayName, cred.user.photoURL);
+              return;
+            } catch {
+              const existingPlayer = await recoverAndDeduplicatePlayer({
+                uid: auth.currentUser?.uid || 'cit_' + Math.random().toString(36).substring(2, 10),
+                email: cleanEmail,
+                displayName: cleanName,
+              });
+              if (existingPlayer) {
+                const existingSnap = await fetchFirestoreSnapshotOnce(() => existingPlayer.userId).catch(() => null);
+                if (existingSnap) {
+                  onAuthenticated(existingSnap);
+                  return;
+                }
+              }
+              setErrorMsg(
+                'Este e-mail já está cadastrado. Volte e entre com sua senha existente ou clique em "Entrar com Google" — nenhuma conta duplicada será criada.'
+              );
+              setLoading(false);
+              return;
+            }
+          }
+          throw authErr;
+        }
+      }
+
       const snapshot = await registerCitizen({
         name: cleanName,
         email: cleanEmail,
@@ -479,6 +580,18 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated }:
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="seu@email.com"
+                    className="mt-1.5 w-full px-3.5 py-3 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-sm focus:outline-none focus:ring-2 focus:ring-[#012169]"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="text-xs font-semibold text-[var(--ink)]">Senha (opcional — para login por E-mail/Senha)</span>
+                  <input
+                    type="password"
+                    maxLength={100}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Digite sua senha ou deixe em branco"
                     className="mt-1.5 w-full px-3.5 py-3 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-sm focus:outline-none focus:ring-2 focus:ring-[#012169]"
                   />
                 </label>

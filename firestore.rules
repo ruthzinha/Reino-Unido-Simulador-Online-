@@ -547,10 +547,18 @@ service cloud.firestore {
         isRoyalAdmin() ||
         (isOwner(userId) && incoming().userId == userId && incoming().status == 'pendente' && incoming().isRoyalty == false && incoming().createdAt == request.time && incoming().updatedAt == request.time)
       );
-      allow update: if isValidId(userId) && isSignedIn() && incoming().userId == existing().userId && incoming().updatedAt == request.time && (
-        isRoyalAdmin() || (incoming().isRoyalty == existing().isRoyalty && incoming().status == existing().status)
+      allow update: if isValidId(userId) && isSignedIn() && incoming().updatedAt == request.time && (
+        isRoyalAdmin() || (
+          (!('userId' in existing()) || incoming().userId == existing().userId) &&
+          (!('isRoyalty' in existing()) || incoming().isRoyalty == existing().isRoyalty) &&
+          (!('status' in existing()) || incoming().status == existing().status)
+        )
       );
-      allow delete: if isValidId(userId) && (isOwner(userId) || isRoyalAdmin());
+      allow delete: if isValidId(userId) && (
+        isOwner(userId) ||
+        isRoyalAdmin() ||
+        (isSignedIn() && request.auth.token.email != null && 'email' in existing() && existing().email == request.auth.token.email)
+      );
     }
 
     // Real-Time Parties (`partidos`)

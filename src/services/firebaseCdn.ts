@@ -286,16 +286,7 @@ async function probeFirestoreRest(cfg: FirebaseRuntimeConfig): Promise<{ ok: boo
 export async function testConnection(bundle?: FirebaseBundle | null): Promise<{ ok: boolean; error?: string }> {
   const target = bundle || cachedBundle;
   if (!target) return { ok: false, error: 'Firebase não inicializado.' };
-  const { firestoreMod, authMod, auth, db, config } = target;
-
-  // Sempre chama signInAnonymously ANTES de tentar ler ou escrever dados no Firestore para que request.auth nunca fique nulo
-  if (!auth.currentUser && typeof authMod.signInAnonymously === 'function') {
-    try {
-      await authMod.signInAnonymously(auth);
-    } catch (authErr) {
-      console.warn('signInAnonymously antes do teste de conexão:', authErr);
-    }
-  }
+  const { firestoreMod, db, config } = target;
 
   try {
     await firestoreMod.getDocFromServer(firestoreMod.doc(db, 'test', 'connection'));
@@ -346,6 +337,37 @@ export async function connectFirebaseWithConfig(cfg: FirebaseRuntimeConfig): Pro
   const sig = configSignature(normalized);
   if (cachedBundle && cachedSignature === sig) {
     return cachedBundle;
+  }
+
+  const defCfg = getNormalizedDefaultAppletConfig();
+  if (defCfg && configSignature(defCfg) === sig) {
+    const [appMod, firestoreMod, authMod, fbCore] = await Promise.all([
+      import('firebase/app'),
+      import('firebase/firestore'),
+      import('firebase/auth'),
+      import('../firebase'),
+    ]);
+
+    const bundle: FirebaseBundle = {
+      appMod,
+      firestoreMod,
+      authMod,
+      app: fbCore.db.app,
+      db: fbCore.db,
+      auth: fbCore.auth,
+      config: normalized,
+      sdkSource: 'bundled',
+    };
+
+    const ping = await testConnection(bundle);
+    if (!ping.ok) {
+      throw new Error(ping.error || 'Não foi possível conectar ao Firestore.');
+    }
+
+    cachedBundle = bundle;
+    cachedSignature = sig;
+    writeLocalFirebaseConfig(normalized);
+    return bundle;
   }
 
   const { appMod, firestoreMod, authMod, sdkSource } = await loadFirebaseModules();

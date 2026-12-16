@@ -98,6 +98,7 @@ import {
   readStoredPlayerUid,
   writeStoredPlayerUid,
 } from './firestoreSync';
+import { recoverAndDeduplicatePlayer } from './playerRecovery';
 
 function genId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -332,6 +333,27 @@ export async function fsRegisterCitizen(payload: {
     rawName = '';
   }
 
+  // Antes de qualquer criação, verifica e unifica contas existentes por e-mail / Camila Windsor (evita duplicatas)
+  if (rawEmail) {
+    const recovered = await recoverAndDeduplicatePlayer({
+      uid: auth.currentUser?.uid || genId('cit'),
+      email: rawEmail,
+      displayName: rawName || null,
+    }).catch(() => null);
+    if (recovered) {
+      const refreshedSnap = await getDocs(collection(db, 'jogadores')).catch(() => null);
+      const updatedCitizens = refreshedSnap
+        ? refreshedSnap.docs.map((d) => docToCitizen(d.id, d.data() as Record<string, unknown>))
+        : [recovered];
+      writeStoredPlayerUid(recovered.userId);
+      return buildUpdatedSnapshot({
+        adminClaimed: Boolean(recovered.isRoyalty || updatedCitizens.some((c) => c.isRoyalty)),
+        currentUser: recovered,
+        citizens: updatedCitizens,
+      });
+    }
+  }
+
   let jogadoresSnap;
   try {
     jogadoresSnap = await getDocs(collection(db, 'jogadores'));
@@ -340,7 +362,9 @@ export async function fsRegisterCitizen(payload: {
   }
 
   const allCitizens = jogadoresSnap.docs.map((d) => docToCitizen(d.id, d.data() as Record<string, unknown>));
-  const royalAdmin = allCitizens.find((c) => c.isRoyalty);
+  const royalAdmin = allCitizens
+    .filter((c) => c.isRoyalty || c.politicalName.toLowerCase().includes('camila windsor'))
+    .sort((a, b) => (b.balanceGBP || 0) - (a.balanceGBP || 0))[0];
   const mundoSnap = await getDoc(doc(db, 'mundo_estado', 'reino_unido')).catch(() => null);
   const mundoData = mundoSnap && mundoSnap.exists() ? (mundoSnap.data() as Record<string, unknown>) : {};
   const adminEmail = typeof mundoData.adminEmail === 'string' && mundoData.adminEmail
