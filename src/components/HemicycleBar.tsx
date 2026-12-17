@@ -1,12 +1,28 @@
 import React from 'react';
 import { getParty, isUnaffiliatedParty } from '../data/ukData';
-import type { SeatHolder } from '../types/game';
+import type { Citizen, SeatHolder } from '../types/game';
+import { CitizenAvatar } from './UkSymbols';
+
+interface LeadershipHighlight {
+  userId?: string | null;
+  nome?: string | null;
+  party?: string | null;
+  titleLabel: string;
+  emptyLabel?: string;
+}
 
 interface HemicycleBarProps {
   title: string;
   subtitle?: string;
   capacity: number;
   seats: SeatHolder[];
+  citizens?: Citizen[];
+  seatRoleLabel?: string;
+  president?: LeadershipHighlight;
+  vicePresident?: LeadershipHighlight;
+  onClaimPresident?: () => void;
+  onClaimVice?: () => void;
+  canClaimLeadership?: boolean;
   accentColor?: string;
   onSeatClick?: (seat: SeatHolder) => void;
 }
@@ -16,11 +32,28 @@ export function HemicycleBar({
   subtitle,
   capacity,
   seats,
+  citizens = [],
+  seatRoleLabel = 'Parlamentar',
+  president,
+  vicePresident,
+  onClaimPresident,
+  onClaimVice,
+  canClaimLeadership = false,
   accentColor = '#012169',
   onSeatClick,
 }: HemicycleBarProps) {
   const majority = Math.floor(capacity / 2) + 1;
   const filled = seats.length;
+
+  const findCitizen = (userId?: string | null) =>
+    userId ? citizens.find((c) => c.userId === userId) : undefined;
+
+  const resolveParty = (userId?: string | null, explicitParty?: string | null) => {
+    if (explicitParty) return explicitParty;
+    const seatMatch = userId ? seats.find((s) => s.userId === userId) : undefined;
+    if (seatMatch?.party) return seatMatch.party;
+    return findCitizen(userId)?.party || 'IND';
+  };
 
   // Group seats by party
   const partyCounts: Record<string, { code: string; name: string; color: string; count: number; unaffiliated?: boolean }> = {};
@@ -43,6 +76,85 @@ export function HemicycleBar({
 
   const slots = Array.from({ length: capacity }, (_, i) => seats[i] || null);
 
+  const renderLeadershipCard = (
+    info: LeadershipHighlight,
+    variant: 'president' | 'vice',
+    onClaim?: () => void
+  ) => {
+    const cit = findCitizen(info.userId);
+    const rawParty = resolveParty(info.userId, info.party);
+    const unaffiliated = isUnaffiliatedParty(rawParty);
+    const partyObj = getParty(rawParty);
+    const isOccupied = Boolean(info.userId && info.nome);
+
+    return (
+      <div
+        className={`p-3 rounded-xl border flex items-center justify-between gap-3 ${
+          variant === 'president'
+            ? 'bg-amber-500/10 border-amber-400/45'
+            : 'bg-sky-500/10 border-sky-400/35'
+        }`}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          {isOccupied ? (
+            <CitizenAvatar
+              avatarUrl={cit?.avatarUrl}
+              avatar={cit?.avatar}
+              name={info.nome || info.titleLabel}
+              partyColor={unaffiliated ? '#64748B' : partyObj.color}
+              sizeClass="w-10 h-10"
+              textClass="text-base"
+              roundedClass="rounded-xl"
+            />
+          ) : (
+            <div className="w-10 h-10 rounded-xl border border-dashed border-white/25 bg-[var(--paper)] flex items-center justify-center text-xs font-bold text-[var(--ink-soft)] shrink-0">
+              {variant === 'president' ? '1º' : '2º'}
+            </div>
+          )}
+          <div className="min-w-0">
+            <div
+              className={`text-[10px] font-bold uppercase tracking-wider truncate ${
+                variant === 'president' ? 'text-amber-300' : 'text-sky-300'
+              }`}
+            >
+              {info.titleLabel}
+            </div>
+            <div className="text-xs font-bold text-[var(--ink)] truncate">
+              {isOccupied ? info.nome : info.emptyLabel || 'Cargo Vago'}
+            </div>
+            {isOccupied && (
+              <div className="mt-0.5 flex items-center gap-1.5">
+                {!unaffiliated ? (
+                  <span
+                    className="px-1.5 py-0.5 rounded text-[9px] font-bold text-white"
+                    style={{ backgroundColor: partyObj.color }}
+                  >
+                    {partyObj.shortName}
+                  </span>
+                ) : (
+                  <span className="text-[10px] text-[var(--ink-soft)] font-medium">Sem partido</span>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+        {!isOccupied && canClaimLeadership && onClaim && (
+          <button
+            type="button"
+            onClick={onClaim}
+            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 ${
+              variant === 'president'
+                ? 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+                : 'bg-sky-500 hover:bg-sky-400 text-slate-950'
+            }`}
+          >
+            Assumir
+          </button>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-4 sm:p-5 space-y-4 shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -62,6 +174,14 @@ export function HemicycleBar({
           </span>
         </div>
       </div>
+
+      {/* Presidência & Vice-Presidência em destaque */}
+      {(president || vicePresident) && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {president && renderLeadershipCard(president, 'president', onClaimPresident)}
+          {vicePresident && renderLeadershipCard(vicePresident, 'vice', onClaimVice)}
+        </div>
+      )}
 
       {/* Proportional party hemicycle progress bar with majority marker */}
       <div className="relative">
@@ -86,13 +206,13 @@ export function HemicycleBar({
       </div>
 
       {/* Individual Seat Map Grid (11 seats for Commons, 9 for Lords, 7 for Devolved) */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
         {slots.map((seat, idx) => {
           if (!seat) {
             return (
               <div
                 key={`empty-${idx}`}
-                className="p-2.5 rounded-xl border border-dashed border-[var(--line)] bg-[var(--paper)]/70 flex flex-col justify-center items-center text-center min-h-[58px]"
+                className="p-2.5 rounded-xl border border-dashed border-[var(--line)] bg-[var(--paper)]/70 flex flex-col justify-center items-center text-center min-h-[76px]"
               >
                 <span className="text-[10px] font-mono-num font-bold text-[var(--ink-soft)]">
                   Cadeira #{idx + 1}
@@ -101,15 +221,32 @@ export function HemicycleBar({
               </div>
             );
           }
+          const cit = findCitizen(seat.userId);
           const unaffiliated = isUnaffiliatedParty(seat.party);
           const p = getParty(seat.party);
+          const roleLabel = seat.roleTitle || seatRoleLabel;
           return (
             <button
               key={seat.userId}
               type="button"
               onClick={() => onSeatClick?.(seat)}
-              className="p-2.5 rounded-xl border border-[var(--line)] bg-[var(--paper)] hover:bg-[var(--paper-2)] transition-colors text-left min-h-[58px] flex flex-col justify-between"
+              className="p-2.5 rounded-xl border border-[var(--line)] bg-[var(--paper)] hover:bg-[var(--paper-2)] transition-colors text-left min-h-[76px] flex flex-col justify-between gap-1.5"
             >
+              <div className="flex items-center gap-2 min-w-0">
+                <CitizenAvatar
+                  avatarUrl={cit?.avatarUrl}
+                  avatar={cit?.avatar}
+                  name={seat.nome}
+                  partyColor={unaffiliated ? '#64748B' : p.color}
+                  sizeClass="w-8 h-8"
+                  textClass="text-sm"
+                  roundedClass="rounded-lg"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[10px] text-amber-300 font-semibold truncate">{roleLabel}</div>
+                  <div className="text-xs font-bold truncate text-[var(--ink)]">{seat.nome}</div>
+                </div>
+              </div>
               <div className="flex items-center justify-between gap-1">
                 <span className="text-[10px] font-mono-num text-[var(--ink-soft)]">#{idx + 1}</span>
                 {!unaffiliated ? (
@@ -125,7 +262,6 @@ export function HemicycleBar({
                   </span>
                 )}
               </div>
-              <div className="text-xs font-semibold truncate text-[var(--ink)] mt-1">{seat.nome}</div>
             </button>
           );
         })}

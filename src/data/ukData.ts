@@ -108,6 +108,7 @@ export const UK_ASSETS = {
   walesCrownBuildings: '/src/assets/images/wales_crown_buildings_1797326713913.jpg',
   niStormontAssembly: '/src/assets/images/ni_stormont_assembly_1797326714052.jpg',
   niStormontCastle: '/src/assets/images/ni_stormont_castle_1797326716007.jpg',
+  barAssociation: '/src/assets/images/bar_association_uk_banner_1797501924167.jpg',
 };
 
 export interface UKNation {
@@ -192,6 +193,12 @@ export const UK_NATIONS: UKNation[] = [
 export const REGIONAL_PARLIAMENT_NATIONS = UK_NATIONS.filter((n) => n.id !== 'england');
 export const REGIONAL_PARLIAMENT_IDS: NationId[] = ['scotland', 'wales', 'northern_ireland'];
 
+export type DevolvedNationId = 'scotland' | 'wales' | 'northern_ireland';
+
+export function isDevolvedNationId(id?: string | null): id is DevolvedNationId {
+  return id === 'scotland' || id === 'wales' || id === 'northern_ireland';
+}
+
 export function getNation(id?: string): UKNation {
   return UK_NATIONS.find((n) => n.id === id) || UK_NATIONS[0];
 }
@@ -210,6 +217,110 @@ export const UK_MINISTRIES: UKMinistry[] = [
   { id: 'education', title: 'Ministro(a) da Educação', department: 'Educação', color: '#D97706' },
   { id: 'trade', title: 'Secretário(a) de Negócios, Comércio & Habitação', department: 'Secretaria de Negócios, Comércio & Habitação', color: '#0F766E' },
 ];
+
+export type RegionalMinistryId =
+  | 'cabinet_affairs'
+  | 'finance'
+  | 'education'
+  | 'communications'
+  | 'culture'
+  | 'infrastructure_housing';
+
+export interface RegionalMinistryActionPreset {
+  id: string;
+  label: string;
+  description: string;
+  defaultCostGBP: number;
+}
+
+export interface RegionalMinistryMeta {
+  id: RegionalMinistryId;
+  title: string;
+  department: string;
+  shortLabel: string;
+  color: string;
+  actions: RegionalMinistryActionPreset[];
+}
+
+export const REGIONAL_MINISTRIES: RegionalMinistryMeta[] = [
+  {
+    id: 'cabinet_affairs',
+    title: 'Secretário(a) Regional de Gabinete e Assuntos Governamentais',
+    department: 'Secretaria Regional de Gabinete e Assuntos Governamentais',
+    shortLabel: 'Gabinete & Assuntos Gov.',
+    color: '#1E3A8A',
+    actions: [
+      { id: 'intergov_council', label: 'Mesa de Coordenação Executiva', description: 'Convocar coordenação administrativa entre as Secretarias Regionais e publicar diretriz.', defaultCostGBP: 15000 },
+      { id: 'civil_service_modern', label: 'Modernização do Serviço Civil Regional', description: 'Programa de eficiência e digitalização administrativa dos serviços públicos devolvidos.', defaultCostGBP: 45000 },
+    ],
+  },
+  {
+    id: 'finance',
+    title: 'Secretário(a) Regional de Finanças e Economia',
+    department: 'Secretaria Regional de Finanças e Economia',
+    shortLabel: 'Finanças & Economia',
+    color: '#047857',
+    actions: [
+      { id: 'sme_credit', label: 'Fomento a Pequenas Empresas Regionais', description: 'Linha regional de crédito produtivo e apoio fiscal ao comércio local.', defaultCostGBP: 80000 },
+      { id: 'fiscal_transparency', label: 'Relatório de Execução Fiscal Regional', description: 'Auditoria interna das contas do Tesouro Regional com divulgação na Gazeta.', defaultCostGBP: 10000 },
+    ],
+  },
+  {
+    id: 'education',
+    title: 'Secretário(a) Regional de Educação',
+    department: 'Secretaria Regional de Educação',
+    shortLabel: 'Educação',
+    color: '#D97706',
+    actions: [
+      { id: 'regional_scholarships', label: 'Programa de Bolsas Escolares & Técnicas', description: 'Concessão de bolsas de estudo regionais e modernização de bibliotecas.', defaultCostGBP: 60000 },
+      { id: 'curriculum_reform', label: 'Atualização Curricular Regional', description: 'Implementação de diretrizes pedagógicas e capacitação docente na nação.', defaultCostGBP: 35000 },
+    ],
+  },
+  {
+    id: 'communications',
+    title: 'Secretário(a) Regional de Comunicação e Imprensa',
+    department: 'Secretaria Regional de Comunicação e Imprensa',
+    shortLabel: 'Comunicação & Imprensa',
+    color: '#0284C7',
+    actions: [
+      { id: 'official_briefing', label: 'Coletiva & Boletim Oficial do Governo Regional', description: 'Publicação de boletim institucional de transparência na Gazeta Regional.', defaultCostGBP: 12000 },
+      { id: 'regional_broadband', label: 'Conectividade & Imprensa Regional', description: 'Fundo de incentivo à radiodifusão pública regional e veículos locais.', defaultCostGBP: 40000 },
+    ],
+  },
+  {
+    id: 'culture',
+    title: 'Secretário(a) Regional de Cultura',
+    department: 'Secretaria Regional de Cultura',
+    shortLabel: 'Cultura',
+    color: '#7C3AED',
+    actions: [
+      { id: 'heritage_fund', label: 'Preservação do Patrimônio & Línguas Regionais', description: 'Restauro de monumentos históricos, museus e fomento às tradições nacionais.', defaultCostGBP: 55000 },
+      { id: 'arts_festival', label: 'Festival Nacional de Artes & Música', description: 'Edital público para companhias teatrais, literatura e festivais culturais.', defaultCostGBP: 30000 },
+    ],
+  },
+  {
+    id: 'infrastructure_housing',
+    title: 'Secretário(a) Regional de Infraestrutura e Habitação',
+    department: 'Secretaria Regional de Infraestrutura e Habitação',
+    shortLabel: 'Infraestrutura & Habitação',
+    color: '#0F766E',
+    actions: [
+      { id: 'housing_program', label: 'Plano Regional de Moradia Social', description: 'Construção e reabilitação habitacional para famílias e servidores na nação.', defaultCostGBP: 120000 },
+      { id: 'urban_renewal', label: 'Requalificação Urbana & Saneamento', description: 'Obras civis de infraestrutura urbana, energia predial e espaços públicos.', defaultCostGBP: 90000 },
+    ],
+  },
+];
+
+export const REGIONAL_BILL_CATEGORIES = [
+  { id: 'economy', label: 'Economia & Finanças Regionais' },
+  { id: 'budget', label: 'Orçamento & Tributos Regionais' },
+  { id: 'education', label: 'Educação Regional' },
+  { id: 'communications', label: 'Comunicação & Imprensa' },
+  { id: 'culture', label: 'Cultura & Patrimônio' },
+  { id: 'infrastructure', label: 'Infraestrutura & Habitação' },
+  { id: 'trade', label: 'Comércio & Fomento Local' },
+  { id: 'devolution', label: 'Assuntos Institucionais & Autonomia' },
+] as const;
 
 export interface CrownTitleOption {
   title: string;
@@ -362,17 +473,16 @@ export interface UKProperty {
   location: string;
   nation: NationId;
   priceGBP: number;
-  dailyRentGBP: number;
   tier: string;
 }
 
 export const UK_PROPERTIES_CATALOG: UKProperty[] = [
-  { id: 'prop_soho', name: 'Apartamento em Soho', location: 'Londres · Inglaterra', nation: 'england', priceGBP: 1200, dailyRentGBP: 45, tier: 'Urbano' },
-  { id: 'prop_edinburgh', name: 'Casa Georgiana no Centro Novo', location: 'Edimburgo · Escócia', nation: 'scotland', priceGBP: 2200, dailyRentGBP: 85, tier: 'Histórico' },
-  { id: 'prop_cardiff', name: 'Residência da Baía de Cardiff', location: 'Cardiff · País de Gales', nation: 'wales', priceGBP: 1800, dailyRentGBP: 70, tier: 'Costeiro' },
-  { id: 'prop_belfast', name: 'Sobrado no Bairro da Catedral', location: 'Belfast · Irlanda do Norte', nation: 'northern_ireland', priceGBP: 1600, dailyRentGBP: 60, tier: 'Executivo' },
-  { id: 'prop_kensington', name: 'Mansão em Kensington', location: 'Londres · Inglaterra', nation: 'england', priceGBP: 5500, dailyRentGBP: 220, tier: 'Nobreza' },
-  { id: 'prop_highlands', name: 'Castelo das Terras Altas', location: 'Inverness · Escócia', nation: 'scotland', priceGBP: 9500, dailyRentGBP: 400, tier: 'Real' },
+  { id: 'prop_soho', name: 'Apartamento em Soho', location: 'Londres · Inglaterra', nation: 'england', priceGBP: 1200, tier: 'Urbano' },
+  { id: 'prop_edinburgh', name: 'Casa Georgiana no Centro Novo', location: 'Edimburgo · Escócia', nation: 'scotland', priceGBP: 2200, tier: 'Histórico' },
+  { id: 'prop_cardiff', name: 'Residência da Baía de Cardiff', location: 'Cardiff · País de Gales', nation: 'wales', priceGBP: 1800, tier: 'Costeiro' },
+  { id: 'prop_belfast', name: 'Sobrado no Bairro da Catedral', location: 'Belfast · Irlanda do Norte', nation: 'northern_ireland', priceGBP: 1600, tier: 'Executivo' },
+  { id: 'prop_kensington', name: 'Mansão em Kensington', location: 'Londres · Inglaterra', nation: 'england', priceGBP: 5500, tier: 'Nobreza' },
+  { id: 'prop_highlands', name: 'Castelo das Terras Altas', location: 'Inverness · Escócia', nation: 'scotland', priceGBP: 9500, tier: 'Real' },
 ];
 
 export type UniversityDiscipline =

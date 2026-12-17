@@ -5,6 +5,7 @@ import {
   LORDS_SEATS_CAPACITY,
   MINUTA_TYPES,
   OXFORD_COURSES,
+  REGIONAL_MINISTRIES,
   UK_MINISTRIES,
   UK_NATIONS,
   UK_PARTIES,
@@ -14,10 +15,14 @@ import {
   getNation,
   getNotaryFees,
   getParty,
+  getPartyCodeOrLabel,
   getSectorLabel,
+  isDevolvedNationId,
   isPeerageTitle,
   isRoyalExclusiveTitle,
+  type DevolvedNationId,
   type NationId,
+  type RegionalMinistryId,
   type UniversityDiscipline,
 } from '../data/ukData';
 import type {
@@ -28,6 +33,8 @@ import type {
   BankAccount,
   BankTransaction,
   Bill,
+  BillAmendment,
+  BillNominalVote,
   BirthCertificateMetadata,
   BirthCertificateParentRecord,
   BudgetAuditOpinion,
@@ -40,6 +47,7 @@ import type {
   IncorporationCertificate,
   CourtCase,
   CpsComplaint,
+  DevolvedNationState,
   Election,
   ElectionCandidate,
   ElectionOffice,
@@ -57,6 +65,7 @@ import type {
   NotaryDocument,
   NotaryFeesConfig,
   OpinionPoll,
+  OpinionPollQuestion,
   OpenContract,
   ParliamentaryCPI,
   PartyRecord,
@@ -64,6 +73,13 @@ import type {
   PostAuthorProfileType,
   PropertyRentalListing,
   PublicTender,
+  RegionalBudget,
+  RegionalCabinetEntry,
+  RegionalCommittee,
+  RegionalMinistryActionLog,
+  RegionalNoConfidenceMotion,
+  RegionalSpeakerElection,
+  RegionalSummon,
   RoyalSealStamp,
   SabatinaEntry,
   SeatHolder,
@@ -181,12 +197,17 @@ function getHouseMeta(world: WorldState, house: LegislativeHouseId) {
       presidingIds: [world.lordSpeakerUserId, world.pmUserId].filter(Boolean) as string[],
     };
   }
+  if (house === 'england') {
+    throw new Error('A Inglaterra é administrada diretamente pelo Parlamento e Governo da União em Westminster.');
+  }
   const nat = getNation(house);
-  const fmId = world.nations?.[house]?.firstMinisterId;
+  const natState = world.nations?.[house];
+  const fmId = natState?.firstMinisterId;
+  const presidingId = natState?.presidingOfficerId;
   return {
     label: nat.assemblyName,
     seats: world.devolvedSeats?.[house] || [],
-    presidingIds: [fmId, world.pmUserId].filter(Boolean) as string[],
+    presidingIds: [presidingId, fmId, world.pmUserId].filter(Boolean) as string[],
   };
 }
 
@@ -402,7 +423,7 @@ export async function fsRegisterCitizen(payload: {
       userId: uid,
       politicalName: displayName,
       gender,
-      ukIdNumber: formatUkIdNumber(uid, now),
+      ukIdNumber: '',
       handle: makeHandle(displayName),
       email: ownerEmail,
       party: 'IND',
@@ -530,7 +551,7 @@ export async function fsRegisterCitizen(payload: {
     userId: uid,
     politicalName: cleanName,
     gender,
-    ukIdNumber: formatUkIdNumber(uid, now),
+    ukIdNumber: '',
     handle: makeHandle(cleanName),
     email: rawEmail || undefined,
     party,
@@ -705,7 +726,7 @@ export async function fsUpdateMyProfile(patch: {
     ...me,
     politicalName: patch.politicalName.trim().slice(0, 60) || me.politicalName,
     gender: patch.gender ? normalizeGender(patch.gender) : normalizeGender(me.gender),
-    ukIdNumber: me.ukIdNumber || formatUkIdNumber(me.userId, me.createdAt),
+    ukIdNumber: me.ukIdNumber || '',
     handle: patch.handle ? makeHandle(patch.handle) : me.handle,
     party: UK_PARTIES.some((p) => p.code === patch.party) ? patch.party : me.party,
     nation: patch.nation,
@@ -750,32 +771,105 @@ function clearUserOfficesFromWorld(w: WorldState, uid: string): { world: WorldSt
   if (next.pmUserId === uid) {
     next.pmUserId = null;
     next.pmName = null;
-    vacatedLabels.push('Primeiro-Ministro / Chefe de Governo');
+    vacatedLabels.push('Primeiro-Ministro do Reino Unido');
   }
   if (next.deputyPmUserId === uid) {
     next.deputyPmUserId = null;
     next.deputyPmName = null;
-    vacatedLabels.push('Vice-Primeiro-Ministro');
+    vacatedLabels.push('Vice-Primeiro-Ministro do Reino Unido');
+  }
+  if (next.pmNomination?.userId === uid) {
+    next.pmNomination = null;
   }
   if (next.speakerCommonsUserId === uid) {
     next.speakerCommonsUserId = null;
     next.speakerCommonsName = null;
     vacatedLabels.push('Presidência da Câmara dos Comuns');
   }
+  if (next.viceSpeakerCommonsUserId === uid) {
+    next.viceSpeakerCommonsUserId = null;
+    next.viceSpeakerCommonsName = null;
+    vacatedLabels.push('Vice-Presidência da Câmara dos Comuns');
+  }
   if (next.lordSpeakerUserId === uid) {
     next.lordSpeakerUserId = null;
     next.lordSpeakerName = null;
     vacatedLabels.push('Presidência da Câmara dos Lordes');
+  }
+  if (next.viceLordSpeakerUserId === uid) {
+    next.viceLordSpeakerUserId = null;
+    next.viceLordSpeakerName = null;
+    vacatedLabels.push('Vice-Presidência da Câmara dos Lordes');
   }
   if (next.supremeCourtPresidentId === uid) {
     next.supremeCourtPresidentId = null;
     next.supremeCourtPresidentName = null;
     vacatedLabels.push('Presidência da Suprema Corte');
   }
+  if (next.supremeCourtVicePresidentId === uid) {
+    next.supremeCourtVicePresidentId = null;
+    next.supremeCourtVicePresidentName = null;
+    vacatedLabels.push('Vice-Presidência da Suprema Corte');
+  }
   if (next.centralBankGovernorId === uid) {
     next.centralBankGovernorId = null;
     next.centralBankGovernorName = null;
     vacatedLabels.push('Presidência do Banco Central');
+  }
+  if (next.centralBankViceGovernorId === uid) {
+    next.centralBankViceGovernorId = null;
+    next.centralBankViceGovernorName = null;
+    vacatedLabels.push('Vice-Presidência do Banco Central');
+  }
+  if (next.cpsPresidentId === uid) {
+    next.cpsPresidentId = null;
+    next.cpsPresidentName = null;
+    vacatedLabels.push('Presidência da Promotoria da Coroa');
+  }
+  if (next.cpsVicePresidentId === uid) {
+    next.cpsVicePresidentId = null;
+    next.cpsVicePresidentName = null;
+    vacatedLabels.push('Vice-Presidência da Promotoria da Coroa');
+  }
+  if (next.scotlandYardPresidentId === uid) {
+    next.scotlandYardPresidentId = null;
+    next.scotlandYardPresidentName = null;
+    vacatedLabels.push('Presidência da Polícia Metropolitana');
+  }
+  if (next.scotlandYardVicePresidentId === uid) {
+    next.scotlandYardVicePresidentId = null;
+    next.scotlandYardVicePresidentName = null;
+    vacatedLabels.push('Vice-Presidência da Polícia Metropolitana');
+  }
+  if (next.electoralCommissionPresidentId === uid) {
+    next.electoralCommissionPresidentId = null;
+    next.electoralCommissionPresidentName = null;
+    vacatedLabels.push('Presidência da Comissão Eleitoral');
+  }
+  if (next.electoralCommissionVicePresidentId === uid) {
+    next.electoralCommissionVicePresidentId = null;
+    next.electoralCommissionVicePresidentName = null;
+    vacatedLabels.push('Vice-Presidência da Comissão Eleitoral');
+  }
+  if (next.auditOfficePresidentId === uid) {
+    next.auditOfficePresidentId = null;
+    next.auditOfficePresidentName = null;
+    vacatedLabels.push('Presidência do Tribunal de Contas Nacional');
+  }
+  if (next.auditOfficeVicePresidentId === uid) {
+    next.auditOfficeVicePresidentId = null;
+    next.auditOfficeVicePresidentName = null;
+    vacatedLabels.push('Vice-Presidência do Tribunal de Contas Nacional');
+  }
+  if (next.barPresidentId === uid) {
+    next.barPresidentId = null;
+    next.barPresidentName = null;
+    vacatedLabels.push('Presidência da Ordem dos Advogados do Reino Unido');
+  }
+  if (next.barVicePresidentId === uid) {
+    next.barVicePresidentId = null;
+    next.barVicePresidentName = null;
+    vacatedLabels.push('Vice-Presidência da Ordem dos Advogados do Reino Unido');
   }
   for (const [minId, entry] of Object.entries(next.cabinet || {})) {
     if (entry?.userId === uid) {
@@ -794,7 +888,7 @@ function clearUserOfficesFromWorld(w: WorldState, uid: string): { world: WorldSt
   next.supremeCourt = filterSeat(next.supremeCourt || [], 'Suprema Corte');
   next.cps = filterSeat(next.cps || [], 'Promotoria da Coroa');
   next.scotlandYard = filterSeat(next.scotlandYard || [], 'Polícia Metropolitana');
-  next.auditOffice = filterSeat(next.auditOffice || [], 'Tribunal de Contas');
+  next.auditOffice = filterSeat(next.auditOffice || [], 'Tribunal de Contas Nacional');
   next.obrOffice = filterSeat(next.obrOffice || [], 'Comitê de Responsabilidade Orçamentária');
   next.electoralCommission = filterSeat(next.electoralCommission || [], 'Comissão Eleitoral');
   next.monetaryCommittee = filterSeat(next.monetaryCommittee || [], 'Banco Central / Comitê Monetário');
@@ -805,11 +899,38 @@ function clearUserOfficesFromWorld(w: WorldState, uid: string): { world: WorldSt
     next.notaryHeadName = next.notaryStaff[0]?.nome || null;
   }
   if (hadNotary) vacatedLabels.push('Cartório Público');
-  for (const nat of ['scotland', 'wales', 'northern_ireland'] as NationId[]) {
+  for (const nat of ['scotland', 'wales', 'northern_ireland'] as DevolvedNationId[]) {
     next.devolvedSeats[nat] = filterSeat(next.devolvedSeats[nat] || [], `Parlamento Regional (${getNation(nat).name})`);
-    if (next.nations?.[nat]?.firstMinisterId === uid) {
-      next.nations[nat] = { ...next.nations[nat], firstMinisterId: null, firstMinisterName: null };
-      vacatedLabels.push(`Primeiro-Ministro Regional (${getNation(nat).name})`);
+    const natObj = next.nations?.[nat];
+    if (natObj) {
+      let updatedNat = { ...natObj };
+      if (updatedNat.firstMinisterId === uid) {
+        updatedNat = { ...updatedNat, firstMinisterId: null, firstMinisterName: null };
+        vacatedLabels.push(`Primeiro-Ministro Regional (${getNation(nat).name})`);
+      }
+      if (updatedNat.deputyFirstMinisterId === uid) {
+        updatedNat = { ...updatedNat, deputyFirstMinisterId: null, deputyFirstMinisterName: null };
+        vacatedLabels.push(`Vice-Primeiro-Ministro Regional (${getNation(nat).name})`);
+      }
+      if (updatedNat.presidingOfficerId === uid) {
+        updatedNat = { ...updatedNat, presidingOfficerId: null, presidingOfficerName: null };
+        vacatedLabels.push(`Presidência do Parlamento Regional (${getNation(nat).name})`);
+      }
+      if (updatedNat.vicePresidingOfficerId === uid) {
+        updatedNat = { ...updatedNat, vicePresidingOfficerId: null, vicePresidingOfficerName: null };
+        vacatedLabels.push(`Vice-Presidência do Parlamento Regional (${getNation(nat).name})`);
+      }
+      if (updatedNat.cabinet) {
+        const nextCab = { ...updatedNat.cabinet };
+        for (const rm of REGIONAL_MINISTRIES) {
+          if (nextCab[rm.id]?.userId === uid) {
+            delete nextCab[rm.id];
+            vacatedLabels.push(`${rm.department} (${getNation(nat).name})`);
+          }
+        }
+        updatedNat = { ...updatedNat, cabinet: nextCab };
+      }
+      next.nations![nat] = updatedNat;
     }
   }
   if (next.parties) {
@@ -990,8 +1111,14 @@ export async function fsProposeBill(payload: {
   assertNotImprisoned(me);
   if (me.isRoyalty) throw new Error('A Coroa não apresenta projetos de lei — apenas sanciona ou veta.');
   if (snap.world.parliamentDissolved) throw new Error('Parlamento dissolvido pela Coroa.');
+  if (payload.nationScope === 'england' && payload.chamber === 'devolved') {
+    throw new Error('A Inglaterra não possui Parlamento Regional próprio; legisle via Câmara dos Comuns em Westminster.');
+  }
   if (payload.nationScope !== 'uk' && payload.nationScope !== me.nation) {
     throw new Error('Você só pode protocolar projetos regionais da região onde reside atualmente.');
+  }
+  if (payload.nationScope !== 'uk' && payload.category === 'justice') {
+    throw new Error('As regiões devolvidas não possuem competência de Judiciário próprio.');
   }
 
   const { firestoreMod, db } = getActiveBundleOrThrow();
@@ -1065,12 +1192,42 @@ export async function fsVoteOnBill(
   const bill = snap.bills?.find((b) => b.id === billId);
   if (!bill) throw new Error('Projeto de lei não encontrado.');
   if (bill.votedBy?.includes(me.userId)) throw new Error('Você já registrou seu voto neste projeto.');
+  if (bill.nationScope !== 'uk') {
+    if (bill.nationScope === 'england') {
+      throw new Error('A Inglaterra não possui Parlamento Regional; leis nacionais tramitam em Westminster.');
+    }
+    if (me.nation !== bill.nationScope) {
+      throw new Error('Somente parlamentares e cidadãos residentes na nação deste projeto podem votar.');
+    }
+    const regionalSeats = snap.world.devolvedSeats?.[bill.nationScope] || [];
+    const natState = snap.world.nations?.[bill.nationScope];
+    const hasRegionalMandate =
+      regionalSeats.length === 0 ||
+      regionalSeats.some((s) => s.userId === me.userId) ||
+      natState?.firstMinisterId === me.userId ||
+      natState?.presidingOfficerId === me.userId;
+    if (!hasRegionalMandate) {
+      throw new Error(`Somente deputados eleitos do ${getNation(bill.nationScope).assemblyName} votam neste projeto regional.`);
+    }
+  }
 
   const { firestoreMod, db } = getActiveBundleOrThrow();
   const voteId = `lei__${billId}__${me.userId}`;
   const voteRef = firestoreMod.doc(db, 'votos', voteId);
   const existingVote = await firestoreMod.getDoc(voteRef);
   if (existingVote.exists()) throw new Error('Você já registrou seu voto neste projeto.');
+
+  const nominalEntry: BillNominalVote = {
+    userId: me.userId,
+    nome: me.politicalName,
+    party: me.party,
+    choice,
+    votedAt: Date.now(),
+  };
+  const nextNominalVotes = [
+    ...(bill.nominalVotes || []).filter((v) => v.userId !== me.userId),
+    nominalEntry,
+  ];
 
   const batch = firestoreMod.writeBatch(db);
   batch.set(voteRef, {
@@ -1089,6 +1246,7 @@ export async function fsVoteOnBill(
     noVotes: choice === 'no' ? firestoreMod.increment(1) : bill.noVotes,
     abstainVotes: choice === 'abstain' ? firestoreMod.increment(1) : bill.abstainVotes,
     votedBy: firestoreMod.arrayUnion(me.userId),
+    nominalVotes: nextNominalVotes,
     updatedAtMs: Date.now(),
     updatedAt: firestoreMod.serverTimestamp(),
   });
@@ -1108,6 +1266,7 @@ export async function fsVoteOnBill(
             noVotes: b.noVotes + (choice === 'no' ? 1 : 0),
             abstainVotes: b.abstainVotes + (choice === 'abstain' ? 1 : 0),
             votedBy: [...(b.votedBy || []), me.userId],
+            nominalVotes: nextNominalVotes,
           }
         : b
     ),
@@ -1119,6 +1278,9 @@ export async function fsUpdateBillStatus(billId: string, status: Bill['status'])
   const bill = snap.bills?.find((b) => b.id === billId);
   if (!bill) throw new Error('Projeto de lei não encontrado.');
 
+  if (bill.nationScope !== 'uk' && status === 'lords_review') {
+    throw new Error('Leis regionais aprovadas no Parlamento Regional seguem diretamente para Sanção ou Veto do Executivo Regional (sem Câmara dos Lordes).');
+  }
   if ((status === 'royal_assent_granted' || status === 'vetoed_by_crown') && !me.isRoyalty) {
     throw new Error('Apenas a Família Real pode conceder Sanção Real ou Vetar leis.');
   }
@@ -1280,17 +1442,10 @@ export async function fsCreateElection(payload: {
 }
 
 function assertCanManageElections(world: WorldState, me: Citizen): void {
-  const hasMembers = (world.electoralCommission || []).length > 0;
   const isComm = isElectoralCommissioner(world, me.userId);
-  if (hasMembers) {
-    if (!isComm || me.isRoyalty) {
-      throw new Error(
-        'Apenas membros da Comissão Eleitoral do Reino Unido podem abrir eleições, editar o calendário e julgar candidaturas.'
-      );
-    }
-  } else if (!isComm && !me.isRoyalty) {
+  if (!isComm && !me.isRoyalty) {
     throw new Error(
-      'Apenas membros da Comissão Eleitoral (ou o Administrador enquanto a comissão estiver vazia) podem abrir eleições e editar o calendário.'
+      'Apenas membros da Comissão Eleitoral do Reino Unido ou a Administradora (Monarca) podem abrir eleições, editar o calendário e julgar candidaturas.'
     );
   }
 }
@@ -1588,7 +1743,13 @@ export async function fsAdvanceElectionPhase(
     .filter((c) => c.status !== 'rejected' && c.status !== 'revoked')
     .sort((a, b) => (b.votesCount || 0) - (a.votesCount || 0));
 
-  const electionPatch: Partial<Election> = { status, updatedAt: Date.now() };
+  const electionPatch: Partial<Election> = {
+    status,
+    updatedAt: Date.now(),
+    ...(status === 'candidacy'
+      ? { winnerId: '', winnerName: '', winnerParty: '', winners: [] }
+      : {}),
+  };
   if (status === 'finished' && sortedCands.length > 0) {
     const seats = elec.seatsCount || 1;
     const elected = sortedCands.slice(0, seats);
@@ -1615,12 +1776,43 @@ export async function fsAdvanceElectionPhase(
     });
 
     if (elec.office === 'pm_commons') {
-      updatedWorld.pmUserId = top.userId;
-      updatedWorld.pmName = top.politicalName;
+      updatedWorld.pmUserId = null;
+      updatedWorld.pmName = null;
+      updatedWorld.deputyPmUserId = null;
+      updatedWorld.deputyPmName = null;
       updatedWorld.parliamentDissolved = false;
+      updatedWorld.pmNomination = {
+        status: 'awaiting_invite',
+        userId: top.userId,
+        nome: top.politicalName,
+        party: top.party,
+        reason: `Liderança vitoriosa na eleição para os Comuns aguardando convite oficial da Monarca para formar governo.`,
+        majoritySeats: top.votesCount || 0,
+        totalSeats: 11,
+        invitedByCrown: false,
+        nominatedAt: Date.now(),
+      };
+      for (const mon of (snap.citizens || []).filter((c) => c.isRoyalty)) {
+        await pushNotificationDoc(
+          mon.userId,
+          'Convite Real Pendente para Primeiro-Ministro',
+          `${top.politicalName} (${getParty(top.party).shortName}) venceu a indicação parlamentar e aguarda o convite oficial da Coroa no painel da Monarca.`,
+          'powers'
+        ).catch(() => {});
+      }
+      await pushNotificationDoc(
+        top.userId,
+        'Indicação Parlamentar Conquistada',
+        'Você lidera a indicação para Primeiro-Ministro(a) do Reino Unido e aguarda o convite oficial de Sua Majestade.',
+        'powers'
+      ).catch(() => {});
     } else if (elec.office === 'commons_mps') {
       updatedWorld.commonsSeats = elected.map((c) => toSeat(c, 'Deputado(a) dos Comuns'));
       updatedWorld.parliamentDissolved = false;
+      updatedWorld.pmUserId = null;
+      updatedWorld.pmName = null;
+      updatedWorld.deputyPmUserId = null;
+      updatedWorld.deputyPmName = null;
 
       const partyCounts: Record<string, number> = {};
       for (const s of elected) {
@@ -1638,10 +1830,34 @@ export async function fsAdvanceElectionPhase(
         const fallbackMp = elected.find((e) => e.party === topParty);
         const pmUid = presCit?.userId || fallbackMp?.userId || top.userId;
         const pmName = presCit?.politicalName || fallbackMp?.politicalName || top.politicalName;
-        updatedWorld.pmUserId = pmUid;
-        updatedWorld.pmName = pmName;
         updatedWorld.hungParliament = null;
+        updatedWorld.pmNomination = {
+          status: 'awaiting_invite',
+          userId: pmUid,
+          nome: pmName,
+          party: topParty,
+          reason: `Maioria absoluta de ${getParty(topParty).name} (${topSeats}/${totalSeats} assentos na Câmara dos Comuns).`,
+          majoritySeats: topSeats,
+          totalSeats,
+          invitedByCrown: false,
+          nominatedAt: Date.now(),
+        };
+        for (const mon of (snap.citizens || []).filter((c) => c.isRoyalty)) {
+          await pushNotificationDoc(
+            mon.userId,
+            'Maioria nos Comuns: Convide o(a) Primeiro-Ministro(a)',
+            `${getParty(topParty).name} conquistou maioria (${topSeats}/${totalSeats}). Convide o(a) líder ${pmName} para formar o Governo no painel da Coroa.`,
+            'powers'
+          ).catch(() => {});
+        }
+        await pushNotificationDoc(
+          pmUid,
+          'Maioria Parlamentar Conquistada',
+          `Seu partido obteve maioria na Câmara dos Comuns. Aguarde o convite real da Monarca para assumir como Primeiro-Ministro(a) do Reino Unido.`,
+          'powers'
+        ).catch(() => {});
       } else if (topParty) {
+        updatedWorld.pmNomination = null;
         updatedWorld.hungParliament = {
           electionId: elec.id,
           leadingParty: topParty,
@@ -1653,6 +1869,9 @@ export async function fsAdvanceElectionPhase(
           coalitionParties: [topParty],
           resolved: false,
         };
+      } else {
+        updatedWorld.pmNomination = null;
+        updatedWorld.hungParliament = null;
       }
     } else if (elec.office === 'lords_peers') {
       const prevLordsIds = (snap.world.lordsSeats || []).map((s) => s.userId);
@@ -1777,7 +1996,7 @@ export async function fsPublishGazette(
   type: GazetteEntry['type'],
   title: string,
   body: string,
-  opts?: { docUrl?: string; pdfName?: string; pdfDataUrl?: string }
+  opts?: { nationScope?: 'uk' | NationId; docUrl?: string; pdfName?: string; pdfDataUrl?: string }
 ): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
   assertNotImprisoned(me);
@@ -1790,14 +2009,15 @@ export async function fsPublishGazette(
     w.lordSpeakerUserId === me.userId ||
     isCommonsMember(w, me.userId) ||
     isLordsMember(w, me);
-  const isRegional = (['england', 'scotland', 'wales', 'northern_ireland'] as NationId[]).some(
+  const isRegional = (['scotland', 'wales', 'northern_ireland'] as DevolvedNationId[]).some(
     (nat) =>
       w.nations?.[nat]?.firstMinisterId === me.userId ||
+      w.nations?.[nat]?.presidingOfficerId === me.userId ||
+      Object.values(w.nations?.[nat]?.cabinet || {}).some((entry) => entry?.userId === me.userId) ||
       (w.devolvedSeats?.[nat] || []).some((s) => s.userId === me.userId)
   );
   const isJudge = isSupremeJudge(w, me.userId);
-  const isComm =
-    isElectoralCommissioner(w, me.userId) || (me.isRoyalty && (w.electoralCommission || []).length === 0);
+  const isComm = isElectoralCommissioner(w, me.userId) || Boolean(me.isRoyalty);
 
   if ((type === 'royal_proclamation' || type === 'royal_assent') && !isCrown) {
     throw new Error('Apenas a Família Real publica na seção da Coroa da Gazeta Oficial do Reino Unido.');
@@ -1808,8 +2028,8 @@ export async function fsPublishGazette(
   if (type === 'act_of_parliament' && !isParliament) {
     throw new Error('Apenas Deputados, Lordes ou Presidentes das Casas publicam na seção do Parlamento da Gazeta Oficial do Reino Unido.');
   }
-  if (type === 'regional_gazette' && !isRegional) {
-    throw new Error('Apenas Primeiros-Ministros Regionais ou Deputados Regionais publicam na seção Regional da Gazeta Oficial do Reino Unido.');
+  if (type === 'regional_gazette' && !isRegional && !isCrown) {
+    throw new Error('Apenas Primeiros-Ministros Regionais, Secretários Regionais, Presidentes de Assembleias ou Deputados Regionais publicam na seção Regional.');
   }
   if (type === 'supreme_court' && !isJudge) {
     throw new Error('Apenas Juízes da Suprema Corte publicam na seção da Suprema Corte da Gazeta Oficial do Reino Unido.');
@@ -1826,6 +2046,7 @@ export async function fsPublishGazette(
     body: body.trim().slice(0, 1000),
     authorId: me.userId,
     authorName: me.politicalName,
+    ...(opts?.nationScope ? { nationScope: opts.nationScope } : {}),
     ...att,
     createdAt: Date.now(),
   };
@@ -2135,29 +2356,48 @@ export async function fsSendChatMessage(channelId: string, text: string): Promis
   });
 }
 
-export async function fsClaimHouseSpeaker(house: 'commons' | 'lords'): Promise<GameSnapshot> {
+export async function fsClaimHouseSpeaker(
+  house: 'commons' | 'lords',
+  role: 'president' | 'vice' = 'president'
+): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
-  if (me.isRoyalty) throw new Error('Os Presidentes das Casas são escolhidos pelos parlamentares.');
+  if (me.isRoyalty) throw new Error('Os Presidentes e Vice-Presidentes das Casas são escolhidos pelos parlamentares.');
   const { firestoreMod, db } = getActiveBundleOrThrow();
   const world = { ...snap.world };
   if (house === 'commons') {
     if (!isCommonsMember(world, me.userId)) {
-      throw new Error('Apenas Deputados eleitos da Câmara dos Comuns podem presidir os Comuns.');
+      throw new Error('Apenas Deputados eleitos da Câmara dos Comuns podem ocupar a Mesa Diretora dos Comuns.');
     }
-    if (world.speakerCommonsUserId && world.speakerCommonsUserId !== me.userId) {
-      throw new Error('A Presidência da Câmara dos Comuns já está ocupada.');
+    if (role === 'vice') {
+      if (world.viceSpeakerCommonsUserId && world.viceSpeakerCommonsUserId !== me.userId) {
+        throw new Error('A Vice-Presidência da Câmara dos Comuns já está ocupada.');
+      }
+      world.viceSpeakerCommonsUserId = me.userId;
+      world.viceSpeakerCommonsName = me.politicalName;
+    } else {
+      if (world.speakerCommonsUserId && world.speakerCommonsUserId !== me.userId) {
+        throw new Error('A Presidência da Câmara dos Comuns já está ocupada.');
+      }
+      world.speakerCommonsUserId = me.userId;
+      world.speakerCommonsName = me.politicalName;
     }
-    world.speakerCommonsUserId = me.userId;
-    world.speakerCommonsName = me.politicalName;
   } else {
     if (!isLordsMember(world, me)) {
-      throw new Error('Apenas Pares com título nobiliárquico na Câmara dos Lordes podem assumir a Presidência dos Lordes.');
+      throw new Error('Apenas Pares com título nobiliárquico na Câmara dos Lordes podem assumir a Mesa Diretora dos Lordes.');
     }
-    if (world.lordSpeakerUserId && world.lordSpeakerUserId !== me.userId) {
-      throw new Error('A Presidência da Câmara dos Lordes já está ocupada.');
+    if (role === 'vice') {
+      if (world.viceLordSpeakerUserId && world.viceLordSpeakerUserId !== me.userId) {
+        throw new Error('A Vice-Presidência da Câmara dos Lordes já está ocupada.');
+      }
+      world.viceLordSpeakerUserId = me.userId;
+      world.viceLordSpeakerName = me.politicalName;
+    } else {
+      if (world.lordSpeakerUserId && world.lordSpeakerUserId !== me.userId) {
+        throw new Error('A Presidência da Câmara dos Lordes já está ocupada.');
+      }
+      world.lordSpeakerUserId = me.userId;
+      world.lordSpeakerName = me.politicalName;
     }
-    world.lordSpeakerUserId = me.userId;
-    world.lordSpeakerName = me.politicalName;
   }
   try {
     await firestoreMod.setDoc(
@@ -3431,34 +3671,127 @@ export async function fsClaimChristmasGift(giftKey: string, locationName: string
   });
 }
 
-export async function fsCreateOpinionPoll(question: string, options: string[]): Promise<GameSnapshot> {
-  const { me } = requireSnapshotAndMe();
+export async function fsCreateOpinionPoll(
+  titleOrQuestion: string,
+  optionsOrQuestions: string[] | Array<{ prompt: string; options: string[] }>,
+  companyId?: string
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
   assertNotImprisoned(me);
+  const companies = await getExtrasArray<Company>('companies');
+  const pollingCompanies = companies.filter(
+    (c) =>
+      c.sector === 'polling' &&
+      c.authorized &&
+      (c.ownerId === me.userId ||
+        c.presidentId === me.userId ||
+        (c.employees || []).some((e) => e.userId === me.userId && /diretor/i.test(e.role)))
+  );
+  const institute = companyId ? pollingCompanies.find((c) => c.id === companyId) : pollingCompanies[0];
+  if (!institute) {
+    throw new Error(
+      'Somente empresas registradas e autorizadas como "Instituto de Pesquisa" podem publicar pesquisas eleitorais ou de opinião pública.'
+    );
+  }
+
+  let normalizedQuestions: OpinionPollQuestion[] = [];
+  if (
+    Array.isArray(optionsOrQuestions) &&
+    optionsOrQuestions.length > 0 &&
+    typeof optionsOrQuestions[0] === 'object'
+  ) {
+    const rawQs = optionsOrQuestions as Array<{ prompt: string; options: string[] }>;
+    normalizedQuestions = rawQs
+      .map((q) => {
+        const prompt = String(q.prompt || '').trim().slice(0, 180);
+        const options = (q.options || []).map((o) => String(o || '').trim().slice(0, 80)).filter(Boolean).slice(0, 8);
+        return { id: genId('pq'), prompt, options, votes: {} };
+      })
+      .filter((q) => q.prompt && q.options.length >= 2)
+      .slice(0, 10);
+  } else {
+    const options = (optionsOrQuestions as string[])
+      .map((o) => String(o || '').trim().slice(0, 80))
+      .filter(Boolean)
+      .slice(0, 8);
+    const prompt = titleOrQuestion.trim().slice(0, 180);
+    if (prompt && options.length >= 2) {
+      normalizedQuestions = [{ id: genId('pq'), prompt, options, votes: {} }];
+    }
+  }
+
+  if (normalizedQuestions.length === 0) {
+    throw new Error('Informe o título, pelo menos uma pergunta válida e ao menos 2 opções de resposta.');
+  }
+
+  const cleanTitle = titleOrQuestion.trim().slice(0, 160) || normalizedQuestions[0].prompt;
   const list = await getExtrasArray<OpinionPoll>('polls');
   const poll: OpinionPoll = {
     id: genId('poll'),
-    question: question.trim().slice(0, 160),
-    options: options.map((o) => o.trim().slice(0, 80)).filter(Boolean).slice(0, 5),
+    title: cleanTitle,
+    question: normalizedQuestions[0].prompt,
+    options: normalizedQuestions[0].options,
     votes: {},
+    questions: normalizedQuestions,
+    companyId: institute.id,
+    companyName: institute.name,
     votedBy: [],
     authorName: me.politicalName,
     createdAt: Date.now(),
   };
   const next = [poll, ...list];
   await setExtrasArray('polls', next);
-  return buildUpdatedSnapshot({ polls: next });
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: 'act_of_parliament',
+    title: `Nova Pesquisa de Opinião · ${institute.name}`,
+    body: `${institute.name} publicou a pesquisa "${cleanTitle}" (${normalizedQuestions.length} pergunta(s)) aberta à participação dos cidadãos.`,
+    authorId: me.userId,
+    authorName: institute.name,
+    createdAt: Date.now(),
+  }).catch(() => {});
+  return buildUpdatedSnapshot({ polls: next, world: snap.world });
 }
 
-export async function fsVoteOpinionPoll(pollId: string, optionIndex: number): Promise<GameSnapshot> {
+export async function fsVoteOpinionPoll(
+  pollId: string,
+  optionOrAnswers: number | Record<string, number>
+): Promise<GameSnapshot> {
   const { me } = requireSnapshotAndMe();
   assertNotImprisoned(me);
   const list = await getExtrasArray<OpinionPoll>('polls');
   const next = list.map((p) => {
     if (p.id !== pollId || p.votedBy.includes(me.userId)) return p;
-    const key = String(optionIndex);
+    if (typeof optionOrAnswers === 'number') {
+      const key = String(optionOrAnswers);
+      const updatedQuestions = p.questions?.map((q, idx) =>
+        idx === 0 ? { ...q, votes: { ...(q.votes || {}), [key]: ((q.votes || {})[key] || 0) + 1 } } : q
+      );
+      return {
+        ...p,
+        votes: { ...p.votes, [key]: (p.votes[key] || 0) + 1 },
+        ...(updatedQuestions ? { questions: updatedQuestions } : {}),
+        votedBy: [...p.votedBy, me.userId],
+      };
+    }
+    const answersMap = optionOrAnswers || {};
+    const updatedQuestions = (p.questions && p.questions.length > 0
+      ? p.questions
+      : [{ id: 'q0', prompt: p.question, options: p.options, votes: p.votes }]
+    ).map((q) => {
+      const chosen = answersMap[q.id];
+      if (typeof chosen !== 'number' || chosen < 0 || chosen >= q.options.length) return q;
+      const key = String(chosen);
+      return {
+        ...q,
+        votes: { ...(q.votes || {}), [key]: ((q.votes || {})[key] || 0) + 1 },
+      };
+    });
+    const firstVotes = updatedQuestions[0]?.votes || p.votes;
     return {
       ...p,
-      votes: { ...p.votes, [key]: (p.votes[key] || 0) + 1 },
+      votes: firstVotes,
+      questions: updatedQuestions,
       votedBy: [...p.votedBy, me.userId],
     };
   });
@@ -3559,24 +3892,7 @@ export async function fsBuyProperty(propertyId: string): Promise<GameSnapshot> {
 }
 
 export async function fsCollectPropertyRent(): Promise<GameSnapshot> {
-  const { snap, me } = requireSnapshotAndMe();
-  if ((me.lastRentDay || 0) >= snap.world.day) throw new Error('Aluguéis de hoje já recebidos.');
-  const rent = me.ownedProperties.reduce((acc, pid) => {
-    const p = UK_PROPERTIES_CATALOG.find((x) => x.id === pid);
-    return acc + (p?.dailyRentGBP || 0);
-  }, 0);
-  if (rent <= 0) throw new Error('Você não possui imóveis.');
-  const { firestoreMod, db } = getActiveBundleOrThrow();
-  const updated: Citizen = { ...me, balanceGBP: me.balanceGBP + rent, lastRentDay: snap.world.day };
-  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
-    balanceGBP: updated.balanceGBP,
-    lastRentDay: snap.world.day,
-    updatedAt: firestoreMod.serverTimestamp(),
-  });
-  return buildUpdatedSnapshot({
-    currentUser: updated,
-    citizens: (snap.citizens || []).map((c) => (c.userId === me.userId ? updated : c)),
-  });
+  throw new Error('Renda passiva diária desativada. Imóveis só geram receita através de venda ou aluguel para outro jogador.');
 }
 
 export async function fsMoveIntoProperty(propertyId: string, listingId?: string): Promise<GameSnapshot> {
@@ -3625,7 +3941,7 @@ export async function fsMoveIntoProperty(propertyId: string, listingId?: string)
 
 export async function fsManagePropertyRental(
   propertyId: string,
-  payload: { forRent: boolean; rentPriceGBP: number }
+  payload: { forRent: boolean; rentPriceGBP: number; rentIntervalDays?: number }
 ): Promise<GameSnapshot> {
   const { me } = requireSnapshotAndMe();
   const prop = UK_PROPERTIES_CATALOG.find((p) => p.id === propertyId);
@@ -3637,6 +3953,10 @@ export async function fsManagePropertyRental(
   if (rentPriceGBP < 10 || rentPriceGBP > 1_000_000) {
     throw new Error('Defina um valor de aluguel válido entre £10 e £1.000.000.');
   }
+  const rentIntervalDays = Math.max(
+    1,
+    Math.min(365, Math.round(Number(payload.rentIntervalDays) || 20))
+  );
   if (payload.forRent) {
     const primaryAcc = getCitizenPrimaryBankAccount(me);
     if (!primaryAcc) {
@@ -3660,9 +3980,13 @@ export async function fsManagePropertyRental(
     ownerName: me.politicalName,
     forRent: Boolean(payload.forRent),
     rentPriceGBP,
+    rentIntervalDays,
     tenantId: payload.forRent ? existing?.tenantId || null : null,
     tenantName: payload.forRent ? existing?.tenantName || null : null,
     rentedAt: payload.forRent ? existing?.rentedAt : undefined,
+    lastRentChargedAt: payload.forRent ? existing?.lastRentChargedAt : undefined,
+    forSale: Boolean(existing?.forSale),
+    salePriceGBP: existing?.salePriceGBP ?? prop.priceGBP,
     updatedAt: Date.now(),
   };
 
@@ -3706,14 +4030,33 @@ export async function fsRentListedProperty(listingId: string): Promise<GameSnaps
     );
   }
 
+  const now = Date.now();
+  const natObj = getNation(listing.nation);
+  const nextConstituency =
+    me.nation === listing.nation && me.constituency
+      ? me.constituency
+      : natObj.defaultConstituencies[0] || me.constituency;
+
   const nextTenantBalance = me.balanceGBP - listing.rentPriceGBP;
   const nextOwnerBalance = owner.balanceGBP + listing.rentPriceGBP;
-  const updatedMe: Citizen = { ...me, balanceGBP: nextTenantBalance, updatedAt: Date.now() };
-  const updatedOwner: Citizen = { ...owner, balanceGBP: nextOwnerBalance, updatedAt: Date.now() };
+  const updatedMe: Citizen = {
+    ...me,
+    balanceGBP: nextTenantBalance,
+    residencePropertyId: listing.id,
+    residencePropertyName: listing.propertyName,
+    nation: listing.nation,
+    constituency: nextConstituency,
+    updatedAt: now,
+  };
+  const updatedOwner: Citizen = { ...owner, balanceGBP: nextOwnerBalance, updatedAt: now };
 
   const batch = firestoreMod.writeBatch(db);
   batch.update(firestoreMod.doc(db, 'jogadores', me.userId), {
     balanceGBP: nextTenantBalance,
+    residencePropertyId: listing.id,
+    residencePropertyName: listing.propertyName,
+    nation: listing.nation,
+    constituency: nextConstituency,
     updatedAt: firestoreMod.serverTimestamp(),
   });
   batch.update(firestoreMod.doc(db, 'jogadores', owner.userId), {
@@ -3724,10 +4067,12 @@ export async function fsRentListedProperty(listingId: string): Promise<GameSnaps
 
   const updatedListing: PropertyRentalListing = {
     ...listing,
+    rentIntervalDays: Math.max(1, Math.min(365, Math.round(listing.rentIntervalDays || 20))),
     tenantId: me.userId,
     tenantName: me.politicalName,
-    rentedAt: Date.now(),
-    updatedAt: Date.now(),
+    rentedAt: now,
+    lastRentChargedAt: now,
+    updatedAt: now,
   };
   const nextRentals = rentals.map((r) => (r.id === listingId ? updatedListing : r));
   await setExtrasArray('propertyRentals', nextRentals);
@@ -3741,9 +4086,9 @@ export async function fsRentListedProperty(listingId: string): Promise<GameSnaps
     toName: `${owner.politicalName} · ${ownerPrimaryAcc.bankName}`,
     amountGBP: listing.rentPriceGBP,
     category: 'property',
-    description: `Aluguel de ${listing.propertyName} creditado na Conta Principal ${ownerPrimaryAcc.bankName} (${ownerPrimaryAcc.accountNumber})`,
+    description: `Aluguel de entrada (${listing.propertyName}) creditado na Conta Principal ${ownerPrimaryAcc.bankName} (${ownerPrimaryAcc.accountNumber})`,
     claimed: true,
-    createdAt: Date.now(),
+    createdAt: now,
   };
   const nextTx = [tx, ...txList];
   await setExtrasArray('transactions', nextTx);
@@ -3751,13 +4096,296 @@ export async function fsRentListedProperty(listingId: string): Promise<GameSnaps
   await pushNotificationDoc(
     owner.userId,
     'Aluguel Recebido na Conta Principal',
-    `${me.politicalName} alugou "${listing.propertyName}" por £${listing.rentPriceGBP}. O valor foi creditado diretamente na sua conta principal (${ownerPrimaryAcc.bankName} · ${ownerPrimaryAcc.accountNumber}).`,
+    `${me.politicalName} alugou "${listing.propertyName}" por £${listing.rentPriceGBP} (ciclo de ${updatedListing.rentIntervalDays} dias). O valor foi creditado na sua conta principal (${ownerPrimaryAcc.bankName} · ${ownerPrimaryAcc.accountNumber}).`,
     'more'
   );
 
   const nextCitizens = (snap.citizens || []).map((c) =>
     c.userId === me.userId ? updatedMe : c.userId === owner.userId ? updatedOwner : c
   );
+  return buildUpdatedSnapshot({
+    currentUser: updatedMe,
+    citizens: nextCitizens,
+    propertyRentals: nextRentals,
+    transactions: nextTx.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId),
+  });
+}
+
+export async function fsChargePropertyRent(listingId: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const rentals = await getExtrasArray<PropertyRentalListing>('propertyRentals');
+  const listing = rentals.find((r) => r.id === listingId);
+  if (!listing || listing.ownerId !== me.userId) {
+    throw new Error('Imóvel não localizado na sua posse.');
+  }
+  if (!listing.tenantId) {
+    throw new Error('Este imóvel não possui inquilino ativo para cobrança.');
+  }
+  const ownerPrimaryAcc = getCitizenPrimaryBankAccount(me);
+  if (!ownerPrimaryAcc) {
+    throw new Error('Configure uma Conta Bancária Principal antes de cobrar o aluguel.');
+  }
+
+  const intervalDays = Math.max(1, Math.min(365, Math.round(listing.rentIntervalDays || 20)));
+  const lastCharged = listing.lastRentChargedAt || listing.rentedAt || 0;
+  const nextDueAt = lastCharged + intervalDays * 86_400_000;
+  const now = Date.now();
+  if (now < nextDueAt) {
+    const remainingMs = nextDueAt - now;
+    const remainingDays = Math.ceil(remainingMs / 86_400_000);
+    throw new Error(
+      `A cobrança de aluguel ainda está em contagem regressiva. Faltam ${remainingDays} dia(s) para liberar.`
+    );
+  }
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const tenantSnap = await firestoreMod.getDoc(firestoreMod.doc(db, 'jogadores', listing.tenantId));
+  const tenant = tenantSnap.exists()
+    ? docToCitizen(tenantSnap.id, tenantSnap.data() as Record<string, unknown>)
+    : (snap.citizens || []).find((c) => c.userId === listing.tenantId);
+  if (!tenant) {
+    throw new Error('Inquilino não localizado.');
+  }
+  if (tenant.balanceGBP < listing.rentPriceGBP) {
+    throw new Error(
+      `${tenant.politicalName} não possui saldo suficiente (£${listing.rentPriceGBP}) no momento.`
+    );
+  }
+
+  const nextTenantBalance = tenant.balanceGBP - listing.rentPriceGBP;
+  const nextOwnerBalance = me.balanceGBP + listing.rentPriceGBP;
+  const updatedMe: Citizen = { ...me, balanceGBP: nextOwnerBalance, updatedAt: now };
+  const updatedTenant: Citizen = { ...tenant, balanceGBP: nextTenantBalance, updatedAt: now };
+
+  const batch = firestoreMod.writeBatch(db);
+  batch.update(firestoreMod.doc(db, 'jogadores', tenant.userId), {
+    balanceGBP: nextTenantBalance,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+  batch.update(firestoreMod.doc(db, 'jogadores', me.userId), {
+    balanceGBP: nextOwnerBalance,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+  await batch.commit();
+
+  const updatedListing: PropertyRentalListing = {
+    ...listing,
+    lastRentChargedAt: now,
+    updatedAt: now,
+  };
+  const nextRentals = rentals.map((r) => (r.id === listingId ? updatedListing : r));
+  await setExtrasArray('propertyRentals', nextRentals);
+
+  const txList = await getExtrasArray<BankTransaction>('transactions');
+  const tx: BankTransaction = {
+    id: genId('tx'),
+    fromId: tenant.userId,
+    fromName: tenant.politicalName,
+    toId: me.userId,
+    toName: `${me.politicalName} · ${ownerPrimaryAcc.bankName}`,
+    amountGBP: listing.rentPriceGBP,
+    category: 'property',
+    description: `Cobrança periódica de aluguel (${listing.propertyName}) creditada na Conta Principal ${ownerPrimaryAcc.bankName}`,
+    claimed: true,
+    createdAt: now,
+  };
+  const nextTx = [tx, ...txList];
+  await setExtrasArray('transactions', nextTx);
+
+  await pushNotificationDoc(
+    tenant.userId,
+    'Aluguel Cobrado pelo Proprietário',
+    `Foi cobrado £${listing.rentPriceGBP} referente ao ciclo de ${intervalDays} dia(s) da casa "${listing.propertyName}" por ${me.politicalName}.`,
+    'more'
+  );
+
+  const nextCitizens = (snap.citizens || []).map((c) =>
+    c.userId === me.userId ? updatedMe : c.userId === tenant.userId ? updatedTenant : c
+  );
+  return buildUpdatedSnapshot({
+    currentUser: updatedMe,
+    citizens: nextCitizens,
+    propertyRentals: nextRentals,
+    transactions: nextTx.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId),
+  });
+}
+
+export async function fsManagePropertySale(
+  propertyId: string,
+  payload: { forSale: boolean; salePriceGBP: number }
+): Promise<GameSnapshot> {
+  const { me } = requireSnapshotAndMe();
+  const prop = UK_PROPERTIES_CATALOG.find((p) => p.id === propertyId);
+  if (!prop) throw new Error('Imóvel não encontrado.');
+  if (!(me.ownedProperties || []).includes(propertyId)) {
+    throw new Error('Você não é o proprietário deste imóvel.');
+  }
+  const salePriceGBP = Math.round(Number(payload.salePriceGBP) || 0);
+  if (salePriceGBP < 100 || salePriceGBP > 50_000_000) {
+    throw new Error('Defina um preço de venda válido entre £100 e £50.000.000.');
+  }
+  if (payload.forSale) {
+    const primaryAcc = getCitizenPrimaryBankAccount(me);
+    if (!primaryAcc) {
+      throw new Error(
+        'Configure e defina uma Conta Bancária Principal na aba Banco antes de colocar sua casa à venda.'
+      );
+    }
+  }
+
+  const rentals = await getExtrasArray<PropertyRentalListing>('propertyRentals');
+  const listingId = `${me.userId}__${propertyId}`;
+  const existing = rentals.find((r) => r.id === listingId);
+  const nextListing: PropertyRentalListing = {
+    id: listingId,
+    propertyId: prop.id,
+    propertyName: prop.name,
+    location: prop.location,
+    nation: prop.nation,
+    tier: prop.tier,
+    ownerId: me.userId,
+    ownerName: me.politicalName,
+    forRent: Boolean(existing?.forRent),
+    rentPriceGBP: existing?.rentPriceGBP ?? 50,
+    rentIntervalDays: existing?.rentIntervalDays ?? 20,
+    tenantId: existing?.tenantId ?? null,
+    tenantName: existing?.tenantName ?? null,
+    rentedAt: existing?.rentedAt,
+    lastRentChargedAt: existing?.lastRentChargedAt,
+    forSale: Boolean(payload.forSale),
+    salePriceGBP,
+    updatedAt: Date.now(),
+  };
+
+  const nextRentals = existing
+    ? rentals.map((r) => (r.id === listingId ? nextListing : r))
+    : [nextListing, ...rentals];
+  await setExtrasArray('propertyRentals', nextRentals);
+  return buildUpdatedSnapshot({ propertyRentals: nextRentals });
+}
+
+export async function fsBuyListedProperty(listingId: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const rentals = await getExtrasArray<PropertyRentalListing>('propertyRentals');
+  const listing = rentals.find((r) => r.id === listingId);
+  if (!listing || !listing.forSale || !listing.salePriceGBP) {
+    throw new Error('Este imóvel não está mais disponível para venda.');
+  }
+  if (listing.ownerId === me.userId) {
+    throw new Error('Você já é o proprietário deste imóvel.');
+  }
+  if ((me.ownedProperties || []).includes(listing.propertyId)) {
+    throw new Error('Você já possui este imóvel em seu patrimônio.');
+  }
+  if (me.balanceGBP < listing.salePriceGBP) {
+    throw new Error(`Saldo insuficiente para comprar este imóvel (£${listing.salePriceGBP}).`);
+  }
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const sellerSnap = await firestoreMod.getDoc(firestoreMod.doc(db, 'jogadores', listing.ownerId));
+  const seller = sellerSnap.exists()
+    ? docToCitizen(sellerSnap.id, sellerSnap.data() as Record<string, unknown>)
+    : (snap.citizens || []).find((c) => c.userId === listing.ownerId);
+  if (!seller) {
+    throw new Error('Proprietário vendedor não localizado.');
+  }
+  if (!(seller.ownedProperties || []).includes(listing.propertyId)) {
+    throw new Error('Este imóvel não pertence mais ao vendedor.');
+  }
+  const sellerPrimaryAcc = getCitizenPrimaryBankAccount(seller);
+  if (!sellerPrimaryAcc) {
+    throw new Error(
+      'O vendedor ainda não definiu uma Conta Bancária Principal para receber o pagamento.'
+    );
+  }
+
+  const now = Date.now();
+  const nextBuyerBalance = me.balanceGBP - listing.salePriceGBP;
+  const nextSellerBalance = seller.balanceGBP + listing.salePriceGBP;
+  const nextSellerOwned = (seller.ownedProperties || []).filter((id) => id !== listing.propertyId);
+  const nextBuyerOwned = [...(me.ownedProperties || []), listing.propertyId];
+  const sellerWasLivingHere = seller.residencePropertyId === listing.propertyId;
+
+  const updatedMe: Citizen = {
+    ...me,
+    balanceGBP: nextBuyerBalance,
+    ownedProperties: nextBuyerOwned,
+    updatedAt: now,
+  };
+  const updatedSeller: Citizen = {
+    ...seller,
+    balanceGBP: nextSellerBalance,
+    ownedProperties: nextSellerOwned,
+    residencePropertyId: sellerWasLivingHere ? undefined : seller.residencePropertyId,
+    residencePropertyName: sellerWasLivingHere ? undefined : seller.residencePropertyName,
+    updatedAt: now,
+  };
+
+  const batch = firestoreMod.writeBatch(db);
+  batch.update(firestoreMod.doc(db, 'jogadores', me.userId), {
+    balanceGBP: nextBuyerBalance,
+    ownedProperties: nextBuyerOwned,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+  const sellerUpdate: Record<string, unknown> = {
+    balanceGBP: nextSellerBalance,
+    ownedProperties: nextSellerOwned,
+    updatedAt: firestoreMod.serverTimestamp(),
+  };
+  if (sellerWasLivingHere) {
+    sellerUpdate.residencePropertyId = '';
+    sellerUpdate.residencePropertyName = '';
+  }
+  batch.update(firestoreMod.doc(db, 'jogadores', seller.userId), sellerUpdate);
+  if (listing.tenantId && listing.tenantId !== me.userId) {
+    const tenant = (snap.citizens || []).find((c) => c.userId === listing.tenantId);
+    if (tenant && tenant.residencePropertyId === listing.id) {
+      batch.update(firestoreMod.doc(db, 'jogadores', tenant.userId), {
+        residencePropertyId: '',
+        residencePropertyName: '',
+        updatedAt: firestoreMod.serverTimestamp(),
+      });
+    }
+  }
+  await batch.commit();
+
+  // Remove old owner's listing cleanly so buyer starts fresh as owner
+  const nextRentals = rentals.filter((r) => r.id !== listing.id);
+  await setExtrasArray('propertyRentals', nextRentals);
+
+  const txList = await getExtrasArray<BankTransaction>('transactions');
+  const tx: BankTransaction = {
+    id: genId('tx'),
+    fromId: me.userId,
+    fromName: me.politicalName,
+    toId: seller.userId,
+    toName: `${seller.politicalName} · ${sellerPrimaryAcc.bankName}`,
+    amountGBP: listing.salePriceGBP,
+    category: 'property',
+    description: `Compra definitiva de ${listing.propertyName} creditada na Conta Principal ${sellerPrimaryAcc.bankName} (${sellerPrimaryAcc.accountNumber})`,
+    claimed: true,
+    createdAt: now,
+  };
+  const nextTx = [tx, ...txList];
+  await setExtrasArray('transactions', nextTx);
+
+  await pushNotificationDoc(
+    seller.userId,
+    'Imóvel Vendido!',
+    `${me.politicalName} comprou sua casa "${listing.propertyName}" por £${listing.salePriceGBP}. O valor foi depositado na sua conta principal (${sellerPrimaryAcc.bankName} · ${sellerPrimaryAcc.accountNumber}).`,
+    'more'
+  );
+
+  const nextCitizens = (snap.citizens || []).map((c) => {
+    if (c.userId === me.userId) return updatedMe;
+    if (c.userId === seller.userId) return updatedSeller;
+    if (listing.tenantId && c.userId === listing.tenantId && c.residencePropertyId === listing.id) {
+      return { ...c, residencePropertyId: undefined, residencePropertyName: undefined };
+    }
+    return c;
+  });
+
   return buildUpdatedSnapshot({
     currentUser: updatedMe,
     citizens: nextCitizens,
@@ -3775,7 +4403,14 @@ export async function fsLeaveRentedProperty(listingId: string): Promise<GameSnap
   }
   const nextRentals = rentals.map((r) =>
     r.id === listingId
-      ? { ...r, tenantId: null, tenantName: null, rentedAt: undefined, updatedAt: Date.now() }
+      ? {
+          ...r,
+          tenantId: null,
+          tenantName: null,
+          rentedAt: undefined,
+          lastRentChargedAt: undefined,
+          updatedAt: Date.now(),
+        }
       : r
   );
   await setExtrasArray('propertyRentals', nextRentals);
@@ -3802,11 +4437,17 @@ export async function fsLeaveRentedProperty(listingId: string): Promise<GameSnap
   });
 }
 
+function buildCrownOfficeNumber(existingCount: number): string {
+  const year = new Date().getFullYear();
+  return `HMG-CO-${year}-${String(existingCount + 1).padStart(5, '0')}`;
+}
+
 export async function fsCreateNotaryDoc(payload: {
   type: NotaryDocument['type'];
   title: string;
   parties: string;
   body: string;
+  holderUserId?: string;
   docUrl?: string;
   pdfName?: string;
   pdfDataUrl?: string;
@@ -3820,7 +4461,11 @@ export async function fsCreateNotaryDoc(payload: {
   const autoFee =
     payload.type === 'procuracao'
       ? fees.procuracaoGBP
-      : payload.type === 'certidao'
+      : payload.type === 'certidao' ||
+        payload.type === 'identidade' ||
+        payload.type === 'cidadania' ||
+        payload.type === 'titulo_eleitoral' ||
+        payload.type === 'passaporte'
       ? fees.certidaoGBP
       : payload.type === 'contrato'
       ? fees.contratoGBP
@@ -3834,19 +4479,23 @@ export async function fsCreateNotaryDoc(payload: {
   );
   const list = await getExtrasArray<NotaryDocument>('notaryDocs');
   const att = cleanAttachmentInput(payload);
+  const holderUid = payload.holderUserId || payload.involvedUserIds?.[0] || me.userId;
   const involved = Array.from(
-    new Set([me.userId, ...(payload.involvedUserIds || [])].filter(Boolean))
+    new Set([holderUid, me.userId, ...(payload.involvedUserIds || [])].filter(Boolean))
   );
   const item: NotaryDocument = {
     id: genId('not'),
     protocol: `RU-CART-${String(list.length + 1).padStart(4, '0')}`,
+    crownNumber: buildCrownOfficeNumber(list.length),
     type: payload.type,
     title: payload.title.trim().slice(0, 120),
     parties: payload.parties.trim().slice(0, 160),
     body: payload.body.trim().slice(0, 1400),
+    holderUserId: holderUid,
     ...att,
     involvedUserIds: involved,
     feePaidGBP: payload.feePaidGBP ?? chargeRes.feePaid,
+    signatureStatus: 'pending_royal',
     ...(payload.birthDetails ? { birthDetails: payload.birthDetails } : {}),
     authorId: me.userId,
     authorName: me.politicalName,
@@ -4274,13 +4923,42 @@ export async function fsCoalitionRespond(proposalId: string, accept: boolean): P
     const leadRec = world.parties?.[hp.leadingParty];
     const presCit = leadRec?.presidentId ? snap.citizens?.find((c) => c.userId === leadRec.presidentId) : undefined;
     const fallbackMp = (world.commonsSeats || []).find((s) => s.party === hp.leadingParty);
-    world.pmUserId = presCit?.userId || fallbackMp?.userId || me.userId;
-    world.pmName = presCit?.politicalName || fallbackMp?.nome || me.politicalName;
+    const nomUid = presCit?.userId || fallbackMp?.userId || me.userId;
+    const nomName = presCit?.politicalName || fallbackMp?.nome || me.politicalName;
+    world.pmUserId = null;
+    world.pmName = null;
+    world.deputyPmUserId = null;
+    world.deputyPmName = null;
+    world.pmNomination = {
+      status: 'awaiting_invite',
+      userId: nomUid,
+      nome: nomName,
+      party: hp.leadingParty,
+      reason: `Coalizão majoritária formada na Câmara dos Comuns (${nextCoalitionParties.join(' + ')}).`,
+      majoritySeats: hp.leadingSeats,
+      totalSeats: hp.totalSeats,
+      invitedByCrown: false,
+      nominatedAt: Date.now(),
+    };
+    for (const mon of (snap.citizens || []).filter((c) => c.isRoyalty)) {
+      await pushNotificationDoc(
+        mon.userId,
+        'Coalizão Formada: Convide o(a) Primeiro-Ministro(a)',
+        `A coalizão ${nextCoalitionParties.join(' + ')} alcançou maioria nos Comuns e indicou ${nomName} para receber o Convite Real.`,
+        'powers'
+      ).catch(() => {});
+    }
+    await pushNotificationDoc(
+      nomUid,
+      'Coalizão Majoritária Aprovada',
+      'Você foi indicado(a) pela coalizão majoritária nos Comuns e aguarda o convite oficial de Sua Majestade para assumir como Primeiro-Ministro(a).',
+      'powers'
+    ).catch(() => {});
   }
   const { firestoreMod, db } = getActiveBundleOrThrow();
   await firestoreMod.setDoc(
     firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
-    { hungParliament: nextHp, updatedAt: firestoreMod.serverTimestamp() },
+    { hungParliament: nextHp, pmNomination: world.pmNomination ?? null, updatedAt: firestoreMod.serverTimestamp() },
     { merge: true }
   );
   if (resolved) {
@@ -4305,9 +4983,35 @@ export async function fsPartyAffiliate(partyCode: string): Promise<GameSnapshot>
     partido: partyCode,
     updatedAt: firestoreMod.serverTimestamp(),
   });
+  let nextWorld = snap.world;
+  if (me.party !== partyCode && snap.world.parties) {
+    let boardChanged = false;
+    const nextParties = { ...snap.world.parties };
+    for (const [pCode, pRec] of Object.entries(nextParties)) {
+      if (
+        pCode !== partyCode &&
+        (pRec.presidentId === me.userId || pRec.vicePresidentId === me.userId || pRec.secretaryGeneralId === me.userId)
+      ) {
+        boardChanged = true;
+        nextParties[pCode] = {
+          ...pRec,
+          presidentId: pRec.presidentId === me.userId ? null : pRec.presidentId,
+          presidentName: pRec.presidentId === me.userId ? null : pRec.presidentName,
+          vicePresidentId: pRec.vicePresidentId === me.userId ? null : pRec.vicePresidentId,
+          vicePresidentName: pRec.vicePresidentId === me.userId ? null : pRec.vicePresidentName,
+          secretaryGeneralId: pRec.secretaryGeneralId === me.userId ? null : pRec.secretaryGeneralId,
+          secretaryGeneralName: pRec.secretaryGeneralId === me.userId ? null : pRec.secretaryGeneralName,
+          boardValid: pRec.presidentId === me.userId ? false : pRec.boardValid,
+        };
+      }
+    }
+    if (boardChanged) {
+      nextWorld = await savePartiesMap(snap.world, nextParties);
+    }
+  }
   const nextCitizens = (snap.citizens || []).map((c) => (c.userId === me.userId ? updated : c));
   await updatePartyCounts(nextCitizens);
-  return buildUpdatedSnapshot({ currentUser: updated, citizens: nextCitizens });
+  return buildUpdatedSnapshot({ currentUser: updated, citizens: nextCitizens, world: nextWorld });
 }
 
 async function savePartiesMap(world: WorldState, parties: Record<string, PartyRecord>): Promise<WorldState> {
@@ -5479,12 +6183,15 @@ export async function fsRegisterBirthCertificate(payload: {
   const newDoc: NotaryDocument = {
     id: genId('not'),
     protocol: `RU-NASC-${String(docsList.length + 1).padStart(4, '0')}`,
+    crownNumber: buildCrownOfficeNumber(docsList.length),
     type: 'nascimento',
     title: certCopy.title,
     parties: certCopy.parties,
     body: certCopy.body,
+    holderUserId: child.userId,
     involvedUserIds,
     feePaidGBP: chargeRes.feePaid,
+    signatureStatus: 'pending_royal',
     birthDetails: {
       childUserId: child.userId,
       childName: child.politicalName,
@@ -5557,12 +6264,15 @@ export async function fsNotarySurname(familySurname: string): Promise<GameSnapsh
   const item: NotaryDocument = {
     id: genId('not'),
     protocol: `RU-CART-${String(docsList.length + 1).padStart(4, '0')}`,
+    crownNumber: buildCrownOfficeNumber(docsList.length),
     type: 'certidao',
     title: `Registro de Sobrenome Familiar: ${surname}`,
     parties: me.politicalName,
     body: `${me.politicalName} registrou o sobrenome familiar "${surname}" no Cartório Público do Reino Unido.`,
+    holderUserId: me.userId,
     involvedUserIds: [me.userId],
     feePaidGBP: chargeRes.feePaid,
+    signatureStatus: 'pending_royal',
     authorId: me.userId,
     authorName: me.politicalName,
     createdAt: Date.now(),
@@ -5652,12 +6362,15 @@ export async function fsNotaryMarriageRespond(
     const item: NotaryDocument = {
       id: genId('not'),
       protocol: `RU-CART-${String(docsList.length + 1).padStart(4, '0')}`,
+      crownNumber: buildCrownOfficeNumber(docsList.length),
       type: 'casamento',
       title: `Certidão de Casamento Civil: ${partner.politicalName} & ${me.politicalName}`,
       parties: `${partner.politicalName} & ${me.politicalName}`,
       body: `Casamento civil igualitário registrado no Cartório Público do Reino Unido.`,
+      holderUserId: me.userId,
       involvedUserIds: [me.userId, partner.userId],
       feePaidGBP: chargeRes.feePaid,
+      signatureStatus: 'pending_royal',
       authorId: me.userId,
       authorName: me.politicalName,
       createdAt: Date.now(),
@@ -5714,12 +6427,15 @@ export async function fsNotaryDivorce(): Promise<GameSnapshot> {
   const item: NotaryDocument = {
     id: genId('not'),
     protocol: `RU-CART-${String(docsList.length + 1).padStart(4, '0')}`,
+    crownNumber: buildCrownOfficeNumber(docsList.length),
     type: 'divorcio',
     title: `Averbação de Divórcio: ${me.politicalName} & ${partnerName}`,
     parties: `${me.politicalName} & ${partnerName}`,
     body: `Dissolução do vínculo matrimonial averbada no Cartório Público do Reino Unido.`,
+    holderUserId: me.userId,
     involvedUserIds: [me.userId, partnerId],
     feePaidGBP: chargeRes.feePaid,
+    signatureStatus: 'pending_royal',
     authorId: me.userId,
     authorName: me.politicalName,
     createdAt: Date.now(),
@@ -5835,12 +6551,15 @@ export async function fsNotaryFiliation(
   const item: NotaryDocument = {
     id: genId('not'),
     protocol: `RU-CART-${String(docsList.length + 1).padStart(4, '0')}`,
+    crownNumber: buildCrownOfficeNumber(docsList.length),
     type: 'filiacao',
     title: `Registro de Filiação (${type}): ${me.politicalName} & ${target.politicalName}`,
     parties: `${me.politicalName} · ${target.politicalName}`,
     body: `Vínculo de filiação ${type} registrado no Cartório Público do Reino Unido.`,
+    holderUserId: me.userId,
     involvedUserIds: [me.userId, target.userId],
     feePaidGBP: chargeRes.feePaid,
+    signatureStatus: 'pending_royal',
     authorId: me.userId,
     authorName: me.politicalName,
     createdAt: now,
@@ -5940,12 +6659,15 @@ export async function fsRespondSibling(requestId: string, accept: boolean): Prom
     const item: NotaryDocument = {
       id: genId('not'),
       protocol: `RU-CART-${String(docsList.length + 1).padStart(4, '0')}`,
+      crownNumber: buildCrownOfficeNumber(docsList.length),
       type: 'irmandade',
       title: `Certidão de Irmandade: ${sib.politicalName} & ${me.politicalName}`,
       parties: `${sib.politicalName} & ${me.politicalName}`,
       body: `Vínculo civil de irmandade reconhecido no Cartório Público do Reino Unido.`,
+      holderUserId: me.userId,
       involvedUserIds: [me.userId, sib.userId],
       feePaidGBP: chargeRes.feePaid,
+      signatureStatus: 'pending_royal',
       authorId: me.userId,
       authorName: me.politicalName,
       createdAt: now,
@@ -6732,4 +7454,1709 @@ export async function fsPayPublicPayroll(payload: { salaryGBP: number }): Promis
     transactions: nextTx.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId),
   });
 }
+
+export async function fsRoyalSignNotaryDoc(docId: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  if (!me.isRoyalty) {
+    throw new Error('Apenas Sua Majestade (Administradora) pode apor a Assinatura Real e o Selo Real.');
+  }
+  const docsList = await getExtrasArray<NotaryDocument>('notaryDocs');
+  const now = Date.now();
+  const signerLabel = snap.world.monarchName || me.politicalName || 'Elizabeth II, Regina';
+  const signAll = docId === '__ALL__';
+  const targetFound = signAll
+    ? docsList.some((d) => d.signatureStatus !== 'signed')
+    : docsList.some((d) => d.id === docId);
+
+  if (!targetFound) {
+    throw new Error(signAll ? 'Não há documentos pendentes de Assinatura Real.' : 'Documento do Cartório não encontrado.');
+  }
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  let nextCitizens = [...(snap.citizens || [])];
+  const signedDocs: NotaryDocument[] = [];
+
+  const nextDocs = docsList.map((d) => {
+    const shouldSign = signAll ? d.signatureStatus !== 'signed' : d.id === docId;
+    if (!shouldSign) return d;
+    const sealCode = d.royalSealCode || `COROA-${d.protocol.replace(/[^A-Z0-9]/gi, '').slice(-6)}-${String(now).slice(-4)}`;
+    const updatedDoc: NotaryDocument = {
+      ...d,
+      crownNumber: d.crownNumber || `HMG-CO-${new Date(d.createdAt || now).getFullYear()}-${d.protocol.replace(/\D/g, '').slice(-5).padStart(5, '0')}`,
+      signatureStatus: 'signed',
+      royalSignedBy: signerLabel,
+      royalSignedAt: now,
+      royalSealCode: sealCode,
+    };
+    signedDocs.push(updatedDoc);
+    return updatedDoc;
+  });
+
+  await setExtrasArray('notaryDocs', nextDocs);
+
+  for (const sDoc of signedDocs) {
+    const holderUid = sDoc.holderUserId || sDoc.involvedUserIds?.[0] || sDoc.authorId;
+    if (
+      holderUid &&
+      (sDoc.type === 'identidade' || sDoc.type === 'cidadania' || sDoc.type === 'passaporte')
+    ) {
+      const targetCit = nextCitizens.find((c) => c.userId === holderUid);
+      if (targetCit && !targetCit.ukIdNumber) {
+        const officialId = formatUkIdNumber(targetCit.userId, targetCit.createdAt);
+        await firestoreMod
+          .updateDoc(firestoreMod.doc(db, 'jogadores', holderUid), {
+            ukIdNumber: officialId,
+            updatedAt: firestoreMod.serverTimestamp(),
+          })
+          .catch(() => {});
+        nextCitizens = nextCitizens.map((c) =>
+          c.userId === holderUid ? { ...c, ukIdNumber: officialId } : c
+        );
+      }
+    }
+    if (holderUid && holderUid !== me.userId) {
+      await pushNotificationDoc(
+        holderUid,
+        'Documento Assinado pela Monarca',
+        `Seu documento "${sDoc.title}" (${sDoc.crownNumber || sDoc.protocol}) recebeu a Assinatura Oficial e o Selo Real da Coroa Britânica.`,
+        'profile'
+      ).catch(() => {});
+    }
+  }
+
+  const nextMe = nextCitizens.find((c) => c.userId === me.userId) || me;
+  return buildUpdatedSnapshot({
+    currentUser: nextMe,
+    citizens: nextCitizens,
+    notaryDocs: nextDocs,
+  });
+}
+
+export async function fsPurgeLegacyAutoDocuments(): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  if (!me.isRoyalty) {
+    throw new Error('Apenas a Administradora (Monarca) pode executar a limpeza de documentos antigos.');
+  }
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const docsList = await getExtrasArray<NotaryDocument>('notaryDocs');
+
+  // Keep only documents formally requested/issued via Cartório (discard any legacy synthetic system stubs)
+  const keptDocs = docsList.filter((d) => d.authorId !== 'system');
+  if (keptDocs.length !== docsList.length) {
+    await setExtrasArray('notaryDocs', keptDocs);
+  }
+
+  // Citizens who have a formally signed Cartório identity/citizenship/passport retain their official ukIdNumber;
+  // every legacy auto-generated ukIdNumber on other profiles is cleared cleanly without touching profile data.
+  const formalIdHolders = new Set<string>();
+  for (const d of keptDocs) {
+    if (
+      d.signatureStatus === 'signed' &&
+      (d.type === 'identidade' || d.type === 'cidadania' || d.type === 'passaporte')
+    ) {
+      const uid = d.holderUserId || d.involvedUserIds?.[0] || d.authorId;
+      if (uid) formalIdHolders.add(uid);
+    }
+  }
+
+  const batch = firestoreMod.writeBatch(db);
+  let updates = 0;
+  const nextCitizens = (snap.citizens || []).map((c) => {
+    const shouldKeepId = formalIdHolders.has(c.userId);
+    if (!shouldKeepId && c.ukIdNumber) {
+      batch.update(firestoreMod.doc(db, 'jogadores', c.userId), {
+        ukIdNumber: '',
+        updatedAt: firestoreMod.serverTimestamp(),
+      });
+      updates += 1;
+      return { ...c, ukIdNumber: '' };
+    }
+    return c;
+  });
+
+  if (updates > 0) {
+    await batch.commit();
+  }
+
+  const nextMe = nextCitizens.find((c) => c.userId === me.userId) || me;
+  return buildUpdatedSnapshot({
+    currentUser: nextMe,
+    citizens: nextCitizens,
+    notaryDocs: keptDocs,
+  });
+}
+
+// =====================================================================
+// PART 2: DEVOLVED EXECUTIVES & LEGISLATURES (Scotland, Wales, N. Ireland)
+// =====================================================================
+
+function requireDevolvedNation(nationId: string): DevolvedNationId {
+  if (!isDevolvedNationId(nationId)) {
+    throw new Error('A Inglaterra é administrada diretamente por Westminster e não possui governo ou parlamento regional.');
+  }
+  return nationId;
+}
+
+function getOrInitDevolvedNation(world: WorldState, nationId: DevolvedNationId): DevolvedNationState {
+  const raw = world.nations?.[nationId];
+  return {
+    firstMinisterId: raw?.firstMinisterId ?? null,
+    firstMinisterName: raw?.firstMinisterName ?? null,
+    presidingOfficerId: raw?.presidingOfficerId ?? null,
+    presidingOfficerName: raw?.presidingOfficerName ?? null,
+    speakerElection: raw?.speakerElection ?? null,
+    treasuryBalance: raw?.treasuryBalance ?? 25_000_000,
+    taxRate: raw?.taxRate ?? 20,
+    cabinet: raw?.cabinet ? { ...raw.cabinet } : {},
+    departmentActions: Array.isArray(raw?.departmentActions) ? [...raw.departmentActions] : [],
+    budgets: Array.isArray(raw?.budgets) ? [...raw.budgets] : [],
+    summons: Array.isArray(raw?.summons) ? [...raw.summons] : [],
+    committees: Array.isArray(raw?.committees) ? [...raw.committees] : [],
+    noConfidenceMotions: Array.isArray(raw?.noConfidenceMotions) ? [...raw.noConfidenceMotions] : [],
+  };
+}
+
+function isDevolvedVoter(world: WorldState, me: Citizen, nationId: DevolvedNationId): boolean {
+  if (me.isRoyalty || me.nation !== nationId) return false;
+  const seats = world.devolvedSeats?.[nationId] || [];
+  const nat = world.nations?.[nationId];
+  return (
+    seats.length === 0 ||
+    seats.some((s) => s.userId === me.userId) ||
+    nat?.firstMinisterId === me.userId ||
+    nat?.presidingOfficerId === me.userId
+  );
+}
+
+async function saveDevolvedNation(
+  world: WorldState,
+  nationId: DevolvedNationId,
+  nextNation: DevolvedNationState
+): Promise<WorldState> {
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const nextNations = {
+    ...(world.nations || defaultWorldState().nations!),
+    [nationId]: nextNation,
+  };
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    { nations: nextNations, updatedAt: firestoreMod.serverTimestamp() },
+    { merge: true }
+  );
+  return { ...world, nations: nextNations };
+}
+
+export async function fsAppointRegionalMinister(
+  nationId: NationId,
+  ministryId: RegionalMinistryId,
+  userId: string | null
+): Promise<GameSnapshot> {
+  const devId = requireDevolvedNation(nationId);
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const natState = getOrInitDevolvedNation(snap.world, devId);
+  if (me.isRoyalty || natState.firstMinisterId !== me.userId) {
+    throw new Error(`Somente o(a) Primeiro-Ministro(a) de ${getNation(devId).name} pode nomear ou exonerar Secretários Regionais.`);
+  }
+  const meta = REGIONAL_MINISTRIES.find((m) => m.id === ministryId);
+  if (!meta) throw new Error('Secretaria Regional inválida.');
+
+  const prevEntry = natState.cabinet?.[ministryId];
+  const nextCabinet: Partial<Record<RegionalMinistryId, RegionalCabinetEntry>> = { ...(natState.cabinet || {}) };
+
+  if (!userId) {
+    if (!prevEntry) throw new Error('Esta Secretaria Regional já está vaga.');
+    delete nextCabinet[ministryId];
+    const nextWorld = await saveDevolvedNation(snap.world, devId, { ...natState, cabinet: nextCabinet });
+    await pushGazetteDoc({
+      id: genId('gaz'),
+      type: 'regional_gazette',
+      nationScope: devId,
+      title: `Exoneração Regional (${getNation(devId).name}): ${meta.shortLabel}`,
+      body: `${me.politicalName} exonerou ${prevEntry.nome} do cargo de ${meta.department}.`,
+      authorId: me.userId,
+      authorName: me.politicalName,
+      createdAt: Date.now(),
+    });
+    return buildUpdatedSnapshot({ world: nextWorld });
+  }
+
+  const target = (snap.citizens || []).find((c) => c.userId === userId);
+  if (!target || target.isRoyalty) throw new Error('Cidadão inválido para nomeação regional.');
+  if (target.nation !== devId) {
+    throw new Error(`Somente cidadãos residentes em ${getNation(devId).name} podem assumir pastas do Governo de ${getNation(devId).name}.`);
+  }
+
+  nextCabinet[ministryId] = {
+    userId: target.userId,
+    nome: target.politicalName,
+    party: target.party,
+    appointedDay: snap.world.day,
+    budgetGBP: prevEntry?.budgetGBP || 0,
+  };
+
+  const nextWorld = await saveDevolvedNation(snap.world, devId, { ...natState, cabinet: nextCabinet });
+  await pushNotificationDoc(
+    target.userId,
+    `Nomeação para o Governo de ${getNation(devId).name}`,
+    `${me.politicalName} nomeou você como ${meta.title} (${getNation(devId).executiveName}).`,
+    'powers'
+  ).catch(() => {});
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: 'regional_gazette',
+    nationScope: devId,
+    title: `Nomeação no Executivo (${getNation(devId).name}): ${meta.shortLabel}`,
+    body: `${target.politicalName} (${getParty(target.party).shortName}) assumiu a ${meta.department} por nomeação de ${me.politicalName}.`,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: Date.now(),
+  });
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+export async function fsExecuteRegionalMinistryAction(
+  nationId: NationId,
+  ministryId: RegionalMinistryId,
+  payload: { actionTitle: string; description: string; costGBP: number }
+): Promise<GameSnapshot> {
+  const devId = requireDevolvedNation(nationId);
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const natState = getOrInitDevolvedNation(snap.world, devId);
+  const meta = REGIONAL_MINISTRIES.find((m) => m.id === ministryId);
+  if (!meta) throw new Error('Secretaria Regional inválida.');
+
+  const sec = natState.cabinet?.[ministryId];
+  const isFM = natState.firstMinisterId === me.userId;
+  if (me.isRoyalty || (!isFM && sec?.userId !== me.userId)) {
+    throw new Error(`Apenas o(a) titular da ${meta.department} ou o(a) Primeiro-Ministro(a) de ${getNation(devId).name} pode executar ações desta pasta.`);
+  }
+
+  const costGBP = Math.max(0, Math.round(Number(payload.costGBP) || 0));
+  const deptBudget = sec?.budgetGBP || 0;
+  let nextDeptBudget = deptBudget;
+  let nextTreasury = natState.treasuryBalance;
+
+  if (costGBP > 0) {
+    if (deptBudget >= costGBP) {
+      nextDeptBudget = deptBudget - costGBP;
+    } else {
+      const remainder = costGBP - deptBudget;
+      if (natState.treasuryBalance < remainder) {
+        throw new Error(`Verba insuficiente no orçamento da pasta (${formatGBP(deptBudget)}) e no Tesouro Regional (${formatGBP(natState.treasuryBalance)}).`);
+      }
+      nextDeptBudget = 0;
+      nextTreasury = natState.treasuryBalance - remainder;
+    }
+  }
+
+  const nextCabinet = { ...(natState.cabinet || {}) };
+  if (sec) {
+    nextCabinet[ministryId] = { ...sec, budgetGBP: nextDeptBudget };
+  }
+
+  const logEntry: RegionalMinistryActionLog = {
+    id: genId('ract'),
+    ministryId,
+    ministryLabel: meta.department,
+    actionTitle: payload.actionTitle.trim().slice(0, 120),
+    description: payload.description.trim().slice(0, 500),
+    costGBP,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: Date.now(),
+  };
+
+  const nextWorld = await saveDevolvedNation(snap.world, devId, {
+    ...natState,
+    treasuryBalance: nextTreasury,
+    cabinet: nextCabinet,
+    departmentActions: [logEntry, ...(natState.departmentActions || [])].slice(0, 60),
+  });
+
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: 'regional_gazette',
+    nationScope: devId,
+    title: `${meta.shortLabel} (${getNation(devId).name}): ${logEntry.actionTitle}`,
+    body: `${logEntry.description}${costGBP > 0 ? ` · Custeio executado: ${formatGBP(costGBP)}.` : ''} · Responsável: ${me.politicalName}.`,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: Date.now(),
+  });
+
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+export async function fsCreateRegionalMinuta(
+  nationId: NationId,
+  payload: {
+    type: MinutaType;
+    ministryId: RegionalMinistryId;
+    title: string;
+    body: string;
+    docUrl?: string;
+    pdfName?: string;
+    pdfDataUrl?: string;
+  }
+): Promise<GameSnapshot> {
+  const devId = requireDevolvedNation(nationId);
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const natState = getOrInitDevolvedNation(snap.world, devId);
+  const meta = REGIONAL_MINISTRIES.find((m) => m.id === payload.ministryId);
+  if (!meta) throw new Error('Secretaria Regional inválida.');
+  const sec = natState.cabinet?.[payload.ministryId];
+  const isFM = natState.firstMinisterId === me.userId;
+  if (me.isRoyalty || (!isFM && sec?.userId !== me.userId)) {
+    throw new Error(`Apenas o(a) Secretário(a) da pasta ou o(a) Primeiro-Ministro(a) de ${getNation(devId).name} pode protocolar minutas regionais.`);
+  }
+
+  const att = cleanAttachmentInput(payload);
+  const item: MinisterialMinuta = {
+    id: genId('rmin'),
+    type: payload.type,
+    ministryId: payload.ministryId,
+    ministryLabel: `${meta.department} (${getNation(devId).name})`,
+    title: payload.title.trim().slice(0, 120),
+    body: payload.body.trim().slice(0, 800),
+    scope: devId,
+    nationId: devId,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    ...att,
+    status: 'pending_pm',
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  };
+
+  const minutas = [item, ...(snap.world.minutas || [])];
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    { minutas, updatedAt: firestoreMod.serverTimestamp() },
+    { merge: true }
+  );
+  return buildUpdatedSnapshot({ world: { ...snap.world, minutas } });
+}
+
+export async function fsReviewRegionalMinuta(
+  nationId: NationId,
+  minutaId: string,
+  decision: 'approved' | 'rejected',
+  pmNote?: string
+): Promise<GameSnapshot> {
+  const devId = requireDevolvedNation(nationId);
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const natState = getOrInitDevolvedNation(snap.world, devId);
+  if (me.isRoyalty || natState.firstMinisterId !== me.userId) {
+    throw new Error(`Apenas o(a) Primeiro-Ministro(a) de ${getNation(devId).name} aprova ou devolve minutas regionais.`);
+  }
+  const target = (snap.world.minutas || []).find((m) => m.id === minutaId && (m.nationId === devId || m.scope === devId));
+  if (!target || target.status !== 'pending_pm') {
+    throw new Error('Minuta regional não encontrada ou já analisada.');
+  }
+
+  const minutas = (snap.world.minutas || []).map((m) =>
+    m.id === minutaId
+      ? { ...m, status: decision, pmNote: (pmNote || '').trim().slice(0, 300), reviewedByName: me.politicalName, updatedAt: Date.now() }
+      : m
+  );
+  let nextWorld: WorldState = { ...snap.world, minutas };
+  let nextBills = snap.bills || [];
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+
+  if (decision === 'approved') {
+    const att = {
+      ...(target.docUrl ? { docUrl: target.docUrl } : {}),
+      ...(target.pdfDataUrl ? { pdfDataUrl: target.pdfDataUrl, pdfName: target.pdfName } : {}),
+    };
+    if (target.type === 'bill_draft') {
+      const catMap: Record<string, Bill['category']> = {
+        cabinet_affairs: 'devolution',
+        finance: 'economy',
+        education: 'education',
+        communications: 'communications',
+        culture: 'culture',
+        infrastructure_housing: 'infrastructure',
+      };
+      const id = genId('bill');
+      const bill: Bill = {
+        id,
+        number: `PL Regional ${String(nextBills.length + 1).padStart(3, '0')}/2026`,
+        title: target.title,
+        summary: target.body,
+        category: catMap[target.ministryId] || 'devolution',
+        chamber: 'devolved',
+        nationScope: devId,
+        authorId: target.authorId,
+        authorName: target.authorName,
+        authorParty: snap.citizens?.find((c) => c.userId === target.authorId)?.party || me.party,
+        status: 'commons_debate',
+        yesVotes: 0,
+        noVotes: 0,
+        abstainVotes: 0,
+        votedBy: [],
+        nominalVotes: [],
+        amendments: [],
+        ...att,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      await firestoreMod.setDoc(firestoreMod.doc(db, 'leis', id), {
+        ...bill,
+        createdAtMs: bill.createdAt,
+        updatedAtMs: bill.updatedAt,
+        createdAt: firestoreMod.serverTimestamp(),
+        updatedAt: firestoreMod.serverTimestamp(),
+      });
+      nextBills = [bill, ...nextBills];
+    } else if (target.type === 'decree_draft') {
+      const dec: ExecutiveDecree = {
+        id: genId('dec'),
+        number: `Decreto Regional ${(nextWorld.decrees?.length || 0) + 1}/2026`,
+        title: target.title,
+        body: target.body,
+        scope: devId,
+        authorId: me.userId,
+        authorName: `${target.authorName} (referendado por ${me.politicalName})`,
+        ...att,
+        createdAt: Date.now(),
+      };
+      nextWorld = { ...nextWorld, decrees: [dec, ...(nextWorld.decrees || [])] };
+    }
+
+    await pushGazetteDoc({
+      id: genId('gaz'),
+      type: 'regional_gazette',
+      nationScope: devId,
+      title: `Ato Aprovado (${getNation(devId).name}): ${target.title}`,
+      body: `${target.body} (Autoria: ${target.authorName} · Despacho: ${me.politicalName}).`,
+      authorId: me.userId,
+      authorName: me.politicalName,
+      ...att,
+      createdAt: Date.now(),
+    });
+  }
+
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    {
+      minutas: nextWorld.minutas,
+      decrees: nextWorld.decrees || [],
+      updatedAt: firestoreMod.serverTimestamp(),
+    },
+    { merge: true }
+  );
+  return buildUpdatedSnapshot({ world: nextWorld, bills: nextBills });
+}
+
+export async function fsProposeRegionalBudget(
+  nationId: NationId,
+  payload: {
+    title: string;
+    summary: string;
+    taxRatePct: number;
+    ministryAllocations: Record<RegionalMinistryId, number>;
+    officeSalariesGBP: {
+      firstMinister: number;
+      presidingOfficer: number;
+      secretaries: number;
+      members: number;
+    };
+  }
+): Promise<GameSnapshot> {
+  const devId = requireDevolvedNation(nationId);
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const natState = getOrInitDevolvedNation(snap.world, devId);
+  const isFM = natState.firstMinisterId === me.userId;
+  const isRegFinance = natState.cabinet?.finance?.userId === me.userId;
+  if (me.isRoyalty || (!isFM && !isRegFinance)) {
+    throw new Error(`Apenas o(a) Primeiro-Ministro(a) ou o(a) Secretário(a) de Finanças de ${getNation(devId).name} pode propor o Orçamento Regional.`);
+  }
+
+  const cleanAllocs: Record<RegionalMinistryId, number> = {
+    cabinet_affairs: Math.max(0, Math.round(Number(payload.ministryAllocations?.cabinet_affairs) || 0)),
+    finance: Math.max(0, Math.round(Number(payload.ministryAllocations?.finance) || 0)),
+    education: Math.max(0, Math.round(Number(payload.ministryAllocations?.education) || 0)),
+    communications: Math.max(0, Math.round(Number(payload.ministryAllocations?.communications) || 0)),
+    culture: Math.max(0, Math.round(Number(payload.ministryAllocations?.culture) || 0)),
+    infrastructure_housing: Math.max(0, Math.round(Number(payload.ministryAllocations?.infrastructure_housing) || 0)),
+  };
+  const cleanSalaries = {
+    firstMinister: Math.max(0, Math.round(Number(payload.officeSalariesGBP?.firstMinister) || 0)),
+    presidingOfficer: Math.max(0, Math.round(Number(payload.officeSalariesGBP?.presidingOfficer) || 0)),
+    secretaries: Math.max(0, Math.round(Number(payload.officeSalariesGBP?.secretaries) || 0)),
+    members: Math.max(0, Math.round(Number(payload.officeSalariesGBP?.members) || 0)),
+  };
+  const allocSum = Object.values(cleanAllocs).reduce((s, v) => s + v, 0);
+  const salUnitSum = cleanSalaries.firstMinister + cleanSalaries.presidingOfficer + cleanSalaries.secretaries + cleanSalaries.members;
+  const newBudget: RegionalBudget = {
+    id: genId('rbud'),
+    cycle: snap.world.cycle,
+    title: (payload.title || `Orçamento de ${getNation(devId).name} · Ciclo ${snap.world.cycle}`).trim().slice(0, 120),
+    summary: (payload.summary || 'Distribuição das verbas das 6 Secretarias Regionais e folha do Parlamento Regional.').trim().slice(0, 500),
+    taxRatePct: Math.min(80, Math.max(1, Math.round(Number(payload.taxRatePct) || natState.taxRate || 20))),
+    totalGBP: allocSum + salUnitSum,
+    ministryAllocations: cleanAllocs,
+    officeSalariesGBP: cleanSalaries,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    status: 'voting',
+    yesVotes: 0,
+    noVotes: 0,
+    votedBy: [],
+    nominalVotes: [],
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  };
+
+  const nextWorld = await saveDevolvedNation(snap.world, devId, {
+    ...natState,
+    budgets: [newBudget, ...(natState.budgets || [])],
+  });
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+export async function fsVoteRegionalBudget(
+  nationId: NationId,
+  budgetId: string,
+  approve: boolean
+): Promise<GameSnapshot> {
+  const devId = requireDevolvedNation(nationId);
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  if (!isDevolvedVoter(snap.world, me, devId)) {
+    throw new Error(`Somente deputados e autoridades residentes em ${getNation(devId).name} podem votar o Orçamento Regional.`);
+  }
+  const natState = getOrInitDevolvedNation(snap.world, devId);
+  const seats = snap.world.devolvedSeats?.[devId] || [];
+  const quorum = Math.max(1, Math.floor((seats.length || 1) / 2) + 1);
+  let nextTaxRate = natState.taxRate;
+
+  const budgets = (natState.budgets || []).map((b) => {
+    if (b.id !== budgetId || b.status !== 'voting' || b.votedBy.includes(me.userId)) return b;
+    const yesVotes = b.yesVotes + (approve ? 1 : 0);
+    const noVotes = b.noVotes + (approve ? 0 : 1);
+    const status: RegionalBudget['status'] =
+      yesVotes >= quorum ? 'approved' : noVotes >= quorum ? 'rejected' : 'voting';
+    if (status === 'approved') nextTaxRate = b.taxRatePct;
+    return {
+      ...b,
+      yesVotes,
+      noVotes,
+      votedBy: [...b.votedBy, me.userId],
+      nominalVotes: [
+        ...(b.nominalVotes || []),
+        { userId: me.userId, nome: me.politicalName, party: me.party, approve, votedAt: Date.now() },
+      ],
+      status,
+      updatedAt: Date.now(),
+    };
+  });
+
+  const nextWorld = await saveDevolvedNation(snap.world, devId, {
+    ...natState,
+    taxRate: nextTaxRate,
+    budgets,
+  });
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+export async function fsPayRegionalBudgetPayroll(nationId: NationId, budgetId: string): Promise<GameSnapshot> {
+  const devId = requireDevolvedNation(nationId);
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const natState = getOrInitDevolvedNation(snap.world, devId);
+  const isFM = natState.firstMinisterId === me.userId;
+  const isRegFinance = natState.cabinet?.finance?.userId === me.userId;
+  if (me.isRoyalty || (!isFM && !isRegFinance)) {
+    throw new Error('Somente o(a) Primeiro-Ministro(a) Regional ou o(a) Secretário(a) Regional de Finanças pode executar a folha e os repasses.');
+  }
+  const budget = (natState.budgets || []).find((b) => b.id === budgetId);
+  if (!budget || budget.status !== 'approved') {
+    throw new Error('O Orçamento Regional precisa ser aprovado pelo Parlamento Regional antes da execução.');
+  }
+  if (budget.payrollPaidAt) throw new Error('A folha e as dotações deste Orçamento Regional já foram pagas.');
+
+  const payouts = new Map<string, { amount: number; label: string }>();
+  const addPay = (uid: string | null | undefined, amt: number, label: string) => {
+    if (!uid || amt <= 0) return;
+    const prev = payouts.get(uid);
+    payouts.set(uid, { amount: (prev?.amount || 0) + amt, label: prev ? `${prev.label}, ${label}` : label });
+  };
+  addPay(natState.firstMinisterId, budget.officeSalariesGBP.firstMinister, `Primeiro-Ministro (${getNation(devId).name})`);
+  addPay(natState.presidingOfficerId, budget.officeSalariesGBP.presidingOfficer, `Presidência (${getNation(devId).assemblyName})`);
+  for (const rm of REGIONAL_MINISTRIES) {
+    const entry = natState.cabinet?.[rm.id];
+    if (entry?.userId) addPay(entry.userId, budget.officeSalariesGBP.secretaries, rm.shortLabel);
+  }
+  for (const s of snap.world.devolvedSeats?.[devId] || []) {
+    addPay(s.userId, budget.officeSalariesGBP.members, `Deputado (${getNation(devId).name})`);
+  }
+
+  let salaryTotal = 0;
+  for (const v of payouts.values()) salaryTotal += v.amount;
+  const deptTotal = Object.values(budget.ministryAllocations || {}).reduce((s, v) => s + Math.max(0, Number(v) || 0), 0);
+  const totalSpent = salaryTotal + deptTotal;
+
+  if (natState.treasuryBalance < totalSpent) {
+    throw new Error(`Tesouro Regional insuficiente (${formatGBP(natState.treasuryBalance)} disponíveis; ${formatGBP(totalSpent)} necessários).`);
+  }
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const txList = await getExtrasArray<BankTransaction>('transactions');
+  const nextCitizens = [...(snap.citizens || [])];
+  const now = Date.now();
+
+  for (const [uid, info] of payouts.entries()) {
+    const idx = nextCitizens.findIndex((c) => c.userId === uid);
+    if (idx === -1) continue;
+    const cit = nextCitizens[idx];
+    nextCitizens[idx] = { ...cit, balanceGBP: cit.balanceGBP + info.amount, updatedAt: now };
+    await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', uid), {
+      balanceGBP: cit.balanceGBP + info.amount,
+      updatedAt: firestoreMod.serverTimestamp(),
+    });
+    txList.unshift({
+      id: genId('tx'),
+      fromId: `treasury_${devId}`,
+      fromName: `Tesouro Regional · ${getNation(devId).name}`,
+      toId: uid,
+      toName: cit.politicalName,
+      amountGBP: info.amount,
+      category: 'salary',
+      description: `Folha Regional (${info.label})`,
+      claimed: true,
+      createdAt: now,
+    });
+  }
+
+  const nextCabinet: Partial<Record<RegionalMinistryId, RegionalCabinetEntry>> = { ...(natState.cabinet || {}) };
+  for (const rm of REGIONAL_MINISTRIES) {
+    const alloc = budget.ministryAllocations[rm.id] || 0;
+    const entry = nextCabinet[rm.id];
+    if (entry && alloc > 0) {
+      nextCabinet[rm.id] = { ...entry, budgetGBP: (entry.budgetGBP || 0) + alloc };
+    }
+  }
+
+  const nextBudgets = (natState.budgets || []).map((b) =>
+    b.id === budgetId ? { ...b, payrollPaidAt: now, payrollPaidByName: me.politicalName } : b
+  );
+  const nextWorld = await saveDevolvedNation(snap.world, devId, {
+    ...natState,
+    treasuryBalance: natState.treasuryBalance - totalSpent,
+    cabinet: nextCabinet,
+    budgets: nextBudgets,
+  });
+  await setExtrasArray('transactions', txList.slice(0, 120));
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: 'regional_gazette',
+    nationScope: devId,
+    title: `Orçamento Regional Executado (${getNation(devId).name}): ${budget.title}`,
+    body: `${me.politicalName} executou ${formatGBP(totalSpent)} (${formatGBP(salaryTotal)} em folha e ${formatGBP(deptTotal)} em dotações para as 6 Secretarias Regionais).`,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: now,
+  });
+
+  const updatedMe = nextCitizens.find((c) => c.userId === me.userId) || me;
+  return buildUpdatedSnapshot({
+    world: nextWorld,
+    citizens: nextCitizens,
+    currentUser: updatedMe,
+    transactions: txList.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId),
+  });
+}
+
+export async function fsCreateRegionalOpenContract(
+  nationId: NationId,
+  payload: { title: string; companyId: string; description: string; amountGBP: number }
+): Promise<GameSnapshot> {
+  const devId = requireDevolvedNation(nationId);
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const natState = getOrInitDevolvedNation(snap.world, devId);
+  const isFM = natState.firstMinisterId === me.userId;
+  const isRegFinance = natState.cabinet?.finance?.userId === me.userId;
+  if (me.isRoyalty || (!isFM && !isRegFinance)) {
+    throw new Error(`Somente o(a) Primeiro-Ministro(a) ou Secretário(a) de Finanças de ${getNation(devId).name} pode firmar contratos com o Tesouro Regional.`);
+  }
+  const amountGBP = Math.round(Number(payload.amountGBP) || 0);
+  if (amountGBP <= 0) throw new Error('Valor do contrato inválido.');
+  if (natState.treasuryBalance < amountGBP) {
+    throw new Error(`Saldo insuficiente no Tesouro de ${getNation(devId).name} (${formatGBP(natState.treasuryBalance)}).`);
+  }
+
+  const companies = await getExtrasArray<Company>('companies');
+  const compIdx = companies.findIndex((c) => c.id === payload.companyId && c.authorized);
+  if (compIdx === -1) throw new Error('Empresa autorizada não encontrada no Cartório.');
+  const comp = companies[compIdx];
+  const now = Date.now();
+
+  const contract: OpenContract = {
+    id: genId('contract'),
+    title: `[${getNation(devId).name}] ${payload.title.trim().slice(0, 90)}`,
+    companyId: comp.id,
+    companyName: comp.name,
+    description: payload.description.trim().slice(0, 400),
+    amountGBP,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: now,
+  };
+  const nextContracts = [contract, ...(await getExtrasArray<OpenContract>('openContracts'))];
+  await setExtrasArray('openContracts', nextContracts);
+
+  const updatedCompanies = [...companies];
+  updatedCompanies[compIdx] = { ...comp, cashGBP: (comp.cashGBP || 0) + amountGBP, updatedAt: now };
+  await setExtrasArray('companies', updatedCompanies);
+
+  const nextWorld = await saveDevolvedNation(snap.world, devId, {
+    ...natState,
+    treasuryBalance: natState.treasuryBalance - amountGBP,
+  });
+
+  const txList = await getExtrasArray<BankTransaction>('transactions');
+  const nextTx: BankTransaction[] = [
+    {
+      id: genId('tx'),
+      fromId: `treasury_${devId}`,
+      fromName: `Tesouro Regional · ${getNation(devId).name}`,
+      toId: comp.id,
+      toName: comp.name,
+      amountGBP,
+      category: 'company',
+      description: `Contrato Regional (${getNation(devId).name}): ${payload.title.trim()}`,
+      claimed: true,
+      createdAt: now,
+    },
+    ...txList,
+  ];
+  await setExtrasArray('transactions', nextTx.slice(0, 120));
+
+  await pushNotificationDoc(
+    comp.ownerId,
+    `Contrato Regional · ${getNation(devId).name}`,
+    `Sua empresa "${comp.name}" recebeu o contrato "${payload.title}" (${formatGBP(amountGBP)}) do Governo de ${getNation(devId).name}.`,
+    'companies'
+  ).catch(() => {});
+
+  return buildUpdatedSnapshot({
+    world: nextWorld,
+    companies: updatedCompanies,
+    openContracts: nextContracts,
+    transactions: nextTx.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId),
+  });
+}
+
+export async function fsSanctionOrVetoRegionalBill(
+  nationId: NationId,
+  billId: string,
+  decision: 'sanction' | 'veto',
+  note?: string
+): Promise<GameSnapshot> {
+  const devId = requireDevolvedNation(nationId);
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const natState = getOrInitDevolvedNation(snap.world, devId);
+  if (!me.isRoyalty && natState.firstMinisterId !== me.userId) {
+    throw new Error(`Somente o(a) Primeiro-Ministro(a) de ${getNation(devId).name} (ou a Coroa) pode sancionar ou vetar leis desta região.`);
+  }
+  const bill = snap.bills?.find((b) => b.id === billId && b.nationScope === devId);
+  if (!bill) throw new Error('Projeto de lei regional não encontrado.');
+  if (bill.status === 'royal_assent_granted' || bill.status === 'vetoed_by_crown') {
+    throw new Error('Este projeto regional já foi sancionado ou vetado.');
+  }
+
+  const now = Date.now();
+  const nextStatus: Bill['status'] = decision === 'sanction' ? 'royal_assent_granted' : 'vetoed_by_crown';
+  const cleanNote = (note || '').trim().slice(0, 300);
+  const electronicSignature: ElectronicSignature = {
+    signerId: me.userId,
+    signerName: me.politicalName,
+    signerRole: me.isRoyalty ? 'Monarca do Reino Unido' : `Primeiro-Ministro Regional (${getNation(devId).name})`,
+    signedAt: now,
+    verificationCode: buildVerificationCode(decision === 'sanction' ? 'REGSANC' : 'REGVETO', bill.id),
+  };
+  const royalSeal: RoyalSealStamp = {
+    monarchName: me.politicalName,
+    titleLabel: decision === 'sanction' ? `SANÇÃO REGIONAL · ${getNation(devId).name.toUpperCase()}` : `VETO REGIONAL · ${getNation(devId).name.toUpperCase()}`,
+    stampedAt: now,
+    actType: decision === 'sanction' ? 'royal_assent' : 'royal_veto',
+    sealCode: buildVerificationCode('REG', bill.id),
+  };
+  const royalNote =
+    decision === 'sanction'
+      ? `Lei Regional sancionada por ${me.politicalName} (${getNation(devId).executiveName}).`
+      : `Lei Regional vetada por ${me.politicalName}${cleanNote ? `: ${cleanNote}` : '.'}`;
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.updateDoc(firestoreMod.doc(db, 'leis', billId), {
+    status: nextStatus,
+    regionalActionBy: me.politicalName,
+    ...(cleanNote && decision === 'veto' ? { vetoReason: cleanNote } : {}),
+    royalNote,
+    electronicSignature,
+    royalSeal,
+    updatedAtMs: now,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: 'regional_gazette',
+    nationScope: devId,
+    title:
+      decision === 'sanction'
+        ? `Lei Regional Sancionada (${getNation(devId).name}): ${bill.number} — ${bill.title}`
+        : `Veto Executivo Regional (${getNation(devId).name}): ${bill.number}`,
+    body: royalNote,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: now,
+  });
+
+  return buildUpdatedSnapshot({
+    bills: (snap.bills || []).map((b) =>
+      b.id === billId
+        ? {
+            ...b,
+            status: nextStatus,
+            regionalActionBy: me.politicalName,
+            ...(cleanNote && decision === 'veto' ? { vetoReason: cleanNote } : {}),
+            royalNote,
+            electronicSignature,
+            royalSeal,
+            updatedAt: now,
+          }
+        : b
+    ),
+  });
+}
+
+export async function fsRegionalSpeakerElectionAction(
+  nationId: NationId,
+  action: 'open' | 'candidate' | 'vote' | 'close' | 'claim',
+  candidateId?: string
+): Promise<GameSnapshot> {
+  const devId = requireDevolvedNation(nationId);
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const natState = getOrInitDevolvedNation(snap.world, devId);
+  const seats = snap.world.devolvedSeats?.[devId] || [];
+  const isMember = seats.some((s) => s.userId === me.userId);
+  const isFM = natState.firstMinisterId === me.userId;
+
+  if (action === 'claim') {
+    if (me.isRoyalty || (!isMember && !isFM)) {
+      throw new Error(`Somente parlamentares eleitos de ${getNation(devId).assemblyName} podem assumir a Presidência da Casa.`);
+    }
+    if (natState.presidingOfficerId && natState.presidingOfficerId !== me.userId) {
+      throw new Error('A Presidência da Casa Regional já está ocupada. Abra uma eleição para renová-la.');
+    }
+    const nextWorld = await saveDevolvedNation(snap.world, devId, {
+      ...natState,
+      presidingOfficerId: me.userId,
+      presidingOfficerName: me.politicalName,
+    });
+    return buildUpdatedSnapshot({ world: nextWorld });
+  }
+
+  if (action === 'open') {
+    if (!me.isRoyalty && !isDevolvedVoter(snap.world, me, devId)) {
+      throw new Error(`Somente integrantes ou residentes de ${getNation(devId).name} podem abrir a eleição da Presidência da Casa.`);
+    }
+    const election: RegionalSpeakerElection = {
+      status: 'open',
+      candidates: [],
+      votes: {},
+      startedAt: Date.now(),
+    };
+    const nextWorld = await saveDevolvedNation(snap.world, devId, { ...natState, speakerElection: election });
+    return buildUpdatedSnapshot({ world: nextWorld });
+  }
+
+  const cur = natState.speakerElection;
+  if (!cur || cur.status !== 'open') {
+    throw new Error('Nenhuma eleição aberta para a Presidência da Casa Regional.');
+  }
+
+  if (action === 'candidate') {
+    if (me.isRoyalty || !isDevolvedVoter(snap.world, me, devId)) {
+      throw new Error(`Somente deputados ou cidadãos de ${getNation(devId).name} podem se candidatar à Presidência desta Casa.`);
+    }
+    if (cur.candidates.some((c) => c.userId === me.userId)) {
+      throw new Error('Você já está inscrito(a) nesta eleição da Presidência.');
+    }
+    const cand: SeatHolder = {
+      userId: me.userId,
+      nome: me.politicalName,
+      party: me.party,
+      nation: devId,
+      appointedDay: snap.world.day,
+    };
+    const nextWorld = await saveDevolvedNation(snap.world, devId, {
+      ...natState,
+      speakerElection: { ...cur, candidates: [...cur.candidates, cand] },
+    });
+    return buildUpdatedSnapshot({ world: nextWorld });
+  }
+
+  if (action === 'vote') {
+    if (!isDevolvedVoter(snap.world, me, devId)) {
+      throw new Error(`Somente deputados de ${getNation(devId).assemblyName} votam para a Presidência da Casa.`);
+    }
+    if (!candidateId || !cur.candidates.some((c) => c.userId === candidateId)) {
+      throw new Error('Candidato inválido.');
+    }
+    const nextVotes = { ...(cur.votes || {}), [me.userId]: candidateId };
+    const nextWorld = await saveDevolvedNation(snap.world, devId, {
+      ...natState,
+      speakerElection: { ...cur, votes: nextVotes },
+    });
+    return buildUpdatedSnapshot({ world: nextWorld });
+  }
+
+  // close
+  if (!me.isRoyalty && !isDevolvedVoter(snap.world, me, devId)) {
+    throw new Error('Sem permissão para encerrar a eleição da Presidência.');
+  }
+  if (cur.candidates.length === 0) throw new Error('Nenhum candidato inscrito para encerrar a eleição.');
+  const counts = new Map<string, number>();
+  Object.values(cur.votes || {}).forEach((cid) => counts.set(cid, (counts.get(cid) || 0) + 1));
+  const sorted = [...cur.candidates].sort((a, b) => (counts.get(b.userId) || 0) - (counts.get(a.userId) || 0));
+  const winner = sorted[0];
+
+  const nextWorld = await saveDevolvedNation(snap.world, devId, {
+    ...natState,
+    presidingOfficerId: winner.userId,
+    presidingOfficerName: winner.nome,
+    speakerElection: { ...cur, status: 'closed', closedAt: Date.now() },
+  });
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: 'regional_gazette',
+    nationScope: devId,
+    title: `Presidência Eleita · ${getNation(devId).assemblyName}`,
+    body: `${winner.nome} (${getParty(winner.party).shortName}) foi eleito(a) Presidente da Casa com ${counts.get(winner.userId) || 0} voto(s).`,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: Date.now(),
+  });
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+export async function fsAddBillAmendment(
+  billId: string,
+  payload: { title: string; text: string }
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  if (me.isRoyalty) throw new Error('A Família Real não apresenta emendas parlamentares.');
+  const bill = snap.bills?.find((b) => b.id === billId);
+  if (!bill) throw new Error('Projeto de lei não encontrado.');
+  if (bill.status !== 'commons_debate') {
+    throw new Error('Emendas só podem ser apresentadas enquanto o projeto está em debate no Plenário.');
+  }
+  if (bill.nationScope !== 'uk') {
+    const devId = requireDevolvedNation(bill.nationScope);
+    if (!isDevolvedVoter(snap.world, me, devId)) {
+      throw new Error(`Somente parlamentares e cidadãos de ${getNation(devId).name} podem propor emendas a este projeto.`);
+    }
+  }
+
+  const amendment: BillAmendment = {
+    id: genId('amd'),
+    title: payload.title.trim().slice(0, 120),
+    text: payload.text.trim().slice(0, 600),
+    authorId: me.userId,
+    authorName: me.politicalName,
+    authorParty: me.party,
+    status: 'pending',
+    yesVotes: 0,
+    noVotes: 0,
+    votedBy: [],
+    createdAt: Date.now(),
+  };
+  const nextAmendments = [...(bill.amendments || []), amendment];
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.updateDoc(firestoreMod.doc(db, 'leis', billId), {
+    amendments: nextAmendments,
+    updatedAtMs: Date.now(),
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+  return buildUpdatedSnapshot({
+    bills: (snap.bills || []).map((b) => (b.id === billId ? { ...b, amendments: nextAmendments } : b)),
+  });
+}
+
+export async function fsVoteBillAmendment(
+  billId: string,
+  amendmentId: string,
+  approve: boolean
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  if (me.isRoyalty) throw new Error('A Coroa não vota em emendas parlamentares.');
+  const bill = snap.bills?.find((b) => b.id === billId);
+  if (!bill) throw new Error('Projeto de lei não encontrado.');
+  let seatsCount = (snap.world.commonsSeats || []).length;
+  if (bill.nationScope !== 'uk') {
+    const devId = requireDevolvedNation(bill.nationScope);
+    if (!isDevolvedVoter(snap.world, me, devId)) {
+      throw new Error(`Somente parlamentares de ${getNation(devId).assemblyName} podem votar esta emenda.`);
+    }
+    seatsCount = (snap.world.devolvedSeats?.[devId] || []).length;
+  }
+  const quorum = Math.max(1, Math.floor((seatsCount || 1) / 2) + 1);
+
+  const nextAmendments = (bill.amendments || []).map((amd) => {
+    if (amd.id !== amendmentId || amd.status !== 'pending' || amd.votedBy.includes(me.userId)) return amd;
+    const yesVotes = amd.yesVotes + (approve ? 1 : 0);
+    const noVotes = amd.noVotes + (approve ? 0 : 1);
+    const status: BillAmendment['status'] =
+      yesVotes >= quorum ? 'adopted' : noVotes >= quorum ? 'rejected' : 'pending';
+    return { ...amd, yesVotes, noVotes, votedBy: [...amd.votedBy, me.userId], status };
+  });
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.updateDoc(firestoreMod.doc(db, 'leis', billId), {
+    amendments: nextAmendments,
+    updatedAtMs: Date.now(),
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+  return buildUpdatedSnapshot({
+    bills: (snap.bills || []).map((b) => (b.id === billId ? { ...b, amendments: nextAmendments } : b)),
+  });
+}
+
+export async function fsSummonRegionalSecretary(
+  nationId: NationId,
+  payload: { ministryId: RegionalMinistryId; subject: string; questions: string }
+): Promise<GameSnapshot> {
+  const devId = requireDevolvedNation(nationId);
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  if (!isDevolvedVoter(snap.world, me, devId)) {
+    throw new Error(`Somente membros do ${getNation(devId).assemblyName} podem convocar Secretários Regionais.`);
+  }
+  const meta = REGIONAL_MINISTRIES.find((m) => m.id === payload.ministryId);
+  if (!meta) throw new Error('Secretaria Regional inválida.');
+  const natState = getOrInitDevolvedNation(snap.world, devId);
+  const sec = natState.cabinet?.[payload.ministryId];
+
+  const summon: RegionalSummon = {
+    id: genId('rsum'),
+    ministryId: payload.ministryId,
+    ministryLabel: meta.department,
+    secretaryId: sec?.userId || null,
+    secretaryName: sec?.nome || 'Pasta Vaga (Primeiro-Ministro)',
+    subject: payload.subject.trim().slice(0, 140),
+    questions: payload.questions.trim().slice(0, 600),
+    authorId: me.userId,
+    authorName: me.politicalName,
+    authorParty: me.party,
+    status: 'pending',
+    createdAt: Date.now(),
+  };
+
+  const nextWorld = await saveDevolvedNation(snap.world, devId, {
+    ...natState,
+    summons: [summon, ...(natState.summons || [])],
+  });
+  if (sec?.userId) {
+    await pushNotificationDoc(
+      sec.userId,
+      `Convocação ao ${getNation(devId).assemblyName}`,
+      `Você foi convocado(a) por ${me.politicalName} para prestar contas sobre "${summon.subject}".`,
+      'powers'
+    ).catch(() => {});
+  }
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: 'regional_gazette',
+    nationScope: devId,
+    title: `Convocação Parlamentar (${getNation(devId).name}): ${meta.shortLabel}`,
+    body: `${me.politicalName} requereu a convocação de ${summon.secretaryName} (${meta.department}) — Assunto: "${summon.subject}".`,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: Date.now(),
+  });
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+export async function fsRespondRegionalSummon(
+  nationId: NationId,
+  summonId: string,
+  responseText: string
+): Promise<GameSnapshot> {
+  const devId = requireDevolvedNation(nationId);
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const natState = getOrInitDevolvedNation(snap.world, devId);
+  const target = (natState.summons || []).find((s) => s.id === summonId);
+  if (!target) throw new Error('Requerimento de convocação não encontrado.');
+
+  const curSecId = natState.cabinet?.[target.ministryId]?.userId;
+  const isAuthorized = !me.isRoyalty && (curSecId === me.userId || target.secretaryId === me.userId || natState.firstMinisterId === me.userId);
+  if (!isAuthorized) {
+    throw new Error('Somente o(a) Secretário(a) convocado(a) ou o(a) Primeiro-Ministro(a) Regional responde a esta convocação.');
+  }
+
+  const now = Date.now();
+  const cleanResp = responseText.trim().slice(0, 1000);
+  const nextSummons = (natState.summons || []).map((s) =>
+    s.id === summonId
+      ? { ...s, status: 'answered' as const, responseText: cleanResp, respondedByName: me.politicalName, respondedAt: now }
+      : s
+  );
+  const nextWorld = await saveDevolvedNation(snap.world, devId, { ...natState, summons: nextSummons });
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: 'regional_gazette',
+    nationScope: devId,
+    title: `Prestação de Contas (${getNation(devId).name}): ${target.subject}`,
+    body: `${me.politicalName} respondeu ao requerimento em plenário: "${cleanResp}".`,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: now,
+  });
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+export async function fsCreateRegionalCommittee(
+  nationId: NationId,
+  payload: { name: string; theme: string }
+): Promise<GameSnapshot> {
+  const devId = requireDevolvedNation(nationId);
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  if (!isDevolvedVoter(snap.world, me, devId)) {
+    throw new Error(`Somente integrantes do ${getNation(devId).assemblyName} podem instaurar Comissões Parlamentares.`);
+  }
+  const natState = getOrInitDevolvedNation(snap.world, devId);
+  const committee: RegionalCommittee = {
+    id: genId('rcom'),
+    name: payload.name.trim().slice(0, 120),
+    theme: payload.theme.trim().slice(0, 300),
+    chairId: me.userId,
+    chairName: me.politicalName,
+    members: [{ userId: me.userId, nome: me.politicalName, party: me.party }],
+    reports: [],
+    createdAt: Date.now(),
+  };
+  const nextWorld = await saveDevolvedNation(snap.world, devId, {
+    ...natState,
+    committees: [committee, ...(natState.committees || [])],
+  });
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+export async function fsJoinOrReportRegionalCommittee(
+  nationId: NationId,
+  committeeId: string,
+  payload: { action: 'join' | 'report'; title?: string; summary?: string }
+): Promise<GameSnapshot> {
+  const devId = requireDevolvedNation(nationId);
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  if (!isDevolvedVoter(snap.world, me, devId)) {
+    throw new Error(`Somente integrantes do ${getNation(devId).assemblyName} participam das Comissões Parlamentares Regionais.`);
+  }
+  const natState = getOrInitDevolvedNation(snap.world, devId);
+  const nextCommittees = (natState.committees || []).map((com) => {
+    if (com.id !== committeeId) return com;
+    if (payload.action === 'join') {
+      if (com.members.some((m) => m.userId === me.userId)) return com;
+      return { ...com, members: [...com.members, { userId: me.userId, nome: me.politicalName, party: me.party }] };
+    }
+    const report = {
+      id: genId('rrep'),
+      title: (payload.title || 'Parecer de Comissão').trim().slice(0, 120),
+      summary: (payload.summary || '').trim().slice(0, 600),
+      authorId: me.userId,
+      authorName: me.politicalName,
+      createdAt: Date.now(),
+    };
+    return { ...com, reports: [report, ...(com.reports || [])] };
+  });
+  const nextWorld = await saveDevolvedNation(snap.world, devId, { ...natState, committees: nextCommittees });
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+export async function fsProposeRegionalNoConfidence(
+  nationId: NationId,
+  payload: {
+    targetKind: 'first_minister' | 'secretary';
+    targetMinistryId?: RegionalMinistryId;
+    reason: string;
+  }
+): Promise<GameSnapshot> {
+  const devId = requireDevolvedNation(nationId);
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  if (!isDevolvedVoter(snap.world, me, devId)) {
+    throw new Error(`Somente membros do ${getNation(devId).assemblyName} podem protocolar Moções de Desconfiança.`);
+  }
+  const natState = getOrInitDevolvedNation(snap.world, devId);
+
+  let targetUserId = '';
+  let targetUserName = '';
+  let targetLabel = '';
+  if (payload.targetKind === 'first_minister') {
+    if (!natState.firstMinisterId) throw new Error('O cargo de Primeiro-Ministro Regional encontra-se vago.');
+    targetUserId = natState.firstMinisterId;
+    targetUserName = natState.firstMinisterName || 'Primeiro-Ministro Regional';
+    targetLabel = `Primeiro-Ministro de ${getNation(devId).name}`;
+  } else {
+    if (!payload.targetMinistryId) throw new Error('Selecione a Secretaria Regional alvo da moção.');
+    const sec = natState.cabinet?.[payload.targetMinistryId];
+    const meta = REGIONAL_MINISTRIES.find((m) => m.id === payload.targetMinistryId);
+    if (!sec || !meta) throw new Error('Esta Secretaria Regional não possui titular empossado no momento.');
+    targetUserId = sec.userId;
+    targetUserName = sec.nome;
+    targetLabel = meta.department;
+  }
+
+  const motion: RegionalNoConfidenceMotion = {
+    id: genId('rncm'),
+    targetKind: payload.targetKind,
+    ...(payload.targetMinistryId ? { targetMinistryId: payload.targetMinistryId } : {}),
+    targetLabel,
+    targetUserId,
+    targetUserName,
+    reason: payload.reason.trim().slice(0, 500),
+    authorId: me.userId,
+    authorName: me.politicalName,
+    yesVotes: 0,
+    noVotes: 0,
+    votedBy: [],
+    nominalVotes: [],
+    status: 'voting',
+    createdAt: Date.now(),
+  };
+
+  const nextWorld = await saveDevolvedNation(snap.world, devId, {
+    ...natState,
+    noConfidenceMotions: [motion, ...(natState.noConfidenceMotions || [])],
+  });
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: 'regional_gazette',
+    nationScope: devId,
+    title: `Moção de Desconfiança Protocolada (${getNation(devId).name})`,
+    body: `${me.politicalName} protocolou Moção de Desconfiança contra ${targetUserName} (${targetLabel}). Motivo: "${motion.reason}".`,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: Date.now(),
+  });
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+export async function fsVoteRegionalNoConfidence(
+  nationId: NationId,
+  motionId: string,
+  support: boolean
+): Promise<GameSnapshot> {
+  const devId = requireDevolvedNation(nationId);
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  if (!isDevolvedVoter(snap.world, me, devId)) {
+    throw new Error(`Somente membros do ${getNation(devId).assemblyName} podem votar Moções de Desconfiança.`);
+  }
+  const natState = getOrInitDevolvedNation(snap.world, devId);
+  const seats = snap.world.devolvedSeats?.[devId] || [];
+  const quorum = Math.max(1, Math.floor((seats.length || 1) / 2) + 1);
+  const now = Date.now();
+
+  let updatedNat = { ...natState };
+  let removedMotion: RegionalNoConfidenceMotion | null = null;
+
+  const motions = (natState.noConfidenceMotions || []).map((m) => {
+    if (m.id !== motionId || m.status !== 'voting' || m.votedBy.includes(me.userId)) return m;
+    const yesVotes = m.yesVotes + (support ? 1 : 0);
+    const noVotes = m.noVotes + (support ? 0 : 1);
+    const status: RegionalNoConfidenceMotion['status'] =
+      yesVotes >= quorum ? 'approved' : noVotes >= quorum ? 'rejected' : 'voting';
+    const nextMotion: RegionalNoConfidenceMotion = {
+      ...m,
+      yesVotes,
+      noVotes,
+      votedBy: [...m.votedBy, me.userId],
+      nominalVotes: [
+        ...(m.nominalVotes || []),
+        { userId: me.userId, nome: me.politicalName, party: me.party, support, votedAt: now },
+      ],
+      status,
+      ...(status !== 'voting' ? { resolvedAt: now } : {}),
+    };
+    if (status === 'approved') {
+      removedMotion = nextMotion;
+    }
+    return nextMotion;
+  });
+
+  updatedNat.noConfidenceMotions = motions;
+
+  if (removedMotion) {
+    const rmMotion = removedMotion as RegionalNoConfidenceMotion;
+    if (rmMotion.targetKind === 'first_minister') {
+      updatedNat.firstMinisterId = null;
+      updatedNat.firstMinisterName = null;
+    } else if (rmMotion.targetKind === 'secretary' && rmMotion.targetMinistryId && updatedNat.cabinet) {
+      const nextCab = { ...updatedNat.cabinet };
+      delete nextCab[rmMotion.targetMinistryId];
+      updatedNat.cabinet = nextCab;
+    }
+    await pushNotificationDoc(
+      rmMotion.targetUserId,
+      `Moção de Desconfiança Aprovada (${getNation(devId).name})`,
+      `O Parlamento de ${getNation(devId).name} aprovou Moção de Desconfiança contra você (${rmMotion.targetLabel}), encerrando o mandato no cargo.`,
+      'powers'
+    ).catch(() => {});
+    await pushGazetteDoc({
+      id: genId('gaz'),
+      type: 'regional_gazette',
+      nationScope: devId,
+      title: `Destituição por Moção de Desconfiança (${getNation(devId).name})`,
+      body: `Por maioria em votação nominal, ${rmMotion.targetUserName} foi destituído(a) de ${rmMotion.targetLabel}. O cargo encontra-se vago.`,
+      authorId: me.userId,
+      authorName: me.politicalName,
+      createdAt: now,
+    });
+  }
+
+  const nextWorld = await saveDevolvedNation(snap.world, devId, updatedNat);
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+export async function fsCrownInvitePrimeMinister(targetUserId?: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  if (!me.isRoyalty) throw new Error('Somente a Monarca pode convidar formalmente o(a) Primeiro-Ministro(a).');
+  const citizens = snap.citizens || [];
+  let candidate: Citizen | undefined;
+  if (targetUserId) {
+    candidate = citizens.find((c) => c.userId === targetUserId && !c.isRoyalty);
+  } else if (snap.world.pmNomination?.userId) {
+    candidate = citizens.find((c) => c.userId === snap.world.pmNomination?.userId && !c.isRoyalty);
+  }
+  if (!candidate) {
+    const seats = snap.world.commonsSeats || [];
+    const counts: Record<string, number> = {};
+    for (const s of seats) {
+      if (s.party && s.party !== 'IND') counts[s.party] = (counts[s.party] || 0) + 1;
+    }
+    const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+    const leadParty = snap.world.hungParliament?.leadingParty || sorted[0]?.[0];
+    if (leadParty) {
+      const presId = snap.world.parties?.[leadParty]?.presidentId;
+      candidate =
+        (presId ? citizens.find((c) => c.userId === presId && !c.isRoyalty) : undefined) ||
+        (() => {
+          const mp = seats.find((s) => s.party === leadParty);
+          return mp ? citizens.find((c) => c.userId === mp.userId && !c.isRoyalty) : undefined;
+        })();
+    }
+  }
+  if (!candidate) {
+    throw new Error('Selecione o(a) líder da maioria ou coalizão na Câmara dos Comuns para enviar o Convite Real.');
+  }
+
+  const now = Date.now();
+  const nextWorld: WorldState = {
+    ...snap.world,
+    pmNomination: {
+      ...(snap.world.pmNomination || {
+        majoritySeats: 6,
+        totalSeats: 11,
+      }),
+      status: 'invited',
+      userId: candidate.userId,
+      nome: candidate.politicalName,
+      party: candidate.party,
+      reason:
+        snap.world.pmNomination?.reason ||
+        `Convite oficial de Sua Majestade ao(à) líder parlamentar (${getParty(candidate.party).shortName}).`,
+      invitedByCrown: true,
+      nominatedAt: snap.world.pmNomination?.nominatedAt || now,
+      invitedAt: now,
+      invitedByName: me.politicalName,
+    },
+  };
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    { ...buildMundoDocFromWorld(nextWorld), updatedAt: firestoreMod.serverTimestamp() },
+    { merge: true }
+  );
+  await pushNotificationDoc(
+    candidate.userId,
+    'Convite Real para Formar Governo',
+    `Sua Majestade ${me.politicalName} convidou você para assumir o cargo de Primeiro-Ministro(a) do Reino Unido. Aceite o convite na aba Executivo.`,
+    'powers'
+  ).catch(() => {});
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: 'royal_proclamation',
+    title: 'Convite Real de Sua Majestade · Downing Street',
+    body: `${me.politicalName} convocou ${candidate.politicalName} (${getPartyCodeOrLabel(candidate.party)}) ao Palácio de Buckingham para formar o novo Governo como Primeiro-Ministro(a) do Reino Unido.`,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: now,
+  });
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+export async function fsAcceptPrimeMinisterInvite(): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  if (me.isRoyalty) throw new Error('A Monarca não assume o cargo de Primeiro-Ministro.');
+  const nom = snap.world.pmNomination;
+  if (!nom || nom.status !== 'invited' || nom.userId !== me.userId) {
+    throw new Error('Não há convite real pendente em seu nome para assumir como Primeiro-Ministro(a).');
+  }
+
+  const now = Date.now();
+  const nextWorld: WorldState = {
+    ...snap.world,
+    pmUserId: me.userId,
+    pmName: me.politicalName,
+    pmNomination: {
+      ...nom,
+      status: 'accepted',
+      acceptedAt: now,
+    },
+  };
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'cargos', 'westminster'),
+    { ...buildCargosDocFromWorld(nextWorld), updatedAt: firestoreMod.serverTimestamp() },
+    { merge: true }
+  );
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    { ...buildMundoDocFromWorld(nextWorld), updatedAt: firestoreMod.serverTimestamp() },
+    { merge: true }
+  );
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: 'downing_street',
+    title: 'Posse do Primeiro-Ministro do Reino Unido',
+    body: `Após aceitar o convite formal de Sua Majestade, ${me.politicalName} (${getPartyCodeOrLabel(me.party)}) tomou posse como Primeiro-Ministro(a) do Reino Unido em Downing Street.`,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: now,
+  });
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+export async function fsAppointDeputyPM(userId: string | null): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  if (!me.isRoyalty && snap.world.pmUserId !== me.userId) {
+    throw new Error('Somente o(a) Primeiro-Ministro(a) do Reino Unido ou a Monarca podem nomear o(a) Vice-Primeiro-Ministro(a).');
+  }
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  let nextWorld = { ...snap.world };
+  if (!userId) {
+    nextWorld.deputyPmUserId = null;
+    nextWorld.deputyPmName = null;
+  } else {
+    const target = (snap.citizens || []).find((c) => c.userId === userId && !c.isRoyalty);
+    if (!target) throw new Error('Cidadão inválido.');
+    nextWorld.deputyPmUserId = target.userId;
+    nextWorld.deputyPmName = target.politicalName;
+    await pushNotificationDoc(
+      target.userId,
+      'Nomeação: Vice-Primeiro-Ministro do Reino Unido',
+      `${me.politicalName} nomeou você como Vice-Primeiro-Ministro(a) do Reino Unido.`,
+      'powers'
+    ).catch(() => {});
+  }
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'cargos', 'westminster'),
+    { ...buildCargosDocFromWorld(nextWorld), updatedAt: firestoreMod.serverTimestamp() },
+    { merge: true }
+  );
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+export async function fsAppointRegionalDeputyFM(nationId: NationId, userId: string | null): Promise<GameSnapshot> {
+  const devId = requireDevolvedNation(nationId);
+  const { snap, me } = requireSnapshotAndMe();
+  const natState = getOrInitDevolvedNation(snap.world, devId);
+  if (!me.isRoyalty && natState.firstMinisterId !== me.userId) {
+    throw new Error(`Somente o(a) Primeiro-Ministro(a) de ${getNation(devId).name} ou a Monarca podem nomear o(a) Vice-Primeiro-Ministro(a) Regional.`);
+  }
+  let updatedNat = { ...natState };
+  if (!userId) {
+    updatedNat.deputyFirstMinisterId = null;
+    updatedNat.deputyFirstMinisterName = null;
+  } else {
+    const target = (snap.citizens || []).find((c) => c.userId === userId && !c.isRoyalty && c.nation === devId);
+    if (!target) {
+      throw new Error(`Selecione um(a) cidadão(ã) residente em ${getNation(devId).name}.`);
+    }
+    updatedNat.deputyFirstMinisterId = target.userId;
+    updatedNat.deputyFirstMinisterName = target.politicalName;
+  }
+  const nextWorld = await saveDevolvedNation(snap.world, devId, updatedNat);
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+export async function fsClaimRegionalViceSpeaker(nationId: NationId): Promise<GameSnapshot> {
+  const devId = requireDevolvedNation(nationId);
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const natState = getOrInitDevolvedNation(snap.world, devId);
+  const seats = snap.world.devolvedSeats?.[devId] || [];
+  const isMember = seats.some((s) => s.userId === me.userId);
+  const isFM = natState.firstMinisterId === me.userId;
+  if (!me.isRoyalty && !isMember && !isFM) {
+    throw new Error(`Somente deputados regionais de ${getNation(devId).assemblyName} podem assumir a Vice-Presidência da Casa.`);
+  }
+  if (natState.vicePresidingOfficerId && natState.vicePresidingOfficerId !== me.userId && !me.isRoyalty) {
+    throw new Error('A Vice-Presidência da Casa Regional já está ocupada.');
+  }
+  const nextWorld = await saveDevolvedNation(snap.world, devId, {
+    ...natState,
+    vicePresidingOfficerId: me.userId,
+    vicePresidingOfficerName: me.politicalName,
+  });
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+export async function fsClaimOrAssignOrganLeadership(
+  organ:
+    | 'supremeCourt'
+    | 'cps'
+    | 'scotlandYard'
+    | 'electoralCommission'
+    | 'auditOffice'
+    | 'monetaryCommittee'
+    | 'barAssociation',
+  role: 'president' | 'vice',
+  targetUserId?: string | null
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const canAssignOthers = Boolean(me.isRoyalty || snap.world.pmUserId === me.userId);
+  const nextWorld: WorldState = { ...snap.world };
+
+  const fieldMap: Record<
+    typeof organ,
+    {
+      presId: keyof WorldState;
+      presName: keyof WorldState;
+      viceId: keyof WorldState;
+      viceName: keyof WorldState;
+      label: string;
+    }
+  > = {
+    supremeCourt: {
+      presId: 'supremeCourtPresidentId',
+      presName: 'supremeCourtPresidentName',
+      viceId: 'supremeCourtVicePresidentId',
+      viceName: 'supremeCourtVicePresidentName',
+      label: 'Suprema Corte do Reino Unido',
+    },
+    cps: {
+      presId: 'cpsPresidentId',
+      presName: 'cpsPresidentName',
+      viceId: 'cpsVicePresidentId',
+      viceName: 'cpsVicePresidentName',
+      label: 'Promotoria da Coroa',
+    },
+    scotlandYard: {
+      presId: 'scotlandYardPresidentId',
+      presName: 'scotlandYardPresidentName',
+      viceId: 'scotlandYardVicePresidentId',
+      viceName: 'scotlandYardVicePresidentName',
+      label: 'Polícia Metropolitana',
+    },
+    electoralCommission: {
+      presId: 'electoralCommissionPresidentId',
+      presName: 'electoralCommissionPresidentName',
+      viceId: 'electoralCommissionVicePresidentId',
+      viceName: 'electoralCommissionVicePresidentName',
+      label: 'Comissão Eleitoral',
+    },
+    auditOffice: {
+      presId: 'auditOfficePresidentId',
+      presName: 'auditOfficePresidentName',
+      viceId: 'auditOfficeVicePresidentId',
+      viceName: 'auditOfficeVicePresidentName',
+      label: 'Tribunal de Contas Nacional',
+    },
+    monetaryCommittee: {
+      presId: 'centralBankGovernorId',
+      presName: 'centralBankGovernorName',
+      viceId: 'centralBankViceGovernorId',
+      viceName: 'centralBankViceGovernorName',
+      label: 'Banco Central da Inglaterra',
+    },
+    barAssociation: {
+      presId: 'barPresidentId',
+      presName: 'barPresidentName',
+      viceId: 'barVicePresidentId',
+      viceName: 'barVicePresidentName',
+      label: 'Ordem dos Advogados do Reino Unido',
+    },
+  };
+
+  const cfg = fieldMap[organ];
+  const idKey = role === 'president' ? cfg.presId : cfg.viceId;
+  const nameKey = role === 'president' ? cfg.presName : cfg.viceName;
+
+  if (targetUserId === null) {
+    if (!canAssignOthers) {
+      throw new Error('Somente a Monarca ou o(a) Primeiro-Ministro(a) podem exonerar a presidência institucional.');
+    }
+    (nextWorld as unknown as Record<string, unknown>)[idKey] = null;
+    (nextWorld as unknown as Record<string, unknown>)[nameKey] = null;
+  } else {
+    const desiredUid = targetUserId || me.userId;
+    if (desiredUid !== me.userId && !canAssignOthers) {
+      throw new Error('Você só pode assumir a vaga para si mesmo se ela estiver aberta.');
+    }
+    const targetCit = (snap.citizens || []).find((c) => c.userId === desiredUid && !c.isRoyalty);
+    if (!targetCit) throw new Error('Cidadão inválido.');
+
+    if (organ === 'barAssociation') {
+      if (!targetCit.approvedBar) {
+        throw new Error(`Somente advogados habilitados na Ordem podem ocupar a ${role === 'president' ? 'Presidência' : 'Vice-Presidência'} da Ordem dos Advogados.`);
+      }
+    } else {
+      const members = (snap.world[organ] || []) as SeatHolder[];
+      if (!members.some((m) => m.userId === targetCit.userId)) {
+        throw new Error(`Somente membros integrados em ${cfg.label} podem assumir a ${role === 'president' ? 'Presidência' : 'Vice-Presidência'}.`);
+      }
+    }
+
+    const currentHolder = nextWorld[idKey] as string | null | undefined;
+    if (currentHolder && currentHolder !== targetCit.userId && !canAssignOthers) {
+      throw new Error(`A ${role === 'president' ? 'Presidência' : 'Vice-Presidência'} de ${cfg.label} já está ocupada.`);
+    }
+
+    (nextWorld as unknown as Record<string, unknown>)[idKey] = targetCit.userId;
+    (nextWorld as unknown as Record<string, unknown>)[nameKey] = targetCit.politicalName;
+  }
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'cargos', 'westminster'),
+    { ...buildCargosDocFromWorld(nextWorld), updatedAt: firestoreMod.serverTimestamp() },
+    { merge: true }
+  );
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+
 

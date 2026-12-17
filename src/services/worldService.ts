@@ -1,4 +1,4 @@
-import type { NationId, UniversityDiscipline } from '../data/ukData';
+import type { NationId, RegionalMinistryId, UniversityDiscipline } from '../data/ukData';
 import type { GenderType } from '../utils/gender';
 import type {
   AgoraPost,
@@ -21,31 +21,40 @@ import type {
 import { isFirebaseConnected, connectFirebaseWithConfig, getDefaultAppletFirebaseConfig } from './firebaseCdn';
 import { defaultWorldState } from './firestoreSync';
 import {
+  fsAcceptPrimeMinisterInvite,
+  fsAddBillAmendment,
   fsAdvanceElectionPhase,
   fsAddPoliceInquiryNote,
   fsApplyForOrgan,
   fsAppointCabinetMinister,
+  fsAppointDeputyPM,
   fsAppointNotaryStaff,
+  fsAppointRegionalDeputyFM,
+  fsAppointRegionalMinister,
   fsAppointUniversityStaff,
   fsAuthorizeCompany,
   fsAwardPublicTender,
   fsBankLoanAction,
   fsBoostAgoraPost,
+  fsBuyListedProperty,
   fsBuyProperty,
   fsCastElectionBallot,
+  fsChargePropertyRent,
   fsCheckPlayerApproval,
   fsClaimChristmasGift,
   fsClaimHouseSpeaker,
+  fsClaimOrAssignOrganLeadership,
+  fsClaimRegionalViceSpeaker,
   fsCloseSessionAndGenerateMinutes,
   fsCoalitionPropose,
   fsCoalitionRespond,
-  fsCollectPropertyRent,
   fsCommentAgoraPost,
   fsCompanyAction,
   fsCompleteCourseOrBar,
   fsCreateAgoraPost,
   fsCreateAuditReport,
   fsCreateCompany,
+  fsCrownInvitePrimeMinister,
   fsRequestIncorporationCertificate,
   fsAuthorizeIncorporationCertificate,
   fsCreateCPI,
@@ -56,18 +65,24 @@ import {
   fsCreateNotaryDoc,
   fsCreateOpinionPoll,
   fsCreatePublicTender,
+  fsCreateRegionalCommittee,
+  fsCreateRegionalMinuta,
+  fsCreateRegionalOpenContract,
   fsCreateUniversityCourse,
   fsDecideCpsComplaint,
   fsDeleteAgoraPost,
   fsDeleteMyAccount,
   fsEnrollUniversityCourse,
+  fsExecuteRegionalMinistryAction,
   fsFileCourtCase,
   fsFinalizeUniversityCourse,
   fsGradeCourseStudent,
+  fsJoinOrReportRegionalCommittee,
   fsJudgeElectionCandidate,
   fsLeaveRentedProperty,
   fsLikeAgoraPost,
   fsManagePropertyRental,
+  fsManagePropertySale,
   fsMarkNotificationsRead,
   fsMarkSessionAttendance,
   fsMoveIntoProperty,
@@ -88,12 +103,16 @@ import {
   fsPartyBoardOpen,
   fsPartyBoardVote,
   fsPayBudgetPayroll,
+  fsPayRegionalBudgetPayroll,
   fsPinAgoraPost,
   fsPlaceLotteryBet,
   fsProposeBill,
   fsProposeBudget,
+  fsProposeRegionalBudget,
+  fsProposeRegionalNoConfidence,
   fsPublishCentralBankMinute,
   fsPublishGazette,
+  fsRegionalSpeakerElectionAction,
   fsRegisterAsCandidate,
   fsRegisterBirthCertificate,
   fsRegisterCitizen,
@@ -102,14 +121,19 @@ import {
   fsRepresentCourtCase,
   fsRequestSibling,
   fsResignOffice,
+  fsRespondRegionalSummon,
   fsRespondSibling,
+  fsPurgeLegacyAutoDocuments,
   fsReviewBudgetByAudit,
   fsReviewMinuta,
+  fsReviewRegionalMinuta,
   fsRevokeExecutiveDecree,
   fsRoyalApproveCitizen,
+  fsRoyalSignNotaryDoc,
   fsRoyalUpdateCitizen,
   fsRoyalUpdateWorld,
   fsRuleCourtCase,
+  fsSanctionOrVetoRegionalBill,
   fsSendBankTransfer,
   fsSendChatMessage,
   fsSetBankRate,
@@ -117,6 +141,7 @@ import {
   fsSubmitApprovalRating,
   fsSubmitCpsComplaint,
   fsSubmitTenderProposal,
+  fsSummonRegionalSecretary,
   fsSupportCPI,
   fsSupremeCourtAnnulLaw,
   fsSupremeCourtRevokeMandate,
@@ -127,9 +152,12 @@ import {
   fsUpdateMyProfile,
   fsUpdateNotaryFees,
   fsUpdateUniversitySettings,
+  fsVoteBillAmendment,
   fsVoteBudget,
   fsVoteOnBill,
   fsVoteOpinionPoll,
+  fsVoteRegionalBudget,
+  fsVoteRegionalNoConfidence,
   fsVoteSabatina,
 } from './firestoreActions';
 import {
@@ -319,9 +347,13 @@ export function updateBillStatus(
   return apiRequest<GameSnapshot>(`/api/bills/${billId}/status`, 'POST', token, { status });
 }
 
-export function claimHouseSpeaker(house: 'commons' | 'lords', token?: string | null): Promise<GameSnapshot> {
-  if (isFirebaseConnected()) return fsClaimHouseSpeaker(house);
-  return apiRequest<GameSnapshot>('/api/parliament/speaker', 'POST', token, { house });
+export function claimHouseSpeaker(
+  house: 'commons' | 'lords',
+  role: 'president' | 'vice' = 'president',
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsClaimHouseSpeaker(house, role);
+  return apiRequest<GameSnapshot>('/api/parliament/speaker', 'POST', token, { house, role });
 }
 
 export function createCPI(
@@ -801,7 +833,7 @@ export function publishGazette(
   title: string,
   body: string,
   token?: string | null,
-  opts?: { docUrl?: string; pdfName?: string; pdfDataUrl?: string }
+  opts?: { nationScope?: 'uk' | NationId; docUrl?: string; pdfName?: string; pdfDataUrl?: string }
 ): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsPublishGazette(type, title, body, opts);
   return apiRequest<GameSnapshot>('/api/gazette', 'POST', token, { type, title, body, ...(opts || {}) });
@@ -1054,11 +1086,6 @@ export function buyProperty(propertyId: string, token?: string | null): Promise<
   return apiRequest<GameSnapshot>('/api/properties/buy', 'POST', token, { propertyId });
 }
 
-export function collectPropertyRent(token?: string | null): Promise<GameSnapshot> {
-  if (isFirebaseConnected()) return fsCollectPropertyRent();
-  return apiRequest<GameSnapshot>('/api/properties/collect', 'POST', token, {});
-}
-
 export function moveIntoProperty(
   propertyId: string,
   listingId?: string,
@@ -1070,7 +1097,7 @@ export function moveIntoProperty(
 
 export function managePropertyRental(
   propertyId: string,
-  payload: { forRent: boolean; rentPriceGBP: number },
+  payload: { forRent: boolean; rentPriceGBP: number; rentIntervalDays?: number },
   token?: string | null
 ): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsManagePropertyRental(propertyId, payload);
@@ -1083,6 +1110,28 @@ export function managePropertyRental(
 export function rentListedProperty(listingId: string, token?: string | null): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsRentListedProperty(listingId);
   return apiRequest<GameSnapshot>('/api/properties/rent', 'POST', token, { listingId });
+}
+
+export function chargePropertyRent(listingId: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsChargePropertyRent(listingId);
+  return apiRequest<GameSnapshot>('/api/properties/charge-rent', 'POST', token, { listingId });
+}
+
+export function managePropertySale(
+  propertyId: string,
+  payload: { forSale: boolean; salePriceGBP: number },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsManagePropertySale(propertyId, payload);
+  return apiRequest<GameSnapshot>('/api/properties/sale-config', 'POST', token, {
+    propertyId,
+    ...payload,
+  });
+}
+
+export function buyListedProperty(listingId: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsBuyListedProperty(listingId);
+  return apiRequest<GameSnapshot>('/api/properties/buy-listed', 'POST', token, { listingId });
 }
 
 export function leaveRentedProperty(listingId: string, token?: string | null): Promise<GameSnapshot> {
@@ -1101,6 +1150,7 @@ export function createNotaryDoc(
     title: string;
     parties: string;
     body: string;
+    holderUserId?: string;
     docUrl?: string;
     pdfName?: string;
     pdfDataUrl?: string;
@@ -1126,17 +1176,22 @@ export function submitApprovalRating(
 }
 
 export function createOpinionPoll(
-  question: string,
-  options: string[],
+  titleOrQuestion: string,
+  optionsOrQuestions: string[] | Array<{ prompt: string; options: string[] }>,
+  companyId?: string,
   token?: string | null
 ): Promise<GameSnapshot> {
-  if (isFirebaseConnected()) return fsCreateOpinionPoll(question, options);
-  return apiRequest<GameSnapshot>('/api/polls', 'POST', token, { question, options });
+  if (isFirebaseConnected()) return fsCreateOpinionPoll(titleOrQuestion, optionsOrQuestions, companyId);
+  return apiRequest<GameSnapshot>('/api/polls', 'POST', token, { titleOrQuestion, optionsOrQuestions, companyId });
 }
 
-export function voteOpinionPoll(pollId: string, optionIndex: number, token?: string | null): Promise<GameSnapshot> {
-  if (isFirebaseConnected()) return fsVoteOpinionPoll(pollId, optionIndex);
-  return apiRequest<GameSnapshot>(`/api/polls/${pollId}/vote`, 'POST', token, { optionIndex });
+export function voteOpinionPoll(
+  pollId: string,
+  optionOrAnswers: number | Record<string, number>,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsVoteOpinionPoll(pollId, optionOrAnswers);
+  return apiRequest<GameSnapshot>(`/api/polls/${pollId}/vote`, 'POST', token, { optionOrAnswers });
 }
 
 export function claimChristmasGift(
@@ -1193,6 +1248,16 @@ export function royalApproveCitizen(
 ): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsRoyalApproveCitizen(userId, decision);
   return apiRequest<GameSnapshot>('/api/royal/approval', 'POST', token, { userId, decision });
+}
+
+export function royalSignNotaryDoc(docId: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsRoyalSignNotaryDoc(docId);
+  return apiRequest<GameSnapshot>('/api/royal/sign-notary-doc', 'POST', token, { docId });
+}
+
+export function royalPurgeAutoDocuments(token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsPurgeLegacyAutoDocuments();
+  return apiRequest<GameSnapshot>('/api/royal/purge-auto-docs', 'POST', token, {});
 }
 
 export function proposeCoalition(toParty: string, token?: string | null): Promise<GameSnapshot> {
@@ -1448,3 +1513,245 @@ export function registerBirthCertificate(
   if (isFirebaseConnected()) return fsRegisterBirthCertificate(payload);
   return apiRequest<GameSnapshot>('/api/notary/birth-certificate', 'POST', token, payload);
 }
+
+// Part 2: Regional Executive & Legislature Services (Scotland, Wales, Northern Ireland)
+export function appointRegionalMinister(
+  nationId: NationId,
+  ministryId: RegionalMinistryId,
+  userId: string | null,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsAppointRegionalMinister(nationId, ministryId, userId);
+  return apiRequest<GameSnapshot>(`/api/regions/${nationId}/cabinet`, 'POST', token, { ministryId, userId });
+}
+
+export function executeRegionalMinistryAction(
+  nationId: NationId,
+  ministryId: RegionalMinistryId,
+  payload: { actionTitle: string; description: string; costGBP: number },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsExecuteRegionalMinistryAction(nationId, ministryId, payload);
+  return apiRequest<GameSnapshot>(`/api/regions/${nationId}/ministries/${ministryId}/action`, 'POST', token, payload);
+}
+
+export function createRegionalMinuta(
+  nationId: NationId,
+  payload: {
+    type: MinutaType;
+    ministryId: RegionalMinistryId;
+    title: string;
+    body: string;
+    docUrl?: string;
+    pdfName?: string;
+    pdfDataUrl?: string;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCreateRegionalMinuta(nationId, payload);
+  return apiRequest<GameSnapshot>(`/api/regions/${nationId}/minutas`, 'POST', token, payload);
+}
+
+export function reviewRegionalMinuta(
+  nationId: NationId,
+  minutaId: string,
+  decision: 'approved' | 'rejected',
+  pmNote?: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsReviewRegionalMinuta(nationId, minutaId, decision, pmNote);
+  return apiRequest<GameSnapshot>(`/api/regions/${nationId}/minutas/${minutaId}/review`, 'POST', token, { decision, pmNote });
+}
+
+export function proposeRegionalBudget(
+  nationId: NationId,
+  payload: {
+    title: string;
+    summary: string;
+    taxRatePct: number;
+    ministryAllocations: Record<RegionalMinistryId, number>;
+    officeSalariesGBP: {
+      firstMinister: number;
+      presidingOfficer: number;
+      secretaries: number;
+      members: number;
+    };
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsProposeRegionalBudget(nationId, payload);
+  return apiRequest<GameSnapshot>(`/api/regions/${nationId}/budgets`, 'POST', token, payload);
+}
+
+export function voteRegionalBudget(
+  nationId: NationId,
+  budgetId: string,
+  approve: boolean,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsVoteRegionalBudget(nationId, budgetId, approve);
+  return apiRequest<GameSnapshot>(`/api/regions/${nationId}/budgets/${budgetId}/vote`, 'POST', token, { approve });
+}
+
+export function payRegionalBudgetPayroll(
+  nationId: NationId,
+  budgetId: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsPayRegionalBudgetPayroll(nationId, budgetId);
+  return apiRequest<GameSnapshot>(`/api/regions/${nationId}/budgets/${budgetId}/pay`, 'POST', token, {});
+}
+
+export function createRegionalOpenContract(
+  nationId: NationId,
+  payload: { title: string; companyId: string; description: string; amountGBP: number },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCreateRegionalOpenContract(nationId, payload);
+  return apiRequest<GameSnapshot>(`/api/regions/${nationId}/contracts`, 'POST', token, payload);
+}
+
+export function sanctionOrVetoRegionalBill(
+  nationId: NationId,
+  billId: string,
+  decision: 'sanction' | 'veto',
+  note?: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsSanctionOrVetoRegionalBill(nationId, billId, decision, note);
+  return apiRequest<GameSnapshot>(`/api/regions/${nationId}/bills/${billId}/executive`, 'POST', token, { decision, note });
+}
+
+export function regionalSpeakerElectionAction(
+  nationId: NationId,
+  action: 'open' | 'candidate' | 'vote' | 'close' | 'claim',
+  candidateId?: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsRegionalSpeakerElectionAction(nationId, action, candidateId);
+  return apiRequest<GameSnapshot>(`/api/regions/${nationId}/speaker`, 'POST', token, { action, candidateId });
+}
+
+export function addBillAmendment(
+  billId: string,
+  payload: { title: string; text: string },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsAddBillAmendment(billId, payload);
+  return apiRequest<GameSnapshot>(`/api/bills/${billId}/amendments`, 'POST', token, payload);
+}
+
+export function voteBillAmendment(
+  billId: string,
+  amendmentId: string,
+  approve: boolean,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsVoteBillAmendment(billId, amendmentId, approve);
+  return apiRequest<GameSnapshot>(`/api/bills/${billId}/amendments/${amendmentId}/vote`, 'POST', token, { approve });
+}
+
+export function summonRegionalSecretary(
+  nationId: NationId,
+  payload: { ministryId: RegionalMinistryId; subject: string; questions: string },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsSummonRegionalSecretary(nationId, payload);
+  return apiRequest<GameSnapshot>(`/api/regions/${nationId}/summons`, 'POST', token, payload);
+}
+
+export function respondRegionalSummon(
+  nationId: NationId,
+  summonId: string,
+  responseText: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsRespondRegionalSummon(nationId, summonId, responseText);
+  return apiRequest<GameSnapshot>(`/api/regions/${nationId}/summons/${summonId}/respond`, 'POST', token, { responseText });
+}
+
+export function createRegionalCommittee(
+  nationId: NationId,
+  payload: { name: string; theme: string },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCreateRegionalCommittee(nationId, payload);
+  return apiRequest<GameSnapshot>(`/api/regions/${nationId}/committees`, 'POST', token, payload);
+}
+
+export function joinOrReportRegionalCommittee(
+  nationId: NationId,
+  committeeId: string,
+  payload: { action: 'join' | 'report'; title?: string; summary?: string },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsJoinOrReportRegionalCommittee(nationId, committeeId, payload);
+  return apiRequest<GameSnapshot>(`/api/regions/${nationId}/committees/${committeeId}`, 'POST', token, payload);
+}
+
+export function proposeRegionalNoConfidence(
+  nationId: NationId,
+  payload: { targetKind: 'first_minister' | 'secretary'; targetMinistryId?: RegionalMinistryId; reason: string },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsProposeRegionalNoConfidence(nationId, payload);
+  return apiRequest<GameSnapshot>(`/api/regions/${nationId}/no-confidence`, 'POST', token, payload);
+}
+
+export function voteRegionalNoConfidence(
+  nationId: NationId,
+  motionId: string,
+  support: boolean,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsVoteRegionalNoConfidence(nationId, motionId, support);
+  return apiRequest<GameSnapshot>(`/api/regions/${nationId}/no-confidence/${motionId}/vote`, 'POST', token, { support });
+}
+
+export function crownInvitePrimeMinister(targetUserId?: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCrownInvitePrimeMinister(targetUserId);
+  return apiRequest<GameSnapshot>('/api/crown/invite-pm', 'POST', token, { targetUserId });
+}
+
+export function acceptPrimeMinisterInvite(token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsAcceptPrimeMinisterInvite();
+  return apiRequest<GameSnapshot>('/api/executive/accept-pm', 'POST', token, {});
+}
+
+export function appointDeputyPM(userId: string | null, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsAppointDeputyPM(userId);
+  return apiRequest<GameSnapshot>('/api/executive/deputy-pm', 'POST', token, { userId });
+}
+
+export function appointRegionalDeputyFM(
+  nationId: NationId,
+  userId: string | null,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsAppointRegionalDeputyFM(nationId, userId);
+  return apiRequest<GameSnapshot>(`/api/regions/${nationId}/deputy-fm`, 'POST', token, { userId });
+}
+
+export function claimRegionalViceSpeaker(nationId: NationId, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsClaimRegionalViceSpeaker(nationId);
+  return apiRequest<GameSnapshot>(`/api/regions/${nationId}/vice-speaker`, 'POST', token, {});
+}
+
+export function claimOrAssignOrganLeadership(
+  organ:
+    | 'supremeCourt'
+    | 'cps'
+    | 'scotlandYard'
+    | 'electoralCommission'
+    | 'auditOffice'
+    | 'monetaryCommittee'
+    | 'barAssociation',
+  role: 'president' | 'vice',
+  targetUserId?: string | null,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsClaimOrAssignOrganLeadership(organ, role, targetUserId);
+  return apiRequest<GameSnapshot>(`/api/organs/${organ}/leadership`, 'POST', token, { role, targetUserId });
+}
+
+

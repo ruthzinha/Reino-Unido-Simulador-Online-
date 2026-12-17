@@ -1,6 +1,6 @@
 import { getNation } from '../data/ukData';
 import type { BirthCertificateParentRecord, Citizen, WorldState } from '../types/game';
-import { formatUkIdNumber, getGenderLabel, inflectGender, normalizeGender } from './gender';
+import { getGenderLabel, inflectGender, normalizeGender } from './gender';
 
 export interface NotaryAuthorityInfo {
   staff: NonNullable<WorldState['notaryStaff']>;
@@ -82,7 +82,7 @@ export function buildIntelligentBirthCertificateCopy(params: {
   const regDate = params.childCreatedAt
     ? new Date(params.childCreatedAt).toLocaleDateString('pt-BR')
     : new Date().toLocaleDateString('pt-BR');
-  const ukId = params.childUkIdNumber || formatUkIdNumber(params.childUserId, params.childCreatedAt);
+  const ukId = params.childUkIdNumber || 'Emissão via Cartório Real';
 
   const parentDescriptions = params.parents.map((p) => {
     const pFull = `${p.name}${p.familySurname ? ` ${p.familySurname}` : ''}`;

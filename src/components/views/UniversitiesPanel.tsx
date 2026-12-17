@@ -16,7 +16,6 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
-  BAR_EXAM_QUESTIONS,
   PUBLIC_UNIVERSITIES_UK,
   UNIVERSITY_DISCIPLINES,
   formatGBP,
@@ -52,9 +51,6 @@ interface UniversitiesPanelProps {
   onSnapshot: (snap: GameSnapshot) => void;
   onNotify: (msg: string) => void;
   onOpenCompanies: () => void;
-  barAnswers: Record<number, number>;
-  setBarAnswers: React.Dispatch<React.SetStateAction<Record<number, number>>>;
-  onBarSubmit: (e: React.FormEvent) => Promise<void>;
 }
 
 const DURATION_PRESETS: { label: string; hours: number }[] = [
@@ -77,9 +73,6 @@ export const UniversitiesPanel: React.FC<UniversitiesPanelProps> = ({
   onSnapshot,
   onNotify,
   onOpenCompanies,
-  barAnswers,
-  setBarAnswers,
-  onBarSubmit,
 }) => {
   const [filterKind, setFilterKind] = useState<'all' | 'public' | 'private'>('all');
   const [expandedManagement, setExpandedManagement] = useState<Record<string, boolean>>({});
@@ -1062,7 +1055,7 @@ export const UniversitiesPanel: React.FC<UniversitiesPanelProps> = ({
           )}
         </div>
 
-        {/* Right Sidebar: My Official Diplomas & Bar Exam */}
+        {/* Right Sidebar: My Official Diplomas */}
         <div className="lg:col-span-4 space-y-4">
           <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
             <div className="flex items-center justify-between">
@@ -1102,47 +1095,6 @@ export const UniversitiesPanel: React.FC<UniversitiesPanelProps> = ({
             citizen={me}
             onClose={() => setSelectedDiploma(null)}
           />
-
-          <form
-            onSubmit={onBarSubmit}
-            className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4 h-fit"
-          >
-            <h3 className="font-display text-lg font-bold">Exame da Ordem dos Advogados</h3>
-            {me.approvedBar ? (
-              <div className="p-4 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-xs font-bold text-emerald-200">
-                Você está habilitado(a) na Ordem dos Advogados do Reino Unido e pode atuar como advogado(a) de acusação
-                ou defesa na Suprema Corte e impetrar Habeas Corpus!
-              </div>
-            ) : (
-              <>
-                {BAR_EXAM_QUESTIONS.map((q, qIdx) => (
-                  <div key={qIdx} className="space-y-1.5 text-xs">
-                    <div className="font-bold">
-                      {qIdx + 1}. {q.q}
-                    </div>
-                    {q.options.map((opt, oIdx) => (
-                      <label key={oIdx} className="flex items-center gap-2 cursor-pointer">
-                        <input
-                          type="radio"
-                          name={`bar_${qIdx}`}
-                          checked={barAnswers[qIdx] === oIdx}
-                          onChange={() => setBarAnswers((p) => ({ ...p, [qIdx]: oIdx }))}
-                        />
-                        <span>{opt}</span>
-                      </label>
-                    ))}
-                  </div>
-                ))}
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="w-full py-2.5 rounded-xl bg-indigo-700 hover:bg-indigo-600 text-white text-xs font-bold"
-                >
-                  Enviar Exame da Ordem
-                </button>
-              </>
-            )}
-          </form>
         </div>
       </div>
     </div>

@@ -505,7 +505,32 @@ export function LegalDocumentView({
   }
 
   return (
-    <div className="space-y-2.5 pt-1">
+    <div className="space-y-3 pt-1">
+      {/* Official Royal Coat of Arms Document Header */}
+      <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-gradient-to-r from-[#0B1C3D] via-[#132B59] to-[#0B1C3D] border border-amber-400/40">
+        <div className="flex items-center gap-3 min-w-0">
+          <RoyalCoatOfArmsSvg className="w-11 h-11 shrink-0 drop-shadow" />
+          <div className="min-w-0">
+            <div className="text-[10px] font-bold uppercase tracking-widest text-amber-300">
+              Reino Unido · Documento Oficial do Estado
+            </div>
+            <div className="text-xs font-serif italic text-white truncate">
+              {royalSeal
+                ? 'Dieu et mon droit · Sancionado e Validado pelo Selo Real'
+                : 'Dieu et mon droit · Aguardando Selo Real da Coroa para Validação'}
+            </div>
+          </div>
+        </div>
+        {royalSeal ? (
+          <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[9px] font-bold uppercase shrink-0">
+            Selo Real
+          </span>
+        ) : (
+          <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[9px] font-bold uppercase shrink-0">
+            Em Tramitação
+          </span>
+        )}
+      </div>
       {(hasArticles || formattedText) && (
         <div className="rounded-xl border border-amber-400/25 bg-[#071329]/90 overflow-hidden">
           <div className="px-3 py-2 bg-[#0B1C3D] border-b border-amber-400/20 flex items-center justify-between gap-2">
@@ -600,20 +625,30 @@ export function LegalDocumentView({
           )}
 
           {royalSeal && (
-            <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border border-amber-400/60 bg-gradient-to-br from-amber-500/20 via-yellow-500/10 to-amber-600/20 shadow-[0_0_16px_rgba(245,158,11,0.18)] shrink-0">
-              <div className="relative flex items-center justify-center p-2 rounded-xl bg-amber-500/30 border border-amber-400/50 shrink-0">
-                <RoyalCoatOfArmsSvg className="w-12 h-12 shrink-0 drop-shadow-[0_0_8px_rgba(245,158,11,0.6)]" />
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 rounded-xl border border-amber-400/60 bg-gradient-to-br from-amber-500/20 via-yellow-500/10 to-amber-600/20 shadow-[0_0_16px_rgba(245,158,11,0.18)] w-full">
+              <div className="flex items-center gap-2.5">
+                <div className="relative flex items-center justify-center p-2 rounded-xl bg-amber-500/30 border border-amber-400/50 shrink-0">
+                  <RoyalCoatOfArmsSvg className="w-12 h-12 shrink-0 drop-shadow-[0_0_8px_rgba(245,158,11,0.6)]" />
+                </div>
+                <div className="text-[10px] space-y-0.5">
+                  <div className="font-bold uppercase tracking-wider text-amber-300">
+                    Selo Real Dourado · {royalSeal.titleLabel}
+                  </div>
+                  <div className="font-bold text-amber-100">{royalSeal.monarchName}</div>
+                  <div className="text-amber-200/85 font-mono-num">
+                    {formatBrazilianDateTime(royalSeal.stampedAt)}
+                  </div>
+                  <div className="text-amber-300 font-mono-num">
+                    Carimbo: {royalSeal.sealCode}
+                  </div>
+                </div>
               </div>
-              <div className="text-[10px] space-y-0.5">
-                <div className="font-bold uppercase tracking-wider text-amber-300">
-                  Selo Real Dourado · {royalSeal.titleLabel}
+              <div className="text-center sm:text-right border-t sm:border-t-0 pt-2 sm:pt-0 border-amber-400/30 w-full sm:w-auto">
+                <div className="font-serif italic text-base sm:text-lg font-bold text-amber-200 tracking-wider drop-shadow">
+                  Elizabeth II, Regina
                 </div>
-                <div className="font-bold text-amber-100">{royalSeal.monarchName}</div>
-                <div className="text-amber-200/85 font-mono-num">
-                  {formatBrazilianDateTime(royalSeal.stampedAt)}
-                </div>
-                <div className="text-amber-300 font-mono-num">
-                  Carimbo: {royalSeal.sealCode}
+                <div className="text-[9px] uppercase tracking-widest text-amber-300/80 font-sans">
+                  Assinatura Oficial & Sanção da Rainha
                 </div>
               </div>
             </div>

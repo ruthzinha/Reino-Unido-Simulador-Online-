@@ -60,7 +60,7 @@ import { getGenderedCitizenNoun } from '../../utils/gender';
 import { resizeImageToDataUrl } from '../../utils/imageUpload';
 import { isOfficialPostType, resolvePostAuthorVisual } from '../../utils/postAuthorIdentity';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
-import { CitizenAvatar, CrownSvg, GiftBoxSvg, UnionJackSvg } from '../UkSymbols';
+import { CitizenAvatar, CrownSvg, GiftBoxSvg, RoyalCoatOfArmsSvg, UnionJackSvg } from '../UkSymbols';
 import { StoryViewerModal, type StorySlide } from '../StoryViewerModal';
 
 interface HomeViewProps {
@@ -981,13 +981,19 @@ export function HomeView({
                       <div className="flex items-start justify-between gap-2">
                         {authorVisual ? (
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <img
-                              src={authorVisual.imageUrl}
-                              alt={authorVisual.title}
-                              referrerPolicy="no-referrer"
-                              className="w-10 h-10 rounded-xl object-cover shrink-0 border-2 bg-[#081530]"
-                              style={{ borderColor: authorVisual.accentColor }}
-                            />
+                            {p.postAsType === 'crown' ? (
+                              <div className="w-10 h-10 rounded-xl bg-[#081530] border-2 border-amber-400 flex items-center justify-center shrink-0 p-1">
+                                <RoyalCoatOfArmsSvg className="w-8 h-8" />
+                              </div>
+                            ) : (
+                              <img
+                                src={authorVisual.imageUrl}
+                                alt={authorVisual.title}
+                                referrerPolicy="no-referrer"
+                                className="w-10 h-10 rounded-xl object-cover shrink-0 border-2 bg-[#081530]"
+                                style={{ borderColor: authorVisual.accentColor }}
+                              />
+                            )}
                             <div className="min-w-0">
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <span className="font-bold text-sm text-white truncate">

@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <clipPath id="circleClip">
+      <rect width="512" height="512" rx="104" />
+    </clipPath>
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFF2A3" />
+      <stop offset="35%" stop-color="#F59E0B" />
+      <stop offset="70%" stop-color="#D97706" />
+      <stop offset="100%" stop-color="#78350F" />
+    </linearGradient>
+    <linearGradient id="skyGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#02102E" />
+      <stop offset="60%" stop-color="#081E48" />
+      <stop offset="100%" stop-color="#0F2757" />
+    </linearGradient>
+    <linearGradient id="shadowGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#000000" stop-opacity="0" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.75" />
+    </linearGradient>
+  </defs>
+
+  <g clip-path="url(#circleClip)">
+    <!-- Base Background: Union Jack in official UK colors -->
+    <rect width="512" height="512" fill="#012169" />
+    
+    <!-- White diagonals -->
+    <path d="M0,0 L512,512 M512,0 L0,512" stroke="#FFFFFF" stroke-width="64" />
+    <!-- Red pinwheels -->
+    <path d="M0,0 L256,256 M512,512 L256,256 M512,0 L256,256 M0,512 L256,256" stroke="#C8102E" stroke-width="28" />
+    
+    <!-- White St George cross -->
+    <path d="M256,0 V512 M0,256 H512" stroke="#FFFFFF" stroke-width="104" />
+    <!-- Red St George cross -->
+    <path d="M256,0 V512 M0,256 H512" stroke="#C8102E" stroke-width="64" />
+    
+    <!-- Radial / Vignette contrast overlay -->
+    <circle cx="256" cy="256" r="256" fill="url(#shadowGrad)" opacity="0.5" />
+
+    <!-- Westminster Parliament & Big Ben Silhouette at Bottom -->
+    <g transform="translate(0, 220)" fill="#081736" opacity="0.95">
+      <!-- Base Parliament riverfront -->
+      <path d="M0,292 L0,180 L40,180 L40,165 L50,165 L50,180 L90,180 L90,165 L100,165 L100,180 L140,180 L140,160 L145,150 L150,160 L150,180 L200,180 L200,160 L205,150 L210,160 L210,180 L300,180 L300,160 L305,150 L310,160 L310,180 L345,180 L345,120 L350,110 L355,120 L355,180 L370,180 L370,70 L365,70 L365,65 L375,30 L385,5 L395,30 L405,65 L405,70 L400,70 L400,180 L450,180 L450,140 L455,130 L460,140 L460,180 L512,180 L512,292 Z" />
+      <!-- Clock Face in Big Ben -->
+      <circle cx="385" cy="85" r="14" fill="#FDE68A" />
+      <circle cx="385" cy="85" r="11" fill="#081736" />
+      <path d="M385,78 V85 H390" stroke="#FDE68A" stroke-width="2.2" stroke-linecap="round" />
+      <!-- Spire peak glow -->
+      <circle cx="385" cy="5" r="3" fill="#FDE68A" />
+    </g>
+
+    <!-- Golden Emblem Ring in the Center -->
+    <circle cx="256" cy="180" r="130" fill="#06122C" stroke="url(#goldGrad)" stroke-width="8" />
+    <circle cx="256" cy="180" r="118" fill="none" stroke="#FDE68A" stroke-width="2" stroke-dasharray="6,4" />
+
+    <!-- Golden St Edward's Crown Emblem -->
+    <g transform="translate(186, 110)">
+      <!-- Cross Pattée on Top -->
+      <path d="M70,8 V22 M63,15 H77" stroke="#FFF2A3" stroke-width="5" stroke-linecap="round" />
+      <circle cx="70" cy="27" r="6" fill="url(#goldGrad)" stroke="#FFF2A3" stroke-width="2" />
+      
+      <!-- Crown Arches & Body -->
+      <path d="M22,76 C20,48 50,38 70,38 C90,38 120,48 118,76 Z" fill="#991B1B" opacity="0.85" />
+      
+      <!-- Golden Ribs / Arches -->
+      <path d="M22,76 C26,52 46,42 70,38 C94,42 114,52 118,76" fill="none" stroke="url(#goldGrad)" stroke-width="6" stroke-linecap="round" />
+      <path d="M46,76 C50,56 62,44 70,38 C78,44 90,56 94,76" fill="none" stroke="url(#goldGrad)" stroke-width="4.5" />
+      
+      <!-- Jewels on arches -->
+      <circle cx="70" cy="52" r="4.5" fill="#C8102E" stroke="#FFF2A3" stroke-width="1.5" />
+      <circle cx="48" cy="58" r="3.5" fill="#1D4ED8" stroke="#FFF2A3" stroke-width="1.5" />
+      <circle cx="92" cy="58" r="3.5" fill="#1D4ED8" stroke="#FFF2A3" stroke-width="1.5" />
+      
+      <!-- Circlet Base -->
+      <rect x="18" y="76" width="104" height="22" rx="6" fill="url(#goldGrad)" stroke="#78350F" stroke-width="3" />
+      <rect x="22" y="80" width="96" height="14" rx="3" fill="#B45309" />
+      
+      <!-- Rubies and Sapphires in Band -->
+      <circle cx="34" cy="87" r="4" fill="#C8102E" stroke="#FFF2A3" stroke-width="1" />
+      <rect x="48" y="83.5" width="8" height="7" rx="1.5" fill="#1D4ED8" stroke="#FFF2A3" stroke-width="1" />
+      <circle cx="70" cy="87" r="4.5" fill="#C8102E" stroke="#FFF2A3" stroke-width="1" />
+      <rect x="84" y="83.5" width="8" height="7" rx="1.5" fill="#1D4ED8" stroke="#FFF2A3" stroke-width="1" />
+      <circle cx="106" cy="87" r="4" fill="#C8102E" stroke="#FFF2A3" stroke-width="1" />
+      
+      <!-- Ermine Base Trim -->
+      <rect x="16" y="98" width="108" height="9" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5" />
+      <circle cx="28" cy="102.5" r="1.8" fill="#081736" />
+      <circle cx="49" cy="102.5" r="1.8" fill="#081736" />
+      <circle cx="70" cy="102.5" r="1.8" fill="#081736" />
+      <circle cx="91" cy="102.5" r="1.8" fill="#081736" />
+      <circle cx="112" cy="102.5" r="1.8" fill="#081736" />
+    </g>
+
+    <!-- Outer Golden Trim Border -->
+    <rect x="4" y="4" width="504" height="504" rx="100" fill="none" stroke="url(#goldGrad)" stroke-width="8" />
+  </g>
+</svg>

@@ -59,7 +59,7 @@ import { getGenderedCitizenNoun } from '../../utils/gender';
 import { resizeImageToDataUrl } from '../../utils/imageUpload';
 import { isOfficialPostType, resolvePostAuthorVisual } from '../../utils/postAuthorIdentity';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
-import { CitizenAvatar, CrownSvg, GiftBoxSvg } from '../UkSymbols';
+import { CitizenAvatar, CrownSvg, GiftBoxSvg, RoyalCoatOfArmsSvg } from '../UkSymbols';
 
 interface CommsViewProps {
   initialSub?: string;
@@ -1047,13 +1047,19 @@ export function CommsView({
                         <div className="flex items-start justify-between gap-3">
                           {authorVisual ? (
                             <div className="flex items-center gap-3 min-w-0">
-                              <InstitutionThumb
-                                imageUrl={authorVisual.imageUrl}
-                                alt={authorVisual.title}
-                                accentColor={authorVisual.accentColor}
-                                sizeClass="w-11 h-11"
-                                roundedClass="rounded-xl"
-                              />
+                              {p.postAsType === 'crown' ? (
+                                <div className="w-11 h-11 rounded-xl bg-[#081530] border-2 border-amber-400 flex items-center justify-center shrink-0 p-1 shadow-xs">
+                                  <RoyalCoatOfArmsSvg className="w-9 h-9" />
+                                </div>
+                              ) : (
+                                <InstitutionThumb
+                                  imageUrl={authorVisual.imageUrl}
+                                  alt={authorVisual.title}
+                                  accentColor={authorVisual.accentColor}
+                                  sizeClass="w-11 h-11"
+                                  roundedClass="rounded-xl"
+                                />
+                              )}
                               <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="font-bold text-sm text-white truncate">

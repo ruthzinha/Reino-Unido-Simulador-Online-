@@ -1,4 +1,4 @@
-import { UK_MINISTRIES, getNation } from '../data/ukData';
+import { UK_MINISTRIES, REGIONAL_MINISTRIES, REGIONAL_PARLIAMENT_IDS, getNation, type DevolvedNationId } from '../data/ukData';
 import type { Citizen, WorldState } from '../types/game';
 import {
   getGenderedCitizenNoun,
@@ -42,7 +42,7 @@ export function getCitizenOffices(citizen: Citizen, world: WorldState): string[]
   }
 
   if (world.pmUserId === citizen.userId) {
-    offices.push(`${getGenderedPM(g)} (Governo do Reino Unido)`);
+    offices.push(`${getGenderedPM(g)} do Reino Unido`);
   }
   if (world.deputyPmUserId === citizen.userId) {
     offices.push(getGenderedDeputyPM(g));
@@ -50,14 +50,56 @@ export function getCitizenOffices(citizen: Citizen, world: WorldState): string[]
   if (world.speakerCommonsUserId === citizen.userId) {
     offices.push(inflectGender(g, 'Presidente da Câmara dos Comuns', 'Presidenta da Câmara dos Comuns', 'Presidente da Câmara dos Comuns'));
   }
+  if (world.viceSpeakerCommonsUserId === citizen.userId) {
+    offices.push(inflectGender(g, 'Vice-Presidente da Câmara dos Comuns', 'Vice-Presidenta da Câmara dos Comuns', 'Vice-Presidente da Câmara dos Comuns'));
+  }
   if (world.lordSpeakerUserId === citizen.userId) {
     offices.push(inflectGender(g, 'Presidente da Câmara dos Lordes', 'Presidenta da Câmara dos Lordes', 'Presidente da Câmara dos Lordes'));
+  }
+  if (world.viceLordSpeakerUserId === citizen.userId) {
+    offices.push(inflectGender(g, 'Vice-Presidente da Câmara dos Lordes', 'Vice-Presidenta da Câmara dos Lordes', 'Vice-Presidente da Câmara dos Lordes'));
   }
   if (world.supremeCourtPresidentId === citizen.userId) {
     offices.push(inflectGender(g, 'Presidente da Suprema Corte', 'Presidenta da Suprema Corte', 'Presidente da Suprema Corte'));
   }
+  if (world.supremeCourtVicePresidentId === citizen.userId) {
+    offices.push(inflectGender(g, 'Vice-Presidente da Suprema Corte', 'Vice-Presidenta da Suprema Corte', 'Vice-Presidente da Suprema Corte'));
+  }
   if (world.centralBankGovernorId === citizen.userId) {
     offices.push(inflectGender(g, 'Presidente do Banco Central', 'Presidenta do Banco Central', 'Presidente do Banco Central'));
+  }
+  if (world.centralBankViceGovernorId === citizen.userId) {
+    offices.push(inflectGender(g, 'Vice-Presidente do Banco Central', 'Vice-Presidenta do Banco Central', 'Vice-Presidente do Banco Central'));
+  }
+  if (world.cpsPresidentId === citizen.userId) {
+    offices.push('Presidente da Promotoria da Coroa');
+  }
+  if (world.cpsVicePresidentId === citizen.userId) {
+    offices.push('Vice-Presidente da Promotoria da Coroa');
+  }
+  if (world.scotlandYardPresidentId === citizen.userId) {
+    offices.push('Presidente da Polícia Metropolitana');
+  }
+  if (world.scotlandYardVicePresidentId === citizen.userId) {
+    offices.push('Vice-Presidente da Polícia Metropolitana');
+  }
+  if (world.electoralCommissionPresidentId === citizen.userId) {
+    offices.push('Presidente da Comissão Eleitoral');
+  }
+  if (world.electoralCommissionVicePresidentId === citizen.userId) {
+    offices.push('Vice-Presidente da Comissão Eleitoral');
+  }
+  if (world.auditOfficePresidentId === citizen.userId) {
+    offices.push('Presidente do Tribunal de Contas Nacional');
+  }
+  if (world.auditOfficeVicePresidentId === citizen.userId) {
+    offices.push('Vice-Presidente do Tribunal de Contas Nacional');
+  }
+  if (world.barPresidentId === citizen.userId) {
+    offices.push('Presidente da Ordem dos Advogados do Reino Unido');
+  }
+  if (world.barVicePresidentId === citizen.userId) {
+    offices.push('Vice-Presidente da Ordem dos Advogados do Reino Unido');
   }
 
   if (world.cabinet) {
@@ -75,32 +117,77 @@ export function getCitizenOffices(citizen: Citizen, world: WorldState): string[]
     offices.push('Par · Câmara dos Lordes');
   }
 
-  for (const natId of ['scotland', 'wales', 'northern_ireland'] as const) {
+  for (const natId of REGIONAL_PARLIAMENT_IDS as DevolvedNationId[]) {
     const nat = world.nations?.[natId];
+    const natName = getNation(natId).name;
     if (nat?.firstMinisterId === citizen.userId) {
-      offices.push(`${getGenderedPM(g)} de ${getNation(natId).name}`);
+      offices.push(`${getGenderedPM(g)} Regional de ${natName}`);
+    }
+    if (nat?.deputyFirstMinisterId === citizen.userId) {
+      offices.push(`Vice-Primeiro-Ministro Regional de ${natName}`);
+    }
+    if (nat?.presidingOfficerId === citizen.userId) {
+      offices.push(
+        `${inflectGender(g, 'Presidente da Casa', 'Presidenta da Casa', 'Presidente da Casa')} · ${getNation(natId).assemblyName}`
+      );
+    }
+    if (nat?.vicePresidingOfficerId === citizen.userId) {
+      offices.push(`Vice-Presidente da Casa · ${getNation(natId).assemblyName}`);
+    }
+    if (nat?.cabinet) {
+      for (const rm of REGIONAL_MINISTRIES) {
+        if (nat.cabinet[rm.id]?.userId === citizen.userId) {
+          offices.push(
+            `${inflectGender(g, 'Secretário Regional', 'Secretária Regional', 'Secretárie Regional')} de ${rm.shortLabel} (${natName})`
+          );
+        }
+      }
     }
     if ((world.devolvedSeats?.[natId] || []).some((s) => s.userId === citizen.userId)) {
       offices.push(`${inflectGender(g, 'Deputado', 'Deputada', 'Deputade')} · ${getNation(natId).assemblyName}`);
     }
   }
 
-  if ((world.supremeCourt || []).some((s) => s.userId === citizen.userId) && world.supremeCourtPresidentId !== citizen.userId) {
-    offices.push(`${inflectGender(g, 'Juiz', 'Juíza', 'Juíze')} da Suprema Corte`);
+  if (
+    (world.supremeCourt || []).some((s) => s.userId === citizen.userId) &&
+    world.supremeCourtPresidentId !== citizen.userId &&
+    world.supremeCourtVicePresidentId !== citizen.userId
+  ) {
+    offices.push(`${inflectGender(g, 'Ministro', 'Ministra', 'Ministre')} da Suprema Corte`);
   }
-  if ((world.monetaryCommittee || []).some((s) => s.userId === citizen.userId) && world.centralBankGovernorId !== citizen.userId) {
+  if (
+    (world.monetaryCommittee || []).some((s) => s.userId === citizen.userId) &&
+    world.centralBankGovernorId !== citizen.userId &&
+    world.centralBankViceGovernorId !== citizen.userId
+  ) {
     offices.push(`${inflectGender(g, 'Diretor', 'Diretora', 'Diretore')} do Banco Central`);
   }
-  if ((world.cps || []).some((s) => s.userId === citizen.userId)) {
+  if (
+    (world.cps || []).some((s) => s.userId === citizen.userId) &&
+    world.cpsPresidentId !== citizen.userId &&
+    world.cpsVicePresidentId !== citizen.userId
+  ) {
     offices.push(`${inflectGender(g, 'Promotor', 'Promotora', 'Promotore')} Real`);
   }
-  if ((world.scotlandYard || []).some((s) => s.userId === citizen.userId)) {
+  if (
+    (world.scotlandYard || []).some((s) => s.userId === citizen.userId) &&
+    world.scotlandYardPresidentId !== citizen.userId &&
+    world.scotlandYardVicePresidentId !== citizen.userId
+  ) {
     offices.push(`${inflectGender(g, 'Comissário', 'Comissária', 'Comissárie')} da Polícia Metropolitana`);
   }
-  if ((world.electoralCommission || []).some((s) => s.userId === citizen.userId)) {
+  if (
+    (world.electoralCommission || []).some((s) => s.userId === citizen.userId) &&
+    world.electoralCommissionPresidentId !== citizen.userId &&
+    world.electoralCommissionVicePresidentId !== citizen.userId
+  ) {
     offices.push(`${inflectGender(g, 'Comissário Eleitoral', 'Comissária Eleitoral', 'Comissárie Eleitoral')}`);
   }
-  if ((world.auditOffice || []).some((s) => s.userId === citizen.userId)) {
+  if (
+    (world.auditOffice || []).some((s) => s.userId === citizen.userId) &&
+    world.auditOfficePresidentId !== citizen.userId &&
+    world.auditOfficeVicePresidentId !== citizen.userId
+  ) {
     offices.push(`${inflectGender(g, 'Auditor', 'Auditora', 'Auditore')} de Contas Públicas`);
   }
   if ((world.notaryStaff || []).some((s) => s.userId === citizen.userId)) {
@@ -112,6 +199,13 @@ export function getCitizenOffices(citizen: Citizen, world: WorldState): string[]
         ? `${inflectGender(g, 'Tabelião-Chefe', 'Tabeliã-Chefe', 'Tabelião(ã)-Chefe')} do Cartório Público`
         : `${inflectGender(g, 'Tabelião', 'Tabeliã', 'Tabelião(ã)')} do Cartório Público`
     );
+  }
+  if (
+    citizen.approvedBar &&
+    world.barPresidentId !== citizen.userId &&
+    world.barVicePresidentId !== citizen.userId
+  ) {
+    offices.push(`${inflectGender(g, 'Advogado Habilitado', 'Advogada Habilitada', 'Advogade Habilitade')} · Ordem dos Advogados`);
   }
   if (citizen.imprisoned) {
     offices.push(`${inflectGender(g, 'Detento', 'Detenta', 'Detente')} · Sistema Penitenciário`);
@@ -134,7 +228,7 @@ export function getResignableOffices(
   const uid = citizen.userId;
 
   if (world.pmUserId === uid) {
-    offices.push(`${getGenderedPM(g)} (Governo do Reino Unido)`);
+    offices.push(`${getGenderedPM(g)} do Reino Unido`);
   }
   if (world.deputyPmUserId === uid) {
     offices.push(getGenderedDeputyPM(g));
@@ -142,14 +236,56 @@ export function getResignableOffices(
   if (world.speakerCommonsUserId === uid) {
     offices.push(inflectGender(g, 'Presidente da Câmara dos Comuns', 'Presidenta da Câmara dos Comuns', 'Presidente da Câmara dos Comuns'));
   }
+  if (world.viceSpeakerCommonsUserId === uid) {
+    offices.push(inflectGender(g, 'Vice-Presidente da Câmara dos Comuns', 'Vice-Presidenta da Câmara dos Comuns', 'Vice-Presidente da Câmara dos Comuns'));
+  }
   if (world.lordSpeakerUserId === uid) {
     offices.push(inflectGender(g, 'Presidente da Câmara dos Lordes', 'Presidenta da Câmara dos Lordes', 'Presidente da Câmara dos Lordes'));
+  }
+  if (world.viceLordSpeakerUserId === uid) {
+    offices.push(inflectGender(g, 'Vice-Presidente da Câmara dos Lordes', 'Vice-Presidenta da Câmara dos Lordes', 'Vice-Presidente da Câmara dos Lordes'));
   }
   if (world.supremeCourtPresidentId === uid) {
     offices.push(inflectGender(g, 'Presidente da Suprema Corte', 'Presidenta da Suprema Corte', 'Presidente da Suprema Corte'));
   }
+  if (world.supremeCourtVicePresidentId === uid) {
+    offices.push(inflectGender(g, 'Vice-Presidente da Suprema Corte', 'Vice-Presidenta da Suprema Corte', 'Vice-Presidente da Suprema Corte'));
+  }
   if (world.centralBankGovernorId === uid) {
     offices.push(inflectGender(g, 'Presidente do Banco Central', 'Presidenta do Banco Central', 'Presidente do Banco Central'));
+  }
+  if (world.centralBankViceGovernorId === uid) {
+    offices.push(inflectGender(g, 'Vice-Presidente do Banco Central', 'Vice-Presidenta do Banco Central', 'Vice-Presidente do Banco Central'));
+  }
+  if (world.cpsPresidentId === uid) {
+    offices.push('Presidente da Promotoria da Coroa');
+  }
+  if (world.cpsVicePresidentId === uid) {
+    offices.push('Vice-Presidente da Promotoria da Coroa');
+  }
+  if (world.scotlandYardPresidentId === uid) {
+    offices.push('Presidente da Polícia Metropolitana');
+  }
+  if (world.scotlandYardVicePresidentId === uid) {
+    offices.push('Vice-Presidente da Polícia Metropolitana');
+  }
+  if (world.electoralCommissionPresidentId === uid) {
+    offices.push('Presidente da Comissão Eleitoral');
+  }
+  if (world.electoralCommissionVicePresidentId === uid) {
+    offices.push('Vice-Presidente da Comissão Eleitoral');
+  }
+  if (world.auditOfficePresidentId === uid) {
+    offices.push('Presidente do Tribunal de Contas Nacional');
+  }
+  if (world.auditOfficeVicePresidentId === uid) {
+    offices.push('Vice-Presidente do Tribunal de Contas Nacional');
+  }
+  if (world.barPresidentId === uid) {
+    offices.push('Presidente da Ordem dos Advogados do Reino Unido');
+  }
+  if (world.barVicePresidentId === uid) {
+    offices.push('Vice-Presidente da Ordem dos Advogados do Reino Unido');
   }
   if (world.cabinet) {
     for (const m of UK_MINISTRIES) {
@@ -167,31 +303,76 @@ export function getResignableOffices(
   ) {
     offices.push('Par · Câmara dos Lordes');
   }
-  for (const natId of ['scotland', 'wales', 'northern_ireland'] as const) {
+  for (const natId of REGIONAL_PARLIAMENT_IDS as DevolvedNationId[]) {
     const nat = world.nations?.[natId];
+    const natName = getNation(natId).name;
     if (nat?.firstMinisterId === uid) {
-      offices.push(`${getGenderedPM(g)} de ${getNation(natId).name}`);
+      offices.push(`${getGenderedPM(g)} Regional de ${natName}`);
+    }
+    if (nat?.deputyFirstMinisterId === uid) {
+      offices.push(`Vice-Primeiro-Ministro Regional de ${natName}`);
+    }
+    if (nat?.presidingOfficerId === uid) {
+      offices.push(
+        `${inflectGender(g, 'Presidente da Casa', 'Presidenta da Casa', 'Presidente da Casa')} · ${getNation(natId).assemblyName}`
+      );
+    }
+    if (nat?.vicePresidingOfficerId === uid) {
+      offices.push(`Vice-Presidente da Casa · ${getNation(natId).assemblyName}`);
+    }
+    if (nat?.cabinet) {
+      for (const rm of REGIONAL_MINISTRIES) {
+        if (nat.cabinet[rm.id]?.userId === uid) {
+          offices.push(
+            `${inflectGender(g, 'Secretário Regional', 'Secretária Regional', 'Secretárie Regional')} de ${rm.shortLabel} (${natName})`
+          );
+        }
+      }
     }
     if ((world.devolvedSeats?.[natId] || []).some((s) => s.userId === uid)) {
       offices.push(`${inflectGender(g, 'Deputado', 'Deputada', 'Deputade')} · ${getNation(natId).assemblyName}`);
     }
   }
-  if ((world.supremeCourt || []).some((s) => s.userId === uid) && world.supremeCourtPresidentId !== uid) {
-    offices.push(`${inflectGender(g, 'Juiz', 'Juíza', 'Juíze')} da Suprema Corte`);
+  if (
+    (world.supremeCourt || []).some((s) => s.userId === uid) &&
+    world.supremeCourtPresidentId !== uid &&
+    world.supremeCourtVicePresidentId !== uid
+  ) {
+    offices.push(`${inflectGender(g, 'Ministro', 'Ministra', 'Ministre')} da Suprema Corte`);
   }
-  if ((world.monetaryCommittee || []).some((s) => s.userId === uid) && world.centralBankGovernorId !== uid) {
+  if (
+    (world.monetaryCommittee || []).some((s) => s.userId === uid) &&
+    world.centralBankGovernorId !== uid &&
+    world.centralBankViceGovernorId !== uid
+  ) {
     offices.push(`${inflectGender(g, 'Diretor', 'Diretora', 'Diretore')} do Banco Central`);
   }
-  if ((world.cps || []).some((s) => s.userId === uid)) {
+  if (
+    (world.cps || []).some((s) => s.userId === uid) &&
+    world.cpsPresidentId !== uid &&
+    world.cpsVicePresidentId !== uid
+  ) {
     offices.push(`${inflectGender(g, 'Promotor', 'Promotora', 'Promotore')} Real`);
   }
-  if ((world.scotlandYard || []).some((s) => s.userId === uid)) {
+  if (
+    (world.scotlandYard || []).some((s) => s.userId === uid) &&
+    world.scotlandYardPresidentId !== uid &&
+    world.scotlandYardVicePresidentId !== uid
+  ) {
     offices.push(`${inflectGender(g, 'Comissário', 'Comissária', 'Comissárie')} da Polícia Metropolitana`);
   }
-  if ((world.electoralCommission || []).some((s) => s.userId === uid)) {
+  if (
+    (world.electoralCommission || []).some((s) => s.userId === uid) &&
+    world.electoralCommissionPresidentId !== uid &&
+    world.electoralCommissionVicePresidentId !== uid
+  ) {
     offices.push(inflectGender(g, 'Comissário Eleitoral', 'Comissária Eleitoral', 'Comissárie Eleitoral'));
   }
-  if ((world.auditOffice || []).some((s) => s.userId === uid)) {
+  if (
+    (world.auditOffice || []).some((s) => s.userId === uid) &&
+    world.auditOfficePresidentId !== uid &&
+    world.auditOfficeVicePresidentId !== uid
+  ) {
     offices.push(`${inflectGender(g, 'Auditor', 'Auditora', 'Auditore')} de Contas Públicas`);
   }
   if ((world.notaryStaff || []).some((s) => s.userId === uid)) {

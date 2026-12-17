@@ -38,7 +38,7 @@ const TOPICS = [
     text: [
       'Funde empresas em Imobiliária, Bancos e Instituições Financeiras, Escritório de Advocacia, Pesquisas de Opinião, Jornais e Mídia ou Universidades Privadas. Todos os setores autorizados podem abrir ações na Bolsa de Valores de Londres.',
       'Donos podem contratar outros cidadãos para operar serviços reais da empresa (matérias, aulas universitárias, pareceres, pesquisas de opinião e auditorias).',
-      'Em Universidades & Ordem dos Advogados, forme-se em Oxford, Cambridge, Escola de Economia de Londres, Edimburgo ou em Universidades Privadas, passe no Exame da Ordem para advogar e impetrar Habeas Corpus.',
+      'Em Universidades do Reino Unido, forme-se em Oxford, Cambridge, Escola de Economia de Londres, Edimburgo ou em Universidades Privadas. Já a Ordem dos Advogados do Reino Unido funciona na aba Judiciário para o Exame da Ordem e advocacia.',
     ],
   },
   {

@@ -4,7 +4,6 @@ import { formatGBP, getNation, getParty, isUnaffiliatedParty } from '../data/ukD
 import type { Bill, Citizen, IncorporationCertificate, NotaryDocument, WorldState } from '../types/game';
 import { getCitizenOffices } from '../utils/citizenOffices';
 import {
-  formatUkIdNumber,
   getGenderLabel,
   getGenderedCitizenNoun,
   getGenderedFamilyRole,
@@ -97,28 +96,25 @@ export function PublicProfileModal({
                   )}
                 </div>
                 <div className="text-[11px] font-mono-num text-amber-200/85 truncate flex items-center gap-2">
-                  <span>@{citizen.handle || citizen.userId.slice(0, 8)} · {citizen.ukIdNumber || formatUkIdNumber(citizen.userId, citizen.createdAt)}</span>
+                  <span>@{citizen.handle || citizen.userId.slice(0, 8)} · {citizen.ukIdNumber || 'Sem Registro Civil'}</span>
                   {(() => {
                     const p = getCitizenPresence(citizen);
                     if (p === 'online') {
                       return (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
-                          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                        <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/35 text-emerald-300 text-[10px] font-bold">
                           Online
                         </span>
                       );
                     }
                     if (p === 'offline') {
                       return (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-500/20 text-slate-300 text-[10px] font-semibold">
-                          <span className="w-2 h-2 rounded-full bg-slate-400" />
+                        <span className="px-2 py-0.5 rounded bg-slate-500/20 border border-slate-400/30 text-slate-300 text-[10px] font-semibold">
                           Offline
                         </span>
                       );
                     }
                     return (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/25 text-amber-300 text-[10px] font-bold">
-                        <span className="w-2 h-2 rounded-full bg-amber-400" />
+                      <span className="px-2 py-0.5 rounded bg-amber-500/25 border border-amber-400/35 text-amber-300 text-[10px] font-bold">
                         Inativo
                       </span>
                     );
@@ -290,14 +286,16 @@ export function PublicProfileModal({
             </div>
           )}
 
-          {/* 3 Compact Stats */}
-          <div className="grid grid-cols-3 gap-2">
-            <div className="p-3 rounded-2xl bg-black/25 border border-white/10">
-              <div className="text-[10px] text-blue-200/75">Patrimônio</div>
-              <div className="font-mono-num text-sm font-bold mt-0.5 truncate">
-                {formatGBP(totalWealth)}
+          {/* Compact Stats (Patrimônio visível apenas ao próprio titular da conta) */}
+          <div className={`grid ${isMe ? 'grid-cols-3' : 'grid-cols-2'} gap-2`}>
+            {isMe && (
+              <div className="p-3 rounded-2xl bg-black/25 border border-white/10">
+                <div className="text-[10px] text-blue-200/75">Patrimônio</div>
+                <div className="font-mono-num text-sm font-bold mt-0.5 truncate">
+                  {formatGBP(totalWealth)}
+                </div>
               </div>
-            </div>
+            )}
             <div className="p-3 rounded-2xl bg-black/25 border border-white/10">
               <div className="text-[10px] text-blue-200/75">Popularidade</div>
               <div className="font-mono-num text-sm font-bold mt-0.5">

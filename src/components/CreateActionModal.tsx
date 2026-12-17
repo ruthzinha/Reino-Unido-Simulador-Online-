@@ -83,8 +83,8 @@ export function CreateActionModal({
     },
     {
       id: 'universities',
-      label: 'Universidades & Ordem dos Advogados',
-      subtitle: 'Oxford, Cambridge, Edimburgo e Privadas',
+      label: 'Universidades do Reino Unido',
+      subtitle: 'Oxford, Cambridge, Edimburgo, LSE e Privadas',
       icon: GraduationCap,
       color: 'from-[#0369A1] to-[#0C4A6E]',
       target: { tab: 'more', sub: 'education' },

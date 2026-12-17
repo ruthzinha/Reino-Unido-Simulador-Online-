@@ -327,27 +327,59 @@ export function RoyalBritishSealSvg({ className = 'w-20 h-20' }: { className?: s
   );
 }
 
-export function RoyalCoatOfArmsSvg({ className = 'w-10 h-10' }: { className?: string }) {
+export function RoyalCoatOfArmsSvg({ className = 'w-12 h-12' }: { className?: string }) {
   return (
-    <svg viewBox="0 0 100 100" className={className} fill="none" aria-label="Brasão Real do Reino Unido">
-      <path d="M50 8L62 18H38Z" fill="#E8B84B" stroke="#92400E" strokeWidth="1.5" />
-      <circle cx="50" cy="8" r="2.5" fill="#C8102E" />
-      <path d="M30 22H70V58C70 72 50 82 50 82C50 82 30 72 30 58V22Z" fill="#012169" stroke="#E8B84B" strokeWidth="2.5" />
-      <path d="M50 22V82M30 42H70" stroke="#E8B84B" strokeWidth="1.5" />
-      <path d="M37 30H43M37 34H43M37 38H43" stroke="#FDE68A" strokeWidth="1.2" strokeLinecap="round" />
-      <path d="M57 50H63M57 54H63M57 58H63" stroke="#FDE68A" strokeWidth="1.2" strokeLinecap="round" />
-      <circle cx="60" cy="32" r="4" fill="#C8102E" />
-      <path d="M37 54C37 50 43 50 43 54V66H39" stroke="#FDE68A" strokeWidth="1.5" fill="none" />
-      <path d="M39 58H43M39 62H43" stroke="#FDE68A" strokeWidth="1" />
-      <path d="M18 35C12 35 10 45 14 55C18 65 24 70 24 75" stroke="#E8B84B" strokeWidth="3" strokeLinecap="round" fill="none" />
-      <circle cx="15" cy="32" r="3.5" fill="#E8B84B" />
-      <path d="M82 35C88 35 90 45 86 55C82 65 76 70 76 75" stroke="#CBD5E1" strokeWidth="3" strokeLinecap="round" fill="none" />
-      <path d="M88 28L92 20" stroke="#E8B84B" strokeWidth="2" strokeLinecap="round" />
-      <circle cx="85" cy="32" r="3" fill="#CBD5E1" />
-      <path d="M42 16L50 10L58 16L56 22H44Z" fill="#FBBF24" stroke="#92400E" strokeWidth="1" />
-      <circle cx="50" cy="8" r="1.5" fill="#C8102E" />
-      <path d="M22 86H78C82 86 84 92 78 94H22C16 92 18 86 22 86Z" fill="#C8102E" stroke="#E8B84B" strokeWidth="1" />
-      <text x="50" y="92" fill="#FDE68A" fontSize="5" fontWeight="800" textAnchor="middle">DIEU ET MON DROIT</text>
+    <svg viewBox="0 0 120 110" className={className} fill="none" aria-label="Brasão Real do Reino Unido (Royal Coat of Arms)">
+      {/* Crowned Lion Crest & Helmet */}
+      <path d="M51 11C51 7 55 5 60 5C65 5 69 7 69 11L66 16H54L51 11Z" fill="#E8B84B" stroke="#78350F" strokeWidth="1.2" />
+      <circle cx="60" cy="4" r="1.8" fill="#C8102E" />
+      <path d="M49 16H71L68 23H52L49 16Z" fill="#CBD5E1" stroke="#475569" strokeWidth="1" />
+
+      {/* Garter Belt around Shield */}
+      <ellipse cx="60" cy="52" rx="22" ry="26" fill="#012169" stroke="#E8B84B" strokeWidth="2" />
+
+      {/* Quartered Royal Shield */}
+      <path d="M42 32H78V57C78 69 60 76 60 76C60 76 42 69 42 57V32Z" fill="#B91C1C" stroke="#FBBF24" strokeWidth="2" />
+      {/* Q2: Scotland (Gold) */}
+      <path d="M60 32H78V52H60V32Z" fill="#F59E0B" />
+      {/* Q3: Ireland (Blue) */}
+      <path d="M42 52H60V76C50 71 42 64 42 57V52Z" fill="#012169" />
+      {/* Shield Dividing Cross */}
+      <path d="M60 32V76M42 52H78" stroke="#FDE68A" strokeWidth="1.4" />
+      {/* England Lions Passant (Q1 & Q4) */}
+      <path d="M46 37H56M46 42H56M46 47H56" stroke="#FDE68A" strokeWidth="2" strokeLinecap="round" />
+      <path d="M64 56H74M64 61H74M64 66H73" stroke="#FDE68A" strokeWidth="2" strokeLinecap="round" />
+      {/* Scotland Lion Rampant (Q2) */}
+      <path d="M66 47L69 37L73 42L69 48" stroke="#991B1B" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      {/* Ireland Harp (Q3) */}
+      <path d="M47 56C47 54 54 54 54 57V65H49V56Z" stroke="#FDE68A" strokeWidth="1.4" fill="none" />
+      <path d="M50 57V64M52 57V64" stroke="#FDE68A" strokeWidth="0.8" />
+
+      {/* Left Supporter: Crowned English Lion */}
+      <g>
+        <path d="M39 74C30 72 24 62 24 49C24 41 28 36 33 36C36 36 38 40 39 45" stroke="#E8B84B" strokeWidth="4.2" strokeLinecap="round" fill="none" />
+        <path d="M24 49L39 43M25 58L39 54M29 68L39 67" stroke="#E8B84B" strokeWidth="2.4" strokeLinecap="round" />
+        <circle cx="29" cy="36" r="5" fill="#D97706" stroke="#FDE68A" strokeWidth="1" />
+        <path d="M25 31L29 27L33 31H25Z" fill="#FBBF24" />
+        <path d="M20 55C15 48 16 39 21 37" stroke="#E8B84B" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+      </g>
+
+      {/* Right Supporter: Scottish Unicorn with Gold Horn & Chain */}
+      <g>
+        <path d="M81 74C90 72 96 62 96 49C96 41 92 36 87 36C84 36 82 40 81 45" stroke="#F1F5F9" strokeWidth="4.2" strokeLinecap="round" fill="none" />
+        <path d="M96 49L81 43M95 58L81 54M91 68L81 67" stroke="#F1F5F9" strokeWidth="2.4" strokeLinecap="round" />
+        <circle cx="91" cy="36" r="4.5" fill="#E2E8F0" stroke="#94A3B8" strokeWidth="1" />
+        {/* Unicorn Golden Horn */}
+        <path d="M93 32L101 20" stroke="#FBBF24" strokeWidth="2.2" strokeLinecap="round" />
+        {/* Gold Collar & Chain */}
+        <path d="M86 41C89 48 92 58 85 72" stroke="#F59E0B" strokeWidth="1.2" strokeDasharray="2 1.5" fill="none" />
+      </g>
+
+      {/* Motto Banner: DIEU ET MON DROIT */}
+      <path d="M18 82H102C106 82 108 93 102 96H18C12 93 14 82 18 82Z" fill="#0F172A" stroke="#E8B84B" strokeWidth="1.6" />
+      <text x="60" y="91.5" fill="#FDE68A" fontSize="6.4" fontWeight="800" letterSpacing="0.8" textAnchor="middle">
+        DIEU ET MON DROIT
+      </text>
     </svg>
   );
 }
@@ -356,10 +388,60 @@ export function RoyalSealBadge({ className = 'w-24 h-24' }: { className?: string
   return (
     <div className={`relative flex flex-col items-center justify-center p-2 rounded-full bg-gradient-to-br from-amber-200 via-amber-500 to-amber-700 shadow-lg border-2 border-amber-300 ${className}`}>
       <div className="absolute inset-1 rounded-full border border-dashed border-amber-900/40 pointer-events-none" />
-      <RoyalCoatOfArmsSvg className="w-10 h-10 drop-shadow-sm z-10" />
-      <span className="text-[7px] font-extrabold text-amber-950 tracking-wider uppercase mt-0.5 z-10">Selo Real · Sancionado</span>
+      <RoyalCoatOfArmsSvg className="w-11 h-11 drop-shadow-sm z-10" />
+      <span className="text-[7px] font-extrabold text-amber-950 tracking-wider uppercase mt-0.5 z-10">Selo Real</span>
     </div>
   );
 }
+
+export function QueenOfficialSignature({
+  monarchName = 'Elizabeth II, Regina',
+  label = 'Assinatura Oficial da Rainha & Selo Real',
+  dark = false,
+}: {
+  monarchName?: string;
+  label?: string;
+  dark?: boolean;
+}) {
+  return (
+    <div
+      className={`flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 rounded-xl border ${
+        dark
+          ? 'border-amber-400/50 bg-gradient-to-r from-[#1A1305]/90 via-[#0B1730]/90 to-[#1D1506]/90 text-amber-100'
+          : 'border-[#C89B3C]/60 bg-gradient-to-r from-[#FBF3DC] via-[#FFFDF6] to-[#FBF3DC] text-[#081736]'
+      }`}
+    >
+      <div className="flex items-center gap-2.5">
+        <div
+          className={`p-1.5 rounded-xl border shrink-0 ${
+            dark ? 'bg-amber-500/20 border-amber-400/50' : 'bg-[#081736] border-[#C89B3C]'
+          }`}
+        >
+          <RoyalCoatOfArmsSvg className="w-11 h-11" />
+        </div>
+        <div className="text-left">
+          <div className={`text-[10px] font-bold uppercase tracking-wider ${dark ? 'text-amber-300' : 'text-[#7C5808]'}`}>
+            Selo Real da Coroa Britânica
+          </div>
+          <div className="text-[11px] font-semibold">
+            Documento Validado · Dieu et mon droit
+          </div>
+        </div>
+      </div>
+      <div className={`text-center sm:text-right border-t sm:border-t-0 pt-2 sm:pt-0 w-full sm:w-auto ${dark ? 'border-amber-400/25' : 'border-[#E5CFA0]'}`}>
+        <div
+          className={`text-lg sm:text-xl font-bold italic tracking-wide ${dark ? 'text-amber-200' : 'text-[#081736]'}`}
+          style={{ fontFamily: "'Fraunces', Georgia, serif" }}
+        >
+          {monarchName}
+        </div>
+        <div className={`text-[9px] font-bold uppercase tracking-widest ${dark ? 'text-amber-300/80' : 'text-[#7C5808]'}`}>
+          {label}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 
 

@@ -11,8 +11,20 @@ import {
   getPartyCodeOrLabel,
   getSectorLabel,
 } from '../../data/ukData';
-import { BadgeCheck, CheckCircle2, Database, Server, Wifi, WifiOff, XCircle } from 'lucide-react';
-import type { Bill, Citizen, Company, GameSnapshot, WorldState } from '../../types/game';
+import {
+  BadgeCheck,
+  CheckCircle2,
+  Database,
+  FileCheck2,
+  ScrollText,
+  Server,
+  ShieldAlert,
+  Trash2,
+  Wifi,
+  WifiOff,
+  XCircle,
+} from 'lucide-react';
+import type { Bill, Citizen, Company, GameSnapshot, NotaryDocument, WorldState } from '../../types/game';
 import {
   clearServerFirebaseConfig,
   connectFirebaseWithConfig,
@@ -32,12 +44,15 @@ import {
 } from '../../services/firestoreSync';
 import {
   authorizeCompany,
+  crownInvitePrimeMinister,
   publishGazette,
   royalApproveCitizen,
+  royalPurgeAutoDocuments,
+  royalSignNotaryDoc,
   royalUpdateCitizen,
   royalUpdateWorld,
 } from '../../services/worldService';
-import { CitizenAvatar, CrownSvg, InstitutionBanner } from '../UkSymbols';
+import { CitizenAvatar, CrownSvg, InstitutionBanner, RoyalCoatOfArmsSvg } from '../UkSymbols';
 
 interface RoyalAdminViewProps {
   world: WorldState;
@@ -45,6 +60,7 @@ interface RoyalAdminViewProps {
   citizens: Citizen[];
   bills: Bill[];
   companies: Company[];
+  notaryDocs?: NotaryDocument[];
   snapshot: GameSnapshot | null;
   firebaseReady: boolean;
   sessionToken: string | null;
@@ -61,6 +77,7 @@ export function RoyalAdminView({
   citizens,
   bills,
   companies,
+  notaryDocs = [],
   snapshot,
   firebaseReady,
   sessionToken,
@@ -93,6 +110,8 @@ export function RoyalAdminView({
   const [grantAmount, setGrantAmount] = useState('5000');
 
   const [busy, setBusy] = useState(false);
+  const [confirmPurgeAutoDocs, setConfirmPurgeAutoDocs] = useState(false);
+  const [signingDocId, setSigningDocId] = useState<string | null>(null);
 
   const [realtimePending, setRealtimePending] = useState<Citizen[] | null>(null);
 
@@ -131,12 +150,16 @@ export function RoyalAdminView({
     return () => unsub();
   }, [firebaseReady]);
 
-  const awaitingAssent = bills.filter((b) => b.status === 'awaiting_royal_assent');
+  const awaitingAssent = bills.filter(
+    (b) => b.status === 'awaiting_royal_assent' && (b.nationScope === 'uk' || b.nationScope === 'england')
+  );
   const pendingPlayers =
     realtimePending !== null
       ? realtimePending
       : citizens.filter((c) => !c.isRoyalty && c.approvalStatus === 'pending');
   const pendingCompanies = companies.filter((c) => !c.authorized && !c.rejected);
+  const pendingRoyalDocs = notaryDocs.filter((d) => d.signatureStatus !== 'signed');
+  const signedRoyalDocsCount = notaryDocs.filter((d) => d.signatureStatus === 'signed').length;
 
   function handleQuickPasteConfig(raw: string) {
     setFbPasteRaw(raw);
@@ -458,6 +481,41 @@ export function RoyalAdminView({
       onNotify(decision === 'approve' ? 'Alvará concedido!' : 'Empresa recusada e taxa devolvida.');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro na autorização.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRoyalSignDoc(docId: string) {
+    setSigningDocId(docId);
+    setBusy(true);
+    try {
+      const next = await royalSignNotaryDoc(docId, sessionToken);
+      onSnapshot(next);
+      onNotify(
+        docId === '__ALL__'
+          ? 'Todos os documentos pendentes do Cartório Real receberam Assinatura Real e Selo Oficial!'
+          : 'Documento assinado digitalmente pela Monarca e liberado com Selo Real!'
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao assinar documento do Cartório.');
+    } finally {
+      setSigningDocId(null);
+      setBusy(false);
+    }
+  }
+
+  async function handlePurgeLegacyAutoDocs() {
+    setBusy(true);
+    try {
+      const next = await royalPurgeAutoDocuments(sessionToken);
+      onSnapshot(next);
+      setConfirmPurgeAutoDocs(false);
+      onNotify(
+        'Documentos automáticos antigos removidos dos perfis existentes! Todos os cadastros de jogadores foram preservados.'
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao limpar documentos automáticos.');
     } finally {
       setBusy(false);
     }
@@ -799,6 +857,34 @@ export function RoyalAdminView({
             </div>
           </div>
 
+          {world.pmNomination && world.pmNomination.status === 'awaiting_invite' && (
+            <div className="p-4 rounded-2xl bg-amber-500/15 border border-amber-400/50 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-100">
+              <div>
+                <strong>Indicação Parlamentar Aguardando Convite Real:</strong>{' '}
+                {world.pmNomination.nome} ({getPartyCodeOrLabel(world.pmNomination.party)}) — {world.pmNomination.reason}
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    const next = await crownInvitePrimeMinister(world.pmNomination?.userId, sessionToken);
+                    onSnapshot(next);
+                    onNotify('Convite Real enviado ao líder parlamentar!');
+                  } catch (err) {
+                    onNotify(err instanceof Error ? err.message : 'Erro ao enviar Convite Real.');
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold whitespace-nowrap"
+              >
+                Enviar Convite Real para PM
+              </button>
+            </div>
+          )}
+
           {awaitingAssent.length > 0 && (
             <div className="p-4 rounded-2xl bg-amber-500/15 border border-amber-400/40 text-amber-100 text-xs">
               <strong>Atenção, Majestade:</strong> Há {awaitingAssent.length} projeto(s) aprovados por Comuns e Lordes aguardando sua <strong>Sanção Real</strong> na aba <strong>Poderes → Coroa Real</strong>.
@@ -862,6 +948,126 @@ export function RoyalAdminView({
                 ))}
               </div>
             )}
+          </div>
+
+          {/* Assinatura Real de Documentos do Cartório & Saneamento de Perfis */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="lg:col-span-7 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ScrollText className="w-5 h-5 text-amber-300" />
+                  <div>
+                    <h3 className="font-display text-lg font-bold">
+                      Assinatura Real do Cartório ({pendingRoyalDocs.length} pendente{pendingRoyalDocs.length === 1 ? '' : 's'})
+                    </h3>
+                    <p className="text-xs text-[var(--ink-soft)]">
+                      Documentos emitidos pelo Cartório Real aguardando sua assinatura digital e Selo Real ({signedRoyalDocsCount} já assinados).
+                    </p>
+                  </div>
+                </div>
+                {pendingRoyalDocs.length > 1 && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleRoyalSignDoc('__ALL__')}
+                    className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold flex items-center gap-1.5"
+                  >
+                    <FileCheck2 className="w-3.5 h-3.5" />
+                    <span>Assinar Todos ({pendingRoyalDocs.length})</span>
+                  </button>
+                )}
+              </div>
+
+              {pendingRoyalDocs.length === 0 ? (
+                <p className="text-xs text-[var(--ink-soft)]">
+                  Nenhum documento do Cartório Real aguardando Assinatura Real neste momento.
+                </p>
+              ) : (
+                <div className="space-y-2.5 max-h-80 overflow-y-auto">
+                  {pendingRoyalDocs.map((doc) => (
+                    <div
+                      key={doc.id}
+                      className="p-3.5 rounded-xl bg-[var(--paper)] border border-amber-400/35 flex flex-wrap items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                        <RoyalCoatOfArmsSvg className="w-7 h-7 shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <div className="text-[10px] font-mono-num font-bold uppercase text-amber-300">
+                            {doc.crownNumber || doc.protocol} · {doc.type.toUpperCase()}
+                          </div>
+                          <div className="font-bold text-white truncate">{doc.title}</div>
+                          <div className="text-[11px] text-[var(--ink-soft)] truncate">
+                            Partes: {doc.parties} · Protocolado por {doc.authorName}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleRoyalSignDoc(doc.id)}
+                        className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shrink-0"
+                      >
+                        <FileCheck2 className="w-3.5 h-3.5" />
+                        <span>
+                          {signingDocId === doc.id ? 'Assinando...' : 'Assinar & Aplicar Selo Real'}
+                        </span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="lg:col-span-5 bg-[var(--card)] border border-rose-400/30 rounded-2xl p-5 space-y-3 shadow-xs">
+              <div className="flex items-center gap-2 text-rose-200">
+                <ShieldAlert className="w-5 h-5 shrink-0" />
+                <h3 className="font-display text-lg font-bold">
+                  Limpeza de Documentos Automáticos
+                </h3>
+              </div>
+              <p className="text-xs text-[var(--ink-soft)] leading-relaxed">
+                Remove todos os documentos e números de registro antigos gerados automaticamente nos perfis existentes sem passar pelo Cartório Real. Os perfis, saldos e cargos na coleção <code className="font-mono-num text-amber-200">jogadores</code> serão mantidos intactos.
+              </p>
+
+              {!confirmPurgeAutoDocs ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setConfirmPurgeAutoDocs(true)}
+                  className="w-full py-2.5 px-4 rounded-xl bg-rose-600/25 hover:bg-rose-600/35 border border-rose-400/50 text-rose-100 text-xs font-bold flex items-center justify-center gap-2"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  <span>Apagar Documentos Automáticos dos Perfis</span>
+                </button>
+              ) : (
+                <div className="p-3.5 rounded-xl bg-rose-950/50 border border-rose-400/50 space-y-2.5 text-xs">
+                  <div className="font-bold text-rose-200">
+                    Confirmar limpeza nos perfis existentes?
+                  </div>
+                  <p className="text-[11px] text-rose-100/90">
+                    Documentos formalmente emitidos pelo Cartório Real não serão apagados; apenas registros sintéticos e identidades não emitidas pelo Cartório serão removidos.
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handlePurgeLegacyAutoDocs}
+                      className="flex-1 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold"
+                    >
+                      Confirmar Limpeza
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setConfirmPurgeAutoDocs(false)}
+                      className="px-3.5 py-2 rounded-xl border border-[var(--line)] text-white font-semibold"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
       {/* Pending Companies & Economic Config */}
@@ -976,7 +1182,7 @@ export function RoyalAdminView({
           >
             {citizens.map((c) => (
               <option key={c.userId} value={c.userId}>
-                {c.politicalName} ({getPartyCodeOrLabel(c.party)}) · {formatGBP(c.balanceGBP)}
+                {c.politicalName} ({getPartyCodeOrLabel(c.party)})
               </option>
             ))}
           </select>
@@ -1096,8 +1302,7 @@ export function RoyalAdminView({
                     )}
                   </div>
                   <div className="text-[var(--ink-soft)] truncate">
-                    {UK_NATIONS.find((n) => n.id === c.nation)?.name} · {c.royalTitle || c.royalHouseRole || c.roleBadge || 'Cidadão'} ·{' '}
-                    <span className="font-mono-num">{formatGBP(c.balanceGBP)}</span>
+                    {UK_NATIONS.find((n) => n.id === c.nation)?.name} · {c.royalTitle || c.royalHouseRole || c.roleBadge || 'Cidadão'}
                   </div>
                 </div>
               </div>

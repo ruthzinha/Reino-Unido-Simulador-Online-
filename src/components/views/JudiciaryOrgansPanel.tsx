@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import {
+  Award,
+  Briefcase,
   CalendarClock,
   CheckCircle2,
   FileText,
@@ -13,12 +15,13 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  BAR_EXAM_QUESTIONS,
   INSTITUTION_CAPACITIES,
   UK_ASSETS,
   UK_MINISTRIES,
   UK_NATIONS,
   formatGBP,
-  getParty,
+  getNation,
   type NationId,
 } from '../../data/ukData';
 import type {
@@ -38,6 +41,7 @@ import type {
 import {
   addPoliceInquiryNote,
   advanceElectionPhase,
+  claimOrAssignOrganLeadership,
   createAuditReport,
   createElection,
   decideCpsComplaint,
@@ -45,6 +49,7 @@ import {
   judgeElectionCandidate,
   nominateSabatina,
   openPoliceInquiry,
+  passBarExam,
   publishGazette,
   representCourtCase,
   reviewBudgetByAudit,
@@ -58,14 +63,35 @@ import {
 import { getCitizenOffices } from '../../utils/citizenOffices';
 import { getSabatinaDiplomaRequirement, hasRequiredUniversityDiploma } from '../../utils/universityHelpers';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
-import { GiftBoxSvg, InstitutionBanner } from '../UkSymbols';
+import { CitizenAvatar, GiftBoxSvg, InstitutionBanner } from '../UkSymbols';
+
+function renderCitAvatar(cit?: Citizen | null, size: 'sm' | 'md' = 'sm') {
+  if (!cit) {
+    return (
+      <div className={`${size === 'md' ? 'w-10 h-10 text-base' : 'w-8 h-8 text-sm'} rounded-full bg-[var(--paper)] border border-amber-400/30 flex items-center justify-center text-amber-300`}>
+        ⚖
+      </div>
+    );
+  }
+  return (
+    <CitizenAvatar
+      avatarUrl={cit.avatarUrl}
+      avatar={cit.avatar}
+      name={cit.politicalName}
+      sizeClass={size === 'md' ? 'w-10 h-10' : 'w-8 h-8'}
+      textClass={size === 'md' ? 'text-lg' : 'text-base'}
+      roundedClass="rounded-full"
+    />
+  );
+}
 
 export type OrganSubTab =
   | 'supreme_court'
   | 'cps'
   | 'scotland_yard'
   | 'electoral_commission'
-  | 'audit_office';
+  | 'audit_office'
+  | 'bar_association';
 
 interface JudiciaryOrgansPanelProps {
   initialOrganTab?: OrganSubTab;
@@ -151,6 +177,7 @@ export function JudiciaryOrgansPanel({
 
   // Sabatina nomination per organ
   const [nomCandidateUid, setNomCandidateUid] = useState('');
+  const [barAnswers, setBarAnswers] = useState<Record<number, number>>({});
 
   // Suprema Corte: Cassação de Mandato & Anulação de Lei/Decreto
   const [revokeTargetUid, setRevokeTargetUid] = useState('');
@@ -306,6 +333,52 @@ export function JudiciaryOrgansPanel({
     }
   }
 
+  async function handleBarSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const allRight = BAR_EXAM_QUESTIONS.every((q, idx) => barAnswers[idx] === q.answerIndex);
+    if (!allRight) {
+      onNotify('Revise suas respostas do Exame da Ordem dos Advogados antes de enviar.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const next = await passBarExam(sessionToken);
+      onSnapshot(next);
+      onNotify('Parabéns! Você recebeu habilitação oficial na Ordem dos Advogados do Reino Unido!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao enviar Exame da Ordem.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleLeadershipAction(
+    organ:
+      | 'supremeCourt'
+      | 'cps'
+      | 'scotlandYard'
+      | 'electoralCommission'
+      | 'auditOffice'
+      | 'barAssociation',
+    role: 'president' | 'vice',
+    targetUserId?: string | null
+  ) {
+    setBusy(true);
+    try {
+      const next = await claimOrAssignOrganLeadership(organ, role, targetUserId, sessionToken);
+      onSnapshot(next);
+      onNotify(
+        targetUserId === null
+          ? 'Cargo diretivo desocupado com sucesso.'
+          : `${role === 'president' ? 'Presidência' : 'Vice-Presidência'} atualizada com sucesso!`
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao atualizar cargo diretivo.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function renderOrganHeaderAndSabatina(
     organKey: 'supremeCourt' | 'cps' | 'scotlandYard' | 'electoralCommission' | 'auditOffice',
     members: SeatHolder[],
@@ -316,11 +389,78 @@ export function JudiciaryOrgansPanel({
     const isMember = members.some((m) => m.userId === me.userId);
     const pct = Math.min(100, Math.round((members.length / cap) * 100));
     const organSabatinas = (world.sabatinas || []).filter((s) => s.organ === organKey);
+
+    const roleMetaMap: Record<
+      typeof organKey,
+      {
+        presId?: string | null;
+        presName?: string | null;
+        viceId?: string | null;
+        viceName?: string | null;
+        presTitle: string;
+        viceTitle: string;
+        memberTitle: string;
+      }
+    > = {
+      supremeCourt: {
+        presId: world.supremeCourtPresidentId,
+        presName: world.supremeCourtPresidentName,
+        viceId: world.supremeCourtVicePresidentId,
+        viceName: world.supremeCourtVicePresidentName,
+        presTitle: 'Presidente da Suprema Corte',
+        viceTitle: 'Vice-Presidente da Suprema Corte',
+        memberTitle: 'Ministro(a) da Suprema Corte',
+      },
+      cps: {
+        presId: world.cpsPresidentId,
+        presName: world.cpsPresidentName,
+        viceId: world.cpsVicePresidentId,
+        viceName: world.cpsVicePresidentName,
+        presTitle: 'Procurador(a)-Geral da Coroa',
+        viceTitle: 'Vice-Procurador(a)-Geral da Coroa',
+        memberTitle: 'Promotor(a) da Coroa',
+      },
+      scotlandYard: {
+        presId: world.scotlandYardPresidentId,
+        presName: world.scotlandYardPresidentName,
+        viceId: world.scotlandYardVicePresidentId,
+        viceName: world.scotlandYardVicePresidentName,
+        presTitle: 'Comissário(a)-Presidente da Polícia Metropolitana',
+        viceTitle: 'Vice-Comissário(a) da Polícia Metropolitana',
+        memberTitle: 'Delegado(a) / Investigador(a) Metropolitano(a)',
+      },
+      electoralCommission: {
+        presId: world.electoralCommissionPresidentId,
+        presName: world.electoralCommissionPresidentName,
+        viceId: world.electoralCommissionVicePresidentId,
+        viceName: world.electoralCommissionVicePresidentName,
+        presTitle: 'Presidente da Comissão Eleitoral',
+        viceTitle: 'Vice-Presidente da Comissão Eleitoral',
+        memberTitle: 'Conselheiro(a) da Comissão Eleitoral',
+      },
+      auditOffice: {
+        presId: world.auditOfficePresidentId,
+        presName: world.auditOfficePresidentName,
+        viceId: world.auditOfficeVicePresidentId,
+        viceName: world.auditOfficeVicePresidentName,
+        presTitle: 'Presidente do Tribunal de Contas Nacional',
+        viceTitle: 'Vice-Presidente do Tribunal de Contas Nacional',
+        memberTitle: 'Auditor(a) do Tribunal de Contas',
+      },
+    };
+
+    const meta = roleMetaMap[organKey];
+    const presCit = meta.presId ? citizens.find((c) => c.userId === meta.presId) : undefined;
+    const viceCit = meta.viceId ? citizens.find((c) => c.userId === meta.viceId) : undefined;
+    const regularMembers = members.filter(
+      (m) => m.userId !== meta.presId && m.userId !== meta.viceId
+    );
+
     return (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
+        <div className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3.5">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="font-display text-base font-bold">Composição & Vagas</h3>
+            <h3 className="font-display text-base font-bold">Presidência, Composição & Vagas</h3>
             <span className="font-mono-num text-xs font-bold px-2.5 py-0.5 rounded bg-[var(--paper)] border border-[var(--line)]">
               {members.length}/{cap} cadeiras
             </span>
@@ -329,37 +469,127 @@ export function JudiciaryOrgansPanel({
           <div className="w-full h-2 rounded-full bg-[var(--paper-2)] overflow-hidden">
             <div className="h-full bg-amber-400 transition-all" style={{ width: `${pct}%` }} />
           </div>
+
+          {/* Highlighted Presidency & Vice-Presidency */}
+          <div className="space-y-2">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+              Presidência & Vice-Presidência
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {[
+                {
+                  role: 'president' as const,
+                  title: meta.presTitle,
+                  uid: meta.presId,
+                  name: presCit?.politicalName || meta.presName,
+                  cit: presCit,
+                },
+                {
+                  role: 'vice' as const,
+                  title: meta.viceTitle,
+                  uid: meta.viceId,
+                  name: viceCit?.politicalName || meta.viceName,
+                  cit: viceCit,
+                },
+              ].map((slot) => (
+                <div
+                  key={slot.role}
+                  className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/35 space-y-2"
+                >
+                  <div className="flex items-center gap-2.5">
+                    {slot.cit ? (
+                      renderCitAvatar(slot.cit, 'sm')
+                    ) : (
+                      <div className="w-8 h-8 rounded-full bg-[var(--paper)] border border-amber-400/30 flex items-center justify-center text-xs text-amber-300">
+                        ⚖
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-bold uppercase tracking-wide text-amber-300 truncate">
+                        {slot.title}
+                      </div>
+                      <div className="text-xs font-bold text-white truncate">
+                        {slot.name || 'Vago'}
+                      </div>
+                      <div className="text-[10px] text-[var(--ink-soft)]">
+                        Instituição Suprapartidária
+                      </div>
+                    </div>
+                  </div>
+                  {!slot.uid && isMember && !isRoyalAdmin && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleLeadershipAction(organKey, slot.role)}
+                      className="w-full py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-bold disabled:opacity-50"
+                    >
+                      Assumir {slot.role === 'president' ? 'Presidência' : 'Vice-Presidência'}
+                    </button>
+                  )}
+                  {canNominate && members.length > 0 && (
+                    <select
+                      value={slot.uid || ''}
+                      disabled={busy}
+                      onChange={(e) =>
+                        handleLeadershipAction(organKey, slot.role, e.target.value || null)
+                      }
+                      className="w-full px-2 py-1 rounded-lg border border-[var(--line)] bg-[var(--paper)] text-[11px]"
+                    >
+                      <option value="">{slot.uid ? 'Desocupar cargo...' : 'Designar membro...'}</option>
+                      {members.map((m) => (
+                        <option key={m.userId} value={m.userId}>
+                          {m.nome}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Regular Seats */}
           <div className="space-y-1.5">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--ink-soft)]">
+              Demais Membros Integrados ({regularMembers.length})
+            </div>
             {members.length === 0 ? (
               <div className="text-xs text-[var(--ink-soft)]">
                 Nenhuma vaga preenchida no momento — aguardando indicação oficial e aprovação em Sabatina.
               </div>
+            ) : regularMembers.length === 0 ? (
+              <div className="text-xs text-[var(--ink-soft)]">
+                Todos os membros atuais exercem cargos na Presidência ou Vice-Presidência acima.
+              </div>
             ) : (
-              members.map((m) => (
-                <div
-                  key={m.userId}
-                  className="p-2.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs flex items-center justify-between gap-2"
-                >
-                  <span className="font-semibold">
-                    {m.nome}
-                    {organKey === 'supremeCourt' && world.supremeCourtPresidentId === m.userId
-                      ? ' · Presidência da Corte'
-                      : ''}
-                  </span>
-                  {m.party === 'IND' ? (
-                    <span className="text-[10px] font-medium text-[var(--ink-soft)]">
-                      Sem partido
+              regularMembers.map((m) => {
+                const cit = citizens.find((c) => c.userId === m.userId);
+                return (
+                  <div
+                    key={m.userId}
+                    className="p-2.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs flex items-center justify-between gap-2.5"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {cit ? (
+                        renderCitAvatar(cit, 'sm')
+                      ) : (
+                        <div className="w-8 h-8 rounded-full bg-[var(--card)] border border-[var(--line)] flex items-center justify-center text-xs font-bold">
+                          {m.nome.slice(0, 1).toUpperCase()}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-bold uppercase tracking-wide text-indigo-300 truncate">
+                          {meta.memberTitle}
+                        </div>
+                        <div className="font-semibold text-white truncate">{m.nome}</div>
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-semibold text-[var(--ink-soft)] shrink-0">
+                      Suprapartidário
                     </span>
-                  ) : (
-                    <span
-                      className="text-[10px] font-bold px-2 py-0.5 rounded bg-[var(--card)]"
-                      style={{ color: getParty(m.party).color }}
-                    >
-                      {m.party}
-                    </span>
-                  )}
-                </div>
-              ))
+                  </div>
+                );
+              })
             )}
           </div>
           {isMember ? (
@@ -371,7 +601,7 @@ export function JudiciaryOrgansPanel({
               <Lock className="w-3.5 h-3.5 shrink-0 text-amber-300" />
               <span>
                 {requiresInd
-                  ? 'Ingresso exclusivo por indicação oficial (PM ou Coroa), sem filiação partidária e Sabatina'
+                  ? 'Ingresso exclusivo por indicação oficial (PM ou Coroa), sem vínculo partidário e Sabatina'
                   : 'Ingresso exclusivo por indicação oficial (PM ou Coroa) e aprovação em Sabatina'}
               </span>
             </div>
@@ -408,7 +638,7 @@ export function JudiciaryOrgansPanel({
                         <option value="">Selecionar cidadão habilitado...</option>
                         {eligibleCandidates.map((c) => (
                           <option key={c.userId} value={c.userId}>
-                            {c.politicalName} ({c.party === 'IND' ? 'Sem Partido' : c.party})
+                            {c.politicalName} ({getNation(c.nation).name})
                             {dipReq.required ? ' · Diplomado ✓' : ''}
                           </option>
                         ))}
@@ -424,7 +654,7 @@ export function JudiciaryOrgansPanel({
                     </div>
                     {eligibleCandidates.length === 0 && (
                       <p className="text-[11px] text-rose-300">
-                        Nenhum cidadão atende aos requisitos atuais ({dipReq.required ? dipReq.label : 'vagas/partido'}). Conclua o curso correspondente em Universidades.
+                        Nenhum cidadão atende aos requisitos atuais ({dipReq.required ? dipReq.label : 'vagas/habilitação'}). Conclua o curso correspondente em Universidades.
                       </p>
                     )}
                   </div>
@@ -450,7 +680,7 @@ export function JudiciaryOrgansPanel({
                   >
                     <div>
                       <div className="font-bold">
-                        {s.nome} ({s.party === 'IND' ? 'Sem Partido' : s.party})
+                        {s.nome} · {SABATINA_ORGAN_LABELS[s.organ]}
                       </div>
                       <div className="text-[11px] text-[var(--ink-soft)] font-mono-num">
                         {s.status === 'pending'
@@ -949,6 +1179,7 @@ export function JudiciaryOrgansPanel({
     { id: 'scotland_yard', label: 'Polícia Metropolitana', icon: Shield },
     { id: 'electoral_commission', label: 'Comissão Eleitoral', icon: Users },
     { id: 'audit_office', label: 'Tribunal de Contas Nacional', icon: ScrollText },
+    { id: 'bar_association', label: 'Ordem dos Advogados', icon: Briefcase },
   ];
 
   return (
@@ -1255,7 +1486,7 @@ export function JudiciaryOrgansPanel({
                     <option value="">Alvo / Paciente cidadão (opcional)...</option>
                     {nonRoyaltyCitizens.map((cit) => (
                       <option key={cit.userId} value={cit.userId}>
-                        {cit.politicalName} ({cit.party === 'IND' ? 'Sem partido' : cit.party}){cit.imprisoned ? ' · PRESO' : ''}
+                        {cit.politicalName} ({getNation(cit.nation).name}){cit.imprisoned ? ' · PRESO' : ''}
                       </option>
                     ))}
                   </select>
@@ -1512,7 +1743,7 @@ export function JudiciaryOrgansPanel({
                     <option value="">Selecionar jogador denunciado (opcional)...</option>
                     {nonRoyaltyCitizens.map((c) => (
                       <option key={c.userId} value={c.userId}>
-                        {c.politicalName} ({c.party === 'IND' ? 'Sem partido' : c.party})
+                        {c.politicalName} ({getNation(c.nation).name})
                       </option>
                     ))}
                   </select>
@@ -1696,7 +1927,7 @@ export function JudiciaryOrgansPanel({
                     <option value="">Selecionar jogador investigado (opcional)...</option>
                     {nonRoyaltyCitizens.map((c) => (
                       <option key={c.userId} value={c.userId}>
-                        {c.politicalName} ({c.party === 'IND' ? 'Sem partido' : c.party})
+                        {c.politicalName} ({getNation(c.nation).name})
                       </option>
                     ))}
                   </select>
@@ -2548,6 +2779,239 @@ export function JudiciaryOrgansPanel({
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* 6. ORDEM DOS ADVOGADOS DO REINO UNIDO */}
+      {organTab === 'bar_association' && (
+        <div className="space-y-5">
+          <InstitutionBanner
+            src={UK_ASSETS.barAssociation}
+            alt="Ordem dos Advogados do Reino Unido"
+            subtitle="Advocacia Britânica · Registro Profissional & Exame da Ordem"
+            title="Ordem dos Advogados do Reino Unido"
+          />
+
+          {(() => {
+            const licensedLawyers = nonRoyaltyCitizens.filter((c) => c.approvedBar);
+            const barPres = world.barPresidentId
+              ? citizens.find((c) => c.userId === world.barPresidentId)
+              : undefined;
+            const barVice = world.barVicePresidentId
+              ? citizens.find((c) => c.userId === world.barVicePresidentId)
+              : undefined;
+
+            return (
+              <>
+                {/* Top Presidency & Vice-Presidency Highlight */}
+                <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="font-display text-base font-bold">
+                        Presidência & Vice-Presidência da Ordem dos Advogados do Reino Unido
+                      </h3>
+                      <p className="text-xs text-[var(--ink-soft)]">
+                        Conselho diretivo corporativo e suprapartidário responsável pela advocacia britânica.
+                      </p>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-400/30 text-amber-300 text-xs font-bold font-mono-num">
+                      {licensedLawyers.length} advogado(s) habilitado(s)
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {[
+                      {
+                        role: 'president' as const,
+                        title: 'Presidente da Ordem dos Advogados',
+                        uid: world.barPresidentId,
+                        name: barPres?.politicalName || world.barPresidentName,
+                        cit: barPres,
+                      },
+                      {
+                        role: 'vice' as const,
+                        title: 'Vice-Presidente da Ordem dos Advogados',
+                        uid: world.barVicePresidentId,
+                        name: barVice?.politicalName || world.barVicePresidentName,
+                        cit: barVice,
+                      },
+                    ].map((slot) => (
+                      <div
+                        key={slot.role}
+                        className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-400/35 space-y-2"
+                      >
+                        <div className="flex items-center gap-3">
+                          {slot.cit ? (
+                            renderCitAvatar(slot.cit, 'md')
+                          ) : (
+                            <div className="w-10 h-10 rounded-full bg-[var(--paper)] border border-amber-400/30 flex items-center justify-center text-amber-300">
+                              <Briefcase className="w-4 h-4" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                              {slot.title}
+                            </div>
+                            <div className="text-sm font-bold text-white truncate">
+                              {slot.name || 'Cargo Vago'}
+                            </div>
+                            <div className="text-[11px] text-[var(--ink-soft)]">
+                              Ordem dos Advogados · Registro Suprapartidário
+                            </div>
+                          </div>
+                        </div>
+
+                        {!slot.uid && me.approvedBar && !isRoyalAdmin && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleLeadershipAction('barAssociation', slot.role)}
+                            className="w-full py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold disabled:opacity-50"
+                          >
+                            Assumir {slot.role === 'president' ? 'Presidência' : 'Vice-Presidência'}
+                          </button>
+                        )}
+                        {canNominate && licensedLawyers.length > 0 && (
+                          <select
+                            value={slot.uid || ''}
+                            disabled={busy}
+                            onChange={(e) =>
+                              handleLeadershipAction('barAssociation', slot.role, e.target.value || null)
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--paper)] text-xs"
+                          >
+                            <option value="">{slot.uid ? 'Desocupar cargo...' : 'Designar advogado(a)...'}</option>
+                            {licensedLawyers.map((law) => (
+                              <option key={law.userId} value={law.userId}>
+                                {law.politicalName}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Exam / Professional Registration + Active Roster */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                  <form
+                    onSubmit={handleBarSubmit}
+                    className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4 h-fit"
+                  >
+                    <div className="flex items-center gap-2">
+                      <Award className="w-5 h-5 text-amber-300" />
+                      <h3 className="font-display text-lg font-bold">
+                        Exame da Ordem & Registro Profissional
+                      </h3>
+                    </div>
+
+                    {me.approvedBar ? (
+                      <div className="p-4 rounded-xl bg-emerald-500/15 border border-emerald-400/35 space-y-3">
+                        <div className="flex items-center gap-3">
+                          renderCitAvatar(me, 'md')
+                          <div className="min-w-0">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                              Advogado(a) Habilitado(a) · Registro Ativo
+                            </div>
+                            <div className="text-sm font-bold text-white truncate">
+                              {me.politicalName}
+                            </div>
+                            <div className="text-[11px] font-mono-num text-emerald-200">
+                              Carteira Ordem UK-{me.ukIdNumber || me.userId.slice(0, 6).toUpperCase()}
+                            </div>
+                          </div>
+                        </div>
+                        <p className="text-xs text-emerald-100 leading-relaxed">
+                          Seu registro na Ordem dos Advogados do Reino Unido está ativo. Você pode atuar como advogado(a) de acusação ou defesa na Suprema Corte e impetrar pedidos de Habeas Corpus.
+                        </p>
+                      </div>
+                    ) : (
+                      <>
+                        <p className="text-xs text-[var(--ink-soft)]">
+                          Responda corretamente às questões constitucionais abaixo para obter sua carteira profissional na Ordem dos Advogados do Reino Unido.
+                        </p>
+                        {BAR_EXAM_QUESTIONS.map((q, qIdx) => (
+                          <div key={qIdx} className="space-y-1.5 text-xs p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)]">
+                            <div className="font-bold text-white">
+                              {qIdx + 1}. {q.q}
+                            </div>
+                            {q.options.map((opt, oIdx) => (
+                              <label key={oIdx} className="flex items-center gap-2 cursor-pointer text-[var(--ink-soft)] hover:text-white">
+                                <input
+                                  type="radio"
+                                  name={`bar_judiciary_${qIdx}`}
+                                  checked={barAnswers[qIdx] === oIdx}
+                                  onChange={() => setBarAnswers((p) => ({ ...p, [qIdx]: oIdx }))}
+                                />
+                                <span>{opt}</span>
+                              </label>
+                            ))}
+                          </div>
+                        ))}
+                        <button
+                          type="submit"
+                          disabled={busy}
+                          className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold disabled:opacity-50"
+                        >
+                          Enviar Exame da Ordem dos Advogados
+                        </button>
+                      </>
+                    )}
+                  </form>
+
+                  <div className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
+                    <h3 className="font-display text-lg font-bold">
+                      Quadro Oficial de Advogados Habilitados ({licensedLawyers.length})
+                    </h3>
+                    <p className="text-xs text-[var(--ink-soft)]">
+                      Relação oficial de profissionais com registro ativo na Ordem (exercício técnico suprapartidário).
+                    </p>
+                    {licensedLawyers.length === 0 ? (
+                      <div className="p-4 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs text-[var(--ink-soft)]">
+                        Nenhum(a) advogado(a) habilitado(a) ainda. Realize o Exame da Ordem ao lado para inaugurar o quadro.
+                      </div>
+                    ) : (
+                      <div className="space-y-2 max-h-[440px] overflow-y-auto pr-1">
+                        {licensedLawyers.map((law) => {
+                          const roleLabel =
+                            world.barPresidentId === law.userId
+                              ? 'Presidente da Ordem dos Advogados'
+                              : world.barVicePresidentId === law.userId
+                              ? 'Vice-Presidente da Ordem dos Advogados'
+                              : 'Advogado(a) Habilitado(a)';
+                          return (
+                            <div
+                              key={law.userId}
+                              className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex items-center justify-between gap-3"
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                renderCitAvatar(law, 'sm')
+                                <div className="min-w-0">
+                                  <div className="text-[10px] font-bold uppercase tracking-wide text-amber-300 truncate">
+                                    {roleLabel}
+                                  </div>
+                                  <div className="text-xs font-bold text-white truncate">
+                                    {law.politicalName}
+                                  </div>
+                                  <div className="text-[10px] text-[var(--ink-soft)] font-mono-num">
+                                    Registro UK-{law.ukIdNumber || law.userId.slice(0, 6).toUpperCase()} · {getNation(law.nation).name}
+                                  </div>
+                                </div>
+                              </div>
+                              <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px] font-bold shrink-0">
+                                Registro Ativo
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </>
+            );
+          })()}
         </div>
       )}
     </div>

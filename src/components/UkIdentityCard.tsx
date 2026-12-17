@@ -1,9 +1,8 @@
 import React from 'react';
 import { Award, Building2, CheckCircle2, ExternalLink, FileText, GraduationCap, MapPin, Maximize2, ShieldCheck, X } from 'lucide-react';
 import { getNation, getParty, getSectorLabel, getUniversityDisciplineLabel } from '../data/ukData';
-import type { Citizen, IncorporationCertificate, UniversityDiploma } from '../types/game';
+import type { Citizen, IncorporationCertificate, NotaryDocument, UniversityDiploma } from '../types/game';
 import {
-  formatUkIdNumber,
   getGenderLabel,
   getGenderedCitizenNoun,
   getGenderedMaritalStatus,
@@ -11,18 +10,30 @@ import {
   inflectGender,
 } from '../utils/gender';
 import { inferDiplomaDiscipline } from '../utils/universityHelpers';
-import { CitizenAvatar, CrownSvg, UnionJackSvg } from './UkSymbols';
+import { CitizenAvatar, CrownSvg, QueenOfficialSignature, RoyalCoatOfArmsSvg, UnionJackSvg } from './UkSymbols';
 import { getCitizenPresence } from '../utils/citizenOffices';
 
 interface UkIdentityCardProps {
   citizen: Citizen;
+  crownNumber?: string;
+  signatureStatus?: NotaryDocument['signatureStatus'];
+  royalSignedBy?: string;
+  royalSealCode?: string;
   onClick?: () => void;
 }
 
-export function UkIdentityCard({ citizen, onClick }: UkIdentityCardProps) {
+export function UkIdentityCard({
+  citizen,
+  crownNumber,
+  signatureStatus = 'signed',
+  royalSignedBy,
+  royalSealCode,
+  onClick,
+}: UkIdentityCardProps) {
   const nation = getNation(citizen.nation);
   const party = getParty(citizen.party);
-  const idNumber = citizen.ukIdNumber || formatUkIdNumber(citizen.userId, citizen.createdAt);
+  const idNumber = citizen.ukIdNumber || crownNumber || 'Aguardando Chancelaria';
+  const isSigned = signatureStatus === 'signed';
   const regDate = citizen.createdAt
     ? new Date(citizen.createdAt).toLocaleDateString('pt-BR')
     : new Date().toLocaleDateString('pt-BR');
@@ -47,21 +58,26 @@ export function UkIdentityCard({ citizen, onClick }: UkIdentityCardProps) {
         onClick ? 'cursor-pointer hover:border-amber-300/75 transition-all group' : ''
       }`}
     >
-      <div className="px-4 py-2.5 bg-black/30 border-b border-amber-300/25 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <UnionJackSvg className="w-6 h-3.5" />
-          <span className="text-[11px] font-bold tracking-wider uppercase text-amber-300">
-            Documento de Identidade · Reino Unido
-          </span>
+      <div className="px-4 py-2.5 bg-black/35 border-b border-amber-300/30 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <RoyalCoatOfArmsSvg className="w-8 h-8 shrink-0 drop-shadow" />
+          <div className="min-w-0">
+            <span className="text-[11px] font-bold tracking-wider uppercase text-amber-300 block truncate">
+              Documento de Identidade · Reino Unido
+            </span>
+            <span className="text-[9px] text-amber-200/80 uppercase tracking-widest block">
+              Dieu et mon droit
+            </span>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           {onClick && (
             <span className="text-[10px] text-amber-200/80 group-hover:text-amber-200 inline-flex items-center gap-1">
               <Maximize2 className="w-3 h-3" />
               Ampliar
             </span>
           )}
-          <CrownSvg className="w-4 h-4 shrink-0" />
+          <UnionJackSvg className="w-6 h-3.5" />
         </div>
       </div>
 
@@ -83,29 +99,26 @@ export function UkIdentityCard({ citizen, onClick }: UkIdentityCardProps) {
             <div className="font-display text-base sm:text-lg font-bold leading-tight truncate">
               {fullName}
             </div>
-            <div className="font-mono-num text-xs text-amber-300 font-bold flex items-center gap-2">
+            <div className="font-mono-num text-xs text-amber-300 font-bold flex flex-wrap items-center gap-2">
               <span>Nº {idNumber}</span>
               {(() => {
                 const p = getCitizenPresence(citizen);
                 if (p === 'online') {
                   return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
-                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                    <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/35 text-emerald-300 text-[10px] font-bold">
                       Online
                     </span>
                   );
                 }
                 if (p === 'offline') {
                   return (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-500/20 text-slate-300 text-[10px] font-semibold">
-                      <span className="w-2 h-2 rounded-full bg-slate-400" />
+                    <span className="px-2 py-0.5 rounded bg-slate-500/20 border border-slate-400/30 text-slate-300 text-[10px] font-semibold">
                       Offline
                     </span>
                   );
                 }
                 return (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/25 text-amber-300 text-[10px] font-bold">
-                    <span className="w-2 h-2 rounded-full bg-amber-400" />
+                  <span className="px-2 py-0.5 rounded bg-amber-500/25 border border-amber-400/35 text-amber-300 text-[10px] font-bold">
                     Inativo
                   </span>
                 );
@@ -142,12 +155,28 @@ export function UkIdentityCard({ citizen, onClick }: UkIdentityCardProps) {
           </div>
         </div>
 
-        <div className="flex items-center justify-between text-[10px] text-amber-200/80 pt-1">
-          <span className="flex items-center gap-1">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-300" />
-            <span>Documento Válido em Todo o Reino Unido</span>
-          </span>
-          <span className="font-mono-num">{citizen.constituency || nation.capital}</span>
+        <div className="pt-2 border-t border-amber-300/20 space-y-2">
+          <div className="flex items-center justify-between text-[10px] text-amber-200/80">
+            <span className="flex items-center gap-1">
+              <ShieldCheck className={`w-3.5 h-3.5 ${isSigned ? 'text-emerald-300' : 'text-amber-300'}`} />
+              <span>{isSigned ? 'Documento Validado · Selo Real' : 'Aguardando Assinatura Real'}</span>
+            </span>
+            <span className="font-mono-num">{royalSealCode || citizen.constituency || nation.capital}</span>
+          </div>
+          {isSigned ? (
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-black/30 border border-amber-400/25">
+              <span className="text-[9px] uppercase tracking-wider text-amber-300/90 font-bold">
+                Assinatura Oficial da Monarca
+              </span>
+              <span className="text-xs italic font-bold text-amber-200" style={{ fontFamily: "'Fraunces', Georgia, serif" }}>
+                {royalSignedBy || 'Elizabeth II, Regina'}
+              </span>
+            </div>
+          ) : (
+            <div className="px-2.5 py-1.5 rounded-xl bg-amber-950/55 border border-amber-400/40 text-[10px] font-semibold text-amber-200 text-center">
+              Status: Aguardando Assinatura Real no Painel da Monarca
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -164,6 +193,7 @@ interface CertificateModalProps {
   onClose: () => void;
   title: string;
   protocol: string;
+  crownNumber?: string;
   issuedAt: number;
   body: string;
   parties?: string;
@@ -171,6 +201,10 @@ interface CertificateModalProps {
   subtitle?: string;
   metadata?: CertificateMetadataItem[];
   citizenIdentity?: Citizen;
+  signatureStatus?: NotaryDocument['signatureStatus'];
+  royalSignedBy?: string;
+  royalSignedAt?: number;
+  royalSealCode?: string;
   docUrl?: string;
   pdfName?: string;
   pdfDataUrl?: string;
@@ -181,13 +215,18 @@ export function OfficialCertificateModal({
   onClose,
   title,
   protocol,
+  crownNumber,
   issuedAt,
   body,
   parties,
   signer = 'Cartório Real & Registro Civil do Reino Unido',
-  subtitle = 'Documento Oficial · Reino Unido',
+  subtitle = 'HM Government · Crown Office · Reino Unido',
   metadata,
   citizenIdentity,
+  signatureStatus,
+  royalSignedBy,
+  royalSignedAt,
+  royalSealCode,
   docUrl,
   pdfName,
   pdfDataUrl,
@@ -195,6 +234,7 @@ export function OfficialCertificateModal({
   if (!open) return null;
 
   const party = citizenIdentity ? getParty(citizenIdentity.party) : null;
+  const isPendingRoyal = signatureStatus === 'pending_royal';
 
   return (
     <div
@@ -202,103 +242,177 @@ export function OfficialCertificateModal({
       onClick={onClose}
     >
       <div
-        className="max-w-xl w-full max-h-[90vh] overflow-y-auto rounded-3xl bg-[#FDF8EC] text-slate-900 border-4 border-[#C89B3C] shadow-2xl"
+        className="max-w-2xl w-full max-h-[90vh] overflow-y-auto rounded-2xl bg-[#F7F4EE] text-[#111827] border-2 border-[#8B6914] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-5 py-3.5 bg-[#081736] text-white flex items-center justify-between sticky top-0 z-10">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="px-5 py-3 bg-[#081736] text-white border-b-2 border-[#8B6914] flex items-center justify-between sticky top-0 z-10">
+          <div className="flex items-center gap-2.5 min-w-0">
             <CrownSvg className="w-5 h-5 shrink-0" />
-            <span className="font-display text-sm font-bold tracking-wide truncate">{subtitle}</span>
+            <span className="font-display text-xs sm:text-sm font-bold tracking-wide uppercase truncate">
+              {subtitle}
+            </span>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-7 h-7 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0"
+            className="w-7 h-7 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0"
             aria-label="Fechar documento"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-6 space-y-4 text-center">
-          <div className="flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-widest text-[#7C5808]">
-            <FileText className="w-4 h-4" />
-            <span className="font-mono-num">{protocol}</span>
-          </div>
-
-          <h3 className="font-display text-2xl font-bold text-[#081736]">{title}</h3>
-
-          {citizenIdentity && party && (
-            <div className="flex flex-col items-center gap-2 py-1">
-              <CitizenAvatar
-                avatarUrl={citizenIdentity.avatarUrl}
-                avatar={citizenIdentity.avatar}
-                name={citizenIdentity.politicalName}
-                partyColor={party.color}
-                sizeClass="w-20 h-20"
-                textClass="text-4xl"
-                roundedClass="rounded-2xl"
-              />
-              <div className="text-xs font-bold text-[#081736]">
-                {citizenIdentity.politicalName}
-                {citizenIdentity.familySurname ? ` ${citizenIdentity.familySurname}` : ''}
-              </div>
+        <div className="p-5 sm:p-7">
+          <div
+            className="relative rounded-xl border border-[#7F1D1D]/35 bg-[#FBF9F5] p-5 sm:p-6 space-y-5 text-center shadow-inner overflow-hidden"
+            style={{
+              backgroundImage:
+                'radial-gradient(circle at 50% 42%, rgba(139, 105, 20, 0.06) 0%, rgba(139, 105, 20, 0.02) 42%, transparent 72%)',
+            }}
+          >
+            {/* Subtle centered Royal Crest Watermark (SVG crest only, no giant ghost words) */}
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-[0.045]">
+              <RoyalCoatOfArmsSvg className="w-64 h-64" />
             </div>
-          )}
 
-          {parties && <div className="text-xs font-bold text-[#9E0B24]">{parties}</div>}
+            <div className="relative z-10 space-y-5">
+              {/* Top: Official British Royal Coat of Arms + HM Government Crown Office Header */}
+              <div className="flex flex-col items-center gap-1.5 pb-4 border-b-2 border-[#8B6914]/35">
+                <RoyalCoatOfArmsSvg className="w-20 h-20 drop-shadow-sm" />
+                <div className="text-[10px] font-bold uppercase tracking-[0.26em] text-[#7F1D1D]">
+                  HM Government · Crown Office
+                </div>
+                <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#081736]">
+                  Reino Unido da Grã-Bretanha e Irlanda do Norte
+                </div>
+                <div className="text-[10px] font-serif italic text-slate-600">
+                  Dieu et mon droit · Chancelaria Civil &amp; Arquivo da Coroa
+                </div>
+              </div>
 
-          {metadata && metadata.length > 0 && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-left bg-white/85 p-3.5 rounded-2xl border border-[#E5CFA0]">
-              {metadata.map((item) => (
-                <div key={item.label} className="min-w-0">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#7C5808]">
-                    {item.label}
-                  </div>
-                  <div className="text-xs font-semibold text-slate-900 break-words">
-                    {item.value}
+              {/* HM Government Institutional Numbering */}
+              <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] font-mono-num font-bold text-[#7C5808]">
+                <span className="inline-flex items-center gap-1.5">
+                  <FileText className="w-3.5 h-3.5 text-[#7F1D1D]" />
+                  <span>{crownNumber || `HMG-CO-${protocol}`}</span>
+                </span>
+                <span className="text-slate-400">·</span>
+                <span>Protocolo {protocol}</span>
+              </div>
+
+              <h3
+                className="font-display text-2xl sm:text-3xl font-bold text-[#081736] leading-tight"
+                style={{ fontFamily: "'Fraunces', Georgia, serif" }}
+              >
+                {title}
+              </h3>
+
+              {citizenIdentity && party && (
+                <div className="flex flex-col items-center gap-2 py-1">
+                  <CitizenAvatar
+                    avatarUrl={citizenIdentity.avatarUrl}
+                    avatar={citizenIdentity.avatar}
+                    name={citizenIdentity.politicalName}
+                    partyColor={party.color}
+                    sizeClass="w-20 h-20"
+                    textClass="text-4xl"
+                    roundedClass="rounded-2xl"
+                  />
+                  <div className="text-xs font-bold text-[#081736]">
+                    {citizenIdentity.politicalName}
+                    {citizenIdentity.familySurname ? ` ${citizenIdentity.familySurname}` : ''}
                   </div>
                 </div>
-              ))}
-            </div>
-          )}
-
-          <p className="text-xs sm:text-sm leading-relaxed text-slate-700 bg-white/80 p-4 rounded-2xl border border-[#E5CFA0] text-left whitespace-pre-line">
-            {body}
-          </p>
-
-          {(docUrl || pdfDataUrl) && (
-            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-              {docUrl && (
-                <a
-                  href={docUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#081736] text-white text-xs font-bold hover:bg-[#0F2757]"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  Abrir Anexo Externo
-                </a>
               )}
-              {pdfDataUrl && (
-                <a
-                  href={pdfDataUrl}
-                  download={pdfName || `${protocol}.pdf`}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#7C5808] text-white text-xs font-bold hover:bg-[#5E4205]"
-                >
-                  <FileText className="w-3.5 h-3.5" />
-                  Baixar PDF ({pdfName || 'Documento'})
-                </a>
-              )}
-            </div>
-          )}
 
-          <div className="pt-3 border-t border-[#E5CFA0] flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
-            <span>Emissão: {new Date(issuedAt).toLocaleString('pt-BR')}</span>
-            <span className="font-semibold flex items-center gap-1 text-emerald-800">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              {signer}
-            </span>
+              {parties && (
+                <div className="text-xs font-bold uppercase tracking-wide text-[#7F1D1D]">
+                  Partes: {parties}
+                </div>
+              )}
+
+              {metadata && metadata.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left bg-white/90 p-4 rounded-xl border border-[#D8C59B]">
+                  {metadata.map((item) => (
+                    <div key={item.label} className="min-w-0">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#7C5808]">
+                        {item.label}
+                      </div>
+                      <div className="text-xs font-semibold text-slate-900 break-words mt-0.5">
+                        {item.value}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div
+                className="text-sm leading-relaxed text-slate-800 bg-white/95 p-5 rounded-xl border border-[#D8C59B] text-left whitespace-pre-line"
+                style={{ fontFamily: "'Source Serif 4', Georgia, serif" }}
+              >
+                {body}
+              </div>
+
+              {(docUrl || pdfDataUrl) && (
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  {docUrl && (
+                    <a
+                      href={docUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#081736] text-white text-xs font-bold hover:bg-[#0F2757]"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      Abrir Anexo Externo
+                    </a>
+                  )}
+                  {pdfDataUrl && (
+                    <a
+                      href={pdfDataUrl}
+                      download={pdfName || `${protocol}.pdf`}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#7C5808] text-white text-xs font-bold hover:bg-[#5E4205]"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      Baixar PDF ({pdfName || 'Documento'})
+                    </a>
+                  )}
+                </div>
+              )}
+
+              {/* Bottom: Official Emission Info + Monarch Signature Gate */}
+              <div className="pt-4 border-t-2 border-[#8B6914]/30 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-700 font-mono-num">
+                  <span>Lavrado em: {new Date(issuedAt).toLocaleString('pt-BR')}</span>
+                  <span className="font-sans font-semibold text-[#081736]">{signer}</span>
+                </div>
+
+                {isPendingRoyal ? (
+                  <div className="rounded-xl border-2 border-dashed border-[#7F1D1D]/55 bg-[#FFF9ED] px-4 py-3.5 text-center space-y-1">
+                    <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#7F1D1D]">
+                      Status: Aguardando Assinatura Real
+                    </div>
+                    <p className="text-xs text-slate-700 leading-relaxed">
+                      Documento protocolado no Cartório Real. O Selo Real e a Assinatura Oficial da Monarca serão liberados após chancela digital no Painel da Administradora.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <QueenOfficialSignature
+                      monarchName={royalSignedBy || 'Elizabeth II, Regina'}
+                      label="Assinatura Oficial da Monarca & Selo Real"
+                    />
+                    {(royalSealCode || royalSignedAt) && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono-num text-[#7C5808] px-1">
+                        {royalSealCode && <span>Chancela Real: {royalSealCode}</span>}
+                        {royalSignedAt && (
+                          <span>Assinado em: {new Date(royalSignedAt).toLocaleString('pt-BR')}</span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -336,10 +450,10 @@ export function BritishDiplomaCard({
         onClick ? 'cursor-pointer hover:border-amber-300/80 transition-all group' : ''
       }`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-300/20 pb-2">
-        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
-          <Award className="w-4 h-4" />
-          Diploma Oficial Britânico
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-300/25 pb-2">
+        <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+          <RoyalCoatOfArmsSvg className="w-7 h-7 shrink-0" />
+          <span>Diploma Oficial Britânico</span>
         </span>
         <div className="flex items-center gap-2">
           <span className="px-2 py-0.5 rounded bg-amber-400/20 border border-amber-300/40 text-amber-200 text-[10px] font-bold">
@@ -368,10 +482,10 @@ export function BritishDiplomaCard({
           {diploma.issuedByName && <span>Chancela Docente: <strong>{diploma.issuedByName}</strong></span>}
         </div>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-amber-300/15 text-[11px]">
         <span className="text-emerald-300 font-semibold flex items-center gap-1">
           <CheckCircle2 className="w-3.5 h-3.5" />
-          <span>Concluído com Aprovação Oficial</span>
+          <span>Selo Real · Elizabeth II, Regina</span>
         </span>
         <div className="flex items-center gap-2">
           {diploma.verificationCode && (
@@ -402,7 +516,7 @@ export function ExpandedDiplomaModal({ diploma, citizen, onClose }: ExpandedDipl
   const area = inferDiplomaDiscipline(diploma);
   const areaLabel = getUniversityDisciplineLabel(area);
   const fullName = `${citizen.politicalName}${citizen.familySurname ? ` ${citizen.familySurname}` : ''}`;
-  const idNumber = citizen.ukIdNumber || formatUkIdNumber(citizen.userId, citizen.createdAt);
+  const idNumber = citizen.ukIdNumber || 'Aguardando Registro Civil';
 
   return (
     <div
@@ -431,9 +545,11 @@ export function ExpandedDiplomaModal({ diploma, citizen, onClose }: ExpandedDipl
         </div>
 
         <div className="p-6 sm:p-8 space-y-5 text-center">
-          <div className="flex items-center justify-center gap-3">
-            <UnionJackSvg className="w-7 h-4" />
-            <CrownSvg className="w-6 h-6" />
+          <div className="flex flex-col items-center justify-center gap-1.5">
+            <RoyalCoatOfArmsSvg className="w-16 h-16 drop-shadow" />
+            <span className="text-[9px] uppercase tracking-[0.2em] text-amber-300 font-bold">
+              Dieu et mon droit · Carta Régia Universitária
+            </span>
           </div>
 
           <div className="space-y-1">
@@ -485,16 +601,19 @@ export function ExpandedDiplomaModal({ diploma, citizen, onClose }: ExpandedDipl
             </div>
           </div>
 
-          <div className="pt-3 border-t border-amber-300/20 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="text-emerald-300 font-semibold flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4" />
-              <span>Autêntico e Registrado no Ministério da Educação</span>
-            </span>
-            {diploma.verificationCode && (
-              <span className="font-mono-num text-[11px] text-amber-200">
-                Código: {diploma.verificationCode}
+          <div className="pt-3 border-t border-amber-300/20 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-emerald-300 font-semibold flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4" />
+                <span>Autêntico e Registrado no Ministério da Educação</span>
               </span>
-            )}
+              {diploma.verificationCode && (
+                <span className="font-mono-num text-[11px] text-amber-200">
+                  Código: {diploma.verificationCode}
+                </span>
+              )}
+            </div>
+            <QueenOfficialSignature dark />
           </div>
         </div>
       </div>
@@ -532,10 +651,10 @@ export function CompaniesHouseCertificateCard({
         onClick ? 'cursor-pointer hover:border-amber-300/80 transition-all group' : ''
       }`}
     >
-      <div className="flex items-center justify-between gap-2 border-b border-amber-300/20 pb-2">
-        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
-          <Building2 className="w-4 h-4 text-amber-400" />
-          Companies House · Certificado de Incorporação
+      <div className="flex items-center justify-between gap-2 border-b border-amber-300/25 pb-2">
+        <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+          <RoyalCoatOfArmsSvg className="w-7 h-7 shrink-0" />
+          <span>Companies House · Certificado de Incorporação</span>
         </span>
         <span className="font-mono-num text-[11px] font-bold text-amber-300 px-2 py-0.5 rounded bg-black/40 border border-amber-400/30">
           {cert.crn}

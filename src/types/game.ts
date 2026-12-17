@@ -1,4 +1,4 @@
-import type { NationId, UniversityDiscipline } from '../data/ukData';
+import type { DevolvedNationId, NationId, RegionalMinistryId, UniversityDiscipline } from '../data/ukData';
 import type { GenderType } from '../utils/gender';
 
 export interface SeatHolder {
@@ -18,11 +18,152 @@ export interface CabinetEntry {
   appointedDay: number;
 }
 
+export interface RegionalCabinetEntry {
+  userId: string;
+  nome: string;
+  party: string;
+  appointedDay: number;
+  budgetGBP?: number;
+}
+
+export interface RegionalSpeakerElection {
+  status: 'open' | 'closed';
+  candidates: SeatHolder[];
+  votes: Record<string, string>;
+  startedAt: number;
+  closedAt?: number;
+}
+
+export interface RegionalMinistryActionLog {
+  id: string;
+  ministryId: RegionalMinistryId;
+  ministryLabel: string;
+  actionTitle: string;
+  description: string;
+  costGBP: number;
+  authorId: string;
+  authorName: string;
+  createdAt: number;
+}
+
+export interface RegionalBudgetNominalVote {
+  userId: string;
+  nome: string;
+  party: string;
+  approve: boolean;
+  votedAt: number;
+}
+
+export interface RegionalBudget {
+  id: string;
+  cycle: number;
+  title: string;
+  summary: string;
+  taxRatePct: number;
+  totalGBP: number;
+  ministryAllocations: Record<RegionalMinistryId, number>;
+  officeSalariesGBP: {
+    firstMinister: number;
+    presidingOfficer: number;
+    secretaries: number;
+    members: number;
+  };
+  authorId: string;
+  authorName: string;
+  status: 'voting' | 'approved' | 'rejected';
+  yesVotes: number;
+  noVotes: number;
+  votedBy: string[];
+  nominalVotes?: RegionalBudgetNominalVote[];
+  payrollPaidAt?: number;
+  payrollPaidByName?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface RegionalSummon {
+  id: string;
+  ministryId: RegionalMinistryId;
+  ministryLabel: string;
+  secretaryId?: string | null;
+  secretaryName: string;
+  subject: string;
+  questions: string;
+  authorId: string;
+  authorName: string;
+  authorParty: string;
+  status: 'pending' | 'answered' | 'closed';
+  responseText?: string;
+  respondedByName?: string;
+  respondedAt?: number;
+  createdAt: number;
+}
+
+export interface RegionalCommitteeReport {
+  id: string;
+  title: string;
+  summary: string;
+  authorId: string;
+  authorName: string;
+  createdAt: number;
+}
+
+export interface RegionalCommittee {
+  id: string;
+  name: string;
+  theme: string;
+  chairId: string;
+  chairName: string;
+  members: { userId: string; nome: string; party: string }[];
+  reports: RegionalCommitteeReport[];
+  createdAt: number;
+}
+
+export interface RegionalNoConfidenceVote {
+  userId: string;
+  nome: string;
+  party: string;
+  support: boolean;
+  votedAt: number;
+}
+
+export interface RegionalNoConfidenceMotion {
+  id: string;
+  targetKind: 'first_minister' | 'secretary';
+  targetMinistryId?: RegionalMinistryId;
+  targetLabel: string;
+  targetUserId: string;
+  targetUserName: string;
+  reason: string;
+  authorId: string;
+  authorName: string;
+  yesVotes: number;
+  noVotes: number;
+  votedBy: string[];
+  nominalVotes: RegionalNoConfidenceVote[];
+  status: 'voting' | 'approved' | 'rejected';
+  createdAt: number;
+  resolvedAt?: number;
+}
+
 export interface DevolvedNationState {
   firstMinisterId?: string | null;
   firstMinisterName?: string | null;
+  deputyFirstMinisterId?: string | null;
+  deputyFirstMinisterName?: string | null;
+  presidingOfficerId?: string | null;
+  presidingOfficerName?: string | null;
+  vicePresidingOfficerId?: string | null;
+  vicePresidingOfficerName?: string | null;
+  speakerElection?: RegionalSpeakerElection | null;
   treasuryBalance: number;
   taxRate: number;
+  cabinet?: Partial<Record<RegionalMinistryId, RegionalCabinetEntry>>;
+  departmentActions?: RegionalMinistryActionLog[];
+  budgets?: RegionalBudget[];
+  summons?: RegionalSummon[];
+  committees?: RegionalCommittee[];
+  noConfidenceMotions?: RegionalNoConfidenceMotion[];
 }
 
 export interface SabatinaEntry {
@@ -241,6 +382,7 @@ export interface MinisterialMinuta {
   title: string;
   body: string;
   scope?: 'uk' | NationId;
+  nationId?: DevolvedNationId;
   targetUserId?: string;
   targetUserName?: string;
   authorId: string;
@@ -274,14 +416,58 @@ export interface WorldState {
   pmName?: string | null;
   deputyPmUserId?: string | null;
   deputyPmName?: string | null;
+  pmNomination?: {
+    userId: string;
+    nome: string;
+    party: string;
+    reason?: string;
+    coalitionParties?: string[];
+    majoritySeats: number;
+    totalSeats: number;
+    invitedByCrown: boolean;
+    invitedByName?: string;
+    invitedAt?: number;
+    nominatedAt?: number;
+    acceptedAt?: number;
+    createdAt?: number;
+    status: 'awaiting_invite' | 'invited' | 'accepted';
+  } | null;
   speakerCommonsUserId?: string | null;
   speakerCommonsName?: string | null;
+  viceSpeakerCommonsUserId?: string | null;
+  viceSpeakerCommonsName?: string | null;
   lordSpeakerUserId?: string | null;
   lordSpeakerName?: string | null;
+  viceLordSpeakerUserId?: string | null;
+  viceLordSpeakerName?: string | null;
   supremeCourtPresidentId?: string | null;
   supremeCourtPresidentName?: string | null;
+  supremeCourtVicePresidentId?: string | null;
+  supremeCourtVicePresidentName?: string | null;
   centralBankGovernorId?: string | null;
   centralBankGovernorName?: string | null;
+  centralBankViceGovernorId?: string | null;
+  centralBankViceGovernorName?: string | null;
+  cpsPresidentId?: string | null;
+  cpsPresidentName?: string | null;
+  cpsVicePresidentId?: string | null;
+  cpsVicePresidentName?: string | null;
+  scotlandYardPresidentId?: string | null;
+  scotlandYardPresidentName?: string | null;
+  scotlandYardVicePresidentId?: string | null;
+  scotlandYardVicePresidentName?: string | null;
+  electoralCommissionPresidentId?: string | null;
+  electoralCommissionPresidentName?: string | null;
+  electoralCommissionVicePresidentId?: string | null;
+  electoralCommissionVicePresidentName?: string | null;
+  auditOfficePresidentId?: string | null;
+  auditOfficePresidentName?: string | null;
+  auditOfficeVicePresidentId?: string | null;
+  auditOfficeVicePresidentName?: string | null;
+  barPresidentId?: string | null;
+  barPresidentName?: string | null;
+  barVicePresidentId?: string | null;
+  barVicePresidentName?: string | null;
   cabinet?: Record<string, CabinetEntry>;
   commonsSeats: SeatHolder[];
   lordsSeats: SeatHolder[];
@@ -623,12 +809,44 @@ export type BillStatus =
   | 'vetoed_by_crown'
   | 'rejected';
 
+export interface BillNominalVote {
+  userId: string;
+  nome: string;
+  party: string;
+  choice: 'aye' | 'no' | 'abstain';
+  votedAt: number;
+}
+
+export interface BillAmendment {
+  id: string;
+  title: string;
+  text: string;
+  authorId: string;
+  authorName: string;
+  authorParty: string;
+  status: 'pending' | 'adopted' | 'rejected';
+  yesVotes: number;
+  noVotes: number;
+  votedBy: string[];
+  createdAt: number;
+}
+
 export interface Bill {
   id: string;
   number: string;
   title: string;
   summary: string;
-  category: 'economy' | 'budget' | 'constitution' | 'devolution' | 'justice' | 'education' | 'trade';
+  category:
+    | 'economy'
+    | 'budget'
+    | 'constitution'
+    | 'devolution'
+    | 'justice'
+    | 'education'
+    | 'trade'
+    | 'culture'
+    | 'infrastructure'
+    | 'communications';
   chamber: 'commons' | 'lords' | 'devolved';
   nationScope: 'uk' | NationId;
   authorId: string;
@@ -639,6 +857,10 @@ export interface Bill {
   noVotes: number;
   abstainVotes: number;
   votedBy?: string[];
+  nominalVotes?: BillNominalVote[];
+  amendments?: BillAmendment[];
+  regionalActionBy?: string;
+  vetoReason?: string;
   royalNote?: string;
   articles?: LegalArticle[];
   formattedText?: string;
@@ -966,13 +1188,31 @@ export interface BirthCertificateMetadata {
 export interface NotaryDocument {
   id: string;
   protocol: string;
-  type: 'contrato' | 'procuracao' | 'certidao' | 'casamento' | 'divorcio' | 'filiacao' | 'nascimento' | 'irmandade';
+  crownNumber?: string;
+  type:
+    | 'contrato'
+    | 'procuracao'
+    | 'certidao'
+    | 'casamento'
+    | 'divorcio'
+    | 'filiacao'
+    | 'nascimento'
+    | 'irmandade'
+    | 'identidade'
+    | 'cidadania'
+    | 'titulo_eleitoral'
+    | 'passaporte';
   title: string;
   parties: string;
   body: string;
+  holderUserId?: string;
   involvedUserIds?: string[];
   feePaidGBP?: number;
   birthDetails?: BirthCertificateMetadata;
+  signatureStatus?: 'pending_royal' | 'signed';
+  royalSignedBy?: string;
+  royalSignedAt?: number;
+  royalSealCode?: string;
   docUrl?: string;
   pdfName?: string;
   pdfDataUrl?: string;
@@ -989,11 +1229,22 @@ export interface ApprovalRating {
   createdAt: number;
 }
 
+export interface OpinionPollQuestion {
+  id: string;
+  prompt: string;
+  options: string[];
+  votes: Record<string, number>;
+}
+
 export interface OpinionPoll {
   id: string;
+  title?: string;
   question: string;
   options: string[];
   votes: Record<string, number>;
+  questions?: OpinionPollQuestion[];
+  companyId?: string;
+  companyName?: string;
   votedBy: string[];
   authorName: string;
   createdAt: number;
@@ -1051,9 +1302,13 @@ export interface PropertyRentalListing {
   ownerName: string;
   forRent: boolean;
   rentPriceGBP: number;
+  rentIntervalDays?: number;
   tenantId?: string | null;
   tenantName?: string | null;
   rentedAt?: number;
+  lastRentChargedAt?: number;
+  forSale?: boolean;
+  salePriceGBP?: number;
   updatedAt: number;
 }
 

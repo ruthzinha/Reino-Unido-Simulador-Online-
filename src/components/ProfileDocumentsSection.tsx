@@ -5,15 +5,12 @@ import {
   FileCheck2,
   FileText,
   GraduationCap,
-  Heart,
   Maximize2,
   Paperclip,
   Scale,
-  ScrollText,
   ShieldCheck,
-  Users,
 } from 'lucide-react';
-import { getNation, getParty, getSectorLabel } from '../data/ukData';
+import { getNation, getSectorLabel } from '../data/ukData';
 import type {
   Citizen,
   IncorporationCertificate,
@@ -21,11 +18,7 @@ import type {
   UniversityDiploma,
 } from '../types/game';
 import {
-  formatUkIdNumber,
   getGenderLabel,
-  getGenderedCitizenNoun,
-  getGenderedFamilyRole,
-  getGenderedMaritalStatus,
   inflectGender,
   normalizeGender,
 } from '../utils/gender';
@@ -38,6 +31,7 @@ import {
   UkIdentityCard,
   type CertificateMetadataItem,
 } from './UkIdentityCard';
+import { RoyalCoatOfArmsSvg } from './UkSymbols';
 
 export type ProfileCredentialsTab = 'docs' | 'diplomas';
 
@@ -56,18 +50,27 @@ interface CertModalPayload {
   title: string;
   subtitle?: string;
   protocol: string;
+  crownNumber?: string;
   issuedAt: number;
   body: string;
   parties?: string;
   signer?: string;
   metadata?: CertificateMetadataItem[];
   citizenIdentity?: Citizen;
+  signatureStatus?: NotaryDocument['signatureStatus'];
+  royalSignedBy?: string;
+  royalSignedAt?: number;
+  royalSealCode?: string;
   docUrl?: string;
   pdfName?: string;
   pdfDataUrl?: string;
 }
 
 const NOTARY_TYPE_LABEL: Record<NotaryDocument['type'], string> = {
+  identidade: 'Documento Oficial de Identidade',
+  cidadania: 'Certidão de Cidadania Britânica',
+  titulo_eleitoral: 'Título Eleitoral do Reino Unido',
+  passaporte: 'Passaporte Britânico Oficial',
   contrato: 'Contrato Civil / Escritura Pública',
   procuracao: 'Procuração Pública',
   certidao: 'Certidão Oficial',
@@ -79,6 +82,7 @@ const NOTARY_TYPE_LABEL: Record<NotaryDocument['type'], string> = {
 };
 
 function isDocLinkedToCitizen(doc: NotaryDocument, citizen: Citizen): boolean {
+  if (doc.holderUserId && doc.holderUserId === citizen.userId) return true;
   if (doc.involvedUserIds?.includes(citizen.userId)) return true;
   if (
     doc.birthDetails &&
@@ -88,12 +92,7 @@ function isDocLinkedToCitizen(doc: NotaryDocument, citizen: Citizen): boolean {
     return true;
   }
   if (doc.authorId === citizen.userId) return true;
-  const name = citizen.politicalName.trim().toLowerCase();
-  if (name.length < 3) return false;
-  const parties = (doc.parties || '').toLowerCase();
-  const title = (doc.title || '').toLowerCase();
-  const body = (doc.body || '').toLowerCase();
-  return parties.includes(name) || title.includes(name) || body.includes(name);
+  return false;
 }
 
 export function ProfileDocumentsSection({
@@ -110,22 +109,10 @@ export function ProfileDocumentsSection({
   const [diplomaModal, setDiplomaModal] = useState<UniversityDiploma | null>(null);
 
   const nation = getNation(citizen.nation);
-  const party = getParty(citizen.party);
   const fullName = `${citizen.politicalName}${citizen.familySurname ? ` ${citizen.familySurname}` : ''}`;
-  const idNumber = citizen.ukIdNumber || formatUkIdNumber(citizen.userId, citizen.createdAt);
+  const idNumber = citizen.ukIdNumber || 'Aguardando Registro';
   const regTimestamp = citizen.createdAt || Date.now();
-  const regDateLabel = new Date(regTimestamp).toLocaleDateString('pt-BR');
   const genderLabel = getGenderLabel(citizen.gender);
-
-  const liveSpouseName = useMemo(() => {
-    if (citizen.spouseId) {
-      const spouse = citizens.find((c) => c.userId === citizen.spouseId);
-      if (spouse?.politicalName) {
-        return `${spouse.politicalName}${spouse.familySurname ? ` ${spouse.familySurname}` : ''}`;
-      }
-    }
-    return citizen.spouseName || null;
-  }, [citizen.spouseId, citizen.spouseName, citizens]);
 
   const linkedNotaryDocs = useMemo(
     () =>
@@ -135,76 +122,10 @@ export function ProfileDocumentsSection({
     [notaryDocs, citizen]
   );
 
-  const explicitBirthDoc = useMemo(
-    () =>
-      linkedNotaryDocs.find(
-        (d) =>
-          d.type === 'nascimento' &&
-          (d.birthDetails ? d.birthDetails.childUserId === citizen.userId : true)
-      ),
-    [linkedNotaryDocs, citizen.userId]
-  );
-
-  const explicitMarriageDoc = useMemo(
-    () => linkedNotaryDocs.find((d) => d.type === 'casamento'),
+  const identityDoc = useMemo(
+    () => linkedNotaryDocs.find((d) => d.type === 'identidade'),
     [linkedNotaryDocs]
   );
-
-  const showMarriageCertificate =
-    citizen.maritalStatus === 'casado' || Boolean(explicitMarriageDoc);
-
-  const otherNotaryDocs = useMemo(
-    () =>
-      linkedNotaryDocs.filter(
-        (d) =>
-          d.id !== explicitBirthDoc?.id &&
-          !(citizen.maritalStatus === 'casado' && d.id === explicitMarriageDoc?.id)
-      ),
-    [linkedNotaryDocs, explicitBirthDoc, explicitMarriageDoc, citizen.maritalStatus]
-  );
-
-  const parentLinks = useMemo(
-    () => (citizen.familyLinks || []).filter((l) => l.relation === 'pai_mae'),
-    [citizen.familyLinks]
-  );
-
-  const liveBirthData = useMemo(() => {
-    const liveParents = explicitBirthDoc?.birthDetails
-      ? explicitBirthDoc.birthDetails.parents.map((p) => {
-          const liveCit = citizens.find((c) => c.userId === p.userId);
-          return {
-            ...p,
-            name: liveCit?.politicalName || p.name,
-            gender: normalizeGender(liveCit?.gender || p.gender),
-            familySurname: liveCit?.familySurname || p.familySurname,
-          };
-        })
-      : parentLinks.slice(0, 2).map((l) => {
-          const liveCit = citizens.find((c) => c.userId === l.targetUserId);
-          return {
-            userId: l.targetUserId,
-            name: liveCit?.politicalName || l.targetName,
-            gender: normalizeGender(liveCit?.gender),
-            relationType: (l.type === 'adotivo' ? 'adotivo' : 'biologico') as 'biologico' | 'adotivo',
-            familySurname: liveCit?.familySurname,
-          };
-        });
-
-    return buildIntelligentBirthCertificateCopy({
-      childName: citizen.politicalName,
-      childGender: citizen.gender,
-      childSurname: citizen.familySurname,
-      childUserId: citizen.userId,
-      childCreatedAt: citizen.createdAt,
-      childUkIdNumber: citizen.ukIdNumber,
-      nationId: citizen.nation,
-      constituency: citizen.constituency,
-      parents: liveParents,
-      inheritedSurname: citizen.familySurname || explicitBirthDoc?.birthDetails?.inheritedSurname,
-    });
-  }, [explicitBirthDoc, parentLinks, citizens, citizen]);
-
-  const filiationSummary = liveBirthData.filiationText;
 
   const diplomas = citizen.universityDiplomas || [];
   const legacyCourses = useMemo(() => {
@@ -233,10 +154,7 @@ export function ProfileDocumentsSection({
     [incorporationCertificates, citizen.userId]
   );
 
-  const docsCount =
-    2 + // Documento de Identidade + Certidão de Nascimento
-    (showMarriageCertificate ? 1 : 0) +
-    otherNotaryDocs.length;
+  const docsCount = linkedNotaryDocs.length;
 
   const credentialsCount =
     diplomas.length +
@@ -245,107 +163,6 @@ export function ProfileDocumentsSection({
     ownedIncorpCerts.length;
 
   const twoColGrid = variant === 'page' ? 'grid-cols-1 xl:grid-cols-2' : 'grid-cols-1 sm:grid-cols-2';
-
-  function openIdentityModal() {
-    setCertModal({
-      title: 'Documento Oficial de Identidade',
-      subtitle: 'Registro Civil & Passaporte Interno · Reino Unido',
-      protocol: idNumber,
-      issuedAt: regTimestamp,
-      citizenIdentity: citizen,
-      metadata: [
-        { label: 'Nome Completo', value: fullName },
-        { label: 'Gênero', value: genderLabel },
-        { label: 'Data de Nascimento / Registro', value: regDateLabel },
-        { label: 'Registro Civil', value: idNumber },
-        { label: 'Nação & Capital', value: `${nation.name} (${nation.capital})` },
-        { label: 'Distrito Eleitoral', value: citizen.constituency || nation.capital },
-        { label: 'Filiação Partidária', value: party.code === 'IND' ? 'Sem partido' : `${party.name} (${party.shortName})` },
-        {
-          label: 'Estado Civil',
-          value: getGenderedMaritalStatus(citizen.maritalStatus, citizen.gender, liveSpouseName),
-        },
-      ],
-      body: `O Registro Civil do Reino Unido atesta que ${fullName}, ${getGenderedCitizenNoun(
-        citizen.gender
-      ).toLowerCase()} de gênero ${genderLabel.toLowerCase()}, encontra-se regularmente matriculad${inflectGender(
-        citizen.gender,
-        'o',
-        'a',
-        'o(a)'
-      )} sob o número ${idNumber}, vinculad${inflectGender(
-        citizen.gender,
-        'o',
-        'a',
-        'o(a)'
-      )} à circunscrição de ${citizen.constituency || nation.capital} (${nation.name}).`,
-      signer: 'Home Office & Registro Civil do Reino Unido',
-    });
-  }
-
-  function openBirthCertificateModal() {
-    const protocol = explicitBirthDoc?.protocol || `NASC-${citizen.userId.slice(0, 6).toUpperCase()}`;
-    const issuedAt = explicitBirthDoc?.createdAt || regTimestamp;
-
-    setCertModal({
-      title: 'Certidão de Nascimento',
-      subtitle: 'Cartório Público · Registro Civil de Nascimento',
-      protocol,
-      issuedAt,
-      parties: liveBirthData.parties || fullName,
-      docUrl: explicitBirthDoc?.docUrl,
-      pdfName: explicitBirthDoc?.pdfName,
-      pdfDataUrl: explicitBirthDoc?.pdfDataUrl,
-      metadata: [
-        { label: 'Registrado(a)', value: fullName },
-        { label: 'Gênero Declarado', value: genderLabel },
-        { label: 'Data de Nascimento / Registro', value: regDateLabel },
-        { label: 'Naturalidade / Região', value: `${nation.name} · ${citizen.constituency || nation.capital}` },
-        { label: 'Registro Geral (UK ID)', value: idNumber },
-        { label: 'Filiação Averbada', value: filiationSummary },
-      ],
-      body: liveBirthData.body,
-      signer: explicitBirthDoc?.authorName
-        ? `Cartório Público · Lavrado por ${explicitBirthDoc.authorName}`
-        : 'Cartório Público & Registro Civil do Reino Unido',
-    });
-  }
-
-  function openMarriageCertificateModal() {
-    const protocol =
-      explicitMarriageDoc?.protocol || `CAS-${citizen.userId.slice(0, 6).toUpperCase()}`;
-    const issuedAt = explicitMarriageDoc?.createdAt || citizen.updatedAt || regTimestamp;
-    const maritalDesc = getGenderedMaritalStatus(
-      citizen.maritalStatus === 'casado' ? 'casado' : explicitMarriageDoc ? 'casado' : citizen.maritalStatus,
-      citizen.gender,
-      liveSpouseName
-    );
-    const partiesText =
-      liveSpouseName
-        ? `${fullName} & ${liveSpouseName}`
-        : explicitMarriageDoc?.parties || fullName;
-
-    setCertModal({
-      title: 'Certidão de Casamento Civil',
-      subtitle: 'Cartório Real · Matrimônio & Estado Civil',
-      protocol,
-      issuedAt,
-      parties: partiesText,
-      docUrl: explicitMarriageDoc?.docUrl,
-      pdfName: explicitMarriageDoc?.pdfName,
-      pdfDataUrl: explicitMarriageDoc?.pdfDataUrl,
-      metadata: [
-        { label: 'Contraente', value: fullName },
-        { label: 'Gênero', value: genderLabel },
-        { label: 'Cônjuge', value: liveSpouseName || 'Registrado nos autos' },
-        { label: 'Estado Civil Atual', value: maritalDesc },
-        { label: 'Sobrenome de Família', value: citizen.familySurname || 'Sem averbação adicional' },
-        { label: 'Protocolo Cartorial', value: protocol },
-      ],
-      body: `Certificamos que perante o Cartório Civil do Reino Unido encontra-se lavrado o matrimônio de ${fullName} (gênero ${genderLabel.toLowerCase()}), constando oficialmente como ${maritalDesc}. Registro civil vinculado ao documento nº ${idNumber}.`,
-      signer: 'Cartório Real & Registro Civil do Reino Unido',
-    });
-  }
 
   function openNotaryDocumentModal(doc: NotaryDocument) {
     let resolvedBody = doc.body;
@@ -378,26 +195,46 @@ export function ProfileDocumentsSection({
         resolvedParties = dynamicCopy.parties;
       }
     }
+    const isPersonalUkDoc =
+      doc.type === 'identidade' ||
+      doc.type === 'cidadania' ||
+      doc.type === 'titulo_eleitoral' ||
+      doc.type === 'passaporte';
+    const docHolder = citizens.find(
+      (c) => c.userId === (doc.holderUserId || doc.involvedUserIds?.[0] || citizen.userId)
+    ) || citizen;
+
     setCertModal({
       title: doc.title,
-      subtitle: `Cartório Público · ${NOTARY_TYPE_LABEL[doc.type] || 'Ato Cartorial'}`,
+      subtitle: `HM Government · Crown Office · ${NOTARY_TYPE_LABEL[doc.type] || 'Cartório Real'}`,
       protocol: doc.protocol,
+      crownNumber: doc.crownNumber,
       issuedAt: doc.createdAt,
       parties: resolvedParties,
       body: resolvedBody,
+      citizenIdentity: isPersonalUkDoc ? docHolder : undefined,
+      signatureStatus: doc.signatureStatus || 'pending_royal',
+      royalSignedBy: doc.royalSignedBy,
+      royalSignedAt: doc.royalSignedAt,
+      royalSealCode: doc.royalSealCode,
       docUrl: doc.docUrl,
       pdfName: doc.pdfName,
       pdfDataUrl: doc.pdfDataUrl,
       metadata: [
-        { label: 'Tipo de Registro', value: NOTARY_TYPE_LABEL[doc.type] || doc.type },
-        { label: 'Protocolo', value: doc.protocol },
-        { label: 'Partes Envolvidas', value: resolvedParties },
-        { label: 'Lavrado por', value: doc.authorName },
+        { label: 'Classificação Oficial', value: NOTARY_TYPE_LABEL[doc.type] || doc.type },
+        { label: 'Registro Crown Office', value: doc.crownNumber || `HMG-CO-${doc.protocol}` },
+        { label: 'Titular / Partes', value: resolvedParties },
+        { label: 'Circunscrição', value: `${nation.name} (${docHolder.constituency || nation.capital})` },
+        { label: 'Emitido no Cartório por', value: doc.authorName },
+        {
+          label: 'Chancela Real',
+          value: doc.signatureStatus === 'signed' ? 'Assinado por Sua Majestade' : 'Aguardando Assinatura Real',
+        },
         ...(typeof doc.feePaidGBP === 'number' && doc.feePaidGBP > 0
-          ? [{ label: 'Taxa Cartorial', value: `£${doc.feePaidGBP}` }]
+          ? [{ label: 'Emolumento Real', value: `£${doc.feePaidGBP}` }]
           : []),
       ],
-      signer: `Cartório Público · Lavrado por ${doc.authorName}`,
+      signer: `Cartório Real · ${doc.authorName}`,
     });
   }
 
@@ -443,171 +280,106 @@ export function ProfileDocumentsSection({
         </div>
       )}
 
-      {/* ABA 1: DOCUMENTOS OFICIAIS & CARTÓRIO */}
+      {/* ABA 1: DOCUMENTOS OFICIAIS DO CARTÓRIO REAL (SEM GERAÇÃO AUTOMÁTICA) */}
       {activeTab === 'docs' && (
         <div className="space-y-5">
-          {/* Documento de Identidade */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>Documento de Identidade</span>
-              </h4>
-              <span className="text-[10px] text-blue-200/70">Clique no documento para ampliar</span>
+          {identityDoc && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Documento Oficial de Identidade</span>
+                </h4>
+                <span className="text-[10px] text-blue-200/70">Clique no documento para ampliar</span>
+              </div>
+              <UkIdentityCard
+                citizen={citizen}
+                crownNumber={identityDoc.crownNumber}
+                signatureStatus={identityDoc.signatureStatus || 'pending_royal'}
+                royalSignedBy={identityDoc.royalSignedBy}
+                royalSealCode={identityDoc.royalSealCode}
+                onClick={() => openNotaryDocumentModal(identityDoc)}
+              />
             </div>
-            <UkIdentityCard citizen={citizen} onClick={openIdentityModal} />
-          </div>
+          )}
 
-          {/* Certidões Civis (Nascimento & Casamento) */}
           <div className="space-y-2.5">
             <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
               <FileText className="w-3.5 h-3.5" />
-              <span>Certidões do Registro Civil</span>
+              <span>Acervo Oficial do Cartório Real ({linkedNotaryDocs.length})</span>
             </h4>
 
-            <div className={`grid ${twoColGrid} gap-3`}>
-              {/* Certidão de Nascimento */}
-              <button
-                type="button"
-                onClick={openBirthCertificateModal}
-                className="text-left p-4 rounded-2xl bg-black/25 hover:bg-black/35 border border-amber-300/30 hover:border-amber-300/65 transition-all space-y-2.5 group"
-              >
-                <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                    <ScrollText className="w-3.5 h-3.5" />
-                    Certidão de Nascimento
-                  </span>
-                  <span className="font-mono-num text-[10px] text-amber-200/80">
-                    {explicitBirthDoc?.protocol || `NASC-${citizen.userId.slice(0, 6).toUpperCase()}`}
-                  </span>
+            {linkedNotaryDocs.length === 0 ? (
+              <div className="p-5 rounded-2xl bg-black/25 border border-amber-300/25 text-xs text-blue-100/85 space-y-1.5">
+                <div className="font-display font-bold text-sm text-amber-200">
+                  Nenhum documento emitido pelo Cartório Real
                 </div>
-
-                <div className="space-y-1">
-                  <div className="font-display text-sm font-bold text-white">{fullName}</div>
-                  <div className="text-[11px] text-blue-100/85">
-                    Gênero: <strong className="text-white">{genderLabel}</strong> · Data:{' '}
-                    <span className="font-mono-num">{regDateLabel}</span>
-                  </div>
-                  <div className="text-[11px] text-blue-200/80">
-                    Naturalidade: {nation.name} ({citizen.constituency || nation.capital})
-                  </div>
-                  <div className="text-[11px] text-blue-200/75 line-clamp-2">
-                    Filiação: {filiationSummary}
-                  </div>
-                </div>
-
-                <div className="pt-1 flex items-center justify-between text-[10px] text-amber-200/80 group-hover:text-amber-200">
-                  <span className="font-mono-num">Registro {idNumber}</span>
-                  <span className="inline-flex items-center gap-1 font-semibold">
-                    <Maximize2 className="w-3 h-3" />
-                    Visualizar Certidão
-                  </span>
-                </div>
-              </button>
-
-              {/* Certidão de Casamento (quando houver) */}
-              {showMarriageCertificate && (
-                <button
-                  type="button"
-                  onClick={openMarriageCertificateModal}
-                  className="text-left p-4 rounded-2xl bg-black/25 hover:bg-black/35 border border-rose-300/35 hover:border-rose-300/70 transition-all space-y-2.5 group"
-                >
-                  <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-rose-300">
-                      <Heart className="w-3.5 h-3.5" />
-                      Certidão de Casamento
-                    </span>
-                    <span className="font-mono-num text-[10px] text-rose-200/85">
-                      {explicitMarriageDoc?.protocol || `CAS-${citizen.userId.slice(0, 6).toUpperCase()}`}
-                    </span>
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="font-display text-sm font-bold text-white">
-                      {liveSpouseName ? `${fullName} & ${liveSpouseName}` : explicitMarriageDoc?.parties || fullName}
-                    </div>
-                    <div className="text-[11px] text-blue-100/85">
-                      {getGenderedMaritalStatus(
-                        citizen.maritalStatus === 'casado' ? 'casado' : 'casado',
-                        citizen.gender,
-                        liveSpouseName
-                      )}
-                    </div>
-                    <div className="text-[11px] text-blue-200/80">
-                      Gênero: <strong className="text-white">{genderLabel}</strong> · Sobrenome:{' '}
-                      {citizen.familySurname || 'Individual'}
-                    </div>
-                  </div>
-
-                  <div className="pt-1 flex items-center justify-between text-[10px] text-rose-200/85 group-hover:text-rose-200">
-                    <span className="font-mono-num">
-                      Emissão: {new Date(explicitMarriageDoc?.createdAt || citizen.updatedAt || regTimestamp).toLocaleDateString('pt-BR')}
-                    </span>
-                    <span className="inline-flex items-center gap-1 font-semibold">
-                      <Maximize2 className="w-3 h-3" />
-                      Visualizar Certidão
-                    </span>
-                  </div>
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Demais Registros Emitidos pelo Cartório */}
-          <div className="space-y-2.5">
-            <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
-              <Users className="w-3.5 h-3.5" />
-              <span>Registros & Atos Emitidos pelo Cartório ({otherNotaryDocs.length})</span>
-            </h4>
-
-            {otherNotaryDocs.length === 0 ? (
-              <div className="p-4 rounded-2xl bg-black/20 border border-white/10 text-xs text-blue-100/75">
-                Nenhum contrato, procuração ou averbação adicional emitido no Cartório para este perfil até o momento.
+                <p className="text-[11px] text-blue-100/75 leading-relaxed">
+                  Nenhum documento oficial aparece automaticamente. Para obter Identidade, Certidão de Cidadania, Título Eleitoral, Passaporte Britânico ou Certidões Civis, solicite a emissão formal no Cartório Real e aguarde a Assinatura Real da Monarca.
+                </p>
               </div>
             ) : (
               <div className={`grid ${twoColGrid} gap-3`}>
-                {otherNotaryDocs.map((doc) => (
-                  <button
-                    key={doc.id}
-                    type="button"
-                    onClick={() => openNotaryDocumentModal(doc)}
-                    className="text-left p-4 rounded-2xl bg-black/25 hover:bg-black/35 border border-white/15 hover:border-amber-300/60 transition-all space-y-2 group"
-                  >
-                    <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300 truncate">
-                        {NOTARY_TYPE_LABEL[doc.type] || doc.type}
-                      </span>
-                      <span className="font-mono-num text-[10px] text-blue-200/80 shrink-0">
-                        {doc.protocol}
-                      </span>
-                    </div>
+                {linkedNotaryDocs.map((doc) => {
+                  const isSigned = doc.signatureStatus === 'signed';
+                  return (
+                    <button
+                      key={doc.id}
+                      type="button"
+                      onClick={() => openNotaryDocumentModal(doc)}
+                      className="text-left rounded-2xl overflow-hidden bg-[#F7F4EE] hover:bg-[#FDFBF7] text-[#111827] border-2 border-[#8B6914]/65 hover:border-[#8B6914] transition-all shadow-sm group"
+                    >
+                      <div className="px-4 py-2.5 bg-[#081736] text-white border-b border-[#8B6914]/50 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <RoyalCoatOfArmsSvg className="w-6 h-6 shrink-0" />
+                          <div className="min-w-0">
+                            <div className="text-[9px] font-bold uppercase tracking-[0.16em] text-amber-300 truncate">
+                              HM Government · Crown Office
+                            </div>
+                            <div className="text-[10px] font-semibold text-blue-100 truncate">
+                              {NOTARY_TYPE_LABEL[doc.type] || doc.type}
+                            </div>
+                          </div>
+                        </div>
+                        <span className="font-mono-num text-[10px] font-bold text-amber-200 shrink-0">
+                          {doc.crownNumber || doc.protocol}
+                        </span>
+                      </div>
 
-                    <div className="font-display text-sm font-bold text-white line-clamp-1">
-                      {doc.title}
-                    </div>
-                    <div className="text-[11px] text-blue-100/85 line-clamp-1">
-                      Partes: <strong>{doc.parties}</strong>
-                    </div>
-                    <p className="text-[11px] text-blue-200/75 line-clamp-2 leading-relaxed">
-                      {doc.body}
-                    </p>
+                      <div className="p-4 space-y-2">
+                        <div
+                          className="font-display text-sm font-bold text-[#081736] line-clamp-1"
+                          style={{ fontFamily: "'Fraunces', Georgia, serif" }}
+                        >
+                          {doc.title}
+                        </div>
+                        <div className="text-[11px] text-slate-700 line-clamp-1">
+                          Titular / Partes: <strong>{doc.parties}</strong>
+                        </div>
+                        <p className="text-[11px] text-slate-600 line-clamp-2 leading-relaxed">
+                          {doc.body}
+                        </p>
 
-                    <div className="pt-1 flex items-center justify-between gap-2 text-[10px] text-amber-200/80 group-hover:text-amber-200">
-                      <span className="font-mono-num">
-                        {new Date(doc.createdAt).toLocaleDateString('pt-BR')}
-                        {(doc.docUrl || doc.pdfDataUrl) && (
-                          <span className="ml-2 inline-flex items-center gap-0.5 text-sky-300">
-                            <Paperclip className="w-3 h-3" /> Anexo
+                        <div className="pt-2 border-t border-[#D8C59B] flex items-center justify-between gap-2 text-[10px]">
+                          <span
+                            className={`font-bold uppercase tracking-wider ${
+                              isSigned ? 'text-emerald-800' : 'text-[#7F1D1D]'
+                            }`}
+                          >
+                            {isSigned ? 'Assinado · Selo Real' : 'Aguardando Assinatura Real'}
                           </span>
-                        )}
-                      </span>
-                      <span className="inline-flex items-center gap-1 font-semibold shrink-0">
-                        <Maximize2 className="w-3 h-3" />
-                        Ampliar
-                      </span>
-                    </div>
-                  </button>
-                ))}
+                          <span className="inline-flex items-center gap-1 font-semibold text-[#081736] shrink-0">
+                            {(doc.docUrl || doc.pdfDataUrl) && (
+                              <Paperclip className="w-3 h-3 text-[#7C5808] mr-1" />
+                            )}
+                            <Maximize2 className="w-3 h-3" />
+                            Abrir
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -817,12 +589,17 @@ export function ProfileDocumentsSection({
         title={certModal?.title || ''}
         subtitle={certModal?.subtitle}
         protocol={certModal?.protocol || ''}
+        crownNumber={certModal?.crownNumber}
         issuedAt={certModal?.issuedAt || Date.now()}
         body={certModal?.body || ''}
         parties={certModal?.parties}
         signer={certModal?.signer}
         metadata={certModal?.metadata}
         citizenIdentity={certModal?.citizenIdentity}
+        signatureStatus={certModal?.signatureStatus}
+        royalSignedBy={certModal?.royalSignedBy}
+        royalSignedAt={certModal?.royalSignedAt}
+        royalSealCode={certModal?.royalSealCode}
         docUrl={certModal?.docUrl}
         pdfName={certModal?.pdfName}
         pdfDataUrl={certModal?.pdfDataUrl}

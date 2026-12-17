@@ -31,7 +31,6 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
-  BAR_EXAM_QUESTIONS,
   COMPANY_SECTORS,
   INSTITUTION_CAPACITIES,
   UK_AVATARS,
@@ -71,10 +70,11 @@ import {
   appointNotaryStaff,
   authorizeCompany,
   bankLoanAction,
+  buyListedProperty,
   buyProperty,
   candidatePartyBoard,
+  chargePropertyRent,
   closePartyBoardElection,
-  collectPropertyRent,
   companySaleAction,
   createCompany,
   requestIncorporationCertificate,
@@ -90,11 +90,11 @@ import {
   leaveRentedProperty,
   manageCompanyEmployee,
   managePropertyRental,
+  managePropertySale,
   moveIntoProperty,
   moveSavingsGilts,
   openBankAccount,
   openPartyBoardElection,
-  passBarExam,
   placeLotteryBet,
   proposeMarriage,
   registerBirthCertificate,
@@ -125,7 +125,6 @@ import {
 } from '../../utils/birthCertificate';
 import { formatRelativeTime, getCitizenOffices, getResignableOffices } from '../../utils/citizenOffices';
 import {
-  formatUkIdNumber,
   GENDER_OPTIONS,
   type GenderType,
   getGenderLabel,
@@ -138,7 +137,7 @@ import { resizeImageToDataUrl } from '../../utils/imageUpload';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
 import { ProfileDocumentsSection, type ProfileCredentialsTab } from '../ProfileDocumentsSection';
 import { OfficialCertificateModal, UkIdentityCard } from '../UkIdentityCard';
-import { CitizenAvatar, CrownSvg, GiftBoxSvg } from '../UkSymbols';
+import { CitizenAvatar, CrownSvg, GiftBoxSvg, RoyalCoatOfArmsSvg } from '../UkSymbols';
 import { RoyalAdminView } from './RoyalAdminView';
 import { UniversitiesPanel } from './UniversitiesPanel';
 
@@ -286,8 +285,10 @@ export function MoreView({
   const [giltsAmount, setGiltsAmount] = useState('250');
   const [loanAmount, setLoanAmount] = useState('500');
 
-  // Properties & Rentals state
+  // Properties, Rentals & Sales state
   const [rentPriceDrafts, setRentPriceDrafts] = useState<Record<string, string>>({});
+  const [rentIntervalDrafts, setRentIntervalDrafts] = useState<Record<string, string>>({});
+  const [salePriceDrafts, setSalePriceDrafts] = useState<Record<string, string>>({});
 
   // Lottery state
   const [lotNums, setLotNums] = useState<number[]>([3, 7, 14]);
@@ -331,6 +332,7 @@ export function MoreView({
   const [notType, setNotType] = useState<NotaryDocument['type']>('procuracao');
   const [notTitle, setNotTitle] = useState('');
   const [notParties, setNotParties] = useState(me.politicalName);
+  const [notHolderUid, setNotHolderUid] = useState(me.userId);
   const [notTargetUid, setNotTargetUid] = useState('');
   const [notBody, setNotBody] = useState('');
   const [notDocUrl, setNotDocUrl] = useState('');
@@ -381,20 +383,34 @@ export function MoreView({
   }, [world.notaryFees]);
   const [certPreview, setCertPreview] = useState<{
     title: string;
+    subtitle?: string;
     protocol: string;
+    crownNumber?: string;
     issuedAt: number;
     body: string;
     parties?: string;
+    signatureStatus?: NotaryDocument['signatureStatus'];
+    royalSignedBy?: string;
+    royalSignedAt?: number;
+    royalSealCode?: string;
+    citizenIdentity?: Citizen;
   } | null>(null);
-
-  // Bar exam answers
-  const [barAnswers, setBarAnswers] = useState<Record<number, number>>({});
 
   // Approval & Polls
   const [myApprovalStance, setMyApprovalStance] = useState<'aprovo' | 'reprovo' | 'abstenho'>('aprovo');
   const [myComment, setMyComment] = useState('');
-  const [pollQuestion, setPollQuestion] = useState('');
-  const [pollOptsRaw, setPollOptsRaw] = useState('Aprovo, Reprovo, Indeciso');
+  const [pollTitle, setPollTitle] = useState('');
+  const [pollInstituteId, setPollInstituteId] = useState('');
+  const [pollQuestionsDraft, setPollQuestionsDraft] = useState<
+    Array<{ id: string; prompt: string; options: string[] }>
+  >([
+    {
+      id: 'q_1',
+      prompt: '',
+      options: ['Aprovo', 'Reprovo', 'Indeciso'],
+    },
+  ]);
+  const [pollAnswerDrafts, setPollAnswerDrafts] = useState<Record<string, Record<string, number>>>({});
 
   // Profile state
   const [profileSubTab, setProfileSubTab] = useState<'docs' | 'diplomas' | 'edit'>(
@@ -608,7 +624,7 @@ export function MoreView({
         {
           id: 'properties' as const,
           title: 'Imóveis & Aluguéis',
-          desc: `${me.ownedProperties?.length || 0} imóvel(is) · renda diária`,
+          desc: `${me.ownedProperties?.length || 0} imóvel(is) · moradia e aluguel`,
           color: 'from-emerald-600 to-teal-700',
           icon: Home,
         },
@@ -619,10 +635,8 @@ export function MoreView({
       items: [
         {
           id: 'education' as const,
-          title: 'Universidades & Ordem dos Advogados',
-          desc: me.approvedBar
-            ? 'Oxford, Cambridge, Edimburgo, Privadas & Ordem dos Advogados'
-            : 'Universidades Públicas, Privadas e Exame da Ordem',
+          title: 'Universidades do Reino Unido',
+          desc: 'Oxford, Cambridge, Edimburgo, LSE, Privadas & Diplomas',
           color: 'from-indigo-600 to-blue-700',
           icon: GraduationCap,
         },
@@ -1358,19 +1372,6 @@ export function MoreView({
     }
   }
 
-  async function handleCollectRent() {
-    setBusy(true);
-    try {
-      const next = await collectPropertyRent(sessionToken);
-      onSnapshot(next);
-      onNotify('Aluguéis do dia recolhidos!');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Não há aluguéis disponíveis agora.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function handleMoveIntoProperty(propertyId: string, listingId?: string) {
     setBusy(true);
     try {
@@ -1385,14 +1386,23 @@ export function MoreView({
     }
   }
 
-  async function handleManagePropertyRental(propertyId: string, forRent: boolean, priceGBP: number) {
+  async function handleManagePropertyRental(
+    propertyId: string,
+    forRent: boolean,
+    priceGBP: number,
+    intervalDays: number
+  ) {
     setBusy(true);
     try {
-      const next = await managePropertyRental(propertyId, { forRent, rentPriceGBP: priceGBP }, sessionToken);
+      const next = await managePropertyRental(
+        propertyId,
+        { forRent, rentPriceGBP: priceGBP, rentIntervalDays: intervalDays },
+        sessionToken
+      );
       onSnapshot(next);
       onNotify(
         forRent
-          ? `Imóvel anunciado para aluguel por ${formatGBP(priceGBP)}!`
+          ? `Imóvel anunciado para aluguel por ${formatGBP(priceGBP)} (ciclo de ${intervalDays} dias)!`
           : 'Imóvel removido do mercado de aluguel.'
       );
     } catch (err) {
@@ -1407,9 +1417,52 @@ export function MoreView({
     try {
       const next = await rentListedProperty(listingId, sessionToken);
       onSnapshot(next);
-      onNotify('Casa alugada com sucesso! O pagamento foi transferido para a conta principal do proprietário. Clique em "Morar aqui" para se mudar!');
+      onNotify('Casa alugada com sucesso! O aluguel inicial foi pago à conta principal do proprietário e você já é morador desta residência.');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao alugar casa.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleChargePropertyRent(listingId: string) {
+    setBusy(true);
+    try {
+      const next = await chargePropertyRent(listingId, sessionToken);
+      onSnapshot(next);
+      onNotify('Aluguel do ciclo cobrado e creditado na sua conta bancária principal!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao cobrar aluguel.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleManagePropertySale(propertyId: string, forSale: boolean, salePriceGBP: number) {
+    setBusy(true);
+    try {
+      const next = await managePropertySale(propertyId, { forSale, salePriceGBP }, sessionToken);
+      onSnapshot(next);
+      onNotify(
+        forSale
+          ? `Casa colocada à venda por ${formatGBP(salePriceGBP)}!`
+          : 'Casa retirada do anúncio de venda.'
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao configurar venda.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleBuyListedProperty(listingId: string) {
+    setBusy(true);
+    try {
+      const next = await buyListedProperty(listingId, sessionToken);
+      onSnapshot(next);
+      onNotify('Imóvel comprado com sucesso! A posse definitiva foi transferida para sua conta.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao comprar imóvel.');
     } finally {
       setBusy(false);
     }
@@ -1432,16 +1485,26 @@ export function MoreView({
     e.preventDefault();
     setBusy(true);
     try {
+      const isOfficialHolderDoc =
+        notType === 'identidade' ||
+        notType === 'cidadania' ||
+        notType === 'titulo_eleitoral' ||
+        notType === 'passaporte';
+      const holderId = isOfficialHolderDoc ? notHolderUid || me.userId : me.userId;
+      const involved = Array.from(
+        new Set([me.userId, holderId, ...(notTargetUid ? [notTargetUid] : [])])
+      );
       const next = await createNotaryDoc(
         {
           type: notType,
           title: notTitle,
           parties: notParties,
           body: notBody,
+          holderUserId: holderId,
           docUrl: notDocUrl.trim() || undefined,
           pdfName: notPdfName || undefined,
           pdfDataUrl: notPdfDataUrl || undefined,
-          involvedUserIds: notTargetUid ? [me.userId, notTargetUid] : [me.userId],
+          involvedUserIds: involved,
         },
         sessionToken
       );
@@ -1449,31 +1512,15 @@ export function MoreView({
       setNotTitle('');
       setNotBody('');
       setNotTargetUid('');
+      setNotHolderUid(me.userId);
       setNotDocUrl('');
       setNotPdfName('');
       setNotPdfDataUrl('');
-      onNotify('Ato registrado no Cartório Público do Reino Unido!');
+      onNotify(
+        'Documento protocolado no Cartório Real com status "Aguardando Assinatura Real" até a firma da Monarca.'
+      );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao lavrar documento.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleBarSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    const allRight = BAR_EXAM_QUESTIONS.every((q, idx) => barAnswers[idx] === q.answerIndex);
-    if (!allRight) {
-      onNotify('Revise suas respostas do Exame da Ordem antes de enviar.');
-      return;
-    }
-    setBusy(true);
-    try {
-      const next = await passBarExam(sessionToken);
-      onSnapshot(next);
-      onNotify('Parabéns! Você recebeu habilitação na Ordem dos Advogados!');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro no exame.');
     } finally {
       setBusy(false);
     }
@@ -1496,16 +1543,30 @@ export function MoreView({
 
   async function handleCreatePoll(e: React.FormEvent) {
     e.preventDefault();
-    const opts = pollOptsRaw
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const cleanedQuestions = pollQuestionsDraft
+      .map((q) => ({
+        prompt: q.prompt.trim(),
+        options: q.options.map((o) => o.trim()).filter(Boolean),
+      }))
+      .filter((q) => q.prompt && q.options.length >= 2);
+    if (!pollTitle.trim() || cleanedQuestions.length === 0) {
+      onNotify('Informe o título da pesquisa e pelo menos uma pergunta com 2 ou mais opções.');
+      return;
+    }
     setBusy(true);
     try {
-      const next = await createOpinionPoll(pollQuestion, opts, sessionToken);
+      const next = await createOpinionPoll(
+        pollTitle.trim(),
+        cleanedQuestions,
+        pollInstituteId || undefined,
+        sessionToken
+      );
       onSnapshot(next);
-      setPollQuestion('');
-      onNotify('Pesquisa de opinião publicada!');
+      setPollTitle('');
+      setPollQuestionsDraft([
+        { id: `q_${Date.now()}`, prompt: '', options: ['Aprovo', 'Reprovo', 'Indeciso'] },
+      ]);
+      onNotify('Pesquisa publicada pelo Instituto de Pesquisa!');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao criar pesquisa.');
     } finally {
@@ -1513,12 +1574,25 @@ export function MoreView({
     }
   }
 
-  async function handleVotePoll(pollId: string, idx: number) {
+  async function handleVotePoll(poll: OpinionPoll) {
+    const qs =
+      poll.questions && poll.questions.length > 0
+        ? poll.questions
+        : [{ id: 'q0', prompt: poll.question, options: poll.options, votes: poll.votes }];
+    const chosenMap = pollAnswerDrafts[poll.id] || {};
+    const allAnswered = qs.every((q) => typeof chosenMap[q.id] === 'number');
+    if (!allAnswered) {
+      onNotify('Selecione uma opção em todas as perguntas antes de enviar sua resposta.');
+      return;
+    }
     setBusy(true);
     try {
-      const next = await voteOpinionPoll(pollId, idx, sessionToken);
+      const next =
+        poll.questions && poll.questions.length > 0
+          ? await voteOpinionPoll(poll.id, chosenMap, sessionToken)
+          : await voteOpinionPoll(poll.id, chosenMap['q0'] ?? 0, sessionToken);
       onSnapshot(next);
-      onNotify('Resposta registrada na pesquisa!');
+      onNotify('Sua resposta foi registrada na pesquisa!');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao responder pesquisa.');
     } finally {
@@ -3184,14 +3258,18 @@ export function MoreView({
         </div>
       )}
 
-      {/* IMÓVEIS, MORADIA & ALUGUÉIS */}
+      {/* IMÓVEIS, MORADIA, VENDA & ALUGUÉIS */}
       {sub === 'properties' && (() => {
         const myOwnedIds = me.ownedProperties || [];
         const myRentedListings = propertyRentals.filter((r) => r.tenantId === me.userId);
-        const marketListings = propertyRentals.filter(
+        const marketRentalListings = propertyRentals.filter(
           (r) => r.forRent && !r.tenantId && r.ownerId !== me.userId
         );
+        const marketSaleListings = propertyRentals.filter(
+          (r) => r.forSale && (r.salePriceGBP || 0) >= 100 && r.ownerId !== me.userId
+        );
         const activeNationObj = getNation(me.nation);
+        const nowTs = Date.now();
 
         return (
           <div className="space-y-6">
@@ -3200,22 +3278,12 @@ export function MoreView({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="font-display text-lg font-bold text-white">
-                    Casas, Moradia Oficial & Mercado de Aluguéis
+                    Casas, Moradia Oficial, Venda & Aluguéis
                   </h3>
                   <p className="text-xs text-[var(--ink-soft)]">
-                    Compre ou alugue um imóvel e clique em <strong>Morar aqui</strong> para defini-lo como sua residência oficial e ativar sua região nos Poderes.
+                    Compre, venda ou alugue imóveis de outros jogadores. Ao alugar ou clicar em <strong>Morar aqui</strong>, a casa torna-se sua residência oficial e ativa sua região nos Poderes.
                   </p>
                 </div>
-                {myOwnedIds.length > 0 && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={handleCollectRent}
-                    className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold whitespace-nowrap shrink-0"
-                  >
-                    Recolher Renda Imobiliária Diária
-                  </button>
-                )}
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
@@ -3238,7 +3306,7 @@ export function MoreView({
                   <div className="flex items-center gap-3 min-w-0">
                     <Banknote className="w-5 h-5 text-emerald-300 shrink-0" />
                     <div className="min-w-0">
-                      <div className="text-[11px] text-[var(--ink-soft)]">Conta Bancária Principal para Aluguéis</div>
+                      <div className="text-[11px] text-[var(--ink-soft)]">Conta Bancária Principal para Vendas & Aluguéis</div>
                       <div className="font-bold text-white truncate">
                         {primaryBankAccount
                           ? `${primaryBankAccount.bankName} · ${primaryBankAccount.accountNumber}`
@@ -3273,8 +3341,24 @@ export function MoreView({
                     );
                     const isLivingHere = me.residencePropertyId === p.id;
                     const draftPrice =
-                      rentPriceDrafts[p.id] ?? String(listing?.rentPriceGBP ?? p.dailyRentGBP);
-                    const parsedPrice = Math.max(10, Math.round(Number(draftPrice) || p.dailyRentGBP));
+                      rentPriceDrafts[p.id] ?? String(listing?.rentPriceGBP ?? 50);
+                    const parsedPrice = Math.max(10, Math.round(Number(draftPrice) || 50));
+                    const draftInterval =
+                      rentIntervalDrafts[p.id] ?? String(listing?.rentIntervalDays ?? 20);
+                    const parsedInterval = Math.max(
+                      1,
+                      Math.min(365, Math.round(Number(draftInterval) || 20))
+                    );
+                    const draftSalePrice =
+                      salePriceDrafts[p.id] ?? String(listing?.salePriceGBP ?? p.priceGBP);
+                    const parsedSalePrice = Math.max(100, Math.round(Number(draftSalePrice) || p.priceGBP));
+
+                    const intervalDays = Math.max(1, listing?.rentIntervalDays || 20);
+                    const lastCharged = listing?.lastRentChargedAt || listing?.rentedAt || 0;
+                    const nextDueAt = lastCharged + intervalDays * 86_400_000;
+                    const msRemaining = Math.max(0, nextDueAt - nowTs);
+                    const daysRemaining = Math.ceil(msRemaining / 86_400_000);
+                    const canChargeNow = Boolean(listing?.tenantId && msRemaining <= 0);
 
                     return (
                       <div
@@ -3307,14 +3391,15 @@ export function MoreView({
                           )}
                         </div>
 
+                        {/* Bloco Independente de Aluguel */}
                         <div className="pt-3 border-t border-[var(--line)] space-y-2.5 text-xs">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-[var(--ink-soft)]">Status de Aluguel:</span>
+                            <span className="font-semibold text-[var(--ink-soft)]">Locação (Aluguel):</span>
                             <span className="font-bold text-white">
                               {listing?.tenantId
                                 ? `Alugado por ${listing.tenantName}`
                                 : listing?.forRent
-                                ? 'Disponível para Alugar'
+                                ? `Anunciado (${formatGBP(listing.rentPriceGBP)} / ${intervalDays}d)`
                                 : 'Não anunciado'}
                             </span>
                           </div>
@@ -3331,7 +3416,20 @@ export function MoreView({
                               onChange={(e) =>
                                 setRentPriceDrafts((prev) => ({ ...prev, [p.id]: e.target.value }))
                               }
-                              className="w-28 px-2.5 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] font-mono-num text-white text-xs"
+                              className="w-24 px-2 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] font-mono-num text-white text-xs"
+                            />
+                            <label className="text-[11px] text-[var(--ink-soft)] shrink-0">
+                              Ciclo (dias):
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={365}
+                              value={draftInterval}
+                              onChange={(e) =>
+                                setRentIntervalDrafts((prev) => ({ ...prev, [p.id]: e.target.value }))
+                              }
+                              className="w-16 px-2 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] font-mono-num text-white text-xs"
                             />
                             <button
                               type="button"
@@ -3340,12 +3438,13 @@ export function MoreView({
                                 handleManagePropertyRental(
                                   p.id,
                                   Boolean(listing?.forRent),
-                                  parsedPrice
+                                  parsedPrice,
+                                  parsedInterval
                                 )
                               }
-                              className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold whitespace-nowrap"
+                              className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold whitespace-nowrap"
                             >
-                              Salvar Valor
+                              Salvar Aluguel
                             </button>
                             <button
                               type="button"
@@ -3354,16 +3453,100 @@ export function MoreView({
                                 handleManagePropertyRental(
                                   p.id,
                                   !listing?.forRent,
-                                  parsedPrice
+                                  parsedPrice,
+                                  parsedInterval
                                 )
                               }
-                              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap ${
+                              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap ${
                                 listing?.forRent
                                   ? 'bg-rose-600/80 hover:bg-rose-600 text-white'
                                   : 'bg-emerald-600 hover:bg-emerald-500 text-white'
                               }`}
                             >
                               {listing?.forRent ? 'Remover do Aluguel' : 'Colocar para Alugar'}
+                            </button>
+                          </div>
+
+                          {listing?.tenantId && (
+                            <div className="p-2.5 rounded-xl bg-[var(--paper)] border border-sky-400/30 flex flex-wrap items-center justify-between gap-2">
+                              <div className="text-[11px]">
+                                {canChargeNow ? (
+                                  <span className="font-bold text-emerald-300">
+                                    ✓ Ciclo de {intervalDays} dia(s) concluído! Cobrança liberada.
+                                  </span>
+                                ) : (
+                                  <span className="text-sky-200">
+                                    Próxima cobrança em <strong className="font-mono-num text-white">{daysRemaining} dia(s)</strong> (ciclo {intervalDays}d)
+                                  </span>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                disabled={busy || !canChargeNow}
+                                onClick={() => handleChargePropertyRent(listing.id)}
+                                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap ${
+                                  canChargeNow
+                                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                                    : 'bg-slate-700/70 text-slate-400 cursor-not-allowed'
+                                }`}
+                              >
+                                Cobrar Aluguel ({formatGBP(listing.rentPriceGBP)})
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Bloco Independente de Venda */}
+                        <div className="pt-3 border-t border-[var(--line)] space-y-2 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-[var(--ink-soft)]">Venda Direta (Independente):</span>
+                            <span className="font-bold text-white">
+                              {listing?.forSale
+                                ? `À venda por ${formatGBP(listing.salePriceGBP || parsedSalePrice)}`
+                                : 'Não está à venda'}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <label className="text-[11px] text-[var(--ink-soft)] shrink-0">
+                              Preço (£):
+                            </label>
+                            <input
+                              type="number"
+                              min={100}
+                              max={50000000}
+                              value={draftSalePrice}
+                              onChange={(e) =>
+                                setSalePriceDrafts((prev) => ({ ...prev, [p.id]: e.target.value }))
+                              }
+                              className="w-28 px-2.5 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] font-mono-num text-white text-xs"
+                            />
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                handleManagePropertySale(
+                                  p.id,
+                                  Boolean(listing?.forSale),
+                                  parsedSalePrice
+                                )
+                              }
+                              className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold whitespace-nowrap"
+                            >
+                              Salvar Preço
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                handleManagePropertySale(p.id, !listing?.forSale, parsedSalePrice)
+                              }
+                              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap ${
+                                listing?.forSale
+                                  ? 'bg-rose-600/80 hover:bg-rose-600 text-white'
+                                  : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                              }`}
+                            >
+                              {listing?.forSale ? 'Retirar da Venda' : 'Colocar à Venda'}
                             </button>
                           </div>
                         </div>
@@ -3374,6 +3557,12 @@ export function MoreView({
                   {myRentedListings.map((r) => {
                     const nat = getNation(r.nation);
                     const isLivingHere = me.residencePropertyId === r.id;
+                    const intervalDays = Math.max(1, r.rentIntervalDays || 20);
+                    const lastCharged = r.lastRentChargedAt || r.rentedAt || 0;
+                    const daysLeft = Math.max(
+                      0,
+                      Math.ceil((lastCharged + intervalDays * 86_400_000 - nowTs) / 86_400_000)
+                    );
                     return (
                       <div
                         key={`rent_${r.id}`}
@@ -3388,7 +3577,12 @@ export function MoreView({
                             </div>
                             <div className="font-bold text-sm text-white mt-0.5">{r.propertyName}</div>
                             <div className="text-xs text-[var(--ink-soft)]">
-                              {r.location} · Aluguel pago: <span className="font-mono-num text-emerald-300">{formatGBP(r.rentPriceGBP)}</span>
+                              {r.location} · Valor: <span className="font-mono-num text-emerald-300">{formatGBP(r.rentPriceGBP)}</span> / {intervalDays}d
+                            </div>
+                            <div className="text-[11px] text-sky-200 mt-0.5">
+                              {daysLeft > 0
+                                ? `Próxima cobrança liberada em ${daysLeft} dia(s)`
+                                : 'Ciclo vencido — sujeito a cobrança pelo proprietário'}
                             </div>
                           </div>
                           {isLivingHere ? (
@@ -3424,30 +3618,79 @@ export function MoreView({
               </div>
             )}
 
-            {/* Casas Disponíveis para Alugar (Mercado entre Jogadores) */}
+            {/* Casas à Venda por Jogadores */}
             <div className="space-y-3">
               <h4 className="font-display text-base font-bold text-white">
-                Casas Disponíveis para Alugar ({marketListings.length})
+                Casas à Venda por Jogadores ({marketSaleListings.length})
               </h4>
-              {marketListings.length === 0 ? (
+              {marketSaleListings.length === 0 ? (
                 <div className="p-4 rounded-2xl bg-[var(--card)] border border-[var(--line)] text-xs text-[var(--ink-soft)]">
-                  Nenhum proprietário anunciou casas para aluguel no momento. Você também pode comprar um imóvel abaixo e anunciá-lo para aluguel.
+                  Nenhum jogador anunciou imóveis para venda direta no momento.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {marketListings.map((r) => {
+                  {marketSaleListings.map((r) => {
                     const nat = getNation(r.nation);
+                    const alreadyOwned = myOwnedIds.includes(r.propertyId);
                     return (
-                      <div key={r.id} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-4 space-y-3">
+                      <div key={`sale_${r.id}`} className="bg-[var(--card)] border border-amber-400/35 rounded-2xl p-4 space-y-3">
                         <div className="flex items-center justify-between gap-2 text-[11px]">
-                          <span className="font-bold text-sky-300">{nat.name} · {r.tier}</span>
-                          <span className="font-mono-num font-bold text-emerald-300">{formatGBP(r.rentPriceGBP)}</span>
+                          <span className="font-bold text-amber-300">{nat.name} · {r.tier}</span>
+                          <span className="font-mono-num font-bold text-emerald-300">
+                            {formatGBP(r.salePriceGBP || 0)}
+                          </span>
                         </div>
                         <div>
                           <div className="font-bold text-sm text-white">{r.propertyName}</div>
                           <div className="text-xs text-[var(--ink-soft)]">{r.location}</div>
                           <div className="text-[11px] text-[var(--ink-soft)] mt-1">
-                            Proprietário: <strong className="text-white">{r.ownerName}</strong>
+                            Vendedor: <strong className="text-white">{r.ownerName}</strong>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy || alreadyOwned}
+                          onClick={() => handleBuyListedProperty(r.id)}
+                          className="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold whitespace-nowrap disabled:opacity-50"
+                        >
+                          {alreadyOwned
+                            ? 'Você já possui este modelo'
+                            : `Comprar Imóvel (${formatGBP(r.salePriceGBP || 0)})`}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Casas Disponíveis para Alugar (Mercado entre Jogadores) */}
+            <div className="space-y-3">
+              <h4 className="font-display text-base font-bold text-white">
+                Casas Disponíveis para Alugar ({marketRentalListings.length})
+              </h4>
+              {marketRentalListings.length === 0 ? (
+                <div className="p-4 rounded-2xl bg-[var(--card)] border border-[var(--line)] text-xs text-[var(--ink-soft)]">
+                  Nenhum proprietário anunciou casas para aluguel no momento. Você também pode comprar um imóvel abaixo e anunciá-lo para aluguel.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {marketRentalListings.map((r) => {
+                    const nat = getNation(r.nation);
+                    const intervalDays = Math.max(1, r.rentIntervalDays || 20);
+                    return (
+                      <div key={r.id} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-4 space-y-3">
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="font-bold text-sky-300">{nat.name} · {r.tier}</span>
+                          <span className="font-mono-num font-bold text-emerald-300">
+                            {formatGBP(r.rentPriceGBP)} / {intervalDays}d
+                          </span>
+                        </div>
+                        <div>
+                          <div className="font-bold text-sm text-white">{r.propertyName}</div>
+                          <div className="text-xs text-[var(--ink-soft)]">{r.location}</div>
+                          <div className="text-[11px] text-[var(--ink-soft)] mt-1">
+                            Proprietário: <strong className="text-white">{r.ownerName}</strong> · Ciclo: {intervalDays} dias
                           </div>
                         </div>
                         <button
@@ -3479,7 +3722,6 @@ export function MoreView({
                     <div key={p.id} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-4 space-y-3">
                       <div className="flex items-center justify-between">
                         <span className="text-[11px] font-bold text-emerald-300">{nat.name} · {p.tier}</span>
-                        <span className="font-mono-num text-xs font-bold text-emerald-400">+{formatGBP(p.dailyRentGBP)}/dia</span>
                       </div>
                       <div>
                         <div className="font-bold text-sm text-white">{p.name}</div>
@@ -3590,9 +3832,19 @@ export function MoreView({
                       </span>
                       {!me.isRoyalty && p.code !== 'IND' && (
                         isMine ? (
-                          <span className="px-2.5 py-1 rounded-lg bg-white text-slate-950 text-[11px] font-bold">
-                            Seu Partido
-                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="px-2.5 py-1 rounded-lg bg-white text-slate-950 text-[11px] font-bold">
+                              Seu Partido
+                            </span>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleAffiliateParty('IND')}
+                              className="px-2.5 py-1 rounded-lg bg-black/35 hover:bg-black/55 text-white text-[11px] font-bold"
+                            >
+                              Desfiliar-se
+                            </button>
+                          </div>
                         ) : (
                           <button
                             type="button"
@@ -3890,7 +4142,11 @@ export function MoreView({
         const activeNotaryFee =
           notType === 'procuracao'
             ? notaryFees.procuracaoGBP
-            : notType === 'certidao'
+            : notType === 'certidao' ||
+              notType === 'identidade' ||
+              notType === 'cidadania' ||
+              notType === 'titulo_eleitoral' ||
+              notType === 'passaporte'
             ? notaryFees.certidaoGBP
             : notType === 'contrato'
             ? notaryFees.contratoGBP
@@ -4556,38 +4812,106 @@ export function MoreView({
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                 <form onSubmit={handleCreateNotary} className="lg:col-span-5 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 h-fit">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-display text-lg font-bold">Lavrar Ato no Cartório</h3>
+                    <h3 className="font-display text-lg font-bold">Solicitar / Lavrar Documento</h3>
                     <span className="text-xs font-mono-num text-amber-300 font-bold">
                       Taxa: {formatGBP(activeNotaryFee)}
                     </span>
                   </div>
+                  <p className="text-[11px] text-[var(--ink-soft)] leading-relaxed">
+                    Todo documento lavrado no Cartório Real recebe numeração Crown Office e permanece com status{' '}
+                    <strong className="text-amber-200">Aguardando Assinatura Real</strong> até a assinatura oficial da Monarca.
+                  </p>
                   <select
                     value={notType}
-                    onChange={(e) => setNotType(e.target.value as NotaryDocument['type'])}
-                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                  >
-                    <option value="procuracao">Procuração Pública ({formatGBP(notaryFees.procuracaoGBP)})</option>
-                    <option value="certidao">Certidão Oficial ({formatGBP(notaryFees.certidaoGBP)})</option>
-                    <option value="contrato">Contrato Civil / Escritura Pública ({formatGBP(notaryFees.contratoGBP)})</option>
-                  </select>
-                  <select
-                    value={notTargetUid}
                     onChange={(e) => {
-                      setNotTargetUid(e.target.value);
-                      const c = citizens.find((x) => x.userId === e.target.value);
-                      if (c) setNotParties(`${me.politicalName} & ${c.politicalName}`);
+                      const nextType = e.target.value as NotaryDocument['type'];
+                      setNotType(nextType);
+                      const targetCit = citizens.find((x) => x.userId === (notHolderUid || me.userId)) || me;
+                      if (nextType === 'identidade') {
+                        setNotTitle(`Documento Oficial de Identidade Britânica · ${targetCit.politicalName}`);
+                        setNotParties(targetCit.politicalName);
+                        setNotBody(
+                          `Solicitação formal de emissão de Cédula Oficial de Identidade do Reino Unido perante o HM Government · Crown Office para ${targetCit.politicalName}, domiciliado(a) em ${getNation(targetCit.nation).name} (${targetCit.constituency}).`
+                        );
+                      } else if (nextType === 'cidadania') {
+                        setNotTitle(`Certidão de Cidadania Britânica · ${targetCit.politicalName}`);
+                        setNotParties(targetCit.politicalName);
+                        setNotBody(
+                          `Certidão solene de cidadania plena e nacionalidade britânica registrada nos arquivos do Crown Office para ${targetCit.politicalName} (${getNation(targetCit.nation).name}).`
+                        );
+                      } else if (nextType === 'titulo_eleitoral') {
+                        setNotTitle(`Título Eleitoral do Reino Unido · ${targetCit.politicalName}`);
+                        setNotParties(targetCit.politicalName);
+                        setNotBody(
+                          `Habilitação oficial de eleitor(a) perante a Comissão Eleitoral e o Crown Office, vinculada ao distrito eleitoral de ${targetCit.constituency} (${getNation(targetCit.nation).name}).`
+                        );
+                      } else if (nextType === 'passaporte') {
+                        setNotTitle(`Passaporte Britânico Oficial · ${targetCit.politicalName}`);
+                        setNotParties(targetCit.politicalName);
+                        setNotBody(
+                          `Solicitação de Passaporte Oficial de Sua Majestade para ${targetCit.politicalName}, cidadão(ã) de ${getNation(targetCit.nation).name}, válido para deslocamentos e representações oficiais.`
+                        );
+                      }
                     }}
                     className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
                   >
-                    <option value="">Vincular ao perfil de outro cidadão (opcional)...</option>
-                    {citizens
-                      .filter((c) => c.userId !== me.userId)
-                      .map((c) => (
-                        <option key={c.userId} value={c.userId}>
-                          {c.politicalName} {c.familySurname ? `(${c.familySurname})` : ''}
-                        </option>
-                      ))}
+                    <option value="identidade">Documento Oficial de Identidade ({formatGBP(notaryFees.certidaoGBP)})</option>
+                    <option value="cidadania">Certidão de Cidadania Britânica ({formatGBP(notaryFees.certidaoGBP)})</option>
+                    <option value="titulo_eleitoral">Título Eleitoral do Reino Unido ({formatGBP(notaryFees.certidaoGBP)})</option>
+                    <option value="passaporte">Passaporte Britânico Oficial ({formatGBP(notaryFees.certidaoGBP)})</option>
+                    <option value="procuracao">Procuração Pública ({formatGBP(notaryFees.procuracaoGBP)})</option>
+                    <option value="certidao">Certidão Oficial Avulsa ({formatGBP(notaryFees.certidaoGBP)})</option>
+                    <option value="contrato">Contrato Civil / Escritura Pública ({formatGBP(notaryFees.contratoGBP)})</option>
                   </select>
+                  {(notType === 'identidade' ||
+                    notType === 'cidadania' ||
+                    notType === 'titulo_eleitoral' ||
+                    notType === 'passaporte') &&
+                    notaryAuth.canManage && (
+                      <label className="block">
+                        <span className="text-[11px] text-[var(--ink-soft)] block mb-1">
+                          Titular do Documento Oficial
+                        </span>
+                        <select
+                          value={notHolderUid}
+                          onChange={(e) => {
+                            const uid = e.target.value;
+                            setNotHolderUid(uid);
+                            const c = citizens.find((x) => x.userId === uid);
+                            if (c) setNotParties(c.politicalName);
+                          }}
+                          className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                        >
+                          {citizens
+                            .filter((c) => !c.isRoyalty || c.userId === me.userId)
+                            .map((c) => (
+                              <option key={c.userId} value={c.userId}>
+                                {c.politicalName} ({getNation(c.nation).name})
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                    )}
+                  {(notType === 'procuracao' || notType === 'certidao' || notType === 'contrato') && (
+                    <select
+                      value={notTargetUid}
+                      onChange={(e) => {
+                        setNotTargetUid(e.target.value);
+                        const c = citizens.find((x) => x.userId === e.target.value);
+                        if (c) setNotParties(`${me.politicalName} & ${c.politicalName}`);
+                      }}
+                      className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                    >
+                      <option value="">Vincular ao perfil de outro cidadão (opcional)...</option>
+                      {citizens
+                        .filter((c) => c.userId !== me.userId)
+                        .map((c) => (
+                          <option key={c.userId} value={c.userId}>
+                            {c.politicalName} {c.familySurname ? `(${c.familySurname})` : ''}
+                          </option>
+                        ))}
+                    </select>
+                  )}
                   <input
                     type="text"
                     required
@@ -4609,7 +4933,7 @@ export function MoreView({
                     required
                     value={notBody}
                     onChange={(e) => setNotBody(e.target.value)}
-                    placeholder="Termos e cláusulas civis..."
+                    placeholder="Termos, qualificação civil e cláusulas..."
                     className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
                   />
                   <AttachmentPicker
@@ -4625,7 +4949,7 @@ export function MoreView({
                     onError={onNotify}
                   />
                   <button type="submit" disabled={busy} className="w-full py-2.5 rounded-xl bg-[#012169] text-white text-xs font-bold">
-                    Registrar no Cartório ({formatGBP(activeNotaryFee)})
+                    Protocolar no Cartório Real ({formatGBP(activeNotaryFee)})
                   </button>
                 </form>
 
@@ -4666,35 +4990,76 @@ export function MoreView({
                             displayParties = dyn.parties;
                           }
                         }
+                        const isRoyalSigned = d.signatureStatus === 'signed';
+                        const holderCitizen = d.holderUserId
+                          ? citizens.find((c) => c.userId === d.holderUserId)
+                          : undefined;
                         return (
-                          <div key={d.id} className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs space-y-1.5">
-                            <div className="flex flex-wrap justify-between gap-2 font-bold">
-                              <span>
-                                {d.protocol} · {d.type.toUpperCase()}
-                                {typeof d.feePaidGBP === 'number' && d.feePaidGBP > 0 ? ` · Taxa £${d.feePaidGBP}` : ''}
+                          <div
+                            key={d.id}
+                            className={`p-3.5 rounded-xl bg-[var(--paper)] border text-xs space-y-2 ${
+                              isRoyalSigned ? 'border-emerald-400/40' : 'border-amber-400/40'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <RoyalCoatOfArmsSvg className="w-7 h-7 shrink-0" />
+                                <div className="min-w-0">
+                                  <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300 font-mono-num">
+                                    HM Government · {d.crownNumber || d.protocol} · {d.type.toUpperCase()}
+                                  </div>
+                                  <div className="text-[11px] text-[var(--ink-soft)] truncate">
+                                    Lavrado por {d.authorName}
+                                    {typeof d.feePaidGBP === 'number' && d.feePaidGBP > 0 ? ` · Taxa £${d.feePaidGBP}` : ''}
+                                  </div>
+                                </div>
+                              </div>
+                              <span
+                                className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase shrink-0 border ${
+                                  isRoyalSigned
+                                    ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+                                    : 'bg-amber-500/20 border-amber-400/40 text-amber-200'
+                                }`}
+                              >
+                                {isRoyalSigned ? 'Selo Real Aplicado' : 'Aguardando Assinatura Real'}
                               </span>
-                              <span>{d.authorName}</span>
                             </div>
-                            <div className="text-sm font-bold">{d.title}</div>
+                            <div className="text-sm font-bold text-white">{d.title}</div>
                             <div className="text-[var(--ink-soft)]">Partes: {displayParties}</div>
                             <p>{displayBody}</p>
                             <AttachmentBadges docUrl={d.docUrl} pdfName={d.pdfName} pdfDataUrl={d.pdfDataUrl} />
-                            <div>
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
                               <button
                                 type="button"
                                 onClick={() =>
                                   setCertPreview({
                                     title: d.title,
+                                    subtitle: `HM Government · Crown Office · Cartório Real (${d.type.toUpperCase()})`,
                                     protocol: d.protocol,
+                                    crownNumber: d.crownNumber,
                                     issuedAt: d.createdAt,
                                     parties: displayParties,
                                     body: displayBody,
+                                    signatureStatus: d.signatureStatus || 'pending_royal',
+                                    royalSignedBy: d.royalSignedBy,
+                                    royalSignedAt: d.royalSignedAt,
+                                    royalSealCode: d.royalSealCode,
+                                    citizenIdentity: holderCitizen,
                                   })
                                 }
-                                className="mt-1 px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold"
+                                className="px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold"
                               >
-                                Visualizar Certidão Oficial
+                                Visualizar Documento Oficial
                               </button>
+                              <span
+                                className={`font-serif italic text-[11px] ${
+                                  isRoyalSigned ? 'text-emerald-200' : 'text-amber-200/90'
+                                }`}
+                              >
+                                {isRoyalSigned
+                                  ? `${d.royalSignedBy || 'Elizabeth II, Regina'} · Selo Real Validado`
+                                  : 'Aguardando Assinatura Real da Monarca'}
+                              </span>
                             </div>
                           </div>
                         );
@@ -4882,18 +5247,24 @@ export function MoreView({
               open={Boolean(certPreview)}
               onClose={() => setCertPreview(null)}
               title={certPreview?.title || ''}
-              subtitle="Cartório Público · Registro Civil do Reino Unido"
+              subtitle={certPreview?.subtitle || 'HM Government · Crown Office · Cartório Real'}
               protocol={certPreview?.protocol || ''}
+              crownNumber={certPreview?.crownNumber}
               issuedAt={certPreview?.issuedAt || Date.now()}
               parties={certPreview?.parties}
               body={certPreview?.body || ''}
-              signer="Cartório Público & Registro Civil do Reino Unido"
+              signer="Cartório Real & Crown Office do Reino Unido"
+              signatureStatus={certPreview?.signatureStatus}
+              royalSignedBy={certPreview?.royalSignedBy}
+              royalSignedAt={certPreview?.royalSignedAt}
+              royalSealCode={certPreview?.royalSealCode}
+              citizenIdentity={certPreview?.citizenIdentity}
             />
           </div>
         );
       })()}
 
-      {/* UNIVERSIDADES PÚBLICAS, PRIVADAS & ORDEM DOS ADVOGADOS */}
+      {/* UNIVERSIDADES DO REINO UNIDO */}
       {sub === 'education' && (
         <UniversitiesPanel
           world={world}
@@ -4906,9 +5277,6 @@ export function MoreView({
           onSnapshot={onSnapshot}
           onNotify={onNotify}
           onOpenCompanies={() => setSub('companies')}
-          barAnswers={barAnswers}
-          setBarAnswers={setBarAnswers}
-          onBarSubmit={handleBarSubmit}
         />
       )}
 
@@ -4977,28 +5345,207 @@ export function MoreView({
               </button>
             </form>
 
-            <form onSubmit={handleCreatePoll} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
-              <h3 className="font-display text-lg font-bold">Nova Pesquisa de Opinião</h3>
-              <input
-                type="text"
-                required
-                value={pollQuestion}
-                onChange={(e) => setPollQuestion(e.target.value)}
-                placeholder="Pergunta da enquete nacional..."
-                className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-              />
-              <input
-                type="text"
-                required
-                value={pollOptsRaw}
-                onChange={(e) => setPollOptsRaw(e.target.value)}
-                placeholder="Opções separadas por vírgula"
-                className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-              />
-              <button type="submit" disabled={busy} className="w-full py-2 rounded-xl bg-rose-600 text-white text-xs font-bold">
-                Publicar Enquete
-              </button>
-            </form>
+            {(() => {
+              const myPollingInstitutes = companies.filter(
+                (c) =>
+                  c.sector === 'polling' &&
+                  c.authorized &&
+                  (c.ownerId === me.userId ||
+                    c.presidentId === me.userId ||
+                    (c.employees || []).some(
+                      (e) => e.userId === me.userId && /diretor/i.test(e.role)
+                    ))
+              );
+              if (myPollingInstitutes.length === 0) {
+                return (
+                  <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-2.5">
+                    <h3 className="font-display text-lg font-bold">
+                      Criação Exclusiva de Institutos de Pesquisa
+                    </h3>
+                    <p className="text-xs text-[var(--ink-soft)] leading-relaxed">
+                      Somente empresas registradas e autorizadas do setor{' '}
+                      <strong className="text-white">Instituto de Pesquisa</strong> (através de seu proprietário ou diretor) podem criar e publicar novas pesquisas eleitorais ou de opinião pública.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setSub('companies')}
+                      className="w-full py-2 rounded-xl border border-amber-400/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-200 text-xs font-bold"
+                    >
+                      Gerenciar ou Fundar Instituto de Pesquisa →
+                    </button>
+                  </div>
+                );
+              }
+              return (
+                <form
+                  onSubmit={handleCreatePoll}
+                  className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-display text-lg font-bold">
+                      Publicar Pesquisa Oficial
+                    </h3>
+                    <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px] font-bold">
+                      Instituto Autorizado
+                    </span>
+                  </div>
+                  <select
+                    value={pollInstituteId || myPollingInstitutes[0]?.id || ''}
+                    onChange={(e) => setPollInstituteId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs font-semibold"
+                  >
+                    {myPollingInstitutes.map((inst) => (
+                      <option key={inst.id} value={inst.id}>
+                        {inst.name} ({inst.companyNumber})
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    required
+                    value={pollTitle}
+                    onChange={(e) => setPollTitle(e.target.value)}
+                    placeholder="Título da pesquisa (ex: Intenção de Voto · Eleições Gerais)"
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                  />
+
+                  <div className="space-y-3">
+                    {pollQuestionsDraft.map((q, qIdx) => (
+                      <div
+                        key={q.id}
+                        className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-amber-300">
+                            Pergunta {qIdx + 1}
+                          </span>
+                          {pollQuestionsDraft.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPollQuestionsDraft((prev) =>
+                                  prev.filter((item) => item.id !== q.id)
+                                )
+                              }
+                              className="text-[10px] text-rose-300 hover:underline font-bold"
+                            >
+                              Remover pergunta
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          type="text"
+                          required
+                          value={q.prompt}
+                          onChange={(e) =>
+                            setPollQuestionsDraft((prev) =>
+                              prev.map((item) =>
+                                item.id === q.id ? { ...item, prompt: e.target.value } : item
+                              )
+                            )
+                          }
+                          placeholder="Digite a pergunta..."
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--card)] text-xs"
+                        />
+                        <div className="space-y-1.5">
+                          <div className="text-[10px] font-semibold text-[var(--ink-soft)]">
+                            Opções de Resposta:
+                          </div>
+                          {q.options.map((opt, optIdx) => (
+                            <div key={optIdx} className="flex items-center gap-1.5">
+                              <input
+                                type="text"
+                                required
+                                value={opt}
+                                onChange={(e) =>
+                                  setPollQuestionsDraft((prev) =>
+                                    prev.map((item) =>
+                                      item.id === q.id
+                                        ? {
+                                            ...item,
+                                            options: item.options.map((o, i) =>
+                                              i === optIdx ? e.target.value : o
+                                            ),
+                                          }
+                                        : item
+                                    )
+                                  )
+                                }
+                                placeholder={`Opção ${optIdx + 1}`}
+                                className="flex-1 px-2.5 py-1 rounded-lg border border-[var(--line)] bg-[var(--card)] text-xs"
+                              />
+                              {q.options.length > 2 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPollQuestionsDraft((prev) =>
+                                      prev.map((item) =>
+                                        item.id === q.id
+                                          ? {
+                                              ...item,
+                                              options: item.options.filter((_, i) => i !== optIdx),
+                                            }
+                                          : item
+                                      )
+                                    )
+                                  }
+                                  className="px-2 py-1 rounded bg-rose-500/20 text-rose-200 text-[10px] font-bold"
+                                >
+                                  ×
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                          {q.options.length < 8 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPollQuestionsDraft((prev) =>
+                                  prev.map((item) =>
+                                    item.id === q.id
+                                      ? { ...item, options: [...item.options, ''] }
+                                      : item
+                                  )
+                                )
+                              }
+                              className="text-[11px] text-sky-300 font-bold hover:underline"
+                            >
+                              + Adicionar opção de resposta
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                    {pollQuestionsDraft.length < 10 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPollQuestionsDraft((prev) => [
+                            ...prev,
+                            {
+                              id: `q_${Date.now()}_${prev.length}`,
+                              prompt: '',
+                              options: ['Sim', 'Não', 'Não sei'],
+                            },
+                          ])
+                        }
+                        className="w-full py-1.5 rounded-xl border border-dashed border-[var(--line)] text-xs font-bold text-amber-300 hover:bg-[var(--paper)]"
+                      >
+                        + Adicionar Nova Pergunta
+                      </button>
+                    )}
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold"
+                  >
+                    Publicar Pesquisa do Instituto
+                  </button>
+                </form>
+              );
+            })()}
           </div>
 
           <div className="lg:col-span-7 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
@@ -5006,37 +5553,88 @@ export function MoreView({
             {polls.length === 0 ? (
               <p className="text-xs text-[var(--ink-soft)]">Nenhuma pesquisa criada ainda.</p>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-4">
                 {polls.map((poll) => {
                   const voted = poll.votedBy.includes(me.userId);
-                  const total = Object.values(poll.votes || {}).reduce((a, b) => a + b, 0);
+                  const questions =
+                    poll.questions && poll.questions.length > 0
+                      ? poll.questions
+                      : [{ id: 'q0', prompt: poll.question, options: poll.options, votes: poll.votes }];
+                  const myDraft = pollAnswerDrafts[poll.id] || {};
                   return (
-                    <div key={poll.id} className="p-4 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2.5">
-                      <div className="text-xs text-[var(--ink-soft)]">Por {poll.authorName} · {total} voto(s)</div>
-                      <div className="font-bold text-sm">{poll.question}</div>
-                      <div className="space-y-1.5">
-                        {poll.options.map((opt, idx) => {
-                          const count = poll.votes?.[String(idx)] || 0;
-                          const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+                    <div key={poll.id} className="p-4 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-[11px] text-[var(--ink-soft)]">
+                          Instituto: <strong className="text-amber-300">{poll.companyName || poll.authorName}</strong> · {poll.votedBy.length} participante(s)
+                        </div>
+                        {voted && (
+                          <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+                            Respondida ✓
+                          </span>
+                        )}
+                      </div>
+                      <div className="font-display font-bold text-base text-white">
+                        {poll.title || poll.question}
+                      </div>
+
+                      <div className="space-y-3">
+                        {questions.map((q, qIdx) => {
+                          const qVotes = q.votes || {};
+                          const total = Object.values(qVotes).reduce((a, b) => a + b, 0);
                           return (
-                            <button
-                              key={idx}
-                              type="button"
-                              disabled={busy || voted}
-                              onClick={() => handleVotePoll(poll.id, idx)}
-                              className="w-full text-left p-2.5 rounded-xl border border-[var(--line)] bg-[var(--card)] hover:bg-[var(--paper-2)] text-xs space-y-1"
-                            >
-                              <div className="flex justify-between font-semibold">
-                                <span>{opt}</span>
-                                <span className="font-mono-num">{count} ({pct}%)</span>
+                            <div key={q.id} className="p-3 rounded-xl bg-[var(--card)] border border-[var(--line)] space-y-2">
+                              <div className="text-xs font-bold text-white">
+                                {questions.length > 1 ? `${qIdx + 1}. ` : ''}
+                                {q.prompt}
                               </div>
-                              <div className="w-full h-1.5 rounded-full bg-[var(--line)] overflow-hidden">
-                                <div className="h-full bg-rose-600" style={{ width: `${pct}%` }} />
+                              <div className="space-y-1.5">
+                                {q.options.map((opt, idx) => {
+                                  const count = qVotes[String(idx)] || 0;
+                                  const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+                                  const selected = myDraft[q.id] === idx;
+                                  return (
+                                    <button
+                                      key={idx}
+                                      type="button"
+                                      disabled={busy || voted}
+                                      onClick={() =>
+                                        setPollAnswerDrafts((prev) => ({
+                                          ...prev,
+                                          [poll.id]: { ...(prev[poll.id] || {}), [q.id]: idx },
+                                        }))
+                                      }
+                                      className={`w-full text-left p-2.5 rounded-xl border text-xs space-y-1 transition-colors ${
+                                        selected
+                                          ? 'border-amber-400 bg-amber-500/15'
+                                          : 'border-[var(--line)] bg-[var(--paper)] hover:bg-[var(--paper-2)]'
+                                      }`}
+                                    >
+                                      <div className="flex justify-between font-semibold">
+                                        <span>{opt}</span>
+                                        <span className="font-mono-num">{count} ({pct}%)</span>
+                                      </div>
+                                      <div className="w-full h-1.5 rounded-full bg-[var(--line)] overflow-hidden">
+                                        <div className="h-full bg-rose-600" style={{ width: `${pct}%` }} />
+                                      </div>
+                                    </button>
+                                  );
+                                })}
                               </div>
-                            </button>
+                            </div>
                           );
                         })}
                       </div>
+
+                      {!voted && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleVotePoll(poll)}
+                          className="w-full py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold disabled:opacity-50"
+                        >
+                          Enviar Resposta da Pesquisa
+                        </button>
+                      )}
                     </div>
                   );
                 })}
@@ -5046,37 +5644,48 @@ export function MoreView({
         </div>
       )}
 
-      {/* RANKINGS FORBES & POPULARIDADE */}
+      {/* RANKINGS CORPORATIVO & POPULARIDADE */}
       {sub === 'rankings' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
-            <h3 className="font-display text-lg font-bold">Lista Forbes Reino Unido (Patrimônio)</h3>
+            <div>
+              <h3 className="font-display text-lg font-bold">Ranking de Empresas & Valor de Mercado</h3>
+              <p className="text-[11px] text-[var(--ink-soft)] mt-0.5">
+                Saldos bancários individuais são protegidos por sigilo bancário. Exibição restrita a capital corporativo.
+              </p>
+            </div>
             <div className="space-y-2">
-              {[...citizens]
-                .sort((a, b) => b.balanceGBP + b.savingsGBP - (a.balanceGBP + a.savingsGBP))
-                .slice(0, 15)
-                .map((c, idx) => (
-                  <div key={c.userId} className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="font-mono-num font-bold text-[var(--ink-soft)]">#{idx + 1}</span>
-                      <CitizenAvatar
-                        avatarUrl={c.avatarUrl}
-                        avatar={c.avatar}
-                        name={c.politicalName}
-                        partyColor={getParty(c.party).color}
-                        sizeClass="w-8 h-8"
-                        textClass="text-sm"
-                        roundedClass="rounded-lg"
-                      />
-                      <span className="font-bold truncate">
-                        {c.politicalName} ({getPartyCodeOrLabel(c.party)})
-                      </span>
-                    </div>
-                    <span className="font-mono-num font-bold text-amber-300 shrink-0">
-                      {formatGBP(c.balanceGBP + c.savingsGBP)}
-                    </span>
-                  </div>
-                ))}
+              {companies.filter((c) => c.authorized).length === 0 ? (
+                <p className="text-xs text-[var(--ink-soft)]">Nenhuma empresa autorizada registrada ainda.</p>
+              ) : (
+                [...companies]
+                  .filter((c) => c.authorized)
+                  .sort((a, b) => {
+                    const valA = a.ipoActive ? a.totalShares * a.sharePriceGBP : a.capitalGBP;
+                    const valB = b.ipoActive ? b.totalShares * b.sharePriceGBP : b.capitalGBP;
+                    return valB - valA;
+                  })
+                  .slice(0, 15)
+                  .map((c, idx) => {
+                    const marketVal = c.ipoActive ? c.totalShares * c.sharePriceGBP : c.capitalGBP;
+                    return (
+                      <div key={c.id} className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono-num font-bold text-[var(--ink-soft)]">#{idx + 1}</span>
+                            <span className="font-bold truncate">{c.name}</span>
+                          </div>
+                          <div className="text-[10px] text-[var(--ink-soft)] truncate">
+                            {getSectorLabel(c.sector)} · Titular: {c.ownerName}
+                          </div>
+                        </div>
+                        <span className="font-mono-num font-bold text-amber-300 shrink-0">
+                          {formatGBP(marketVal)}
+                        </span>
+                      </div>
+                    );
+                  })
+              )}
             </div>
           </div>
 
@@ -5142,7 +5751,7 @@ export function MoreView({
                   </div>
                   <div className="text-xs font-mono-num text-amber-200/85 truncate">
                     @{liveMe.handle || liveMe.userId.slice(0, 8)} ·{' '}
-                    {liveMe.ukIdNumber || formatUkIdNumber(liveMe.userId, liveMe.createdAt)} ·{' '}
+                    {liveMe.ukIdNumber || 'Sem Registro Civil'} ·{' '}
                     {getGenderLabel(liveMe.gender)}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-xs text-blue-100/90">
@@ -5344,13 +5953,25 @@ export function MoreView({
                       <span className="font-bold truncate">
                         {isUnaffiliatedParty(me.party) ? 'Sem partido' : getParty(me.party).name}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => setSub('parties')}
-                        className="text-sky-300 font-bold hover:underline shrink-0"
-                      >
-                        Partidos →
-                      </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {!isUnaffiliatedParty(me.party) && !me.isRoyalty && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleAffiliateParty('IND')}
+                            className="text-rose-300 font-bold hover:underline"
+                          >
+                            Desfiliar
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setSub('parties')}
+                          className="text-sky-300 font-bold hover:underline"
+                        >
+                          Partidos →
+                        </button>
+                      </div>
                     </div>
                   </div>
                   <label className="block">
@@ -5424,7 +6045,32 @@ export function MoreView({
               </form>
 
               <div className="lg:col-span-5 space-y-4">
-                <UkIdentityCard citizen={liveMe} onClick={() => setProfileSubTab('docs')} />
+                {notaryDocs.some(
+                  (d) =>
+                    d.type === 'identidade' &&
+                    (d.holderUserId === liveMe.userId ||
+                      d.authorId === liveMe.userId ||
+                      (d.involvedUserIds || []).includes(liveMe.userId))
+                ) ? (
+                  <UkIdentityCard citizen={liveMe} onClick={() => setProfileSubTab('docs')} />
+                ) : (
+                  <div className="rounded-2xl border border-dashed border-[var(--line)] bg-[var(--card)] p-4 text-xs text-[var(--ink-soft)] space-y-2">
+                    <div className="font-bold text-white">Documento de Identidade Não Emitido</div>
+                    <p>
+                      Nenhum documento oficial aparece automaticamente no perfil. Solicite sua cédula de identidade ou certidões no Cartório Real.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNotarySubTab('docs');
+                        setSub('notary');
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-[#012169] text-white text-[11px] font-bold"
+                    >
+                      Ir para o Cartório Real
+                    </button>
+                  </div>
+                )}
 
                 <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
                   <h3 className="font-display text-lg font-bold">Credenciais, Cargo & Conta</h3>
@@ -5611,6 +6257,7 @@ export function MoreView({
           citizens={citizens}
           bills={bills}
           companies={companies}
+          notaryDocs={notaryDocs}
           snapshot={snapshot}
           firebaseReady={firebaseReady}
           sessionToken={sessionToken}

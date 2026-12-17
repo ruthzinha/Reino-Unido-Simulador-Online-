@@ -50,7 +50,7 @@ import {
 } from '../../services/worldService';
 import { ElectionTallyPanel } from '../ElectionTallyPanel';
 import { UkMap } from '../UkMap';
-import { CitizenAvatar, GiftBoxSvg, UnionJackSvg } from '../UkSymbols';
+import { CitizenAvatar, CrownSvg, GiftBoxSvg, UnionJackSvg } from '../UkSymbols';
 
 interface ElectionsViewProps {
   world: WorldState;
@@ -161,11 +161,9 @@ export function ElectionsView({
   } | null>(null);
 
   const commissionMembers = world.electoralCommission || [];
-  const commissionHasMembers = commissionMembers.length > 0;
   const isElectoralCommissioner =
     !isRoyalAdmin && commissionMembers.some((s) => s.userId === me.userId);
-  const canManageElections =
-    isElectoralCommissioner || (isRoyalAdmin && !commissionHasMembers);
+  const canManageElections = isElectoralCommissioner || isRoyalAdmin;
 
   const isLordOrPeer =
     isPeerageTitle(me.royalTitle) ||
@@ -364,6 +362,36 @@ export function ElectionsView({
     }
   }
 
+  async function handleRoyalQuickOpenElection() {
+    if (!isRoyalAdmin) return;
+    setBusy(true);
+    try {
+      const next = await createElection(
+        {
+          title: newTitle.trim() || OFFICE_LABELS[newOffice] || 'Eleição Geral Extraordinária',
+          office: newOffice,
+          nationScope: newScope,
+          candidacyStart: candidacyStart.trim() || undefined,
+          candidacyEnd: candidacyEnd.trim() || undefined,
+          campaignStart: campaignStart.trim() || undefined,
+          campaignEnd: campaignEnd.trim() || undefined,
+          votingStart: votingStart.trim() || undefined,
+          votingEnd: votingEnd.trim() || undefined,
+        },
+        sessionToken
+      );
+      onSnapshot(next);
+      if (next.elections?.[0]) {
+        setSelectedElectionId(next.elections[0].id);
+      }
+      onNotify('Nova eleição aberta manualmente pela Coroa (mesmo sem candidatos inscritos)!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao abrir eleição manualmente.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleAdvancePhase(nextStatus: Election['status']) {
     if (!activeElection || !canManageElections) return;
     setBusy(true);
@@ -371,7 +399,9 @@ export function ElectionsView({
       const next = await advanceElectionPhase(activeElection.id, nextStatus, sessionToken);
       onSnapshot(next);
       onNotify(
-        nextStatus === 'campaign'
+        nextStatus === 'candidacy'
+          ? 'Pleito reaberto manualmente para candidaturas pela Coroa!'
+          : nextStatus === 'campaign'
           ? 'Campanha eleitoral iniciada!'
           : nextStatus === 'voting'
           ? 'Urnas abertas em todo o Reino Unido!'
@@ -406,7 +436,7 @@ export function ElectionsView({
       onSnapshot(next);
       onNotify(
         accept
-          ? 'Coalizão aprovada! Governo formado em 10 Downing Street.'
+          ? 'Coalizão aprovada! Indicação encaminhada à Monarca para envio do Convite Real de 10 Downing Street.'
           : 'Proposta de coalizão recusada.'
       );
     } catch (err) {
@@ -455,7 +485,7 @@ export function ElectionsView({
               Urnas, Calendário & Eleições Multijogador
             </h2>
             <p className="text-xs text-blue-100/85">
-              Na União, o presidente do partido com maioria na Câmara dos Comuns assume 10 Downing Street (ou negocia coalizão em até 48h). Partidos regionais disputam suas Casas Legislativas Regionais.
+              Na União, o líder da maioria ou coalizão na Câmara dos Comuns é indicado e recebe o Convite Real da Monarca para assumir 10 Downing Street (ou negocia coalizão em até 48h). Partidos regionais disputam suas Casas Legislativas Regionais.
             </p>
           </div>
         </div>
@@ -481,19 +511,19 @@ export function ElectionsView({
             Integrantes da Comissão Eleitoral ({commissionMembers.length}/3)
           </div>
           <div className="text-[var(--ink-soft)]">
-            {commissionHasMembers
-              ? commissionMembers.map((m) => `${m.nome} (${getPartyCodeOrLabel(m.party)})`).join(' · ')
-              : 'Comissão atualmente sem membros — o Administrador pode abrir pleitos e editar o calendário provisoriamente ou indicar integrantes via Sabatina em Poderes → Justiça & Órgãos.'}
+            {commissionMembers.length > 0
+              ? commissionMembers.map((m) => m.nome).join(' · ')
+              : 'Comissão atualmente sem membros — a Coroa e a Comissão podem abrir pleitos e editar o calendário a qualquer momento.'}
           </div>
         </div>
         <span className="px-2.5 py-1 rounded-full bg-blue-500/20 border border-sky-400/35 text-[11px] font-bold text-sky-200">
-          {isElectoralCommissioner
+          {isRoyalAdmin
+            ? 'Administradora / Monarca: acesso total à Comissão Eleitoral'
+            : isElectoralCommissioner
             ? 'Membro da Comissão: gestão eleitoral liberada'
-            : canManageElections
-            ? 'Administrador (Comissão vazia): gestão provisória liberada'
-            : commissionHasMembers
-            ? 'Somente membros da Comissão Eleitoral abrem pleitos e julgam candidaturas'
-            : 'Aguardando abertura pela Comissão Eleitoral ou Administrador'}
+            : commissionMembers.length > 0
+            ? 'Somente membros da Comissão Eleitoral ou a Coroa abrem pleitos e julgam candidaturas'
+            : 'Aguardando abertura pela Comissão Eleitoral ou Coroa'}
         </span>
       </div>
 
@@ -514,7 +544,7 @@ export function ElectionsView({
           <p className="text-xs text-blue-100">
             O partido líder <strong>{getParty(hp.leadingParty).name}</strong> conquistou{' '}
             <strong>{hp.leadingSeats}</strong> de <strong>{hp.totalSeats}</strong> cadeiras (precisa de{' '}
-            <strong>{hp.majorityNeeded}</strong>). Negocie aliança com outro partido em até 2 dias para formar o Governo em 10 Downing Street.
+            <strong>{hp.majorityNeeded}</strong>). Negocie aliança com outro partido em até 2 dias para receber o Convite Real e formar o Governo em 10 Downing Street.
           </p>
 
           {canProposeCoalition && (
@@ -644,6 +674,22 @@ export function ElectionsView({
                     </button>
                   );
                 })}
+              </div>
+            )}
+            {isRoyalAdmin && (
+              <div className="pt-2 border-t border-[var(--line)] space-y-2">
+                <div className="text-[11px] font-bold text-amber-200 flex items-center gap-1.5">
+                  <CrownSvg className="w-3.5 h-3.5" />
+                  <span>Prerrogativa da Coroa (Administração)</span>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleRoyalQuickOpenElection}
+                  className="w-full py-2.5 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold shadow-xs"
+                >
+                  Abrir Nova Eleição Manualmente (Coroa)
+                </button>
               </div>
             )}
           </div>
@@ -837,6 +883,16 @@ export function ElectionsView({
                       className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
                     >
                       Apurar & Empossar Eleitos
+                    </button>
+                  )}
+                  {isRoyalAdmin && activeElection.status !== 'candidacy' && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleAdvancePhase('candidacy')}
+                      className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold"
+                    >
+                      Reabrir Pleito Manualmente (Coroa)
                     </button>
                   )}
                 </div>
