@@ -28,6 +28,7 @@ import type {
   WorldState,
 } from '../types/game';
 import { normalizeGender } from '../utils/gender';
+import { DEFAULT_MANDATE_DURATIONS, getMandateDurations } from '../utils/mandates';
 import { ensurePublicUniversitiesInList } from '../utils/universityHelpers';
 import {
   OperationType,
@@ -121,7 +122,7 @@ export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen 
     party: String(raw.party || raw.partido || 'IND'),
     nation: (raw.nation as NationId) || 'england',
     constituency: typeof raw.constituency === 'string' ? raw.constituency : 'Westminster & Londres',
-    avatar: typeof raw.avatar === 'string' ? raw.avatar : '🇬🇧',
+    avatar: typeof raw.avatar === 'string' ? raw.avatar : 'user',
     avatarUrl: typeof raw.avatarUrl === 'string' ? raw.avatarUrl : '',
     slogan: typeof raw.slogan === 'string' ? raw.slogan : '',
     bio: typeof raw.bio === 'string' ? raw.bio : '',
@@ -212,7 +213,7 @@ export function citizenToFirestoreDoc(c: Citizen, serverTimestampVal: unknown): 
     party: c.party,
     nation: c.nation,
     constituency: c.constituency || 'Westminster & Londres',
-    avatar: c.avatar || '🇬🇧',
+    avatar: c.avatar || 'user',
     avatarUrl: c.avatarUrl || '',
     slogan: c.slogan || '',
     bio: c.bio || '',
@@ -416,6 +417,9 @@ export function defaultWorldState(): WorldState {
     },
     hungParliament: null,
     christmasMode: true,
+    mandateDurations: { ...DEFAULT_MANDATE_DURATIONS },
+    officeMandates: {},
+    fictionalPeople: [],
     updatedAt: Date.now(),
   };
 }
@@ -542,6 +546,9 @@ function splitWorldAndCargos(world: WorldState, adminMeta?: { adminClaimed: bool
     parties: world.parties || defaultWorldState().parties,
     hungParliament: world.hungParliament ?? null,
     christmasMode: world.christmasMode !== undefined ? Boolean(world.christmasMode) : true,
+    mandateDurations: getMandateDurations(world.mandateDurations),
+    officeMandates: world.officeMandates || {},
+    fictionalPeople: Array.isArray(world.fictionalPeople) ? world.fictionalPeople : [],
     adminClaimed: adminMeta?.adminClaimed ?? true,
     adminUserId: adminMeta?.adminUserId || '',
     adminEmail: adminMeta?.adminEmail || '',
@@ -754,6 +761,12 @@ function assembleSnapshotFromSlices(
     parties: (m.parties as WorldState['parties']) || baseWorld.parties,
     hungParliament: (m.hungParliament as WorldState['hungParliament']) ?? null,
     christmasMode: m.christmasMode !== undefined ? Boolean(m.christmasMode) : baseWorld.christmasMode,
+    mandateDurations: getMandateDurations(m.mandateDurations as WorldState['mandateDurations']),
+    officeMandates:
+      m.officeMandates && typeof m.officeMandates === 'object'
+        ? (m.officeMandates as WorldState['officeMandates'])
+        : {},
+    fictionalPeople: Array.isArray(m.fictionalPeople) ? (m.fictionalPeople as WorldState['fictionalPeople']) : [],
     pmUserId: (cg.pmUserId as string | null) ?? null,
     pmName: (cg.pmName as string | null) ?? null,
     deputyPmUserId: (cg.deputyPmUserId as string | null) ?? null,

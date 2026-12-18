@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BarChart3, Compass, Landmark, MapPin, Users, ZoomIn, ZoomOut } from 'lucide-react';
+import { BarChart3, Compass, Landmark, MapPin, Star, Users, ZoomIn, ZoomOut } from 'lucide-react';
 import {
   UK_NATIONS,
   formatGBP,
@@ -447,7 +447,7 @@ export function UkMap({
                           fontWeight="700"
                           style={{ textShadow: '0 1px 3px rgba(0,0,0,0.9)' }}
                         >
-                          ★ {n.capital}
+                          {n.capital} (Capital)
                         </text>
                       </>
                     )}
@@ -484,7 +484,7 @@ export function UkMap({
                         fontWeight="700"
                         style={{ textShadow: '0 1px 3px rgba(0,0,0,0.95)' }}
                       >
-                        {dist.isCapital ? `★ ${dist.name}` : dist.name}
+                        {dist.isCapital ? `${dist.name} (Capital)` : dist.name}
                         {countInDist > 0 ? ` (${countInDist})` : ''}
                       </text>
                     </g>
@@ -708,13 +708,14 @@ export function UkMap({
                       setSelectedDistrict(dist.name);
                       setMapScope('region');
                     }}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
                       isSel
-                        ? 'bg-gradient-to-r from-[#1D4ED8] to-[#012169] text-white border-amber-300/60'
+                        ? 'bg-[#0F244D] text-[#E8C966] border-[#D4AF37]'
                         : 'bg-[var(--paper)] border-[var(--line)] hover:bg-[var(--paper-2)]'
                     }`}
                   >
-                    {dist.isCapital ? `★ ${dist.name}` : dist.name}
+                    {dist.isCapital && <Star className="w-3 h-3 text-[#D4AF37]" />}
+                    <span>{dist.name}</span>
                   </button>
                 );
               })}

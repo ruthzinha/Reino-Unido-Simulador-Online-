@@ -12,7 +12,7 @@ import type { Citizen, GameSnapshot } from '../types/game';
 import { registerCitizen } from '../services/worldService';
 import { resizeImageToDataUrl } from '../utils/imageUpload';
 import { GENDER_OPTIONS, type GenderType } from '../utils/gender';
-import { CitizenAvatar, CrownSvg, UnionJackSvg } from './UkSymbols';
+import { CitizenAvatar, CrownSvg, UnionJackSvg, VectorAvatarIcon } from './UkSymbols';
 import { auth, ensureAuthPersistence } from '../firebase';
 import {
   createUserWithEmailAndPassword,
@@ -40,7 +40,7 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated }:
   const [party] = useState('IND');
   const [nation, setNation] = useState<NationId>('england');
   const [constituency, setConstituency] = useState('Westminster & Londres');
-  const [avatar, setAvatar] = useState('🇬🇧');
+  const [avatar, setAvatar] = useState('user');
   const [avatarUrl, setAvatarUrl] = useState('');
   const [slogan, setSlogan] = useState('');
   const [loading, setLoading] = useState(false);
@@ -118,7 +118,7 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated }:
       const snapshot = await registerCitizen({
         name: suggestedName?.trim() || 'Rainha Camila Windsor',
         email: cleanEmail,
-        avatar: '👑',
+        avatar: 'crown',
         avatarUrl: suggestedPhoto || undefined,
         claimRoyalAdmin: true,
       });
@@ -357,7 +357,7 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated }:
         party,
         nation,
         constituency,
-        avatar: isAdmin ? '👑' : avatar,
+        avatar: isAdmin ? 'crown' : avatar,
         avatarUrl: avatarUrl || undefined,
         slogan: slogan.trim(),
         claimRoyalAdmin: isAdmin,
@@ -374,7 +374,7 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated }:
         party: 'IND',
         nation,
         constituency,
-        avatar: isAdmin ? '👑' : avatar,
+        avatar: isAdmin ? 'crown' : avatar,
         avatarUrl: avatarUrl || undefined,
         slogan: slogan.trim(),
         roleBadge: isAdmin ? 'Família Real · Administradora' : 'Cidadão Eleitor',
@@ -738,11 +738,16 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated }:
                           key={av}
                           type="button"
                           onClick={() => setAvatar(av)}
-                          className={`w-8 h-8 rounded-lg border text-base flex items-center justify-center ${
-                            avatar === av ? 'border-amber-400 bg-amber-400/20' : 'border-[var(--line)]'
+                          className={`w-9 h-9 rounded-lg border flex items-center justify-center transition-colors ${
+                            avatar === av
+                              ? 'border-[#D4AF37] bg-[#D4AF37]/15 text-[#D4AF37]'
+                              : 'border-[#1E3560] bg-[#081530] text-slate-400 hover:text-slate-200'
                           }`}
                         >
-                          {av}
+                          <VectorAvatarIcon
+                            code={av}
+                            className={`w-4 h-4 ${avatar === av ? 'text-[#D4AF37]' : 'text-slate-400'}`}
+                          />
                         </button>
                       ))}
                     </div>

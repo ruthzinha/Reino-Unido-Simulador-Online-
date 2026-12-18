@@ -13,6 +13,7 @@ import {
 import { getNation, getSectorLabel } from '../data/ukData';
 import type {
   Citizen,
+  FictionalPerson,
   IncorporationCertificate,
   NotaryDocument,
   UniversityDiploma,
@@ -38,6 +39,7 @@ export type ProfileCredentialsTab = 'docs' | 'diplomas';
 interface ProfileDocumentsSectionProps {
   citizen: Citizen;
   citizens?: Citizen[];
+  fictionalPeople?: FictionalPerson[];
   notaryDocs?: NotaryDocument[];
   incorporationCertificates?: IncorporationCertificate[];
   activeTab: ProfileCredentialsTab;
@@ -98,6 +100,7 @@ function isDocLinkedToCitizen(doc: NotaryDocument, citizen: Citizen): boolean {
 export function ProfileDocumentsSection({
   citizen,
   citizens = [],
+  fictionalPeople = [],
   notaryDocs = [],
   incorporationCertificates = [],
   activeTab,
@@ -168,37 +171,39 @@ export function ProfileDocumentsSection({
     let resolvedBody = doc.body;
     let resolvedParties = doc.parties;
     let birthDayMonthLabel: string | null = null;
+    let resolvedFiliationText: string | null = null;
     if (doc.type === 'nascimento' && doc.birthDetails) {
       const targetChild = citizens.find((c) => c.userId === doc.birthDetails!.childUserId);
+      const ficChild = !targetChild ? fictionalPeople.find((f) => f.id === doc.birthDetails!.childUserId) : undefined;
       const liveParents = doc.birthDetails.parents.map((p) => {
         const liveP = citizens.find((c) => c.userId === p.userId);
+        const ficP = !liveP ? fictionalPeople.find((f) => f.id === p.userId) : undefined;
         return {
           ...p,
-          name: liveP?.politicalName || p.name,
-          gender: normalizeGender(liveP?.gender || p.gender),
-          familySurname: liveP?.familySurname || p.familySurname,
+          name: liveP?.politicalName || ficP?.name || p.name,
+          gender: normalizeGender(liveP?.gender || ficP?.gender || p.gender),
+          familySurname: liveP?.familySurname || ficP?.familySurname || p.familySurname,
         };
       });
-      if (targetChild) {
-        const dynamicCopy = buildIntelligentBirthCertificateCopy({
-          childName: targetChild.politicalName,
-          childGender: targetChild.gender,
-          childSurname: targetChild.familySurname,
-          childUserId: targetChild.userId,
-          childCreatedAt: targetChild.createdAt,
-          birthDay: doc.birthDetails.birthDay,
-          birthMonth: doc.birthDetails.birthMonth,
-          birthDayMonth: doc.birthDetails.birthDayMonth,
-          childUkIdNumber: targetChild.ukIdNumber,
-          nationId: targetChild.nation,
-          constituency: targetChild.constituency,
-          parents: liveParents,
-          inheritedSurname: targetChild.familySurname || doc.birthDetails.inheritedSurname,
-        });
-        resolvedBody = dynamicCopy.body;
-        resolvedParties = dynamicCopy.parties;
-        birthDayMonthLabel = dynamicCopy.birthDayMonthLabel;
-      }
+      const dynamicCopy = buildIntelligentBirthCertificateCopy({
+        childName: targetChild?.politicalName || ficChild?.name || doc.birthDetails.childName,
+        childGender: targetChild?.gender || ficChild?.gender || doc.birthDetails.childGender,
+        childSurname: targetChild?.familySurname || ficChild?.familySurname || doc.birthDetails.inheritedSurname,
+        childUserId: targetChild?.userId || doc.birthDetails.childUserId,
+        childCreatedAt: targetChild?.createdAt || ficChild?.createdAt || doc.createdAt,
+        birthDay: doc.birthDetails.birthDay,
+        birthMonth: doc.birthDetails.birthMonth,
+        birthDayMonth: doc.birthDetails.birthDayMonth,
+        childUkIdNumber: targetChild?.ukIdNumber,
+        nationId: targetChild?.nation || 'england',
+        constituency: targetChild?.constituency || (targetChild ? undefined : 'Registro Civil Britânico'),
+        parents: liveParents,
+        inheritedSurname: targetChild?.familySurname || ficChild?.familySurname || doc.birthDetails.inheritedSurname,
+      });
+      resolvedBody = dynamicCopy.body;
+      resolvedParties = dynamicCopy.parties;
+      birthDayMonthLabel = dynamicCopy.birthDayMonthLabel;
+      resolvedFiliationText = dynamicCopy.filiationText;
     }
     const isPersonalUkDoc =
       doc.type === 'identidade' ||
@@ -229,6 +234,9 @@ export function ProfileDocumentsSection({
         { label: 'Classificação Oficial', value: NOTARY_TYPE_LABEL[doc.type] || doc.type },
         { label: 'Registro Crown Office', value: doc.crownNumber || `HMG-CO-${doc.protocol}` },
         { label: 'Titular / Partes', value: resolvedParties },
+        ...(resolvedFiliationText
+          ? [{ label: 'Filiação', value: resolvedFiliationText }]
+          : []),
         ...(birthDayMonthLabel
           ? [{ label: 'Data de Nascimento (Dia e Mês)', value: birthDayMonthLabel }]
           : []),
@@ -335,33 +343,33 @@ export function ProfileDocumentsSection({
                   let cardBody = doc.body;
                   if (doc.type === 'nascimento' && doc.birthDetails) {
                     const targetChild = citizens.find((c) => c.userId === doc.birthDetails!.childUserId);
-                    if (targetChild) {
-                      const dyn = buildIntelligentBirthCertificateCopy({
-                        childName: targetChild.politicalName,
-                        childGender: targetChild.gender,
-                        childSurname: targetChild.familySurname,
-                        childUserId: targetChild.userId,
-                        childCreatedAt: targetChild.createdAt,
-                        birthDay: doc.birthDetails.birthDay,
-                        birthMonth: doc.birthDetails.birthMonth,
-                        birthDayMonth: doc.birthDetails.birthDayMonth,
-                        childUkIdNumber: targetChild.ukIdNumber,
-                        nationId: targetChild.nation,
-                        constituency: targetChild.constituency,
-                        parents: doc.birthDetails.parents.map((p) => {
-                          const liveP = citizens.find((c) => c.userId === p.userId);
-                          return {
-                            ...p,
-                            name: liveP?.politicalName || p.name,
-                            gender: normalizeGender(liveP?.gender || p.gender),
-                            familySurname: liveP?.familySurname || p.familySurname,
-                          };
-                        }),
-                        inheritedSurname: targetChild.familySurname || doc.birthDetails.inheritedSurname,
-                      });
-                      cardParties = dyn.parties;
-                      cardBody = dyn.body;
-                    }
+                    const ficChild = !targetChild ? fictionalPeople.find((f) => f.id === doc.birthDetails!.childUserId) : undefined;
+                    const dyn = buildIntelligentBirthCertificateCopy({
+                      childName: targetChild?.politicalName || ficChild?.name || doc.birthDetails.childName,
+                      childGender: targetChild?.gender || ficChild?.gender || doc.birthDetails.childGender,
+                      childSurname: targetChild?.familySurname || ficChild?.familySurname || doc.birthDetails.inheritedSurname,
+                      childUserId: targetChild?.userId || doc.birthDetails.childUserId,
+                      childCreatedAt: targetChild?.createdAt || ficChild?.createdAt || doc.createdAt,
+                      birthDay: doc.birthDetails.birthDay,
+                      birthMonth: doc.birthDetails.birthMonth,
+                      birthDayMonth: doc.birthDetails.birthDayMonth,
+                      childUkIdNumber: targetChild?.ukIdNumber,
+                      nationId: targetChild?.nation || 'england',
+                      constituency: targetChild?.constituency || (targetChild ? undefined : 'Registro Civil Britânico'),
+                      parents: doc.birthDetails.parents.map((p) => {
+                        const liveP = citizens.find((c) => c.userId === p.userId);
+                        const ficP = !liveP ? fictionalPeople.find((f) => f.id === p.userId) : undefined;
+                        return {
+                          ...p,
+                          name: liveP?.politicalName || ficP?.name || p.name,
+                          gender: normalizeGender(liveP?.gender || ficP?.gender || p.gender),
+                          familySurname: liveP?.familySurname || ficP?.familySurname || p.familySurname,
+                        };
+                      }),
+                      inheritedSurname: targetChild?.familySurname || ficChild?.familySurname || doc.birthDetails.inheritedSurname,
+                    });
+                    cardParties = dyn.parties;
+                    cardBody = dyn.body;
                   }
                   return (
                     <button

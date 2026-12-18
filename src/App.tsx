@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Bell, BookOpen, Eye, Lock, Moon, Plus, Search, Sun, X } from 'lucide-react';
+import { Bell, BookOpen, Eye, Home, Landmark, Lock, Menu, MessageSquare, Moon, Plus, ScrollText, Search, Sun, Vote, X } from 'lucide-react';
 import { SOCIAL_NETWORK_NAME, getUkSeasonMode, londonTimeNow } from './data/ukData';
 import type { Bill, Citizen, GameSnapshot } from './types/game';
 import {
@@ -232,7 +232,7 @@ function ReinoUnidoApp() {
                 party: reg.party,
                 nation: reg.nation,
                 constituency: reg.constituency,
-                avatar: isAdmin ? '👑' : reg.avatar,
+                avatar: isAdmin ? 'crown' : reg.avatar,
                 avatarUrl: reg.avatarUrl || authUser.photoURL || undefined,
                 slogan: reg.slogan,
                 claimRoyalAdmin: isAdmin,
@@ -746,7 +746,7 @@ function ReinoUnidoApp() {
               onClick={() => setCreateOpen(true)}
               aria-label="Criar"
               title="Criar publicação, empresa, lei..."
-              className="hidden md:inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-gradient-to-r from-[#C8102E] to-[#9E0B24] hover:brightness-110 text-white text-xs font-bold whitespace-nowrap"
+              className="hidden md:inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#D4AF37] hover:bg-[#E8C966] text-[#071124] text-xs font-bold whitespace-nowrap transition-colors"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Criar</span>
@@ -757,9 +757,9 @@ function ReinoUnidoApp() {
               onClick={() => setDirectoryOpen(true)}
               aria-label="Buscar Cidadãos e Jornais"
               title="Buscar Cidadãos e Jornais"
-              className="w-8 h-8 rounded-full bg-white/12 border border-white/20 text-white hover:bg-white/22 flex items-center justify-center transition-colors"
+              className="w-8 h-8 rounded-full bg-white/10 border border-[#D4AF37]/25 text-slate-300 hover:text-[#D4AF37] hover:bg-white/15 flex items-center justify-center transition-colors"
             >
-              <Search className="w-4 h-4" />
+              <Search className="w-4 h-4" strokeWidth={1.75} />
             </button>
 
             <button
@@ -767,9 +767,9 @@ function ReinoUnidoApp() {
               onClick={() => setTutorialOpen(true)}
               aria-label="Guia do Reino Unido"
               title="Como jogar"
-              className="w-8 h-8 rounded-full bg-white/12 border border-white/20 text-white hover:bg-white/22 flex items-center justify-center transition-colors"
+              className="w-8 h-8 rounded-full bg-white/10 border border-[#D4AF37]/25 text-slate-300 hover:text-[#D4AF37] hover:bg-white/15 flex items-center justify-center transition-colors"
             >
-              <BookOpen className="w-4 h-4" />
+              <BookOpen className="w-4 h-4" strokeWidth={1.75} />
             </button>
 
             <button
@@ -777,11 +777,11 @@ function ReinoUnidoApp() {
               onClick={handleOpenNotifications}
               aria-label="Notificações"
               title="Notificações"
-              className="relative w-8 h-8 rounded-full bg-white/12 border border-white/20 text-white hover:bg-white/22 flex items-center justify-center transition-colors"
+              className="relative w-8 h-8 rounded-full bg-white/10 border border-[#D4AF37]/25 text-slate-300 hover:text-[#D4AF37] hover:bg-white/15 flex items-center justify-center transition-colors"
             >
-              <Bell className="w-4 h-4" />
+              <Bell className="w-4 h-4" strokeWidth={1.75} />
               {unreadNotifs > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold font-mono-num flex items-center justify-center">
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#D4AF37] text-[#071124] text-[10px] font-bold font-mono-num flex items-center justify-center">
                   {unreadNotifs > 9 ? '9+' : unreadNotifs}
                 </span>
               )}
@@ -792,16 +792,16 @@ function ReinoUnidoApp() {
               onClick={() => setDarkMode((d) => !d)}
               aria-label="Alternar paleta noturna"
               title="Alternar paleta de cores"
-              className="w-8 h-8 rounded-full bg-white/12 border border-white/20 text-white hover:bg-white/22 flex items-center justify-center transition-colors"
+              className="w-8 h-8 rounded-full bg-white/10 border border-[#D4AF37]/25 text-slate-300 hover:text-[#D4AF37] hover:bg-white/15 flex items-center justify-center transition-colors"
             >
-              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              {darkMode ? <Sun className="w-4 h-4" strokeWidth={1.75} /> : <Moon className="w-4 h-4" strokeWidth={1.75} />}
             </button>
 
             {isRoyalAdmin ? (
               <button
                 type="button"
                 onClick={() => navigateTo('more', 'royal_admin')}
-                className="px-3 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold whitespace-nowrap shrink-0 flex items-center gap-1.5"
+                className="px-3 py-1.5 rounded-full bg-[#D4AF37] hover:bg-[#E8C966] text-[#071124] text-xs font-bold whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-colors"
               >
                 <CrownSvg className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Painel da Coroa</span>
@@ -810,7 +810,7 @@ function ReinoUnidoApp() {
               <button
                 type="button"
                 onClick={() => navigateTo('more', 'profile')}
-                className="px-3 py-1.5 rounded-full bg-[#C8102E] hover:bg-[#A60C25] text-white text-xs font-bold whitespace-nowrap shrink-0"
+                className="px-3 py-1.5 rounded-full bg-[#0F244D] hover:bg-[#17336B] border border-[#D4AF37]/45 text-[#E8C966] text-xs font-bold whitespace-nowrap shrink-0 transition-colors"
               >
                 Meu Perfil
               </button>
@@ -1042,47 +1042,49 @@ function ReinoUnidoApp() {
         )}
       </main>
 
-      {/* Mobile Bottom Navigation — Native App Style */}
+      {/* Mobile Bottom Navigation — Drawn Vector Icons (Silvery-Gray / Royal Gold #D4AF37) */}
       <nav
         aria-label="Navegação principal"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#081736]/96 backdrop-blur-lg border-t border-amber-300/20 grid grid-cols-6 shadow-[0_-6px_24px_rgba(0,0,0,0.45)] pb-[env(safe-area-inset-bottom)]"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#071124]/96 backdrop-blur-lg border-t border-[#D4AF37]/25 grid grid-cols-6 shadow-[0_-6px_24px_rgba(0,0,0,0.5)] pb-[env(safe-area-inset-bottom)]"
       >
         {[
-          { id: 'home', label: 'Início', emoji: '🏠' },
-          { id: 'comms', label: 'Rede', emoji: '💬' },
-          { id: 'powers', label: 'Poderes', emoji: '🏛️' },
-          { id: 'elections', label: 'Eleições', emoji: '🗳️' },
-          { id: 'gazette', label: 'Gazeta', emoji: '📜' },
-          { id: 'more', label: 'Mais', emoji: '☰' },
+          { id: 'home', label: 'Início', icon: Home },
+          { id: 'comms', label: 'Rede', icon: MessageSquare },
+          { id: 'powers', label: 'Poderes', icon: Landmark },
+          { id: 'elections', label: 'Eleições', icon: Vote },
+          { id: 'gazette', label: 'Gazeta', icon: ScrollText },
+          { id: 'more', label: 'Mais', icon: Menu },
         ].map((item) => {
           const isActive = tab === item.id;
+          const Icon = item.icon;
           return (
             <button
               key={item.id}
               type="button"
               onClick={() => navigateTo(item.id as MainTab)}
               aria-current={isActive ? 'page' : undefined}
-              className={`relative min-h-[54px] px-1 py-1.5 flex flex-col items-center justify-center gap-0.5 transition-all whitespace-nowrap ${
-                isActive ? 'text-amber-300' : 'text-blue-100/70 hover:text-white'
+              className={`relative min-h-[54px] px-1 py-1.5 flex flex-col items-center justify-center gap-1 transition-all whitespace-nowrap ${
+                isActive
+                  ? 'text-[#D4AF37] bg-[#D4AF37]/[0.08]'
+                  : 'text-slate-400 hover:text-slate-200'
               }`}
             >
               {isActive && (
                 <span
                   aria-hidden="true"
-                  className="absolute top-0 inset-x-2.5 h-0.5 rounded-full bg-amber-400"
+                  className="absolute top-0 inset-x-3 h-[2px] rounded-full bg-[#D4AF37]"
                 />
               )}
-              <span
+              <Icon
                 aria-hidden="true"
-                className={`text-lg leading-none transition-transform ${
-                  isActive ? 'scale-110' : 'opacity-85'
+                strokeWidth={1.75}
+                className={`w-[19px] h-[19px] transition-transform ${
+                  isActive ? 'text-[#D4AF37] scale-105' : 'text-slate-400'
                 }`}
-              >
-                {item.emoji}
-              </span>
+              />
               <span
-                className={`text-[10px] leading-tight tracking-tight ${
-                  isActive ? 'font-bold text-amber-300' : 'font-semibold'
+                className={`text-[10px] leading-none tracking-tight ${
+                  isActive ? 'font-bold text-[#D4AF37]' : 'font-medium text-slate-400'
                 }`}
               >
                 {item.label}

@@ -4,9 +4,12 @@ import {
   CalendarClock,
   CheckCircle2,
   Compass,
+  Crown,
   FileCheck2,
   Landmark,
   Lock,
+  Scale,
+  ScrollText,
   TrendingUp,
   Wallet,
   XCircle,
@@ -22,6 +25,7 @@ import {
   UK_MINISTRIES,
   UK_NATIONS,
   formatGBP,
+  formatRealAccessShortDate,
   getNation,
   getParty,
   getPartyCodeOrLabel,
@@ -85,6 +89,7 @@ import { getNotaryAuthority } from '../../utils/birthCertificate';
 import { getResignableOffices } from '../../utils/citizenOffices';
 import { getGenderedMinistryTitle } from '../../utils/gender';
 import { formatLegalDocumentText } from '../../utils/legalDocument';
+import { getOfficeMandateInfo } from '../../utils/mandates';
 import { getSabatinaDiplomaRequirement, hasRequiredUniversityDiploma } from '../../utils/universityHelpers';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
 import { HemicycleBar } from '../HemicycleBar';
@@ -203,6 +208,11 @@ export function PowersView({
   const [sub, setSub] = useState<PowerSub>(normalizeSub(initialSub));
   const initialOrganTab = extractOrganTab(initialSub);
 
+  const [crownSub, setCrownSub] = useState<'convite' | 'sancao' | 'arquivo'>('convite');
+  const [execSub, setExecSub] = useState<'gabinete' | 'banco' | 'decretos' | 'orcamento'>('gabinete');
+  const [commonsSub, setCommonsSub] = useState<'plenario' | 'bancadas' | 'pauta' | 'sessoes'>('plenario');
+  const [lordsSub, setLordsSub] = useState<'plenario' | 'bancadas' | 'revisao' | 'sessoes'>('plenario');
+
   useEffect(() => {
     if (initialSub) {
       setSub(normalizeSub(initialSub));
@@ -290,7 +300,7 @@ export function PowersView({
   const [tenBudget, setTenBudget] = useState('1500');
 
   // Mandate Budget state (PM or Treasury Secretary)
-  const [budgetTitle, setBudgetTitle] = useState(`Orçamento do Mandato — Ciclo ${world.cycle || 1}`);
+  const [budgetTitle, setBudgetTitle] = useState(() => `Orçamento do Mandato — ${formatRealAccessShortDate()}`);
   const [budgetSummary, setBudgetSummary] = useState('Alocação para educação, justiça, comércio, salários públicos e repasses às estatais.');
   const [budgetTaxRate, setBudgetTaxRate] = useState('20');
   const [eduAlloc, setEduAlloc] = useState('30000');
@@ -1335,38 +1345,46 @@ export function PowersView({
 
   return (
     <div className="space-y-5">
-      {/* Sub-Navigation */}
-      <div className="flex flex-wrap gap-1.5 p-1.5 rounded-2xl bg-[var(--card)] border border-[var(--line)] shadow-xs">
+      {/* Sub-Navigation: Coroa Real separada + demais Poderes em barra única horizontal */}
+      <div className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-[#0D1D3A] border border-[#1E3560] overflow-x-auto no-scrollbar shadow-xs">
         {[
-          { id: 'crown', label: 'Coroa Real' },
-          { id: 'executive', label: '10 Downing Street' },
-          { id: 'commons', label: 'Câmara dos Comuns' },
-          { id: 'lords', label: 'Câmara dos Lordes' },
+          { id: 'crown' as const, label: 'Coroa Real', icon: Crown, separated: true },
+          { id: 'executive' as const, label: '10 Downing Street', icon: Building2 },
+          { id: 'commons' as const, label: 'Câmara dos Comuns', icon: Landmark },
+          { id: 'lords' as const, label: 'Câmara dos Lordes', icon: ScrollText },
           ...(!isEnglandResident
             ? [
                 {
-                  id: 'devolved',
+                  id: 'devolved' as const,
                   label: lockedDevolvedRegion
                     ? `Região · ${getNation(lockedDevolvedRegion).name}`
-                    : 'Regiões & Parlamentos',
+                    : 'Nações & Regiões',
+                  icon: Compass,
                 },
               ]
             : []),
-          { id: 'judiciary', label: 'Justiça & Órgãos' },
-        ].map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => setSub(item.id as PowerSub)}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
-              sub === item.id
-                ? 'bg-gradient-to-r from-[#012169] to-[#1E3A8A] text-white shadow-xs'
-                : 'text-[var(--ink-soft)] hover:text-[var(--ink)] hover:bg-[var(--paper-2)]'
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
+          { id: 'judiciary' as const, label: 'Justiça & Órgãos', icon: Scale },
+        ].map((item) => {
+          const Icon = item.icon;
+          const active = sub === item.id;
+          return (
+            <React.Fragment key={item.id}>
+              <button
+                type="button"
+                onClick={() => setSub(item.id)}
+                className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 border ${
+                  active
+                    ? 'bg-[#122952] text-[#D4AF37] border-[#D4AF37]/50 shadow-xs'
+                    : 'border-transparent text-slate-400 hover:text-white hover:bg-[#102447]'
+                }`}
+              >
+                <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#D4AF37]' : 'text-slate-400'}`} />
+                <span>{item.label}</span>
+              </button>
+              {item.separated && <span className="h-5 w-px bg-[#D4AF37]/30 shrink-0 mx-0.5" aria-hidden="true" />}
+            </React.Fragment>
+          );
+        })}
       </div>
 
       {!isRoyalAdmin && resignableOffices.length > 0 && (
@@ -1429,8 +1447,34 @@ export function PowersView({
             }
           />
 
-          <div className="p-4 rounded-2xl bg-amber-500/15 border border-amber-500/35 text-xs leading-relaxed">
-            <strong>Separação de Poderes Multijogador:</strong> A Família Real não vota na Câmara dos Comuns nem nos Lordes, não nomeia Ministros de Downing Street e não julga processos judiciais. Seu papel constitucional é o Discurso do Trono, o <strong>Convite Real ao Primeiro-Ministro</strong> indicado pela maioria parlamentar, a <strong>Sanção Real / Veto Real</strong> após a aprovação das duas Casas e a concessão de <strong>Títulos de Nobreza</strong>.
+          <div className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-[#0D1D3A] border border-[#1E3560] overflow-x-auto no-scrollbar">
+            {[
+              { id: 'convite' as const, label: 'Convite Real & Casa Real' },
+              { id: 'sancao' as const, label: `Sanção & Decretos Reais (${awaitingAssentBills.length})` },
+              { id: 'arquivo' as const, label: `Leis & Arquivo Constitucional (${sanctionedLaws.length})` },
+            ].map((tab) => {
+              const active = crownSub === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setCrownSub(tab.id)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border transition-all ${
+                    active
+                      ? 'bg-[#122952] text-[#D4AF37] border-[#D4AF37]/50'
+                      : 'border-transparent text-slate-400 hover:text-white hover:bg-[#102447]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {crownSub === 'convite' && (
+            <>
+          <div className="p-4 rounded-2xl bg-[#0D1D3A] border border-[#D4AF37]/30 text-xs leading-relaxed text-slate-200">
+            <strong className="text-[#D4AF37]">Separação de Poderes Multijogador:</strong> A Família Real não vota na Câmara dos Comuns nem nos Lordes, não nomeia Ministros de Downing Street e não julga processos judiciais. Seu papel constitucional é o Discurso do Trono, o <strong>Convite Real ao Primeiro-Ministro</strong> indicado pela maioria parlamentar, a <strong>Sanção Real / Veto Real</strong> após a aprovação das duas Casas e a concessão de <strong>Títulos de Nobreza</strong>.
           </div>
 
           {/* Convite Real Parlamentar ao Primeiro-Ministro */}
@@ -1634,7 +1678,11 @@ export function PowersView({
               )}
             </div>
           </div>
+            </>
+          )}
 
+          {crownSub === 'sancao' && (
+            <>
           <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
             <h3 className="font-display text-lg font-bold">
               Projetos Aguardando Sanção Real ({awaitingAssentBills.length})
@@ -1761,7 +1809,11 @@ export function PowersView({
               </button>
             </form>
           )}
+            </>
+          )}
 
+          {crownSub === 'arquivo' && (
+            <>
           {/* Leis Sancionadas e Decretos (Coletânea Oficial na Coroa Real) */}
           <div className="p-5 rounded-3xl bg-gradient-to-r from-[#07142E] via-[#0B2358] to-[#1E3A8A] border border-amber-300/35 text-white flex flex-wrap items-center justify-between gap-4">
             <div className="space-y-1">
@@ -1912,6 +1964,8 @@ export function PowersView({
               )}
             </div>
           </div>
+            </>
+          )}
         </div>
       )}
 
@@ -1937,6 +1991,33 @@ export function PowersView({
             }
           />
 
+          <div className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-[#0D1D3A] border border-[#1E3560] overflow-x-auto no-scrollbar">
+            {[
+              { id: 'gabinete' as const, label: 'Chefia & Gabinete' },
+              { id: 'banco' as const, label: 'Banco da Inglaterra' },
+              { id: 'decretos' as const, label: `Minutas, Decretos & Licitações (${minutas.filter((m) => m.status === 'pending_pm').length})` },
+              { id: 'orcamento' as const, label: `Orçamento & Folha (${budgets.length})` },
+            ].map((tab) => {
+              const active = execSub === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setExecSub(tab.id)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border transition-all ${
+                    active
+                      ? 'bg-[#122952] text-[#D4AF37] border-[#D4AF37]/50'
+                      : 'border-transparent text-slate-400 hover:text-white hover:bg-[#102447]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {execSub === 'gabinete' && (
+            <>
           <InstitutionInternalElectionBanner
             institutionKeys={['union_pm']}
             world={world}
@@ -2027,17 +2108,22 @@ export function PowersView({
                         {world.pmName || 'Cargo Vago (Aguardando Maioria & Convite Real)'}
                       </div>
                       {world.pmUserId && (
-                        <div className="mt-1">
-                          {!pmUnaffiliated ? (
-                            <span
-                              className="px-2 py-0.5 rounded text-[10px] font-bold text-white"
-                              style={{ backgroundColor: pmPartyObj.color }}
-                            >
-                              {pmPartyObj.shortName}
-                            </span>
-                          ) : (
-                            <span className="text-[10px] text-[var(--ink-soft)]">Sem partido</span>
-                          )}
+                        <div className="mt-1 space-y-1">
+                          <div>
+                            {!pmUnaffiliated ? (
+                              <span
+                                className="px-2 py-0.5 rounded text-[10px] font-bold text-white"
+                                style={{ backgroundColor: pmPartyObj.color }}
+                              >
+                                {pmPartyObj.shortName}
+                              </span>
+                            ) : (
+                              <span className="text-[10px] text-[var(--ink-soft)]">Sem partido</span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-[#D4AF37]/90 font-mono-num">
+                            {getOfficeMandateInfo(world, 'pm', 'unionExecutiveDays').summaryLabel}
+                          </div>
                         </div>
                       )}
                     </div>
@@ -2068,17 +2154,22 @@ export function PowersView({
                           {world.deputyPmName || 'Cargo Vago'}
                         </div>
                         {world.deputyPmUserId && (
-                          <div className="mt-1">
-                            {!dpmUnaffiliated ? (
-                              <span
-                                className="px-2 py-0.5 rounded text-[10px] font-bold text-white"
-                                style={{ backgroundColor: dpmPartyObj.color }}
-                              >
-                                {dpmPartyObj.shortName}
-                              </span>
-                            ) : (
-                              <span className="text-[10px] text-[var(--ink-soft)]">Sem partido</span>
-                            )}
+                          <div className="mt-1 space-y-1">
+                            <div>
+                              {!dpmUnaffiliated ? (
+                                <span
+                                  className="px-2 py-0.5 rounded text-[10px] font-bold text-white"
+                                  style={{ backgroundColor: dpmPartyObj.color }}
+                                >
+                                  {dpmPartyObj.shortName}
+                                </span>
+                              ) : (
+                                <span className="text-[10px] text-[var(--ink-soft)]">Sem partido</span>
+                              )}
+                            </div>
+                            <div className="text-[10px] text-slate-300 font-mono-num">
+                              {getOfficeMandateInfo(world, 'deputyPm', 'unionExecutiveDays').summaryLabel}
+                            </div>
                           </div>
                         )}
                       </div>
@@ -2122,7 +2213,11 @@ export function PowersView({
               </div>
             );
           })()}
+            </>
+          )}
 
+          {execSub === 'banco' && (
+            <>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--line)] text-xs">
               <div className="text-[var(--ink-soft)]">Taxa Básica de Juros</div>
@@ -2540,7 +2635,7 @@ export function PowersView({
                                 {eligible.map((c) => (
                                   <option key={c.userId} value={c.userId}>
                                     {c.politicalName} ({c.party === 'IND' ? 'Sem Partido' : c.party})
-                                    {sabatinaOrgan === 'monetaryCommittee' ? ' · Diplomado ✓' : ''}
+                                    {sabatinaOrgan === 'monetaryCommittee' ? ' · Diplomado' : ''}
                                   </option>
                                 ))}
                               </select>
@@ -2637,7 +2732,11 @@ export function PowersView({
             })()}
             </div>
           </div>
+            </>
+          )}
 
+          {execSub === 'gabinete' && (
+            <>
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             {/* PM Cabinet Appointment Panel */}
             <div className="lg:col-span-4 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 h-fit">
@@ -2746,6 +2845,11 @@ export function PowersView({
                         <span className="text-[var(--ink-soft)]">Pasta vaga — aguardando PM</span>
                       )}
                     </div>
+                    {holder && (
+                      <div className="text-[10px] text-[#D4AF37]/85 font-mono-num pt-1 border-t border-white/5">
+                        {getOfficeMandateInfo(world, `cabinet:${m.id}`, 'unionExecutiveDays').summaryLabel}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -2890,7 +2994,11 @@ export function PowersView({
               </div>
             );
           })()}
+            </>
+          )}
 
+          {execSub === 'decretos' && (
+            <>
           {/* 7 Minutas Ministeriais */}
           <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3255,7 +3363,11 @@ export function PowersView({
               )}
             </div>
           </div>
+            </>
+          )}
 
+          {execSub === 'orcamento' && (
+            <>
           {/* Orçamento do Governo, Salários por Cargo, Repasses às Estatais & Pagamento Manual */}
           <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3376,7 +3488,7 @@ export function PowersView({
                 {/* Salários por Cargo */}
                 <div className="space-y-1.5 pt-1">
                   <div className="text-[11px] font-bold text-emerald-300">
-                    Salários por Cargo Público (£ por ocupante no ciclo)
+                    Salários por Cargo Público (£ por ocupante)
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {SALARY_OFFICES.map((off) => (
@@ -3546,6 +3658,8 @@ export function PowersView({
               </div>
             )}
           </div>
+            </>
+          )}
         </div>
       )}
 
@@ -3571,6 +3685,33 @@ export function PowersView({
             }
           />
 
+          <div className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-[#0D1D3A] border border-[#1E3560] overflow-x-auto no-scrollbar">
+            {[
+              { id: 'plenario' as const, label: 'Plenário ao Vivo' },
+              { id: 'bancadas' as const, label: `Bancadas & Mesa (${(world.commonsSeats || []).length}/${COMMONS_SEATS_CAPACITY})` },
+              { id: 'pauta' as const, label: `Pauta & Leis (${commonsBills.length})` },
+              { id: 'sessoes' as const, label: `Sessões, Atas & CPIs (${cpis.length})` },
+            ].map((tab) => {
+              const active = commonsSub === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setCommonsSub(tab.id)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border transition-all ${
+                    active
+                      ? 'bg-[#122952] text-[#D4AF37] border-[#D4AF37]/50'
+                      : 'border-transparent text-slate-400 hover:text-white hover:bg-[#102447]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {commonsSub === 'plenario' && (
+            <>
           {activeVotingBudget && (
             <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-900/40 to-blue-900/40 border border-emerald-400/40 flex flex-wrap items-center justify-between gap-3">
               <div className="space-y-0.5 text-xs">
@@ -3628,6 +3769,40 @@ export function PowersView({
             onSnapshot={onSnapshot}
             onNotify={onNotify}
           />
+            </>
+          )}
+
+          {commonsSub === 'bancadas' && (
+            <>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+            <div className="p-3 rounded-xl bg-[#0D1D3A] border border-[#1E3560]">
+              <div className="text-[10px] font-bold uppercase text-[#D4AF37]">Mandato · Presidência da Casa</div>
+              <div className="font-semibold text-white truncate mt-0.5">{world.speakerCommonsName || 'Cargo Vago'}</div>
+              <div className="text-[10px] text-slate-400 font-mono-num mt-0.5">
+                {world.speakerCommonsUserId
+                  ? getOfficeMandateInfo(world, 'speakerCommons', 'leadershipBoardDays').summaryLabel
+                  : `Duração da Mesa: ${getOfficeMandateInfo(world, 'speakerCommons', 'leadershipBoardDays').durationDays} dias`}
+              </div>
+            </div>
+            <div className="p-3 rounded-xl bg-[#0D1D3A] border border-[#1E3560]">
+              <div className="text-[10px] font-bold uppercase text-[#D4AF37]">Mandato · Vice-Presidência</div>
+              <div className="font-semibold text-white truncate mt-0.5">{world.viceSpeakerCommonsName || 'Cargo Vago'}</div>
+              <div className="text-[10px] text-slate-400 font-mono-num mt-0.5">
+                {world.viceSpeakerCommonsUserId
+                  ? getOfficeMandateInfo(world, 'viceSpeakerCommons', 'leadershipBoardDays').summaryLabel
+                  : `Duração da Mesa: ${getOfficeMandateInfo(world, 'viceSpeakerCommons', 'leadershipBoardDays').durationDays} dias`}
+              </div>
+            </div>
+            <div className="p-3 rounded-xl bg-[#0D1D3A] border border-[#1E3560]">
+              <div className="text-[10px] font-bold uppercase text-[#D4AF37]">Legislatura da União</div>
+              <div className="font-semibold text-white mt-0.5">
+                Duração: {getOfficeMandateInfo(world, 'commons_legislature', 'unionLegislativeDays').durationDays} dias
+              </div>
+              <div className="text-[10px] text-slate-400 mt-0.5">
+                Definida pela Comissão Eleitoral
+              </div>
+            </div>
+          </div>
 
           <HemicycleBar
             title="Bancadas da Câmara dos Comuns"
@@ -3683,7 +3858,11 @@ export function PowersView({
               </div>
             </div>
           )}
+            </>
+          )}
 
+          {commonsSub === 'plenario' && (
+            <>
           {/* Plenário & Sessão ao Vivo (Voz + Texto) — Câmara dos Comuns */}
           <LiveSessionPanel
             institutionId="commons"
@@ -3706,7 +3885,11 @@ export function PowersView({
             queueButtonLabel="Pedir a Palavra"
             onNotify={onNotify}
           />
+            </>
+          )}
 
+          {commonsSub === 'pauta' && (
+            <>
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             {/* Propose Bill Form */}
             <form onSubmit={handleProposeBill} className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 h-fit">
@@ -3850,7 +4033,11 @@ export function PowersView({
               )}
             </div>
           </div>
+            </>
+          )}
 
+          {commonsSub === 'sessoes' && (
+            <>
           {renderSessionPanel(
             'commons',
             'Câmara dos Comuns',
@@ -3938,6 +4125,8 @@ export function PowersView({
               )}
             </div>
           </div>
+            </>
+          )}
         </div>
       )}
 
@@ -3951,6 +4140,33 @@ export function PowersView({
             title="Câmara dos Lordes"
           />
 
+          <div className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-[#0D1D3A] border border-[#1E3560] overflow-x-auto no-scrollbar">
+            {[
+              { id: 'plenario' as const, label: 'Plenário ao Vivo' },
+              { id: 'bancadas' as const, label: `Bancadas & Mesa (${(world.lordsSeats || []).length}/${LORDS_SEATS_CAPACITY})` },
+              { id: 'revisao' as const, label: `Revisão & Arquivo (${lordsBills.length})` },
+              { id: 'sessoes' as const, label: 'Sessões & Atas' },
+            ].map((tab) => {
+              const active = lordsSub === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setLordsSub(tab.id)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border transition-all ${
+                    active
+                      ? 'bg-[#122952] text-[#D4AF37] border-[#D4AF37]/50'
+                      : 'border-transparent text-slate-400 hover:text-white hover:bg-[#102447]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {lordsSub === 'plenario' && (
+            <>
           {!isRoyalAdmin && !isLordsPeer && (
             <div className="p-4 rounded-2xl bg-amber-500/15 border border-amber-400/40 text-xs text-amber-100">
               <strong>Requisito de Nobreza:</strong> Para concorrer ou ocupar assento na Câmara dos Lordes é obrigatório possuir <strong>Título de Nobreza</strong> (Barão/Baronesa, Visconde, Conde, Marquês ou Duque) concedido pela Família Real. Enquanto integrar a Casa Alta, o(a) Par não disputa outros cargos eletivos no mesmo mandato.
@@ -3968,6 +4184,40 @@ export function PowersView({
             onSnapshot={onSnapshot}
             onNotify={onNotify}
           />
+            </>
+          )}
+
+          {lordsSub === 'bancadas' && (
+            <>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+            <div className="p-3 rounded-xl bg-[#0D1D3A] border border-[#1E3560]">
+              <div className="text-[10px] font-bold uppercase text-[#D4AF37]">Mandato · Lorde Presidente</div>
+              <div className="font-semibold text-white truncate mt-0.5">{world.lordSpeakerName || 'Cargo Vago'}</div>
+              <div className="text-[10px] text-slate-400 font-mono-num mt-0.5">
+                {world.lordSpeakerUserId
+                  ? getOfficeMandateInfo(world, 'lordSpeaker', 'leadershipBoardDays').summaryLabel
+                  : `Duração da Mesa: ${getOfficeMandateInfo(world, 'lordSpeaker', 'leadershipBoardDays').durationDays} dias`}
+              </div>
+            </div>
+            <div className="p-3 rounded-xl bg-[#0D1D3A] border border-[#1E3560]">
+              <div className="text-[10px] font-bold uppercase text-[#D4AF37]">Mandato · Vice-Lorde Presidente</div>
+              <div className="font-semibold text-white truncate mt-0.5">{world.viceLordSpeakerName || 'Cargo Vago'}</div>
+              <div className="text-[10px] text-slate-400 font-mono-num mt-0.5">
+                {world.viceLordSpeakerUserId
+                  ? getOfficeMandateInfo(world, 'viceLordSpeaker', 'leadershipBoardDays').summaryLabel
+                  : `Duração da Mesa: ${getOfficeMandateInfo(world, 'viceLordSpeaker', 'leadershipBoardDays').durationDays} dias`}
+              </div>
+            </div>
+            <div className="p-3 rounded-xl bg-[#0D1D3A] border border-[#1E3560]">
+              <div className="text-[10px] font-bold uppercase text-[#D4AF37]">Legislatura da União</div>
+              <div className="font-semibold text-white mt-0.5">
+                Duração: {getOfficeMandateInfo(world, 'lords_legislature', 'unionLegislativeDays').durationDays} dias
+              </div>
+              <div className="text-[10px] text-slate-400 mt-0.5">
+                Definida pela Comissão Eleitoral
+              </div>
+            </div>
+          </div>
 
           <HemicycleBar
             title="Bancadas da Câmara dos Lordes"
@@ -4023,7 +4273,11 @@ export function PowersView({
               </div>
             </div>
           )}
+            </>
+          )}
 
+          {lordsSub === 'plenario' && (
+            <>
           {/* Plenário & Sessão ao Vivo (Voz + Texto) — Câmara dos Lordes */}
           <LiveSessionPanel
             institutionId="lords"
@@ -4046,7 +4300,11 @@ export function PowersView({
             queueButtonLabel="Pedir a Palavra"
             onNotify={onNotify}
           />
+            </>
+          )}
 
+          {lordsSub === 'revisao' && (
+            <>
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             {/* Lords Bill Revision */}
             <div className="lg:col-span-7 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
@@ -4147,13 +4405,19 @@ export function PowersView({
               )}
             </div>
           </div>
+            </>
+          )}
 
+          {lordsSub === 'sessoes' && (
+            <>
           {renderSessionPanel(
             'lords',
             'Câmara dos Lordes',
             lordsBills,
             !isRoyalAdmin && (isLordSpeaker || isPM || (isLordsPeer && !world.lordSpeakerUserId)),
             isLordsPeer
+          )}
+            </>
           )}
         </div>
       )}
@@ -4236,40 +4500,40 @@ export function PowersView({
           </div>
 
           {/* Sub-abas: Legislativo Regional & Executivo Regional + Seletor Exclusivo de Região */}
-          <div className="flex flex-wrap items-center justify-between gap-3 p-2 rounded-2xl bg-[var(--card)] border border-[var(--line)]">
-            <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 p-2 rounded-2xl bg-[#0D1D3A] border border-[#1E3560]">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
               <button
                 type="button"
                 onClick={() => setDevolvedBranchTab('legislative')}
-                className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
+                className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 border ${
                   devolvedBranchTab === 'legislative'
-                    ? 'bg-gradient-to-r from-[#012169] to-[#1E3A8A] text-white shadow-xs'
-                    : 'text-[var(--ink-soft)] hover:text-[var(--ink)] hover:bg-[var(--paper-2)]'
+                    ? 'bg-[#122952] text-[#D4AF37] border-[#D4AF37]/50 shadow-xs'
+                    : 'border-transparent text-slate-400 hover:text-white hover:bg-[#102447]'
                 }`}
               >
-                <Landmark className="w-4 h-4" />
-                <span>Parlamento Regional (Legislativo)</span>
+                <Landmark className={`w-4 h-4 ${devolvedBranchTab === 'legislative' ? 'text-[#D4AF37]' : 'text-slate-400'}`} />
+                <span>Legislativo Regional</span>
               </button>
               <button
                 type="button"
                 onClick={() => setDevolvedBranchTab('executive')}
-                className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
+                className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 border ${
                   devolvedBranchTab === 'executive'
-                    ? 'bg-gradient-to-r from-[#012169] to-[#1E3A8A] text-white shadow-xs'
-                    : 'text-[var(--ink-soft)] hover:text-[var(--ink)] hover:bg-[var(--paper-2)]'
+                    ? 'bg-[#122952] text-[#D4AF37] border-[#D4AF37]/50 shadow-xs'
+                    : 'border-transparent text-slate-400 hover:text-white hover:bg-[#102447]'
                 }`}
               >
-                <Building2 className="w-4 h-4" />
-                <span>Governo Regional (Executivo)</span>
+                <Building2 className={`w-4 h-4 ${devolvedBranchTab === 'executive' ? 'text-[#D4AF37]' : 'text-slate-400'}`} />
+                <span>Executivo Regional</span>
               </button>
             </div>
 
             {lockedDevolvedRegion ? (
-              <div className="px-3 py-1.5 rounded-xl bg-amber-400 text-slate-950 text-xs font-bold whitespace-nowrap shrink-0">
+              <div className="px-3 py-1.5 rounded-xl bg-[#D4AF37] text-[#071124] text-xs font-bold whitespace-nowrap shrink-0">
                 Região Ativa: {getNation(lockedDevolvedRegion).name}
               </div>
             ) : (
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                 {REGIONAL_PARLIAMENT_IDS.map((nId) => {
                   const nObj = getNation(nId);
                   const isActive = (devolvedHousePick === 'england' ? 'scotland' : devolvedHousePick) === nId;
@@ -4278,10 +4542,10 @@ export function PowersView({
                       key={nId}
                       type="button"
                       onClick={() => setDevolvedHousePick(nId)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 border ${
                         isActive
-                          ? 'bg-amber-400 text-slate-950 shadow-xs'
-                          : 'bg-[var(--paper)] border border-[var(--line)] text-[var(--ink-soft)] hover:text-white'
+                          ? 'bg-[#D4AF37] text-[#071124] border-[#D4AF37] shadow-xs'
+                          : 'bg-[#081327] border-[#1E3560] text-slate-300 hover:text-white'
                       }`}
                     >
                       {nObj.name}

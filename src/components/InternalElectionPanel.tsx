@@ -830,7 +830,16 @@ export function InternalElectionsHub({
                     </div>
                     <div className="text-xs font-bold text-white line-clamp-2">{el.title}</div>
                     <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1">
-                      <span>{isEligible ? '✓ Você vota nesta eleição' : 'Acompanhamento'}</span>
+                      <span className="inline-flex items-center gap-1">
+                        {isEligible ? (
+                          <>
+                            <CheckCircle2 className="w-3 h-3 text-[#D4AF37]" />
+                            <span>Você vota nesta eleição</span>
+                          </>
+                        ) : (
+                          'Acompanhamento'
+                        )}
+                      </span>
                       <span className="font-mono-num">
                         {(el.candidates || []).length} cand. · {(el.ballots || []).length} votos
                       </span>

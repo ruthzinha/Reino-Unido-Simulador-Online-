@@ -12,6 +12,7 @@ import {
   UK_PROPERTIES_CATALOG,
   canPartyRunInScope,
   formatGBP,
+  formatRealAccessShortDate,
   getNation,
   getNotaryFees,
   getParty,
@@ -54,6 +55,7 @@ import type {
   ElectionOffice,
   ElectronicSignature,
   ExecutiveDecree,
+  FictionalPerson,
   GameSnapshot,
   GazetteEntry,
   GovernmentBudget,
@@ -67,10 +69,12 @@ import type {
   LegislativeHouseId,
   LegislativeSession,
   LotteryTicket,
+  MandateDurationsConfig,
   MinisterialMinuta,
   MinutaType,
   NotaryDocument,
   NotaryFeesConfig,
+  OfficeMandateRecord,
   OpinionPoll,
   OpinionPollQuestion,
   OpenContract,
@@ -125,6 +129,10 @@ import {
   isEligibleForInternalElection,
 } from '../utils/internalElections';
 import {
+  canEditMandateDurations,
+  getMandateDurations,
+} from '../utils/mandates';
+import {
   OperationType,
   handleFirestoreError,
 } from './firebaseCdn';
@@ -155,6 +163,32 @@ function makeHandle(name: string): string {
       .replace(/[^a-z0-9]+/g, '')
       .slice(0, 20) || 'cidadao'
   );
+}
+
+function withRecordedMandate(
+  world: WorldState,
+  officeKey: string,
+  holderId: string | null | undefined,
+  holderName: string | null | undefined,
+  category: keyof MandateDurationsConfig,
+  nowMs = Date.now()
+): WorldState {
+  const nextMandates: Record<string, OfficeMandateRecord> = { ...(world.officeMandates || {}) };
+  if (!holderId) {
+    delete nextMandates[officeKey];
+  } else {
+    const durations = getMandateDurations(world);
+    const durationDays = Math.max(1, Math.round(durations[category] || 30));
+    nextMandates[officeKey] = {
+      officeKey,
+      holderId,
+      holderName: holderName || '',
+      startedAt: nowMs,
+      durationDays,
+      endsAt: nowMs + durationDays * 86_400_000,
+    };
+  }
+  return { ...world, officeMandates: nextMandates };
 }
 
 function assertNotImprisoned(me: Citizen): void {
@@ -422,7 +456,7 @@ export async function fsRegisterCitizen(payload: {
   const gender = normalizeGender(payload.gender);
   const party = 'IND';
   const constituency = (payload.constituency || '').trim().slice(0, 80) || 'Westminster & Londres';
-  const avatar = (payload.avatar || '').trim().slice(0, 16) || (!royalAdmin && wantsRoyalAdminClaim ? '👑' : '🇬🇧');
+  const avatar = (payload.avatar || '').trim().slice(0, 16) || (!royalAdmin && wantsRoyalAdminClaim ? 'crown' : 'user');
   const avatarUrl = (payload.avatarUrl || '').trim();
   const slogan = (payload.slogan || '').trim().slice(0, 140) || 'A serviço do Reino Unido';
   const now = Date.now();
@@ -1929,6 +1963,13 @@ export async function fsAdvanceElectionPhase(
         ...updatedWorld.devolvedSeats,
         [nat]: elected.map((c) => toSeat(c, 'Deputado Regional')),
       };
+      updatedWorld = withRecordedMandate(
+        updatedWorld,
+        `regionalFm:${nat}`,
+        top.userId,
+        top.politicalName,
+        'regionalExecutiveDays'
+      );
     }
 
     await firestoreMod.setDoc(
@@ -2376,7 +2417,7 @@ export async function fsClaimHouseSpeaker(
   const { snap, me } = requireSnapshotAndMe();
   if (me.isRoyalty) throw new Error('Os Presidentes e Vice-Presidentes das Casas são escolhidos pelos parlamentares.');
   const { firestoreMod, db } = getActiveBundleOrThrow();
-  const world = { ...snap.world };
+  let world = { ...snap.world };
   if (house === 'commons') {
     if (!isCommonsMember(world, me.userId)) {
       throw new Error('Apenas Deputados eleitos da Câmara dos Comuns podem ocupar a Mesa Diretora dos Comuns.');
@@ -2387,12 +2428,14 @@ export async function fsClaimHouseSpeaker(
       }
       world.viceSpeakerCommonsUserId = me.userId;
       world.viceSpeakerCommonsName = me.politicalName;
+      world = withRecordedMandate(world, 'viceSpeakerCommons', me.userId, me.politicalName, 'leadershipBoardDays');
     } else {
       if (world.speakerCommonsUserId && world.speakerCommonsUserId !== me.userId) {
         throw new Error('A Presidência da Câmara dos Comuns já está ocupada.');
       }
       world.speakerCommonsUserId = me.userId;
       world.speakerCommonsName = me.politicalName;
+      world = withRecordedMandate(world, 'speakerCommons', me.userId, me.politicalName, 'leadershipBoardDays');
     }
   } else {
     if (!isLordsMember(world, me)) {
@@ -2404,18 +2447,25 @@ export async function fsClaimHouseSpeaker(
       }
       world.viceLordSpeakerUserId = me.userId;
       world.viceLordSpeakerName = me.politicalName;
+      world = withRecordedMandate(world, 'viceLordSpeaker', me.userId, me.politicalName, 'leadershipBoardDays');
     } else {
       if (world.lordSpeakerUserId && world.lordSpeakerUserId !== me.userId) {
         throw new Error('A Presidência da Câmara dos Lordes já está ocupada.');
       }
       world.lordSpeakerUserId = me.userId;
       world.lordSpeakerName = me.politicalName;
+      world = withRecordedMandate(world, 'lordSpeaker', me.userId, me.politicalName, 'leadershipBoardDays');
     }
   }
   try {
     await firestoreMod.setDoc(
       firestoreMod.doc(db, 'cargos', 'westminster'),
       { ...buildCargosDocFromWorld(world), updatedAt: firestoreMod.serverTimestamp() },
+      { merge: true }
+    );
+    await firestoreMod.setDoc(
+      firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+      { officeMandates: world.officeMandates || {}, updatedAt: firestoreMod.serverTimestamp() },
       { merge: true }
     );
   } catch (err) {
@@ -2435,7 +2485,7 @@ export async function fsAppointCabinetMinister(ministryId: string, userId: strin
   const target = snap.citizens?.find((c) => c.userId === userId);
   if (!target || target.isRoyalty) throw new Error('Jogador inválido.');
   const { firestoreMod, db } = getActiveBundleOrThrow();
-  const world: WorldState = {
+  let world: WorldState = {
     ...snap.world,
     cabinet: {
       ...(snap.world.cabinet || {}),
@@ -2447,10 +2497,16 @@ export async function fsAppointCabinetMinister(ministryId: string, userId: strin
       },
     },
   };
+  world = withRecordedMandate(world, `cabinet:${ministryId}`, target.userId, target.politicalName, 'unionExecutiveDays');
   try {
     await firestoreMod.setDoc(
       firestoreMod.doc(db, 'cargos', 'westminster'),
       { ...buildCargosDocFromWorld(world), updatedAt: firestoreMod.serverTimestamp() },
+      { merge: true }
+    );
+    await firestoreMod.setDoc(
+      firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+      { officeMandates: world.officeMandates || {}, updatedAt: firestoreMod.serverTimestamp() },
       { merge: true }
     );
   } catch (err) {
@@ -5576,7 +5632,7 @@ export async function fsProposeBudget(payload: {
     budgets.unshift({
       id: genId('bud'),
       cycle: snap.world.cycle,
-      title: (payload.title || `Orçamento do Mandato · Ciclo ${snap.world.cycle}`).slice(0, 120),
+      title: (payload.title || `Orçamento do Mandato · ${formatRealAccessShortDate()}`).slice(0, 120),
       summary: (payload.summary || 'Diretrizes fiscais, salários públicos e repasses às estatais.').slice(0, 500),
       taxRatePct: payload.taxRatePct ?? 20,
       totalGBP,
@@ -6357,14 +6413,53 @@ export async function fsRegisterBirthCertificate(payload: {
 }): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
   const citizens = snap.citizens || [];
-  const child = citizens.find((c) => c.userId === payload.childUserId);
-  const parent1 = citizens.find((c) => c.userId === payload.parent1UserId);
-  const parent2 = payload.parent2UserId ? citizens.find((c) => c.userId === payload.parent2UserId) : undefined;
+  const fictionalList = snap.world.fictionalPeople || [];
 
-  if (!child) throw new Error('Selecione um(a) cidadão(ã) válido(a) para o campo Filho(a).');
+  const resolveSubject = (id?: string) => {
+    if (!id) return undefined;
+    const cit = citizens.find((c) => c.userId === id);
+    if (cit) {
+      return {
+        isFictional: false as const,
+        citizen: cit,
+        userId: cit.userId,
+        politicalName: cit.politicalName,
+        gender: cit.gender,
+        familySurname: cit.familySurname || '',
+        nation: cit.nation,
+        constituency: cit.constituency,
+        ukIdNumber: cit.ukIdNumber,
+        createdAt: cit.createdAt,
+        familyLinks: cit.familyLinks || [],
+      };
+    }
+    const fic = fictionalList.find((f) => f.id === id);
+    if (fic) {
+      return {
+        isFictional: true as const,
+        fictional: fic,
+        userId: fic.id,
+        politicalName: fic.name,
+        gender: fic.gender,
+        familySurname: fic.familySurname || '',
+        nation: 'england' as NationId,
+        constituency: 'Registro Civil Britânico',
+        ukIdNumber: `REG-${fic.id.slice(-6).toUpperCase()}`,
+        createdAt: fic.createdAt,
+        familyLinks: [] as NonNullable<Citizen['familyLinks']>,
+      };
+    }
+    return undefined;
+  };
+
+  const child = resolveSubject(payload.childUserId);
+  const parent1 = resolveSubject(payload.parent1UserId);
+  const parent2 = resolveSubject(payload.parent2UserId);
+
+  if (!child) throw new Error('Selecione um(a) cidadão(ã) ou pessoa de registro válida para o campo Filho(a).');
   if (!parent1) throw new Error('Selecione ao menos um(a) responsável/genitor(a).');
   if (child.userId === parent1.userId || (parent2 && (child.userId === parent2.userId || parent1.userId === parent2.userId))) {
-    throw new Error('Filho(a) e responsáveis devem ser cidadãos distintos.');
+    throw new Error('Filho(a) e responsáveis devem ser pessoas distintas.');
   }
 
   const auth = getNotaryAuthority(snap.world, me);
@@ -6413,89 +6508,97 @@ export async function fsRegisterBirthCertificate(payload: {
       : []),
   ];
 
-  const parentEntries: Array<{ cit: Citizen; type: 'biologico' | 'adotivo'; surname: string }> = [
-    { cit: parent1, type: payload.parent1Type, surname: p1Surname },
-    ...(parent2 ? [{ cit: parent2, type: payload.parent2Type || 'biologico', surname: p2Surname }] : []),
+  const parentEntries = [
+    { sub: parent1, type: payload.parent1Type, surname: p1Surname },
+    ...(parent2 ? [{ sub: parent2, type: (payload.parent2Type || 'biologico') as 'biologico' | 'adotivo', surname: p2Surname }] : []),
   ];
 
-  // Update bidirectional familyLinks between child and parents + sibling auto-links
   let nextChildLinks = [...(child.familyLinks || [])];
   const updatedParentLinksMap = new Map<string, Citizen['familyLinks']>();
   const siblingUpdates = new Map<string, Citizen['familyLinks']>();
 
   for (const entry of parentEntries) {
-    const pCit = entry.cit;
-    nextChildLinks = nextChildLinks.filter(
-      (l) => !(l.relation === 'pai_mae' && l.targetUserId === pCit.userId)
-    );
-    nextChildLinks.unshift({
-      id: genId('fam'),
-      type: entry.type,
-      relation: 'pai_mae',
-      targetUserId: pCit.userId,
-      targetName: pCit.politicalName,
-      adoptedSurname: inheritedSurname || undefined,
-      createdAt: now,
-    });
+    const pSub = entry.sub;
+    if (!child.isFictional) {
+      nextChildLinks = nextChildLinks.filter(
+        (l) => !(l.relation === 'pai_mae' && l.targetUserId === pSub.userId)
+      );
+      nextChildLinks.unshift({
+        id: genId('fam'),
+        type: entry.type,
+        relation: 'pai_mae',
+        targetUserId: pSub.userId,
+        targetName: pSub.politicalName,
+        adoptedSurname: inheritedSurname || undefined,
+        createdAt: now,
+      });
+    }
 
-    const pLinks = (pCit.familyLinks || []).filter(
-      (l) => !(l.relation === 'filho' && l.targetUserId === child.userId)
-    );
-    pLinks.unshift({
-      id: genId('fam'),
-      type: entry.type,
-      relation: 'filho',
-      targetUserId: child.userId,
-      targetName: child.politicalName,
-      adoptedSurname: inheritedSurname || undefined,
-      createdAt: now,
-    });
-    updatedParentLinksMap.set(pCit.userId, pLinks);
+    if (!pSub.isFictional) {
+      const pLinks = (pSub.familyLinks || []).filter(
+        (l) => !(l.relation === 'filho' && l.targetUserId === child.userId)
+      );
+      pLinks.unshift({
+        id: genId('fam'),
+        type: entry.type,
+        relation: 'filho',
+        targetUserId: child.userId,
+        targetName: child.politicalName,
+        adoptedSurname: inheritedSurname || undefined,
+        createdAt: now,
+      });
+      updatedParentLinksMap.set(pSub.userId, pLinks);
 
-    // Auto-link other children of this parent as siblings
-    const otherChildrenIds = (pCit.familyLinks || [])
-      .filter((l) => l.relation === 'filho' && l.targetUserId !== child.userId)
-      .map((l) => l.targetUserId);
-    for (const sibId of otherChildrenIds) {
-      const sibCit = chargeRes.nextCitizens.find((c) => c.userId === sibId);
-      if (!sibCit) continue;
-      if (!nextChildLinks.some((l) => l.relation === 'irmao' && l.targetUserId === sibId)) {
-        nextChildLinks.unshift({
-          id: genId('fam'),
-          type: entry.type,
-          relation: 'irmao',
-          targetUserId: sibCit.userId,
-          targetName: sibCit.politicalName,
-          createdAt: now,
-        });
-      }
-      const existingSibLinks = siblingUpdates.get(sibId) || [...(sibCit.familyLinks || [])];
-      if (!existingSibLinks.some((l) => l.relation === 'irmao' && l.targetUserId === child.userId)) {
-        existingSibLinks.unshift({
-          id: genId('fam'),
-          type: entry.type,
-          relation: 'irmao',
-          targetUserId: child.userId,
-          targetName: child.politicalName,
-          createdAt: now,
-        });
-        siblingUpdates.set(sibId, existingSibLinks);
+      if (!child.isFictional) {
+        const otherChildrenIds = (pSub.familyLinks || [])
+          .filter((l) => l.relation === 'filho' && l.targetUserId !== child.userId)
+          .map((l) => l.targetUserId);
+        for (const sibId of otherChildrenIds) {
+          const sibCit = chargeRes.nextCitizens.find((c) => c.userId === sibId);
+          if (!sibCit) continue;
+          if (!nextChildLinks.some((l) => l.relation === 'irmao' && l.targetUserId === sibId)) {
+            nextChildLinks.unshift({
+              id: genId('fam'),
+              type: entry.type,
+              relation: 'irmao',
+              targetUserId: sibCit.userId,
+              targetName: sibCit.politicalName,
+              createdAt: now,
+            });
+          }
+          const existingSibLinks = siblingUpdates.get(sibId) || [...(sibCit.familyLinks || [])];
+          if (!existingSibLinks.some((l) => l.relation === 'irmao' && l.targetUserId === child.userId)) {
+            existingSibLinks.unshift({
+              id: genId('fam'),
+              type: entry.type,
+              relation: 'irmao',
+              targetUserId: child.userId,
+              targetName: child.politicalName,
+              createdAt: now,
+            });
+            siblingUpdates.set(sibId, existingSibLinks);
+          }
+        }
       }
     }
   }
 
   const { firestoreMod, db } = getActiveBundleOrThrow();
-  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', child.userId), {
-    familyLinks: nextChildLinks,
-    familySurname: inheritedSurname,
-    updatedAt: firestoreMod.serverTimestamp(),
-  });
-  for (const entry of parentEntries) {
-    await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', entry.cit.userId), {
-      familyLinks: updatedParentLinksMap.get(entry.cit.userId) || [],
-      familySurname: entry.surname,
+  if (!child.isFictional) {
+    await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', child.userId), {
+      familyLinks: nextChildLinks,
+      familySurname: inheritedSurname,
       updatedAt: firestoreMod.serverTimestamp(),
     });
+  }
+  for (const entry of parentEntries) {
+    if (!entry.sub.isFictional) {
+      await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', entry.sub.userId), {
+        familyLinks: updatedParentLinksMap.get(entry.sub.userId) || [],
+        familySurname: entry.surname,
+        updatedAt: firestoreMod.serverTimestamp(),
+      });
+    }
   }
   for (const [sibId, sibLinks] of siblingUpdates.entries()) {
     await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', sibId), {
@@ -6539,7 +6642,7 @@ export async function fsRegisterBirthCertificate(payload: {
     title: certCopy.title,
     parties: certCopy.parties,
     body: certCopy.body,
-    holderUserId: child.userId,
+    holderUserId: child.isFictional ? (!parent1.isFictional ? parent1.userId : me.userId) : child.userId,
     involvedUserIds,
     feePaidGBP: chargeRes.feePaid,
     signatureStatus: 'pending_royal',
@@ -6565,17 +6668,17 @@ export async function fsRegisterBirthCertificate(payload: {
   await setExtrasArray('notaryDocs', nextNotaryDocs);
 
   const nextCitizens = chargeRes.nextCitizens.map((c) => {
-    if (c.userId === child.userId) {
+    if (!child.isFictional && c.userId === child.userId) {
       return { ...c, familyLinks: nextChildLinks, familySurname: inheritedSurname };
     }
-    if (c.userId === parent1.userId) {
+    if (!parent1.isFictional && c.userId === parent1.userId) {
       return {
         ...c,
         familyLinks: updatedParentLinksMap.get(parent1.userId) || [],
         familySurname: p1Surname,
       };
     }
-    if (parent2 && c.userId === parent2.userId) {
+    if (parent2 && !parent2.isFictional && c.userId === parent2.userId) {
       return {
         ...c,
         familyLinks: updatedParentLinksMap.get(parent2.userId) || [],
@@ -6816,8 +6919,15 @@ export async function fsNotaryFiliation(
   inheritSurname?: boolean
 ): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
-  const target = snap.citizens?.find((c) => c.userId === targetUserId);
-  if (!target || target.userId === me.userId) throw new Error('Cidadão inválido para filiação.');
+  const realTarget = snap.citizens?.find((c) => c.userId === targetUserId);
+  const ficTarget = !realTarget ? (snap.world.fictionalPeople || []).find((f) => f.id === targetUserId) : undefined;
+  const target = realTarget
+    ? { isFictional: false as const, userId: realTarget.userId, politicalName: realTarget.politicalName, familySurname: realTarget.familySurname || '', familyLinks: realTarget.familyLinks || [] }
+    : ficTarget
+    ? { isFictional: true as const, userId: ficTarget.id, politicalName: ficTarget.name, familySurname: ficTarget.familySurname || '', familyLinks: [] as NonNullable<Citizen['familyLinks']> }
+    : undefined;
+
+  if (!target || target.userId === me.userId) throw new Error('Pessoa inválida para filiação.');
   const fees = getNotaryFees(snap.world.notaryFees);
   const chargeRes = await chargeNotaryFee(
     snap,
@@ -6849,44 +6959,45 @@ export async function fsNotaryFiliation(
     ...(target.familyLinks || []),
   ];
 
-  // Auto-link siblings when parent registers multiple children
-  const parentUser = role === 'filho' ? me : target;
-  const childUser = role === 'filho' ? target : me;
-  const childLinks = role === 'filho' ? targetLinks : myLinks;
-  const otherChildrenIds = (parentUser.familyLinks || [])
-    .filter((l) => l.relation === 'filho' && l.targetUserId !== childUser.userId)
-    .map((l) => l.targetUserId);
-
   const { firestoreMod, db } = getActiveBundleOrThrow();
   const extraSiblingUpdates = new Map<string, Citizen['familyLinks']>();
-  for (const sibId of otherChildrenIds) {
-    const sibCit = chargeRes.nextCitizens.find((c) => c.userId === sibId);
-    if (!sibCit) continue;
-    if (!childLinks.some((l) => l.relation === 'irmao' && l.targetUserId === sibId)) {
-      childLinks.unshift({
-        id: genId('fam'),
-        type,
-        relation: 'irmao',
-        targetUserId: sibCit.userId,
-        targetName: sibCit.politicalName,
-        createdAt: now,
-      });
-    }
-    const sibLinks = [...(sibCit.familyLinks || [])];
-    if (!sibLinks.some((l) => l.relation === 'irmao' && l.targetUserId === childUser.userId)) {
-      sibLinks.unshift({
-        id: genId('fam'),
-        type,
-        relation: 'irmao',
-        targetUserId: childUser.userId,
-        targetName: childUser.politicalName,
-        createdAt: now,
-      });
-      extraSiblingUpdates.set(sibId, sibLinks);
-      await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', sibId), {
-        familyLinks: sibLinks,
-        updatedAt: firestoreMod.serverTimestamp(),
-      });
+  if (!target.isFictional) {
+    const parentUser = role === 'filho' ? me : realTarget!;
+    const childUser = role === 'filho' ? realTarget! : me;
+    const childLinks = role === 'filho' ? targetLinks : myLinks;
+    const otherChildrenIds = (parentUser.familyLinks || [])
+      .filter((l) => l.relation === 'filho' && l.targetUserId !== childUser.userId)
+      .map((l) => l.targetUserId);
+
+    for (const sibId of otherChildrenIds) {
+      const sibCit = chargeRes.nextCitizens.find((c) => c.userId === sibId);
+      if (!sibCit) continue;
+      if (!childLinks.some((l) => l.relation === 'irmao' && l.targetUserId === sibId)) {
+        childLinks.unshift({
+          id: genId('fam'),
+          type,
+          relation: 'irmao',
+          targetUserId: sibCit.userId,
+          targetName: sibCit.politicalName,
+          createdAt: now,
+        });
+      }
+      const sibLinks = [...(sibCit.familyLinks || [])];
+      if (!sibLinks.some((l) => l.relation === 'irmao' && l.targetUserId === childUser.userId)) {
+        sibLinks.unshift({
+          id: genId('fam'),
+          type,
+          relation: 'irmao',
+          targetUserId: childUser.userId,
+          targetName: childUser.politicalName,
+          createdAt: now,
+        });
+        extraSiblingUpdates.set(sibId, sibLinks);
+        await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', sibId), {
+          familyLinks: sibLinks,
+          updatedAt: firestoreMod.serverTimestamp(),
+        });
+      }
     }
   }
 
@@ -6895,11 +7006,13 @@ export async function fsNotaryFiliation(
     familySurname: mySurname,
     updatedAt: firestoreMod.serverTimestamp(),
   });
-  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', target.userId), {
-    familyLinks: targetLinks,
-    familySurname: targetSurname,
-    updatedAt: firestoreMod.serverTimestamp(),
-  });
+  if (!target.isFictional) {
+    await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', target.userId), {
+      familyLinks: targetLinks,
+      familySurname: targetSurname,
+      updatedAt: firestoreMod.serverTimestamp(),
+    });
+  }
 
   const docsList = await getExtrasArray<NotaryDocument>('notaryDocs');
   const item: NotaryDocument = {
@@ -6927,7 +7040,7 @@ export async function fsNotaryFiliation(
     citizens: chargeRes.nextCitizens.map((c) =>
       c.userId === me.userId
         ? updatedMe
-        : c.userId === target.userId
+        : !target.isFictional && c.userId === target.userId
         ? { ...c, familyLinks: targetLinks, familySurname: targetSurname }
         : extraSiblingUpdates.has(c.userId)
         ? { ...c, familyLinks: extraSiblingUpdates.get(c.userId)! }
@@ -7995,7 +8108,11 @@ async function saveDevolvedNation(
   };
   await firestoreMod.setDoc(
     firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
-    { nations: nextNations, updatedAt: firestoreMod.serverTimestamp() },
+    {
+      nations: nextNations,
+      ...(world.officeMandates ? { officeMandates: world.officeMandates } : {}),
+      updatedAt: firestoreMod.serverTimestamp(),
+    },
     { merge: true }
   );
   return { ...world, nations: nextNations };
@@ -8022,7 +8139,8 @@ export async function fsAppointRegionalMinister(
   if (!userId) {
     if (!prevEntry) throw new Error('Esta Secretaria Regional já está vaga.');
     delete nextCabinet[ministryId];
-    const nextWorld = await saveDevolvedNation(snap.world, devId, { ...natState, cabinet: nextCabinet });
+    const wCleared = withRecordedMandate(snap.world, `regionalCab:${devId}:${ministryId}`, null, null, 'regionalExecutiveDays');
+    const nextWorld = await saveDevolvedNation(wCleared, devId, { ...natState, cabinet: nextCabinet });
     await pushGazetteDoc({
       id: genId('gaz'),
       type: 'regional_gazette',
@@ -8050,7 +8168,14 @@ export async function fsAppointRegionalMinister(
     budgetGBP: prevEntry?.budgetGBP || 0,
   };
 
-  const nextWorld = await saveDevolvedNation(snap.world, devId, { ...natState, cabinet: nextCabinet });
+  const wWithMandate = withRecordedMandate(
+    snap.world,
+    `regionalCab:${devId}:${ministryId}`,
+    target.userId,
+    target.politicalName,
+    'regionalExecutiveDays'
+  );
+  const nextWorld = await saveDevolvedNation(wWithMandate, devId, { ...natState, cabinet: nextCabinet });
   await pushNotificationDoc(
     target.userId,
     `Nomeação para o Governo de ${getNation(devId).name}`,
@@ -8352,7 +8477,7 @@ export async function fsProposeRegionalBudget(
   const newBudget: RegionalBudget = {
     id: genId('rbud'),
     cycle: snap.world.cycle,
-    title: (payload.title || `Orçamento de ${getNation(devId).name} · Ciclo ${snap.world.cycle}`).trim().slice(0, 120),
+    title: (payload.title || `Orçamento de ${getNation(devId).name} · ${formatRealAccessShortDate()}`).trim().slice(0, 120),
     summary: (payload.summary || 'Distribuição das verbas das 6 Secretarias Regionais e folha do Parlamento Regional.').trim().slice(0, 500),
     taxRatePct: Math.min(80, Math.max(1, Math.round(Number(payload.taxRatePct) || natState.taxRate || 20))),
     totalGBP: allocSum + salUnitSum,
@@ -8715,7 +8840,14 @@ export async function fsRegionalSpeakerElectionAction(
     if (natState.presidingOfficerId && natState.presidingOfficerId !== me.userId) {
       throw new Error('A Presidência da Casa Regional já está ocupada. Abra uma eleição para renová-la.');
     }
-    const nextWorld = await saveDevolvedNation(snap.world, devId, {
+    const wWithMandate = withRecordedMandate(
+      snap.world,
+      `regionalPresiding:${devId}`,
+      me.userId,
+      me.politicalName,
+      'leadershipBoardDays'
+    );
+    const nextWorld = await saveDevolvedNation(wWithMandate, devId, {
       ...natState,
       presidingOfficerId: me.userId,
       presidingOfficerName: me.politicalName,
@@ -8788,7 +8920,14 @@ export async function fsRegionalSpeakerElectionAction(
   const sorted = [...cur.candidates].sort((a, b) => (counts.get(b.userId) || 0) - (counts.get(a.userId) || 0));
   const winner = sorted[0];
 
-  const nextWorld = await saveDevolvedNation(snap.world, devId, {
+  const wWithMandate = withRecordedMandate(
+    snap.world,
+    `regionalPresiding:${devId}`,
+    winner.userId,
+    winner.nome,
+    'leadershipBoardDays'
+  );
+  const nextWorld = await saveDevolvedNation(wWithMandate, devId, {
     ...natState,
     presidingOfficerId: winner.userId,
     presidingOfficerName: winner.nome,
@@ -9279,16 +9418,23 @@ export async function fsAcceptPrimeMinisterInvite(): Promise<GameSnapshot> {
   }
 
   const now = Date.now();
-  const nextWorld: WorldState = {
-    ...snap.world,
-    pmUserId: me.userId,
-    pmName: me.politicalName,
-    pmNomination: {
-      ...nom,
-      status: 'accepted',
-      acceptedAt: now,
+  const nextWorld = withRecordedMandate(
+    {
+      ...snap.world,
+      pmUserId: me.userId,
+      pmName: me.politicalName,
+      pmNomination: {
+        ...nom,
+        status: 'accepted',
+        acceptedAt: now,
+      },
     },
-  };
+    'pm',
+    me.userId,
+    me.politicalName,
+    'unionExecutiveDays',
+    now
+  );
   const { firestoreMod, db } = getActiveBundleOrThrow();
   await firestoreMod.setDoc(
     firestoreMod.doc(db, 'cargos', 'westminster'),
@@ -9322,11 +9468,13 @@ export async function fsAppointDeputyPM(userId: string | null): Promise<GameSnap
   if (!userId) {
     nextWorld.deputyPmUserId = null;
     nextWorld.deputyPmName = null;
+    nextWorld = withRecordedMandate(nextWorld, 'deputyPm', null, null, 'unionExecutiveDays');
   } else {
     const target = (snap.citizens || []).find((c) => c.userId === userId && !c.isRoyalty);
     if (!target) throw new Error('Cidadão inválido.');
     nextWorld.deputyPmUserId = target.userId;
     nextWorld.deputyPmName = target.politicalName;
+    nextWorld = withRecordedMandate(nextWorld, 'deputyPm', target.userId, target.politicalName, 'unionExecutiveDays');
     await pushNotificationDoc(
       target.userId,
       'Nomeação: Vice-Primeiro-Ministro do Reino Unido',
@@ -9337,6 +9485,11 @@ export async function fsAppointDeputyPM(userId: string | null): Promise<GameSnap
   await firestoreMod.setDoc(
     firestoreMod.doc(db, 'cargos', 'westminster'),
     { ...buildCargosDocFromWorld(nextWorld), updatedAt: firestoreMod.serverTimestamp() },
+    { merge: true }
+  );
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    { officeMandates: nextWorld.officeMandates || {}, updatedAt: firestoreMod.serverTimestamp() },
     { merge: true }
   );
   return buildUpdatedSnapshot({ world: nextWorld });
@@ -9350,9 +9503,11 @@ export async function fsAppointRegionalDeputyFM(nationId: NationId, userId: stri
     throw new Error(`Somente o(a) Primeiro-Ministro(a) de ${getNation(devId).name} ou a Monarca podem nomear o(a) Vice-Primeiro-Ministro(a) Regional.`);
   }
   let updatedNat = { ...natState };
+  let baseWorld = snap.world;
   if (!userId) {
     updatedNat.deputyFirstMinisterId = null;
     updatedNat.deputyFirstMinisterName = null;
+    baseWorld = withRecordedMandate(baseWorld, `regionalDeputyFm:${devId}`, null, null, 'regionalExecutiveDays');
   } else {
     const target = (snap.citizens || []).find((c) => c.userId === userId && !c.isRoyalty && c.nation === devId);
     if (!target) {
@@ -9360,8 +9515,9 @@ export async function fsAppointRegionalDeputyFM(nationId: NationId, userId: stri
     }
     updatedNat.deputyFirstMinisterId = target.userId;
     updatedNat.deputyFirstMinisterName = target.politicalName;
+    baseWorld = withRecordedMandate(baseWorld, `regionalDeputyFm:${devId}`, target.userId, target.politicalName, 'regionalExecutiveDays');
   }
-  const nextWorld = await saveDevolvedNation(snap.world, devId, updatedNat);
+  const nextWorld = await saveDevolvedNation(baseWorld, devId, updatedNat);
   return buildUpdatedSnapshot({ world: nextWorld });
 }
 
@@ -9379,7 +9535,8 @@ export async function fsClaimRegionalViceSpeaker(nationId: NationId): Promise<Ga
   if (natState.vicePresidingOfficerId && natState.vicePresidingOfficerId !== me.userId && !me.isRoyalty) {
     throw new Error('A Vice-Presidência da Casa Regional já está ocupada.');
   }
-  const nextWorld = await saveDevolvedNation(snap.world, devId, {
+  const baseWorld = withRecordedMandate(snap.world, `regionalVicePresiding:${devId}`, me.userId, me.politicalName, 'leadershipBoardDays');
+  const nextWorld = await saveDevolvedNation(baseWorld, devId, {
     ...natState,
     vicePresidingOfficerId: me.userId,
     vicePresidingOfficerName: me.politicalName,
@@ -9469,12 +9626,18 @@ export async function fsClaimOrAssignOrganLeadership(
   const idKey = role === 'president' ? cfg.presId : cfg.viceId;
   const nameKey = role === 'president' ? cfg.presName : cfg.viceName;
 
+  let updatedWorld: WorldState = { ...nextWorld };
+  const mandateCategory: keyof MandateDurationsConfig =
+    organ === 'electoralCommission' ? 'electoralCommissionDays' : 'leadershipBoardDays';
+  const mandateKey = String(idKey).replace(/Id$/, '');
+
   if (targetUserId === null) {
     if (!canAssignOthers) {
       throw new Error('Somente a Monarca ou o(a) Primeiro-Ministro(a) podem exonerar a presidência institucional.');
     }
-    (nextWorld as unknown as Record<string, unknown>)[idKey] = null;
-    (nextWorld as unknown as Record<string, unknown>)[nameKey] = null;
+    (updatedWorld as unknown as Record<string, unknown>)[idKey] = null;
+    (updatedWorld as unknown as Record<string, unknown>)[nameKey] = null;
+    updatedWorld = withRecordedMandate(updatedWorld, mandateKey, null, null, mandateCategory);
   } else {
     const desiredUid = targetUserId || me.userId;
     if (desiredUid !== me.userId && !canAssignOthers) {
@@ -9494,22 +9657,28 @@ export async function fsClaimOrAssignOrganLeadership(
       }
     }
 
-    const currentHolder = nextWorld[idKey] as string | null | undefined;
+    const currentHolder = updatedWorld[idKey] as string | null | undefined;
     if (currentHolder && currentHolder !== targetCit.userId && !canAssignOthers) {
       throw new Error(`A ${role === 'president' ? 'Presidência' : 'Vice-Presidência'} de ${cfg.label} já está ocupada.`);
     }
 
-    (nextWorld as unknown as Record<string, unknown>)[idKey] = targetCit.userId;
-    (nextWorld as unknown as Record<string, unknown>)[nameKey] = targetCit.politicalName;
+    (updatedWorld as unknown as Record<string, unknown>)[idKey] = targetCit.userId;
+    (updatedWorld as unknown as Record<string, unknown>)[nameKey] = targetCit.politicalName;
+    updatedWorld = withRecordedMandate(updatedWorld, mandateKey, targetCit.userId, targetCit.politicalName, mandateCategory);
   }
 
   const { firestoreMod, db } = getActiveBundleOrThrow();
   await firestoreMod.setDoc(
     firestoreMod.doc(db, 'cargos', 'westminster'),
-    { ...buildCargosDocFromWorld(nextWorld), updatedAt: firestoreMod.serverTimestamp() },
+    { ...buildCargosDocFromWorld(updatedWorld), updatedAt: firestoreMod.serverTimestamp() },
     { merge: true }
   );
-  return buildUpdatedSnapshot({ world: nextWorld });
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    { officeMandates: updatedWorld.officeMandates || {}, updatedAt: firestoreMod.serverTimestamp() },
+    { merge: true }
+  );
+  return buildUpdatedSnapshot({ world: updatedWorld });
 }
 
 export async function fsOpenInternalElection(payload: {
@@ -9747,7 +9916,7 @@ export async function fsCloseInternalElection(electionId: string): Promise<GameS
     ...(snap.world.nations || {}),
   } as NonNullable<WorldState['nations']>;
 
-  const nextWorld: WorldState = {
+  let nextWorld: WorldState = {
     ...snap.world,
     nations: nextNations,
   };
@@ -9760,28 +9929,34 @@ export async function fsCloseInternalElection(electionId: string): Promise<GameS
     if (winners.president) {
       nextWorld.speakerCommonsUserId = winners.president.userId;
       nextWorld.speakerCommonsName = winners.president.politicalName;
+      nextWorld = withRecordedMandate(nextWorld, 'speakerCommons', winners.president.userId, winners.president.politicalName, 'leadershipBoardDays', now);
     }
     if (winners.vice) {
       nextWorld.viceSpeakerCommonsUserId = winners.vice.userId;
       nextWorld.viceSpeakerCommonsName = winners.vice.politicalName;
+      nextWorld = withRecordedMandate(nextWorld, 'viceSpeakerCommons', winners.vice.userId, winners.vice.politicalName, 'leadershipBoardDays', now);
     }
   } else if (key === 'lords_leadership') {
     if (winners.president) {
       nextWorld.lordSpeakerUserId = winners.president.userId;
       nextWorld.lordSpeakerName = winners.president.politicalName;
+      nextWorld = withRecordedMandate(nextWorld, 'lordSpeaker', winners.president.userId, winners.president.politicalName, 'leadershipBoardDays', now);
     }
     if (winners.vice) {
       nextWorld.viceLordSpeakerUserId = winners.vice.userId;
       nextWorld.viceLordSpeakerName = winners.vice.politicalName;
+      nextWorld = withRecordedMandate(nextWorld, 'viceLordSpeaker', winners.vice.userId, winners.vice.politicalName, 'leadershipBoardDays', now);
     }
   } else if (key === 'supreme_court_leadership') {
     if (winners.president) {
       nextWorld.supremeCourtPresidentId = winners.president.userId;
       nextWorld.supremeCourtPresidentName = winners.president.politicalName;
+      nextWorld = withRecordedMandate(nextWorld, 'supremeCourtPresident', winners.president.userId, winners.president.politicalName, 'leadershipBoardDays', now);
     }
     if (winners.vice) {
       nextWorld.supremeCourtVicePresidentId = winners.vice.userId;
       nextWorld.supremeCourtVicePresidentName = winners.vice.politicalName;
+      nextWorld = withRecordedMandate(nextWorld, 'supremeCourtVicePresident', winners.vice.userId, winners.vice.politicalName, 'leadershipBoardDays', now);
     }
   } else if (key === 'union_pm') {
     if (winners.pm) {
@@ -9799,6 +9974,7 @@ export async function fsCloseInternalElection(electionId: string): Promise<GameS
         nominatedAt: now,
         acceptedAt: now,
       };
+      nextWorld = withRecordedMandate(nextWorld, 'pm', winners.pm.userId, winners.pm.politicalName, 'unionExecutiveDays', now);
       syncMundoPmNomination = true;
     }
   } else if (
@@ -9824,6 +10000,12 @@ export async function fsCloseInternalElection(electionId: string): Promise<GameS
           }
         : {}),
     };
+    if (winners.president) {
+      nextWorld = withRecordedMandate(nextWorld, `regionalPresiding:${natId}`, winners.president.userId, winners.president.politicalName, 'leadershipBoardDays', now);
+    }
+    if (winners.vice) {
+      nextWorld = withRecordedMandate(nextWorld, `regionalVicePresiding:${natId}`, winners.vice.userId, winners.vice.politicalName, 'leadershipBoardDays', now);
+    }
   } else if (key === 'scotland_fm' || key === 'wales_fm' || key === 'northern_ireland_fm') {
     isRegional = true;
     const natId = key.replace('_fm', '') as DevolvedNationId;
@@ -9834,6 +10016,7 @@ export async function fsCloseInternalElection(electionId: string): Promise<GameS
         firstMinisterId: winners.fm.userId,
         firstMinisterName: winners.fm.politicalName,
       };
+      nextWorld = withRecordedMandate(nextWorld, `regionalFm:${natId}`, winners.fm.userId, winners.fm.politicalName, 'regionalExecutiveDays', now);
     }
   }
 
@@ -9855,6 +10038,7 @@ export async function fsCloseInternalElection(electionId: string): Promise<GameS
       firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
       {
         nations: nextNations,
+        officeMandates: nextWorld.officeMandates || {},
         updatedAtMs: now,
         updatedAt: firestoreMod.serverTimestamp(),
       },
@@ -9866,17 +10050,16 @@ export async function fsCloseInternalElection(electionId: string): Promise<GameS
       { ...buildCargosDocFromWorld(nextWorld), updatedAt: firestoreMod.serverTimestamp() },
       { merge: true }
     );
-    if (syncMundoPmNomination) {
-      await firestoreMod.setDoc(
-        firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
-        {
-          pmNomination: nextWorld.pmNomination ?? null,
-          updatedAtMs: now,
-          updatedAt: firestoreMod.serverTimestamp(),
-        },
-        { merge: true }
-      );
-    }
+    await firestoreMod.setDoc(
+      firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+      {
+        ...(syncMundoPmNomination ? { pmNomination: nextWorld.pmNomination ?? null } : {}),
+        officeMandates: nextWorld.officeMandates || {},
+        updatedAtMs: now,
+        updatedAt: firestoreMod.serverTimestamp(),
+      },
+      { merge: true }
+    );
   }
 
   const meta = INTERNAL_ELECTION_CATALOG[key];
@@ -9899,6 +10082,118 @@ export async function fsCloseInternalElection(electionId: string): Promise<GameS
 
   return buildUpdatedSnapshot({ world: nextWorld, internalElections: nextList });
 }
+
+export async function fsUpdateMandateDurations(
+  patch: Partial<MandateDurationsConfig>
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  if (!canEditMandateDurations(snap.world, me, Boolean(me.isRoyalty))) {
+    throw new Error(
+      'Somente membros da Comissão Eleitoral (ou o Administrador caso a Comissão esteja vazia) podem definir a duração dos mandatos.'
+    );
+  }
+  const current = getMandateDurations(snap.world.mandateDurations);
+  const clampDays = (val: unknown, fallback: number) => {
+    const n = Math.round(Number(val));
+    return Number.isFinite(n) && n >= 1 && n <= 365 ? n : fallback;
+  };
+  const nextDurations: MandateDurationsConfig = {
+    unionLegislativeDays: clampDays(patch.unionLegislativeDays, current.unionLegislativeDays),
+    regionalLegislativeDays: clampDays(patch.regionalLegislativeDays, current.regionalLegislativeDays),
+    unionExecutiveDays: clampDays(patch.unionExecutiveDays, current.unionExecutiveDays),
+    regionalExecutiveDays: clampDays(patch.regionalExecutiveDays, current.regionalExecutiveDays),
+    leadershipBoardDays: clampDays(patch.leadershipBoardDays, current.leadershipBoardDays),
+    electoralCommissionDays: clampDays(patch.electoralCommissionDays, current.electoralCommissionDays),
+  };
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    {
+      mandateDurations: nextDurations,
+      updatedAtMs: Date.now(),
+      updatedAt: firestoreMod.serverTimestamp(),
+    },
+    { merge: true }
+  );
+
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: 'electoral_commission',
+    title: 'Atualização do Calendário e Duração dos Mandatos',
+    body: `${me.politicalName} atualizou os prazos oficiais de mandato: Legislativo da União (${nextDurations.unionLegislativeDays}d), Legislativos Regionais (${nextDurations.regionalLegislativeDays}d), Executivo Nacional (${nextDurations.unionExecutiveDays}d), Executivos Regionais (${nextDurations.regionalExecutiveDays}d), Mesa Diretora (${nextDurations.leadershipBoardDays}d) e Comissão Eleitoral (${nextDurations.electoralCommissionDays}d).`,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: Date.now(),
+  });
+
+  return buildUpdatedSnapshot({
+    world: { ...snap.world, mandateDurations: nextDurations },
+  });
+}
+
+export async function fsCreateFictionalPerson(payload: {
+  name: string;
+  gender: GenderType;
+  familySurname?: string;
+}): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  if (!me.isRoyalty) {
+    throw new Error('Somente o Administrador / Casa Real pode cadastrar pessoas fictícias para o Cartório.');
+  }
+  const cleanName = (payload.name || '').trim().slice(0, 64);
+  if (cleanName.length < 2) {
+    throw new Error('Informe um nome válido com ao menos 2 caracteres.');
+  }
+  const person: FictionalPerson = {
+    id: genId('fic'),
+    name: cleanName,
+    gender: normalizeGender(payload.gender),
+    familySurname: (payload.familySurname || '').trim().slice(0, 40) || undefined,
+    createdByName: me.politicalName,
+    createdAt: Date.now(),
+  };
+  const nextPeople = [person, ...(snap.world.fictionalPeople || [])];
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    {
+      fictionalPeople: nextPeople,
+      updatedAtMs: Date.now(),
+      updatedAt: firestoreMod.serverTimestamp(),
+    },
+    { merge: true }
+  );
+  return buildUpdatedSnapshot({
+    world: { ...snap.world, fictionalPeople: nextPeople },
+  });
+}
+
+export async function fsDeleteFictionalPerson(personId: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  if (!me.isRoyalty) {
+    throw new Error('Somente o Administrador / Casa Real pode excluir pessoas fictícias de registro.');
+  }
+  const current = snap.world.fictionalPeople || [];
+  if (!current.some((f) => f.id === personId)) {
+    throw new Error('Pessoa fictícia não encontrada.');
+  }
+  const nextPeople = current.filter((f) => f.id !== personId);
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    {
+      fictionalPeople: nextPeople,
+      updatedAtMs: Date.now(),
+      updatedAt: firestoreMod.serverTimestamp(),
+    },
+    { merge: true }
+  );
+  return buildUpdatedSnapshot({
+    world: { ...snap.world, fictionalPeople: nextPeople },
+  });
+}
+
 
 
 

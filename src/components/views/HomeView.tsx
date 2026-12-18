@@ -3,6 +3,7 @@ import {
   BadgeCheck,
   BookOpen,
   Building2,
+  Calendar,
   ChevronRight,
   Coins,
   Compass,
@@ -20,6 +21,7 @@ import {
 import {
   UK_ASSETS,
   formatGBP,
+  formatRealAccessDate,
   getNation,
   getParty,
 } from '../../data/ukData';
@@ -256,53 +258,45 @@ export function HomeView({
     });
   }
 
-  // Native App 4x2 Quick Access Icon Grid (no duplicate cards elsewhere on Home)
+  // Noble Deep Navy & Royal Gold (#D4AF37) Quick Access Icon Grid
   const quickIcons = [
     {
       label: 'Gazeta Oficial',
-      gradient: 'from-amber-500 to-orange-700',
       icon: Newspaper,
       onClick: () => onNavigate('gazette'),
     },
     {
       label: 'Urnas',
-      gradient: 'from-blue-500 to-indigo-700',
       icon: Vote,
       onClick: () => onNavigate('elections'),
     },
     {
       label: 'Bolsa Londres',
-      gradient: 'from-emerald-500 to-teal-700',
       icon: LineChart,
       onClick: () => onNavigate('more', 'stock_exchange'),
     },
     {
       label: 'Empresas',
-      gradient: 'from-cyan-500 to-blue-700',
       icon: Building2,
       onClick: () => onNavigate('more', 'companies'),
     },
     {
       label: 'Leis',
-      gradient: 'from-rose-500 to-red-700',
       icon: ScrollText,
       onClick: () => onNavigate('powers', 'commons'),
     },
     {
       label: 'Justiça',
-      gradient: 'from-purple-500 to-violet-700',
       icon: Gavel,
       onClick: () => onNavigate('powers', 'judiciary'),
     },
     {
       label: 'Banco (£)',
-      gradient: 'from-amber-400 to-yellow-600',
       icon: Coins,
       onClick: () => onNavigate('more', 'bank'),
     },
     {
       label: 'Mapas & Guia',
-      gradient: 'from-pink-500 to-rose-700',
       icon: Compass,
       onClick: () => onNavigate('elections', 'map'),
     },
@@ -325,40 +319,39 @@ export function HomeView({
         {/* LEFT COLUMN: PLAYER IDENTITY HEADER + QUICK ACCESS APP GRID + SUA VEZ */}
         <div className="lg:col-span-6 space-y-5">
           {/* 1. COMPACT IDENTITY & CARGOS HEADER */}
-          <section className="relative rounded-3xl overflow-hidden bg-gradient-to-br from-[#0F2859] via-[#193A7A] to-[#63122A] text-white shadow-lg border border-amber-300/20">
+          <section className="relative rounded-3xl overflow-hidden bg-gradient-to-br from-[#0B1C3E] via-[#102652] to-[#07132B] text-white shadow-lg border border-[#D4AF37]/30">
             <img
               src={UK_ASSETS.buckingham}
               alt=""
               aria-hidden="true"
               referrerPolicy="no-referrer"
-              className="absolute inset-0 w-full h-full object-cover opacity-15 mix-blend-luminosity"
+              className="absolute inset-0 w-full h-full object-cover opacity-12 mix-blend-luminosity"
             />
             <div className="relative p-4 sm:p-5 space-y-3.5">
               {/* Top Bar */}
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/25 border border-white/15 text-[11px] font-semibold">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/30 border border-[#D4AF37]/25 text-[11px] font-semibold">
                   <UnionJackSvg className="w-4 h-2.5" />
-                  <span className="font-mono-num">
-                    Dia {world.day} · Ciclo {world.cycle || 1}
-                  </span>
-                  <span>·</span>
-                  <span>{world.parliamentDissolved ? 'Dissolvido' : 'Westminster'}</span>
+                  <Calendar className="w-3.5 h-3.5 text-[#D4AF37]" strokeWidth={1.75} />
+                  <span>{formatRealAccessDate()}</span>
+                  <span className="text-[#D4AF37]/60">·</span>
+                  <span className="text-slate-300">{world.parliamentDissolved ? 'Parlamento Dissolvido' : 'Westminster'}</span>
                 </div>
 
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={onOpenTutorial}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/12 hover:bg-white/22 text-white text-[11px] font-semibold transition-colors"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 border border-white/10 text-slate-200 text-[11px] font-semibold transition-colors"
                   >
-                    <BookOpen className="w-3.5 h-3.5" />
+                    <BookOpen className="w-3.5 h-3.5 text-[#D4AF37]" />
                     <span>Guia</span>
                   </button>
                   {isRoyalAdmin && (
                     <button
                       type="button"
                       onClick={() => onNavigate('more', 'royal_admin')}
-                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-bold transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#D4AF37] hover:bg-[#E8C966] text-[#071124] text-[11px] font-bold transition-colors"
                     >
                       <CrownSvg className="w-3.5 h-3.5" />
                       <span>Painel da Coroa</span>
@@ -507,11 +500,11 @@ export function HomeView({
             </div>
           </section>
 
-          {/* 2. APP-STYLE QUICK ACCESS ICON GRID */}
+          {/* 2. APP-STYLE QUICK ACCESS ICON GRID (NOBLE NAVY + ROYAL GOLD) */}
           <section className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-4 space-y-3 shadow-sm">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-base font-bold text-white">Acesso Rápido</h2>
-              <span className="text-[11px] text-[var(--ink-soft)]">Serviços do Reino Unido</span>
+              <span className="text-[11px] text-slate-400">Serviços do Reino Unido</span>
             </div>
             <div className="grid grid-cols-4 gap-2.5">
               {quickIcons.map((act) => {
@@ -521,14 +514,14 @@ export function HomeView({
                     key={act.label}
                     type="button"
                     onClick={act.onClick}
-                    className="flex flex-col items-center gap-1.5 p-2 rounded-2xl hover:bg-[var(--paper-2)] active:scale-95 transition-all group"
+                    className="flex flex-col items-center gap-1.5 p-2 rounded-2xl hover:bg-[#0D1E42] active:scale-95 transition-all group"
                   >
                     <div
-                      className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${act.gradient} text-white flex items-center justify-center shadow-md group-hover:scale-105 transition-transform`}
+                      className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#0F244D] to-[#081530] border border-[#D4AF37]/30 group-hover:border-[#D4AF37]/70 text-[#D4AF37] flex items-center justify-center shadow-md group-hover:scale-105 transition-all"
                     >
-                      <Icon className="w-5 h-5" />
+                      <Icon className="w-5 h-5" strokeWidth={1.75} />
                     </div>
-                    <span className="text-[11px] font-semibold text-[var(--ink-soft)] group-hover:text-white text-center leading-tight">
+                    <span className="text-[11px] font-semibold text-slate-400 group-hover:text-[#E8C966] text-center leading-tight">
                       {act.label}
                     </span>
                   </button>

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Award, Compass, Crown, Landmark, Scale, ScrollText, Shield, User } from 'lucide-react';
 
 export function UnionJackSvg({ className = 'w-7 h-5' }: { className?: string }) {
   return (
@@ -128,11 +129,43 @@ export function InstitutionBanner({
   );
 }
 
+export function VectorAvatarIcon({
+  code,
+  className = 'w-5 h-5 text-[#D4AF37]',
+}: {
+  code?: string;
+  className?: string;
+}) {
+  const key = (code || '').trim().toLowerCase();
+  if (key === 'crown' || code === '👑' || code === '🎩') {
+    return <Crown className={className} strokeWidth={1.75} />;
+  }
+  if (key === 'shield' || code === '🦁' || code === '🐉') {
+    return <Shield className={className} strokeWidth={1.75} />;
+  }
+  if (key === 'landmark' || code === '🏛️' || code === '🏛') {
+    return <Landmark className={className} strokeWidth={1.75} />;
+  }
+  if (key === 'scale' || code === '⚖️' || code === '⚖') {
+    return <Scale className={className} strokeWidth={1.75} />;
+  }
+  if (key === 'award' || code === '🌹' || code === '☘️' || code === '☘') {
+    return <Award className={className} strokeWidth={1.75} />;
+  }
+  if (key === 'scroll' || code === '📜' || code === '🫖') {
+    return <ScrollText className={className} strokeWidth={1.75} />;
+  }
+  if (key === 'compass' || code === '🏴󠁧󠁢󠁳󠁣󠁴󠁿') {
+    return <Compass className={className} strokeWidth={1.75} />;
+  }
+  return <User className={className} strokeWidth={1.75} />;
+}
+
 export function CitizenAvatar({
   avatarUrl,
   avatar,
   name,
-  partyColor = '#012169',
+  partyColor = '#D4AF37',
   sizeClass = 'w-12 h-12',
   textClass = 'text-xl',
   roundedClass = 'rounded-full',
@@ -154,7 +187,7 @@ export function CitizenAvatar({
         alt={name || 'Foto de perfil'}
         referrerPolicy="no-referrer"
         onError={() => setImgErr(true)}
-        className={`${sizeClass} ${roundedClass} object-cover shrink-0 border-2 shadow-xs bg-[#081530]`}
+        className={`${sizeClass} ${roundedClass} object-cover shrink-0 border-2 shadow-xs bg-[#071124]`}
         style={{ borderColor: partyColor }}
       />
     );
@@ -162,10 +195,10 @@ export function CitizenAvatar({
 
   return (
     <div
-      className={`${sizeClass} ${roundedClass} ${textClass} flex items-center justify-center shrink-0 border-2 bg-gradient-to-br from-[#132954] to-[#0B1B3B] text-white select-none shadow-xs`}
+      className={`${sizeClass} ${roundedClass} ${textClass} flex items-center justify-center shrink-0 border-2 bg-gradient-to-br from-[#0F244D] to-[#081530] text-[#D4AF37] select-none shadow-xs`}
       style={{ borderColor: partyColor }}
     >
-      {avatar || '🇬🇧'}
+      <VectorAvatarIcon code={avatar} className="w-[52%] h-[52%] text-[#D4AF37]" />
     </div>
   );
 }

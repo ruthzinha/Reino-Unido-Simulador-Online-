@@ -87,10 +87,12 @@ import {
   closePartyBoardElection,
   companySaleAction,
   createCompany,
+  createFictionalPerson,
   requestIncorporationCertificate,
   authorizeIncorporationCertificate,
   createNotaryDoc,
   createOpinionPoll,
+  deleteFictionalPerson,
   deleteMyAccount,
   depositCompanyCash,
   distributeCompanyDividends,
@@ -148,7 +150,7 @@ import { resizeImageToDataUrl } from '../../utils/imageUpload';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
 import { ProfileDocumentsSection, type ProfileCredentialsTab } from '../ProfileDocumentsSection';
 import { OfficialCertificateModal, UkIdentityCard } from '../UkIdentityCard';
-import { CitizenAvatar, CrownSvg, GiftBoxSvg, RoyalCoatOfArmsSvg } from '../UkSymbols';
+import { CitizenAvatar, CrownSvg, GiftBoxSvg, RoyalCoatOfArmsSvg, VectorAvatarIcon } from '../UkSymbols';
 import { RoyalAdminView } from './RoyalAdminView';
 import { UniversitiesPanel } from './UniversitiesPanel';
 
@@ -379,6 +381,9 @@ export function MoreView({
   const [birthInheritedSurname, setBirthInheritedSurname] = useState('');
   const [birthParent1NewSurname, setBirthParent1NewSurname] = useState('');
   const [birthParent2NewSurname, setBirthParent2NewSurname] = useState('');
+  const [ficPersonName, setFicPersonName] = useState('');
+  const [ficPersonGender, setFicPersonGender] = useState<GenderType>('masculino');
+  const [ficPersonSurname, setFicPersonSurname] = useState('');
   const [notaryAppointUid, setNotaryAppointUid] = useState('');
   const [notaryAppointRole, setNotaryAppointRole] = useState<'appoint_head' | 'appoint_staff'>('appoint_head');
   const notaryFees = getNotaryFees(world.notaryFees);
@@ -622,14 +627,12 @@ export function MoreView({
           id: 'profile' as const,
           title: 'Meu Perfil Político',
           desc: `${me.politicalName} · @${me.handle || me.userId.slice(0, 8)}`,
-          color: 'from-blue-600 to-indigo-700',
           icon: User,
         },
         {
           id: 'tutorial' as const,
           title: 'Como Jogar (Tutorial)',
           desc: 'Guia das Instituições, Rede Britânia e Bolsa de Londres',
-          color: 'from-sky-500 to-blue-700',
           icon: BookOpen,
         },
       ],
@@ -641,21 +644,18 @@ export function MoreView({
           id: 'bank' as const,
           title: 'Banco Central & Bancos (£)',
           desc: `Saldo ${formatGBP(me.balanceGBP)} · Títulos Públicos · Empréstimos`,
-          color: 'from-amber-500 to-orange-600',
           icon: Landmark,
         },
         {
           id: 'stock_exchange' as const,
           title: 'Bolsa de Valores de Londres',
           desc: `Índice ${lseIndexNow} pts · ${listedCompanies.length} ações · ${brokerages.length} banco(s)`,
-          color: 'from-emerald-500 to-teal-700',
           icon: LineChart,
         },
         {
           id: 'lottery' as const,
           title: 'Loteria Real do Reino Unido',
           desc: `Prêmio acumulado: ${formatGBP(world.lotteryJackpotGBP || 5000)}`,
-          color: 'from-purple-600 to-fuchsia-700',
           icon: Ticket,
         },
       ],
@@ -667,14 +667,12 @@ export function MoreView({
           id: 'companies' as const,
           title: 'Empresas, Estatais & Licitações',
           desc: `${authorizedCompanies.length} ativas · ${openTenders.length} licitação(ões) aberta(s)`,
-          color: 'from-cyan-600 to-blue-700',
           icon: Building2,
         },
         {
           id: 'properties' as const,
           title: 'Imóveis & Aluguéis',
           desc: `${me.ownedProperties?.length || 0} imóvel(is) · moradia e aluguel`,
-          color: 'from-emerald-600 to-teal-700',
           icon: Home,
         },
       ],
@@ -686,14 +684,12 @@ export function MoreView({
           id: 'education' as const,
           title: 'Universidades do Reino Unido',
           desc: 'Oxford, Cambridge, Edimburgo, LSE, Privadas & Diplomas',
-          color: 'from-indigo-600 to-blue-700',
           icon: GraduationCap,
         },
         {
           id: 'notary' as const,
           title: 'Cartório Público Civil & Família',
           desc: `Certidão de Nascimento, Sobrenome, Casamento & ${notaryDocs.length} ato(s)`,
-          color: 'from-slate-600 to-slate-800',
           icon: FileText,
         },
       ],
@@ -705,21 +701,18 @@ export function MoreView({
           id: 'parties' as const,
           title: 'Partidos, Mesas & Alianças',
           desc: `Filiação atual: ${getParty(me.party).shortName}`,
-          color: 'from-rose-600 to-red-700',
           icon: Users,
         },
         {
           id: 'polls' as const,
           title: 'Aprovação & Pesquisas',
           desc: `${polls.length} enquete(s) · Avalie o Governo`,
-          color: 'from-pink-600 to-rose-700',
           icon: BarChart3,
         },
         {
           id: 'rankings' as const,
           title: 'Rankings Forbes & Popularidade',
           desc: 'Maiores fortunas e lideranças',
-          color: 'from-yellow-500 to-amber-600',
           icon: Award,
         },
       ],
@@ -732,8 +725,7 @@ export function MoreView({
               {
                 id: 'royal_admin' as const,
                 title: 'Painel da Coroa (Admin)',
-                desc: 'Aceitar contas, Títulos, Selo Verificado, Ciclo & Sanção',
-                color: 'from-amber-400 to-yellow-600',
+                desc: 'Aceitar contas, Títulos, Selo Verificado, Mandatos & Sanção',
                 icon: Sparkles,
               },
             ],
@@ -1216,6 +1208,47 @@ export function MoreView({
       );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro na gestão do Cartório.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCreateFictionalPersonCartorio(e: React.FormEvent) {
+    e.preventDefault();
+    if (!ficPersonName.trim()) return;
+    setBusy(true);
+    try {
+      const next = await createFictionalPerson(
+        {
+          name: ficPersonName.trim(),
+          gender: ficPersonGender,
+          familySurname: ficPersonSurname.trim() || undefined,
+        },
+        sessionToken
+      );
+      onSnapshot(next);
+      setFicPersonName('');
+      setFicPersonSurname('');
+      onNotify('Pessoa fictícia cadastrada para uso no Cartório!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao cadastrar pessoa fictícia.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDeleteFictionalPersonCartorio(personId: string) {
+    setBusy(true);
+    try {
+      const next = await deleteFictionalPerson(personId, sessionToken);
+      onSnapshot(next);
+      if (birthChildUid === personId) setBirthChildUid('');
+      if (birthParent1Uid === personId) setBirthParent1Uid('');
+      if (birthParent2Uid === personId) setBirthParent2Uid('');
+      if (filiationTargetUid === personId) setFiliationTargetUid('');
+      onNotify('Pessoa fictícia excluída do cadastro.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao excluir pessoa fictícia.');
     } finally {
       setBusy(false);
     }
@@ -1944,13 +1977,13 @@ export function MoreView({
                           if (item.id === 'tutorial') onOpenTutorial();
                           else setSub(item.id);
                         }}
-                        className="text-left p-4 rounded-2xl bg-[var(--card)] border border-[var(--line)] hover:border-amber-400/70 hover:shadow-sm transition-all flex items-center gap-3.5"
+                        className="text-left p-4 rounded-2xl bg-[var(--card)] border border-[var(--line)] hover:border-[#D4AF37]/70 hover:shadow-sm transition-all flex items-center gap-3.5 group"
                       >
-                        <div className={`w-11 h-11 rounded-xl bg-gradient-to-br ${item.color} text-white flex items-center justify-center shrink-0 shadow-xs`}>
-                          <Icon className="w-5 h-5" />
+                        <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#0F244D] to-[#081530] border border-[#D4AF37]/30 text-[#D4AF37] flex items-center justify-center shrink-0 shadow-xs group-hover:border-[#D4AF37]/70 transition-colors">
+                          <Icon className="w-5 h-5" strokeWidth={1.75} />
                         </div>
                         <div className="min-w-0">
-                          <div className="font-bold text-sm truncate">{item.title}</div>
+                          <div className="font-bold text-sm truncate group-hover:text-[#E8C966] transition-colors">{item.title}</div>
                           <div className="text-xs text-[var(--ink-soft)] truncate">{item.desc}</div>
                         </div>
                       </button>
@@ -2688,9 +2721,14 @@ export function MoreView({
                             : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
                         }`}
                       >
-                        {alreadyOpened
-                          ? `✓ Conta aberta: ${bk.name}`
-                          : `Abrir Conta: ${bk.name} (${formatGBP(bk.openingFeeGBP ?? 0)})`}
+                        {alreadyOpened ? (
+                          <span className="inline-flex items-center gap-1">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Conta aberta: {bk.name}</span>
+                          </span>
+                        ) : (
+                          `Abrir Conta: ${bk.name} (${formatGBP(bk.openingFeeGBP ?? 0)})`
+                        )}
                       </button>
                     );
                   })}
@@ -2905,9 +2943,10 @@ export function MoreView({
                                     type="button"
                                     disabled={busy || (mb.cashGBP || 0) < req.amountGBP}
                                     onClick={() => handleReviewBankLoan(mb.id, req.id, 'approved')}
-                                    className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs whitespace-nowrap"
+                                    className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs whitespace-nowrap"
                                   >
-                                    ✓ Aprovar Empréstimo ({formatGBP(req.amountGBP)})
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    <span>Aprovar Empréstimo ({formatGBP(req.amountGBP)})</span>
                                   </button>
 
                                   <input
@@ -2924,9 +2963,10 @@ export function MoreView({
                                     type="button"
                                     disabled={busy}
                                     onClick={() => handleReviewBankLoan(mb.id, req.id, 'rejected')}
-                                    className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs whitespace-nowrap"
+                                    className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs whitespace-nowrap"
                                   >
-                                    ✕ Recusar Empréstimo
+                                    <XCircle className="w-3.5 h-3.5" />
+                                    <span>Recusar Empréstimo</span>
                                   </button>
                                 </div>
                               </div>
@@ -3362,8 +3402,9 @@ export function MoreView({
                               </div>
                               <div>
                                 {cert.status === 'approved' && (
-                                  <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[10px] font-bold">
-                                    Aprovado ✓
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[10px] font-bold">
+                                    <CheckCircle2 className="w-3 h-3" />
+                                    <span>Aprovado</span>
                                   </span>
                                 )}
                                 {cert.status === 'used' && (
@@ -4174,8 +4215,9 @@ export function MoreView({
                             <div className="text-xs text-[var(--ink-soft)]">{p.location}</div>
                           </div>
                           {isLivingHere ? (
-                            <span className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[11px] font-bold whitespace-nowrap shrink-0">
-                              ✓ Residência Atual
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#D4AF37] text-[#071124] text-[11px] font-bold whitespace-nowrap shrink-0">
+                              <CheckCircle2 className="w-3 h-3" />
+                              <span>Residência Atual</span>
                             </span>
                           ) : (
                             <button
@@ -4217,7 +4259,7 @@ export function MoreView({
                               className="w-24 px-2 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] font-mono-num text-white text-xs"
                             />
                             <label className="text-[11px] text-[var(--ink-soft)] shrink-0">
-                              Ciclo (dias):
+                              Período (dias):
                             </label>
                             <input
                               type="number"
@@ -4269,8 +4311,9 @@ export function MoreView({
                             <div className="p-2.5 rounded-xl bg-[var(--paper)] border border-sky-400/30 flex flex-wrap items-center justify-between gap-2">
                               <div className="text-[11px]">
                                 {canChargeNow ? (
-                                  <span className="font-bold text-emerald-300">
-                                    ✓ Ciclo de {intervalDays} dia(s) concluído! Cobrança liberada.
+                                  <span className="inline-flex items-center gap-1 font-bold text-emerald-300">
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    <span>Período de {intervalDays} dia(s) concluído! Cobrança liberada.</span>
                                   </span>
                                 ) : (
                                   <span className="text-sky-200">
@@ -4380,12 +4423,13 @@ export function MoreView({
                             <div className="text-[11px] text-sky-200 mt-0.5">
                               {daysLeft > 0
                                 ? `Próxima cobrança liberada em ${daysLeft} dia(s)`
-                                : 'Ciclo vencido — sujeito a cobrança pelo proprietário'}
+                                : 'Período vencido — sujeito a cobrança pelo proprietário'}
                             </div>
                           </div>
                           {isLivingHere ? (
-                            <span className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[11px] font-bold whitespace-nowrap shrink-0">
-                              ✓ Residência Atual
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#D4AF37] text-[#071124] text-[11px] font-bold whitespace-nowrap shrink-0">
+                              <CheckCircle2 className="w-3 h-3" />
+                              <span>Residência Atual</span>
                             </span>
                           ) : (
                             <button
@@ -4823,9 +4867,10 @@ export function MoreView({
                               {(rec?.alliances || []).map((code) => (
                                 <span
                                   key={code}
-                                  className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[11px] font-bold"
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[11px] font-bold"
                                 >
-                                  ✓ Aliança com {getParty(code).shortName}
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  <span>Aliança com {getParty(code).shortName}</span>
                                 </span>
                               ))}
                               {(rec?.pendingAlliances || []).map((code) => (
@@ -4883,9 +4928,35 @@ export function MoreView({
 
       {/* CARTÓRIO PÚBLICO CIVIL & FAMÍLIA */}
       {sub === 'notary' && (() => {
-        const birthChild = citizens.find((c) => c.userId === birthChildUid);
-        const birthP1 = citizens.find((c) => c.userId === birthParent1Uid);
-        const birthP2 = citizens.find((c) => c.userId === birthParent2Uid);
+        const fictionalPeopleList = world.fictionalPeople || [];
+        const allRegistrySubjects = [
+          ...citizens.map((c) => ({
+            isFictional: false as const,
+            userId: c.userId,
+            politicalName: c.politicalName,
+            gender: c.gender,
+            familySurname: c.familySurname || '',
+            ukIdNumber: c.ukIdNumber,
+            nation: c.nation,
+            constituency: c.constituency,
+            createdAt: c.createdAt,
+          })),
+          ...fictionalPeopleList.map((f) => ({
+            isFictional: true as const,
+            userId: f.id,
+            politicalName: f.name,
+            gender: f.gender,
+            familySurname: f.familySurname || '',
+            ukIdNumber: `REG-${f.id.slice(-6).toUpperCase()}`,
+            nation: 'england' as NationId,
+            constituency: 'Registro Civil Britânico',
+            createdAt: f.createdAt,
+          })),
+        ];
+
+        const birthChild = allRegistrySubjects.find((c) => c.userId === birthChildUid);
+        const birthP1 = allRegistrySubjects.find((c) => c.userId === birthParent1Uid);
+        const birthP2 = allRegistrySubjects.find((c) => c.userId === birthParent2Uid);
         const p1EffectiveSurname = birthParent1NewSurname.trim() || birthP1?.familySurname || '';
         const p2EffectiveSurname = birthParent2NewSurname.trim() || birthP2?.familySurname || '';
         const combinedEffectiveSurname =
@@ -4957,10 +5028,10 @@ export function MoreView({
         return (
           <div className="space-y-4">
             {/* Banner Institucional do Cartório Público */}
-            <div className="bg-gradient-to-r from-[#0F234A] via-[#012169] to-[#16346B] border border-amber-300/35 rounded-2xl p-4 sm:p-5 text-white shadow-sm space-y-3">
+            <div className="bg-gradient-to-r from-[#0F234A] via-[#012169] to-[#16346B] border border-[#D4AF37]/35 rounded-2xl p-4 sm:p-5 text-white shadow-sm space-y-3">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                  <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#D4AF37]">
                     <Landmark className="w-3.5 h-3.5" />
                     <span>Instituição Pública do Reino Unido · Não Empresarial</span>
                   </div>
@@ -4974,17 +5045,17 @@ export function MoreView({
 
                 <div className="flex flex-wrap gap-2 text-xs">
                   {notaryAuth.isHead && (
-                    <span className="px-3 py-1.5 rounded-xl bg-amber-400 text-slate-950 font-bold">
+                    <span className="px-3 py-1.5 rounded-xl bg-[#D4AF37] text-[#071124] font-bold">
                       Você é o(a) Responsável pelo Cartório
                     </span>
                   )}
                   {!notaryAuth.isHead && notaryAuth.isStaff && (
-                    <span className="px-3 py-1.5 rounded-xl bg-emerald-400/20 border border-emerald-300/40 text-emerald-100 font-bold">
+                    <span className="px-3 py-1.5 rounded-xl bg-[#0B1C3D] border border-[#D4AF37]/40 text-[#D4AF37] font-bold">
                       Tabelião(ã) Público(a) Nomeado(a)
                     </span>
                   )}
                   {notaryAuth.isAdminFallback && (
-                    <span className="px-3 py-1.5 rounded-xl bg-amber-400/20 border border-amber-300/50 text-amber-200 font-bold">
+                    <span className="px-3 py-1.5 rounded-xl bg-[#D4AF37]/20 border border-[#D4AF37]/50 text-[#E8C966] font-bold">
                       Administração em Exercício Automático (Cargo Vago)
                     </span>
                   )}
@@ -5011,7 +5082,7 @@ export function MoreView({
                           key={s.userId}
                           className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                             s.userId === notaryAuth.headId
-                              ? 'bg-amber-400 text-slate-950'
+                              ? 'bg-[#D4AF37] text-[#071124]'
                               : 'bg-white/15 text-white'
                           }`}
                         >
@@ -5020,7 +5091,7 @@ export function MoreView({
                       ))}
                     </div>
                   ) : (
-                    <span className="text-amber-200">
+                    <span className="text-[#E8C966]">
                       Vagas abertas — aguardando nomeação pelo Primeiro-Ministro
                     </span>
                   )}
@@ -5028,15 +5099,15 @@ export function MoreView({
               </div>
             </div>
 
-            {/* Sub-abas do Cartório */}
-            <div className="flex flex-wrap gap-2">
+            {/* Sub-abas do Cartório (Monocromático Marinho & Dourado) */}
+            <div className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-[#0D1D3A] border border-[#1E3560] overflow-x-auto no-scrollbar">
               <button
                 type="button"
                 onClick={() => setNotarySubTab('civil')}
-                className={`px-4 py-2 rounded-xl text-xs font-bold border ${
+                className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors border ${
                   notarySubTab === 'civil'
-                    ? 'bg-rose-600 text-white border-rose-500'
-                    : 'bg-[var(--card)] border-[var(--line)] text-[var(--ink-soft)]'
+                    ? 'bg-[#D4AF37] text-[#071124] border-[#E8C966]'
+                    : 'bg-transparent border-transparent text-slate-400 hover:text-white'
                 }`}
               >
                 Certidão de Nascimento, Sobrenome & Família
@@ -5044,10 +5115,10 @@ export function MoreView({
               <button
                 type="button"
                 onClick={() => setNotarySubTab('docs')}
-                className={`px-4 py-2 rounded-xl text-xs font-bold border ${
+                className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors border ${
                   notarySubTab === 'docs'
-                    ? 'bg-[#012169] text-white border-blue-400/50'
-                    : 'bg-[var(--card)] border-[var(--line)] text-[var(--ink-soft)]'
+                    ? 'bg-[#D4AF37] text-[#071124] border-[#E8C966]'
+                    : 'bg-transparent border-transparent text-slate-400 hover:text-white'
                 }`}
               >
                 Atos, Procurações & Certidões ({notaryDocs.length})
@@ -5055,13 +5126,13 @@ export function MoreView({
               <button
                 type="button"
                 onClick={() => setNotarySubTab('gestao')}
-                className={`px-4 py-2 rounded-xl text-xs font-bold border ${
+                className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors border ${
                   notarySubTab === 'gestao'
-                    ? 'bg-amber-400 text-slate-950 border-amber-300'
-                    : 'bg-[var(--card)] border-[var(--line)] text-[var(--ink-soft)]'
+                    ? 'bg-[#D4AF37] text-[#071124] border-[#E8C966]'
+                    : 'bg-transparent border-transparent text-slate-400 hover:text-white'
                 }`}
               >
-                Cargos, Nomeações & Taxas (£)
+                Cargos, Pessoas Fictícias & Taxas (£)
               </button>
             </div>
 
@@ -5070,21 +5141,21 @@ export function MoreView({
                 {/* Sistema Inteligente de Certidão de Nascimento e Filiação */}
                 <form
                   onSubmit={handleRegisterBirthCertificate}
-                  className="bg-[var(--card)] border border-amber-400/35 rounded-2xl p-5 space-y-4 text-xs"
+                  className="bg-[var(--card)] border border-[#D4AF37]/35 rounded-2xl p-5 space-y-4 text-xs"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] pb-3">
                     <div>
                       <div className="flex items-center gap-2">
-                        <FileCheck2 className="w-4 h-4 text-amber-300" />
+                        <FileCheck2 className="w-4 h-4 text-[#D4AF37]" />
                         <h3 className="font-display text-lg font-bold">
                           Sistema Inteligente de Certidão de Nascimento & Filiação
                         </h3>
                       </div>
                       <p className="text-[var(--ink-soft)] mt-0.5">
-                        Lê automaticamente o gênero do perfil do(a) filho(a) e dos até dois responsáveis (Pai e Mãe, Dois Pais, Duas Mães ou apenas 1 responsável), aplica vínculo biológico ou adotivo e herda o sobrenome familiar.
+                        Lê automaticamente o gênero do perfil do(a) filho(a) e dos até dois responsáveis (cidadãos ou pessoas fictícias cadastradas pelo Admin), aplica vínculo biológico ou adotivo e herda o sobrenome familiar.
                       </p>
                     </div>
-                    <span className="px-3 py-1 rounded-xl bg-amber-400/15 border border-amber-400/40 text-amber-200 font-bold font-mono-num">
+                    <span className="px-3 py-1 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#D4AF37] font-bold font-mono-num">
                       Taxa: {formatGBP(notaryFees.birthCertGBP)}
                     </span>
                   </div>
@@ -5092,7 +5163,7 @@ export function MoreView({
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                     {/* Filho(a) */}
                     <div className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2">
-                      <div className="font-bold text-amber-300 uppercase tracking-wider text-[10px]">
+                      <div className="font-bold text-[#D4AF37] uppercase tracking-wider text-[10px]">
                         1. Filho(a) Registrado(a)
                       </div>
                       <select
@@ -5100,7 +5171,7 @@ export function MoreView({
                         value={birthChildUid}
                         onChange={(e) => {
                           setBirthChildUid(e.target.value);
-                          const c = citizens.find((x) => x.userId === e.target.value);
+                          const c = allRegistrySubjects.find((x) => x.userId === e.target.value);
                           if (c?.familySurname && !birthInheritedSurname) {
                             setBirthInheritedSurname(c.familySurname);
                           }
@@ -5108,23 +5179,35 @@ export function MoreView({
                         className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)]"
                       >
                         <option value="">Selecionar filho(a)...</option>
-                        {citizens.map((c) => (
-                          <option key={c.userId} value={c.userId}>
-                            {c.politicalName} {c.familySurname ? `(${c.familySurname})` : ''} · {getGenderLabel(c.gender)}
-                          </option>
-                        ))}
+                        <optgroup label="Cidadãos Registrados">
+                          {citizens.map((c) => (
+                            <option key={c.userId} value={c.userId}>
+                              {c.politicalName} {c.familySurname ? `(${c.familySurname})` : ''} · {getGenderLabel(c.gender)}
+                            </option>
+                          ))}
+                        </optgroup>
+                        {fictionalPeopleList.length > 0 && (
+                          <optgroup label="Pessoas Fictícias / Registro">
+                            {fictionalPeopleList.map((f) => (
+                              <option key={f.id} value={f.id}>
+                                {f.name} {f.familySurname ? `(${f.familySurname})` : ''} · {getGenderLabel(f.gender)} (Fictício)
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
                       </select>
                       {birthChild && (
                         <div className="text-[11px] text-blue-100/85">
-                          Gênero no Perfil: <strong className="text-white">{getGenderLabel(birthChild.gender)}</strong> · Sobrenome atual:{' '}
+                          Gênero: <strong className="text-white">{getGenderLabel(birthChild.gender)}</strong> · Sobrenome:{' '}
                           <strong>{birthChild.familySurname || 'Sem sobrenome'}</strong>
+                          {birthChild.isFictional ? ' · Pessoa Fictícia' : ''}
                         </div>
                       )}
                     </div>
 
                     {/* Responsável / Genitor 1 */}
                     <div className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2">
-                      <div className="font-bold text-emerald-300 uppercase tracking-wider text-[10px]">
+                      <div className="font-bold text-[#D4AF37] uppercase tracking-wider text-[10px]">
                         2. Responsável / Genitor(a) 1 (Obrigatório)
                       </div>
                       <select
@@ -5134,13 +5217,26 @@ export function MoreView({
                         className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)]"
                       >
                         <option value="">Selecionar 1º responsável...</option>
-                        {citizens
-                          .filter((c) => c.userId !== birthChildUid && c.userId !== birthParent2Uid)
-                          .map((c) => (
-                            <option key={c.userId} value={c.userId}>
-                              {c.politicalName} {c.familySurname ? `(${c.familySurname})` : ''} · {getGenderLabel(c.gender)}
-                            </option>
-                          ))}
+                        <optgroup label="Cidadãos Registrados">
+                          {citizens
+                            .filter((c) => c.userId !== birthChildUid && c.userId !== birthParent2Uid)
+                            .map((c) => (
+                              <option key={c.userId} value={c.userId}>
+                                {c.politicalName} {c.familySurname ? `(${c.familySurname})` : ''} · {getGenderLabel(c.gender)}
+                              </option>
+                            ))}
+                        </optgroup>
+                        {fictionalPeopleList.filter((f) => f.id !== birthChildUid && f.id !== birthParent2Uid).length > 0 && (
+                          <optgroup label="Pessoas Fictícias / Registro">
+                            {fictionalPeopleList
+                              .filter((f) => f.id !== birthChildUid && f.id !== birthParent2Uid)
+                              .map((f) => (
+                                <option key={f.id} value={f.id}>
+                                  {f.name} {f.familySurname ? `(${f.familySurname})` : ''} · {getGenderLabel(f.gender)} (Fictício)
+                                </option>
+                              ))}
+                          </optgroup>
+                        )}
                       </select>
                       <select
                         value={birthParent1Type}
@@ -5152,7 +5248,7 @@ export function MoreView({
                       </select>
                       {birthP1 && (
                         <>
-                          <div className="text-[11px] text-emerald-200">
+                          <div className="text-[11px] text-[#E8C966]">
                             Papel na certidão: <strong>{formatParentRoleLabel(birthP1.gender, birthParent1Type)}</strong>
                           </div>
                           <input
@@ -5172,7 +5268,7 @@ export function MoreView({
 
                     {/* Responsável / Genitor 2 */}
                     <div className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2">
-                      <div className="font-bold text-sky-300 uppercase tracking-wider text-[10px]">
+                      <div className="font-bold text-[#D4AF37] uppercase tracking-wider text-[10px]">
                         3. Responsável / Genitor(a) 2 (Opcional)
                       </div>
                       <select
@@ -5181,13 +5277,26 @@ export function MoreView({
                         className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)]"
                       >
                         <option value="">Apenas 1 responsável (não informar 2º)</option>
-                        {citizens
-                          .filter((c) => c.userId !== birthChildUid && c.userId !== birthParent1Uid)
-                          .map((c) => (
-                            <option key={c.userId} value={c.userId}>
-                              {c.politicalName} {c.familySurname ? `(${c.familySurname})` : ''} · {getGenderLabel(c.gender)}
-                            </option>
-                          ))}
+                        <optgroup label="Cidadãos Registrados">
+                          {citizens
+                            .filter((c) => c.userId !== birthChildUid && c.userId !== birthParent1Uid)
+                            .map((c) => (
+                              <option key={c.userId} value={c.userId}>
+                                {c.politicalName} {c.familySurname ? `(${c.familySurname})` : ''} · {getGenderLabel(c.gender)}
+                              </option>
+                            ))}
+                        </optgroup>
+                        {fictionalPeopleList.filter((f) => f.id !== birthChildUid && f.id !== birthParent1Uid).length > 0 && (
+                          <optgroup label="Pessoas Fictícias / Registro">
+                            {fictionalPeopleList
+                              .filter((f) => f.id !== birthChildUid && f.id !== birthParent1Uid)
+                              .map((f) => (
+                                <option key={f.id} value={f.id}>
+                                  {f.name} {f.familySurname ? `(${f.familySurname})` : ''} · {getGenderLabel(f.gender)} (Fictício)
+                                </option>
+                              ))}
+                          </optgroup>
+                        )}
                       </select>
                       {birthParent2Uid && (
                         <>
@@ -5201,7 +5310,7 @@ export function MoreView({
                           </select>
                           {birthP2 && (
                             <>
-                              <div className="text-[11px] text-sky-200">
+                              <div className="text-[11px] text-[#E8C966]">
                                 Papel na certidão: <strong>{formatParentRoleLabel(birthP2.gender, birthParent2Type)}</strong>
                               </div>
                               <input
@@ -5562,13 +5671,24 @@ export function MoreView({
                         className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
                       >
                         <option value="">Selecionar familiar...</option>
-                        {citizens
-                          .filter((c) => c.userId !== me.userId)
-                          .map((c) => (
-                            <option key={c.userId} value={c.userId}>
-                              {c.politicalName}
-                            </option>
-                          ))}
+                        <optgroup label="Cidadãos Registrados">
+                          {citizens
+                            .filter((c) => c.userId !== me.userId)
+                            .map((c) => (
+                              <option key={c.userId} value={c.userId}>
+                                {c.politicalName}
+                              </option>
+                            ))}
+                        </optgroup>
+                        {fictionalPeopleList.length > 0 && (
+                          <optgroup label="Pessoas Fictícias / Registro">
+                            {fictionalPeopleList.map((f) => (
+                              <option key={f.id} value={f.id}>
+                                {f.name} {f.familySurname ? `(${f.familySurname})` : ''} (Fictício)
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
                       </select>
                       <div className="grid grid-cols-2 gap-2">
                         <select
@@ -5807,37 +5927,48 @@ export function MoreView({
                         let displayBody = d.body;
                         let displayParties = d.parties;
                         let birthDayMonthLabel: string | null = null;
+                        let displayFiliation: string | null = null;
                         if (d.type === 'nascimento' && d.birthDetails) {
                           const targetChild = citizens.find((c) => c.userId === d.birthDetails!.childUserId);
-                          if (targetChild) {
-                            const liveParents = d.birthDetails.parents.map((p) => {
-                              const liveP = citizens.find((c) => c.userId === p.userId);
-                              return {
-                                ...p,
-                                name: liveP?.politicalName || p.name,
-                                gender: normalizeGender(liveP?.gender || p.gender),
-                                familySurname: liveP?.familySurname || p.familySurname,
-                              };
-                            });
-                            const dyn = buildIntelligentBirthCertificateCopy({
-                              childName: targetChild.politicalName,
-                              childGender: targetChild.gender,
-                              childSurname: targetChild.familySurname,
-                              childUserId: targetChild.userId,
-                              childCreatedAt: targetChild.createdAt,
-                              birthDay: d.birthDetails.birthDay,
-                              birthMonth: d.birthDetails.birthMonth,
-                              birthDayMonth: d.birthDetails.birthDayMonth,
-                              childUkIdNumber: targetChild.ukIdNumber,
-                              nationId: targetChild.nation,
-                              constituency: targetChild.constituency,
-                              parents: liveParents,
-                              inheritedSurname: targetChild.familySurname || d.birthDetails.inheritedSurname,
-                            });
-                            displayBody = dyn.body;
-                            displayParties = dyn.parties;
-                            birthDayMonthLabel = dyn.birthDayMonthLabel;
-                          }
+                          const ficChild = !targetChild
+                            ? fictionalPeopleList.find((f) => f.id === d.birthDetails!.childUserId)
+                            : undefined;
+                          const liveParents = d.birthDetails.parents.map((p) => {
+                            const liveP = citizens.find((c) => c.userId === p.userId);
+                            const ficP = !liveP ? fictionalPeopleList.find((f) => f.id === p.userId) : undefined;
+                            return {
+                              ...p,
+                              name: liveP?.politicalName || ficP?.name || p.name,
+                              gender: normalizeGender(liveP?.gender || ficP?.gender || p.gender),
+                              familySurname: liveP?.familySurname || ficP?.familySurname || p.familySurname,
+                            };
+                          });
+                          const dyn = buildIntelligentBirthCertificateCopy({
+                            childName: targetChild?.politicalName || ficChild?.name || d.birthDetails.childName,
+                            childGender: targetChild?.gender || ficChild?.gender || d.birthDetails.childGender,
+                            childSurname:
+                              targetChild?.familySurname ||
+                              ficChild?.familySurname ||
+                              d.birthDetails.inheritedSurname,
+                            childUserId: targetChild?.userId || d.birthDetails.childUserId,
+                            childCreatedAt: targetChild?.createdAt || ficChild?.createdAt || d.createdAt,
+                            birthDay: d.birthDetails.birthDay,
+                            birthMonth: d.birthDetails.birthMonth,
+                            birthDayMonth: d.birthDetails.birthDayMonth,
+                            childUkIdNumber: targetChild?.ukIdNumber,
+                            nationId: targetChild?.nation || 'england',
+                            constituency:
+                              targetChild?.constituency || (targetChild ? undefined : 'Registro Civil Britânico'),
+                            parents: liveParents,
+                            inheritedSurname:
+                              targetChild?.familySurname ||
+                              ficChild?.familySurname ||
+                              d.birthDetails.inheritedSurname,
+                          });
+                          displayBody = dyn.body;
+                          displayParties = dyn.parties;
+                          birthDayMonthLabel = dyn.birthDayMonthLabel;
+                          displayFiliation = dyn.filiationText;
                         }
                         const isRoyalSigned = d.signatureStatus === 'signed';
                         const holderCitizen = d.holderUserId
@@ -5876,12 +6007,12 @@ export function MoreView({
                             <div className="text-sm font-bold text-white">{d.title}</div>
                             <div className="text-[var(--ink-soft)]">Partes: {displayParties}</div>
                             {birthDayMonthLabel && (
-                              <div className="text-[11px] text-amber-200">
+                              <div className="text-[11px] text-[#E8C966]">
                                 Data de Nascimento: <strong>{birthDayMonthLabel}</strong> · Data de Emissão:{' '}
                                 <span className="font-mono-num">{new Date(d.createdAt).toLocaleDateString('pt-BR')}</span>
                               </div>
                             )}
-                            <p>{displayBody}</p>
+                            <p className="whitespace-pre-line">{displayBody}</p>
                             <AttachmentBadges docUrl={d.docUrl} pdfName={d.pdfName} pdfDataUrl={d.pdfDataUrl} />
                             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
                               <button
@@ -5898,6 +6029,7 @@ export function MoreView({
                                     metadata: [
                                       { label: 'Registro Crown Office', value: d.crownNumber || `HMG-CO-${d.protocol}` },
                                       { label: 'Partes / Titular', value: displayParties },
+                                      ...(displayFiliation ? [{ label: 'Filiação', value: displayFiliation }] : []),
                                       ...(birthDayMonthLabel
                                         ? [{ label: 'Data de Nascimento (Dia e Mês)', value: birthDayMonthLabel }]
                                         : []),
@@ -6096,12 +6228,98 @@ export function MoreView({
                       <button
                         type="submit"
                         disabled={busy}
-                        className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold disabled:opacity-50"
+                        className="w-full py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#E8C966] text-[#071124] font-bold disabled:opacity-50"
                       >
                         Salvar Novas Taxas do Cartório
                       </button>
                     )}
                   </form>
+                </div>
+
+                {/* Cadastro & Exclusão de Pessoas Fictícias / Parentes de Registro */}
+                <div className="lg:col-span-12 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="font-display text-lg font-bold">
+                        Pessoas Fictícias / Parentes de Registro ({fictionalPeopleList.length})
+                      </h3>
+                      <p className="text-[var(--ink-soft)]">
+                        Pessoas fictícias cadastradas pela Administração ficam disponíveis para seleção como pai, mãe ou filho(a) em Certidões de Nascimento e Filiações.
+                      </p>
+                    </div>
+                  </div>
+
+                  {isRoyalAdmin && (
+                    <form onSubmit={handleCreateFictionalPersonCartorio} className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                      <input
+                        type="text"
+                        required
+                        value={ficPersonName}
+                        onChange={(e) => setFicPersonName(e.target.value)}
+                        placeholder="Nome completo..."
+                        className="px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
+                      />
+                      <select
+                        value={ficPersonGender}
+                        onChange={(e) => setFicPersonGender(e.target.value as GenderType)}
+                        className="px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
+                      >
+                        {GENDER_OPTIONS.map((gOpt) => (
+                          <option key={gOpt.value} value={gOpt.value}>
+                            {gOpt.label}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        value={ficPersonSurname}
+                        onChange={(e) => setFicPersonSurname(e.target.value)}
+                        placeholder="Sobrenome (opcional)"
+                        className="px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
+                      />
+                      <button
+                        type="submit"
+                        disabled={busy || !ficPersonName.trim()}
+                        className="px-4 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#E8C966] text-[#071124] font-bold disabled:opacity-50"
+                      >
+                        Cadastrar Pessoa Fictícia
+                      </button>
+                    </form>
+                  )}
+
+                  {fictionalPeopleList.length === 0 ? (
+                    <p className="text-[var(--ink-soft)]">Nenhuma pessoa fictícia cadastrada até o momento.</p>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                      {fictionalPeopleList.map((fp) => (
+                        <div
+                          key={fp.id}
+                          className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-bold text-white truncate">
+                              {fp.name}
+                              {fp.familySurname ? ` ${fp.familySurname}` : ''}
+                            </div>
+                            <div className="text-[11px] text-[var(--ink-soft)]">
+                              {getGenderLabel(fp.gender)} · Registro Civil
+                            </div>
+                          </div>
+                          {isRoyalAdmin && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleDeleteFictionalPersonCartorio(fp.id)}
+                              className="px-2.5 py-1.5 rounded-lg bg-[#0B1C3D] border border-[#D4AF37]/30 hover:border-rose-400/60 text-rose-300 text-[10px] font-bold inline-flex items-center gap-1 shrink-0"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Excluir</span>
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -6432,8 +6650,9 @@ export function MoreView({
                           Instituto: <strong className="text-amber-300">{poll.companyName || poll.authorName}</strong> · {poll.votedBy.length} participante(s)
                         </div>
                         {voted && (
-                          <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
-                            Respondida ✓
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>Respondida</span>
                           </span>
                         )}
                       </div>
@@ -6720,6 +6939,7 @@ export function MoreView({
               <ProfileDocumentsSection
                 citizen={liveMe}
                 citizens={citizens}
+                fictionalPeople={world.fictionalPeople}
                 notaryDocs={notaryDocs}
                 incorporationCertificates={incorporationCerts}
                 activeTab={profileSubTab as ProfileCredentialsTab}
@@ -6896,9 +7116,16 @@ export function MoreView({
                         key={av}
                         type="button"
                         onClick={() => setProfAvatar(av)}
-                        className={`w-9 h-9 rounded-xl border text-base ${profAvatar === av ? 'border-amber-400 bg-amber-400/20' : 'border-[var(--line)]'}`}
+                        className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-colors ${
+                          profAvatar === av
+                            ? 'border-[#D4AF37] bg-[#D4AF37]/15 text-[#D4AF37]'
+                            : 'border-[#1E3560] bg-[#081530] text-slate-400 hover:text-slate-200'
+                        }`}
                       >
-                        {av}
+                        <VectorAvatarIcon
+                          code={av}
+                          className={`w-4 h-4 ${profAvatar === av ? 'text-[#D4AF37]' : 'text-slate-400'}`}
+                        />
                       </button>
                     ))}
                   </div>

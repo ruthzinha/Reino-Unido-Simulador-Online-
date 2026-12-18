@@ -14,6 +14,7 @@ import type {
   InternalElectionTargetRole,
   LegalArticle,
   LegislativeHouseId,
+  MandateDurationsConfig,
   MinutaType,
   NotaryDocument,
   NotaryFeesConfig,
@@ -171,6 +172,9 @@ import {
   fsRegisterInternalCandidate,
   fsCastInternalBallot,
   fsCloseInternalElection,
+  fsUpdateMandateDurations,
+  fsCreateFictionalPerson,
+  fsDeleteFictionalPerson,
 } from './firestoreActions';
 import {
   fetchFirestoreSnapshotOnce,
@@ -1891,5 +1895,26 @@ export function closeInternalElection(
   return apiRequest<GameSnapshot>(`/api/internal-elections/${electionId}/close`, 'POST', token, {});
 }
 
+export function updateMandateDurations(
+  patch: Partial<MandateDurationsConfig>,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsUpdateMandateDurations(patch);
+  return apiRequest<GameSnapshot>('/api/mandates/durations', 'POST', token, patch);
+}
 
+export function createFictionalPerson(
+  payload: { name: string; gender: GenderType; familySurname?: string },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCreateFictionalPerson(payload);
+  return apiRequest<GameSnapshot>('/api/cartorio/fictional-people', 'POST', token, payload);
+}
 
+export function deleteFictionalPerson(
+  personId: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsDeleteFictionalPerson(personId);
+  return apiRequest<GameSnapshot>(`/api/cartorio/fictional-people/${personId}`, 'DELETE', token);
+}

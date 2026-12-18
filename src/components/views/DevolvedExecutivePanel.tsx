@@ -140,7 +140,7 @@ export function DevolvedExecutivePanel({
   const [minNoteDraft, setMinNoteDraft] = useState<Record<string, string>>({});
 
   // Regional Budget state
-  const [budTitle, setBudTitle] = useState(`Orçamento de ${nat.name} · Ciclo ${world.cycle}`);
+  const [budTitle, setBudTitle] = useState(`Orçamento de ${nat.name} · ${new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date())}`);
   const [budSummary, setBudSummary] = useState('');
   const [budTaxRate, setBudTaxRate] = useState(String(natState.taxRate ?? 20));
   const [budAllocs, setBudAllocs] = useState<Record<RegionalMinistryId, string>>({
@@ -1255,8 +1255,9 @@ export function DevolvedExecutivePanel({
                           </button>
                         )}
                         {b.payrollPaidAt && (
-                          <span className="text-emerald-300 font-bold">
-                            Executado por {b.payrollPaidByName} ✓
+                          <span className="inline-flex items-center gap-1 text-emerald-300 font-bold">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Executado por {b.payrollPaidByName}</span>
                           </span>
                         )}
                       </div>

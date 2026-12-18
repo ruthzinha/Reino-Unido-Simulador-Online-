@@ -71,8 +71,8 @@ import { CitizenAvatar, GiftBoxSvg, InstitutionBanner } from '../UkSymbols';
 function renderCitAvatar(cit?: Citizen | null, size: 'sm' | 'md' = 'sm') {
   if (!cit) {
     return (
-      <div className={`${size === 'md' ? 'w-10 h-10 text-base' : 'w-8 h-8 text-sm'} rounded-full bg-[var(--paper)] border border-amber-400/30 flex items-center justify-center text-amber-300`}>
-        ⚖
+      <div className={`${size === 'md' ? 'w-10 h-10' : 'w-8 h-8'} rounded-full bg-[var(--paper)] border border-[#D4AF37]/35 flex items-center justify-center text-[#D4AF37]`}>
+        <Scale className={size === 'md' ? 'w-4 h-4' : 'w-3.5 h-3.5'} strokeWidth={1.75} />
       </div>
     );
   }
@@ -672,7 +672,7 @@ export function JudiciaryOrgansPanel({
                         {eligibleCandidates.map((c) => (
                           <option key={c.userId} value={c.userId}>
                             {c.politicalName} ({getNation(c.nation).name})
-                            {dipReq.required ? ' · Diplomado ✓' : ''}
+                            {dipReq.required ? ' · Diplomado' : ''}
                           </option>
                         ))}
                       </select>

@@ -629,7 +629,10 @@ export function DevolvedLegislaturePanel({
                               : 'bg-[#012169] hover:bg-[#0B2D7A] text-white'
                           }`}
                         >
-                          {myPick ? 'Votado ✓' : 'Votar'}
+                          <span className="inline-flex items-center gap-1">
+                            {myPick && <CheckCircle2 className="w-3 h-3" />}
+                            <span>{myPick ? 'Votado' : 'Votar'}</span>
+                          </span>
                         </button>
                       )}
                     </div>
@@ -803,7 +806,10 @@ export function DevolvedLegislaturePanel({
                           </>
                         )}
                         {hasVoted && (
-                          <span className="text-emerald-400 font-semibold">Voto Nominal Registrado ✓</span>
+                          <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Voto Nominal Registrado</span>
+                          </span>
                         )}
                         {canAdvance && (
                           <button

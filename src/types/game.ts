@@ -498,6 +498,9 @@ export interface WorldState {
   policeInquiries?: PoliceInquiry[];
   mandateDurationDays?: number;
   mandateStartedDay?: number;
+  mandateDurations?: MandateDurationsConfig;
+  officeMandates?: Record<string, OfficeMandateRecord>;
+  fictionalPeople?: FictionalPerson[];
   mandateAudits?: MandateAuditRecord[];
   openContracts?: OpenContract[];
   auditReports?: AuditReport[];
@@ -505,6 +508,33 @@ export interface WorldState {
   hungParliament?: HungParliamentState | null;
   christmasMode: boolean;
   updatedAt?: number;
+}
+
+export interface MandateDurationsConfig {
+  unionLegislativeDays: number;
+  regionalLegislativeDays: number;
+  unionExecutiveDays: number;
+  regionalExecutiveDays: number;
+  leadershipBoardDays: number;
+  electoralCommissionDays: number;
+}
+
+export interface OfficeMandateRecord {
+  officeKey: string;
+  holderId: string;
+  holderName?: string;
+  startedAt: number;
+  endsAt?: number;
+  durationDays?: number;
+}
+
+export interface FictionalPerson {
+  id: string;
+  name: string;
+  gender: 'masculino' | 'feminino' | 'nao_binario';
+  familySurname?: string;
+  createdAt: number;
+  createdByName?: string;
 }
 
 export interface NotaryFeesConfig {

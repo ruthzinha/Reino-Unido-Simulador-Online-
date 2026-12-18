@@ -7,24 +7,28 @@ import {
   UK_ASSETS,
   UK_NATIONS,
   formatGBP,
+  formatRealAccessDate,
   getParty,
   getPartyCodeOrLabel,
   getSectorLabel,
 } from '../../data/ukData';
 import {
   BadgeCheck,
+  Calendar,
   CheckCircle2,
+  Clock,
   Database,
   FileCheck2,
   ScrollText,
   Server,
   ShieldAlert,
   Trash2,
+  UserPlus,
   Wifi,
   WifiOff,
   XCircle,
 } from 'lucide-react';
-import type { Bill, Citizen, Company, GameSnapshot, NotaryDocument, WorldState } from '../../types/game';
+import type { Bill, Citizen, Company, GameSnapshot, MandateDurationsConfig, NotaryDocument, WorldState } from '../../types/game';
 import {
   clearServerFirebaseConfig,
   connectFirebaseWithConfig,
@@ -44,14 +48,23 @@ import {
 } from '../../services/firestoreSync';
 import {
   authorizeCompany,
+  createFictionalPerson,
   crownInvitePrimeMinister,
+  deleteFictionalPerson,
   publishGazette,
   royalApproveCitizen,
   royalPurgeAutoDocuments,
   royalSignNotaryDoc,
   royalUpdateCitizen,
   royalUpdateWorld,
+  updateMandateDurations,
 } from '../../services/worldService';
+import { GENDER_OPTIONS, getGenderLabel, type GenderType } from '../../utils/gender';
+import {
+  MANDATE_CATEGORY_LABELS,
+  getMandateDurations,
+  isElectoralCommissionVacant,
+} from '../../utils/mandates';
 import { CitizenAvatar, CrownSvg, InstitutionBanner, RoyalCoatOfArmsSvg } from '../UkSymbols';
 
 interface RoyalAdminViewProps {
@@ -112,6 +125,31 @@ export function RoyalAdminView({
   const [busy, setBusy] = useState(false);
   const [confirmPurgeAutoDocs, setConfirmPurgeAutoDocs] = useState(false);
   const [signingDocId, setSigningDocId] = useState<string | null>(null);
+
+  const [ficName, setFicName] = useState('');
+  const [ficGender, setFicGender] = useState<GenderType>('masculino');
+  const [ficSurname, setFicSurname] = useState('');
+
+  const curMandates = getMandateDurations(world.mandateDurations);
+  const [mandateDraft, setMandateDraft] = useState<Record<keyof MandateDurationsConfig, string>>({
+    unionLegislativeDays: String(curMandates.unionLegislativeDays),
+    regionalLegislativeDays: String(curMandates.regionalLegislativeDays),
+    unionExecutiveDays: String(curMandates.unionExecutiveDays),
+    regionalExecutiveDays: String(curMandates.regionalExecutiveDays),
+    leadershipBoardDays: String(curMandates.leadershipBoardDays),
+    electoralCommissionDays: String(curMandates.electoralCommissionDays),
+  });
+  useEffect(() => {
+    const m = getMandateDurations(world.mandateDurations);
+    setMandateDraft({
+      unionLegislativeDays: String(m.unionLegislativeDays),
+      regionalLegislativeDays: String(m.regionalLegislativeDays),
+      unionExecutiveDays: String(m.unionExecutiveDays),
+      regionalExecutiveDays: String(m.regionalExecutiveDays),
+      leadershipBoardDays: String(m.leadershipBoardDays),
+      electoralCommissionDays: String(m.electoralCommissionDays),
+    });
+  }, [world.mandateDurations]);
 
   const [realtimePending, setRealtimePending] = useState<Citizen[] | null>(null);
 
@@ -313,14 +351,58 @@ export function RoyalAdminView({
     }
   }
 
-  async function handleAdvanceDay() {
+  async function handleCreateFictionalPerson(e: React.FormEvent) {
+    e.preventDefault();
+    if (!ficName.trim()) return;
     setBusy(true);
     try {
-      const next = await royalUpdateWorld({ day: world.day + 1 }, sessionToken);
+      const next = await createFictionalPerson(
+        { name: ficName.trim(), gender: ficGender, familySurname: ficSurname.trim() || undefined },
+        sessionToken
+      );
       onSnapshot(next);
-      onNotify(`Reino Unido avançou para o Dia ${world.day + 1}.`);
+      setFicName('');
+      setFicSurname('');
+      onNotify('Pessoa fictícia cadastrada para uso no Cartório Civil!');
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao avançar dia.');
+      onNotify(err instanceof Error ? err.message : 'Erro ao cadastrar pessoa fictícia.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDeleteFictionalPerson(personId: string) {
+    setBusy(true);
+    try {
+      const next = await deleteFictionalPerson(personId, sessionToken);
+      onSnapshot(next);
+      onNotify('Pessoa fictícia removida do cadastro.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao excluir pessoa fictícia.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveMandateDurations(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const next = await updateMandateDurations(
+        {
+          unionLegislativeDays: Number(mandateDraft.unionLegislativeDays),
+          regionalLegislativeDays: Number(mandateDraft.regionalLegislativeDays),
+          unionExecutiveDays: Number(mandateDraft.unionExecutiveDays),
+          regionalExecutiveDays: Number(mandateDraft.regionalExecutiveDays),
+          leadershipBoardDays: Number(mandateDraft.leadershipBoardDays),
+          electoralCommissionDays: Number(mandateDraft.electoralCommissionDays),
+        },
+        sessionToken
+      );
+      onSnapshot(next);
+      onNotify('Duração dos mandatos atualizada e publicada!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao salvar duração dos mandatos.');
     } finally {
       setBusy(false);
     }
@@ -460,19 +542,6 @@ export function RoyalAdminView({
     }
   }
 
-  async function handleAdvanceCycle() {
-    setBusy(true);
-    try {
-      const next = await royalUpdateWorld({ cycle: (world.cycle || 1) + 1 }, sessionToken);
-      onSnapshot(next);
-      onNotify(`Reino Unido iniciou o Ciclo ${(world.cycle || 1) + 1}!`);
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao avançar ciclo.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function handleAuthorizeCompany(compId: string, decision: 'approve' | 'reject') {
     setBusy(true);
     try {
@@ -529,28 +598,16 @@ export function RoyalAdminView({
         subtitle="Administração & Prerrogativas Constitucionais da Coroa"
         title="Painel Soberano da Família Real"
         badge={
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={handleAdvanceDay}
-              className="px-3.5 py-2 rounded-xl bg-amber-400 text-slate-950 text-xs font-bold"
-            >
-              Avançar Dia ({world.day} → {world.day + 1})
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={handleAdvanceCycle}
-              className="px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold"
-            >
-              Ciclo {world.cycle || 1} → {(world.cycle || 1) + 1}
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1C3D] border border-[#D4AF37]/40 text-[#D4AF37] text-xs font-bold">
+              <Calendar className="w-3.5 h-3.5" />
+              <span>{formatRealAccessDate()}</span>
+            </span>
             <button
               type="button"
               disabled={busy}
               onClick={handleToggleParliament}
-              className="px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold"
+              className="px-3.5 py-2 rounded-xl bg-[#0B1C3D] border border-[#D4AF37]/40 hover:border-[#D4AF37] text-[#D4AF37] text-xs font-bold transition-colors"
             >
               {world.parliamentDissolved ? 'Convocar Parlamento' : 'Dissolver Parlamento'}
             </button>
@@ -558,9 +615,9 @@ export function RoyalAdminView({
               type="button"
               disabled={busy}
               onClick={handleToggleChristmas}
-              className="px-3.5 py-2 rounded-xl bg-white/15 text-white text-xs font-semibold"
+              className="px-3.5 py-2 rounded-xl bg-[#0B1C3D] border border-white/15 hover:border-[#D4AF37]/40 text-slate-300 text-xs font-semibold transition-colors"
             >
-              Natal: {world.christmasMode ? 'Ativo' : 'Desligado'}
+              Modo Sazonal: {world.christmasMode ? 'Ativo' : 'Desligado'}
             </button>
           </div>
         }
@@ -572,10 +629,10 @@ export function RoyalAdminView({
           <button
             type="button"
             onClick={() => setAdminTab('panel')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors ${
+            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors border ${
               adminTab === 'panel'
-                ? 'bg-amber-400 text-slate-950'
-                : 'bg-[var(--paper)] text-[var(--ink)] hover:bg-[var(--paper-2)]'
+                ? 'bg-[#D4AF37] text-[#071124] border-[#E8C966]'
+                : 'bg-[var(--paper)] text-slate-400 border-[var(--line)] hover:text-white'
             }`}
           >
             <CrownSvg className="w-4 h-4" />
@@ -585,13 +642,13 @@ export function RoyalAdminView({
             <button
               type="button"
               onClick={() => setAdminTab('firebase')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors ${
+              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors border ${
                 adminTab === 'firebase'
-                  ? 'bg-[#012169] text-white border border-amber-300/60'
-                  : 'bg-[var(--paper)] text-[var(--ink)] border border-[var(--line)] hover:bg-[var(--paper-2)]'
+                  ? 'bg-[#D4AF37] text-[#071124] border-[#E8C966]'
+                  : 'bg-[var(--paper)] text-slate-400 border-[var(--line)] hover:text-white'
               }`}
             >
-              <Database className="w-4 h-4 text-amber-300" />
+              <Database className="w-4 h-4" />
               <span>Configurar Servidor (Firebase)</span>
             </button>
           )}
@@ -917,13 +974,24 @@ export function RoyalAdminView({
                     key={p.userId}
                     className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-3"
                   >
-                    <div>
-                      <div className="text-sm font-bold">
-                        {p.avatar} {p.politicalName} ({getPartyCodeOrLabel(p.party)})
-                      </div>
-                      <div className="text-xs text-[var(--ink-soft)]">
-                        {UK_NATIONS.find((n) => n.id === p.nation)?.name} · {p.constituency}
-                        {p.email ? ` · ${p.email}` : ''}
+                    <div className="flex items-center gap-3 min-w-0">
+                      <CitizenAvatar
+                        avatarUrl={p.avatarUrl}
+                        avatar={p.avatar}
+                        name={p.politicalName}
+                        partyColor={getParty(p.party).color}
+                        sizeClass="w-9 h-9"
+                        textClass="text-sm"
+                        roundedClass="rounded-xl"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold truncate">
+                          {p.politicalName} ({getPartyCodeOrLabel(p.party)})
+                        </div>
+                        <div className="text-xs text-[var(--ink-soft)] truncate">
+                          {UK_NATIONS.find((n) => n.id === p.nation)?.name} · {p.constituency}
+                          {p.email ? ` · ${p.email}` : ''}
+                        </div>
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
@@ -1259,6 +1327,148 @@ export function RoyalAdminView({
               Conceder £
             </button>
           </div>
+        </div>
+      </div>
+
+      {/* Duração dos Mandatos & Pessoas Fictícias do Cartório */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <form
+          onSubmit={handleSaveMandateDurations}
+          className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 shadow-xs text-xs"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Clock className="w-4 h-4 text-[#D4AF37]" />
+              <h3 className="font-display text-lg font-bold">Duração dos Mandatos (Dias)</h3>
+            </div>
+            <span
+              className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border ${
+                isElectoralCommissionVacant(world)
+                  ? 'bg-[#D4AF37]/15 border-[#D4AF37]/40 text-[#D4AF37]'
+                  : 'bg-[#0B1C3D] border-white/15 text-slate-300'
+              }`}
+            >
+              {isElectoralCommissionVacant(world)
+                ? 'Fallback Admin Ativo (Comissão Vaga)'
+                : 'Controlado pela Comissão Eleitoral'}
+            </span>
+          </div>
+          <p className="text-[11px] text-[var(--ink-soft)] leading-relaxed">
+            {isElectoralCommissionVacant(world)
+              ? 'Como a Comissão Eleitoral não possui membros ativos, o Administrador pode configurar os prazos abaixo. Assim que houver membros na Comissão, a edição passará exclusivamente para ela.'
+              : 'A Comissão Eleitoral está ativa e detém exclusividade para alterar os prazos abaixo na aba Poderes → Justiça & Órgãos.'}
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {(Object.keys(MANDATE_CATEGORY_LABELS) as Array<keyof MandateDurationsConfig>).map((catKey) => (
+              <label key={catKey} className="block p-2.5 rounded-xl bg-[var(--paper)] border border-[var(--line)]">
+                <span className="text-[10px] text-[var(--ink-soft)] block mb-1">
+                  {MANDATE_CATEGORY_LABELS[catKey]}
+                </span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min={1}
+                    max={365}
+                    disabled={!isElectoralCommissionVacant(world) || busy}
+                    value={mandateDraft[catKey]}
+                    onChange={(e) => setMandateDraft((prev) => ({ ...prev, [catKey]: e.target.value }))}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--card)] font-mono-num font-bold disabled:opacity-60"
+                  />
+                  <span className="text-[11px] text-slate-400 shrink-0">dias</span>
+                </div>
+              </label>
+            ))}
+          </div>
+          {isElectoralCommissionVacant(world) && (
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#E8C966] text-[#071124] font-bold disabled:opacity-50"
+            >
+              Salvar Duração dos Mandatos
+            </button>
+          )}
+        </form>
+
+        <div className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 shadow-xs text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <UserPlus className="w-4 h-4 text-[#D4AF37]" />
+              <h3 className="font-display text-lg font-bold">
+                Pessoas Fictícias / Parentes de Registro ({(world.fictionalPeople || []).length})
+              </h3>
+            </div>
+          </div>
+          <p className="text-[11px] text-[var(--ink-soft)] leading-relaxed">
+            Cadastre pessoas fictícias ou parentes para serem selecionados como pai, mãe ou filho(a) em Certidões de Nascimento e Filiações do Cartório Civil.
+          </p>
+          <form onSubmit={handleCreateFictionalPerson} className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <input
+              type="text"
+              required
+              value={ficName}
+              onChange={(e) => setFicName(e.target.value)}
+              placeholder="Nome completo..."
+              className="px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] sm:col-span-2"
+            />
+            <select
+              value={ficGender}
+              onChange={(e) => setFicGender(e.target.value as GenderType)}
+              className="px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
+            >
+              {GENDER_OPTIONS.map((gOpt) => (
+                <option key={gOpt.value} value={gOpt.value}>
+                  {gOpt.label}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              value={ficSurname}
+              onChange={(e) => setFicSurname(e.target.value)}
+              placeholder="Sobrenome de família (opcional)"
+              className="px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] sm:col-span-2"
+            />
+            <button
+              type="submit"
+              disabled={busy || !ficName.trim()}
+              className="px-3.5 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#E8C966] text-[#071124] font-bold disabled:opacity-50"
+            >
+              Cadastrar
+            </button>
+          </form>
+
+          {(world.fictionalPeople || []).length === 0 ? (
+            <p className="text-[11px] text-[var(--ink-soft)]">Nenhuma pessoa fictícia cadastrada ainda.</p>
+          ) : (
+            <div className="space-y-1.5 max-h-48 overflow-y-auto">
+              {(world.fictionalPeople || []).map((fp) => (
+                <div
+                  key={fp.id}
+                  className="p-2.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="font-bold text-white truncate">
+                      {fp.name}
+                      {fp.familySurname ? ` ${fp.familySurname}` : ''}
+                    </div>
+                    <div className="text-[10px] text-[var(--ink-soft)]">
+                      {getGenderLabel(fp.gender)} · Registro de Cartório
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleDeleteFictionalPerson(fp.id)}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#0B1C3D] border border-[#D4AF37]/30 hover:border-rose-400/60 text-rose-300 text-[10px] font-bold inline-flex items-center gap-1 shrink-0"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Excluir</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

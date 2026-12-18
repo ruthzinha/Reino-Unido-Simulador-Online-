@@ -456,7 +456,31 @@ export const MINUTA_TYPES = [
 
 export const SOCIAL_NETWORK_NAME = 'Rede Britânia';
 
-export const UK_AVATARS = ['👑', '🦁', '🎩', '🏛️', '⚖️', '🌹', '🏴󠁧󠁢󠁳󠁣󠁴󠁿', '🐉', '☘️', '🫖', '📜', '🇬🇧'];
+export const UK_AVATARS = ['crown', 'shield', 'landmark', 'scale', 'award', 'scroll', 'compass', 'user'];
+
+export function formatRealAccessDate(date: Date = new Date()): string {
+  try {
+    const day = new Intl.DateTimeFormat('pt-BR', { day: '2-digit' }).format(date);
+    const monthRaw = new Intl.DateTimeFormat('pt-BR', { month: 'long' }).format(date);
+    const monthCap = monthRaw.charAt(0).toUpperCase() + monthRaw.slice(1);
+    const year = new Intl.DateTimeFormat('pt-BR', { year: 'numeric' }).format(date);
+    return `${day} de ${monthCap} de ${year}`;
+  } catch {
+    return date.toLocaleDateString('pt-BR');
+  }
+}
+
+export function formatRealAccessShortDate(date: Date = new Date()): string {
+  try {
+    return new Intl.DateTimeFormat('pt-BR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    }).format(date);
+  } catch {
+    return date.toLocaleDateString('pt-BR');
+  }
+}
 
 export const UK_TRIVIA = [
   'Na Câmara dos Comuns são debatidas e votadas as propostas de lei; em seguida, a Câmara dos Lordes revisa cada matéria antes da Sanção Real.',

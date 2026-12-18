@@ -113,7 +113,7 @@ export function buildIntelligentBirthCertificateCopy(params: {
   const childFullName = `${params.childName}${params.childSurname ? ` ${params.childSurname}` : ''}`;
   const childNoun = inflectGender(g, 'filho', 'filha', 'filhe');
   const bornAdj = inflectGender(g, 'nascido', 'nascida', 'nascide');
-  const registeredAdj = inflectGender(g, 'matriculado', 'matriculada', 'matriculade');
+  const registeredPhrase = inflectGender(g, 'Registrado', 'Registrada', 'Registrade');
   const genderLabel = getGenderLabel(g);
   const nation = getNation(params.nationId);
   const place = params.constituency || nation.capital;
@@ -124,6 +124,16 @@ export function buildIntelligentBirthCertificateCopy(params: {
     fallbackTimestamp: params.childCreatedAt,
   });
   const ukId = params.childUkIdNumber || 'Emissão via Cartório Real';
+
+  const parentFullNames = params.parents.map(
+    (p) => `${p.name}${p.familySurname ? ` ${p.familySurname}` : ''}`
+  );
+  const filiationNamesText =
+    parentFullNames.length === 0
+      ? 'Registro Civil Originário da Coroa Britânica'
+      : parentFullNames.length === 1
+      ? parentFullNames[0]
+      : `${parentFullNames[0]} e ${parentFullNames[1]}`;
 
   const parentDescriptions = params.parents.map((p) => {
     const pFull = `${p.name}${p.familySurname ? ` ${p.familySurname}` : ''}`;
@@ -142,7 +152,7 @@ export function buildIntelligentBirthCertificateCopy(params: {
     ? ` Por força deste assento civil, ${inflectGender(g, 'o registrado', 'a registrada', 'a pessoa registrada')} passa a portar oficialmente o sobrenome familiar "${params.inheritedSurname}".`
     : '';
 
-  const body = `Certificamos que no Livro de Registro Civil do Cartório Público do Reino Unido consta o assento oficial de nascimento de ${childFullName} (Registro Geral ${ukId}), ${bornAdj} em ${birthDayMonthLabel}, gênero ${genderLabel.toLowerCase()}, natural de ${place} (${nation.name}), ${registeredAdj} como ${childNoun} de ${filiationText}.${surnameClause}`;
+  const body = `Certificamos que no Livro de Registro Civil do Cartório Público do Reino Unido consta o assento oficial de nascimento de ${childFullName} (Registro Geral ${ukId}), ${bornAdj} em ${birthDayMonthLabel}, gênero ${genderLabel.toLowerCase()}, natural de ${place} (${nation.name}). ${registeredPhrase} como ${childNoun} de ${filiationNamesText}.\nFiliação: ${filiationText}.${surnameClause}`;
 
   const parties = [childFullName, ...params.parents.map((p) => p.name)].join(' · ');
 

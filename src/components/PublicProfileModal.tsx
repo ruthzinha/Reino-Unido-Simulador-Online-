@@ -315,6 +315,7 @@ export function PublicProfileModal({
             <ProfileDocumentsSection
               citizen={citizen}
               citizens={citizens}
+              fictionalPeople={world.fictionalPeople}
               notaryDocs={notaryDocs}
               incorporationCertificates={incorporationCertificates}
               activeTab={activeCredTab}
