@@ -47,6 +47,7 @@ import {
 import { formatLegalDocumentText } from '../../utils/legalDocument';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
 import { HemicycleBar } from '../HemicycleBar';
+import { LiveSessionPanel } from '../LiveSessionPanel';
 import { LegalDocumentEditor, LegalDocumentView } from '../LegalDocumentEditor';
 import { InstitutionBanner } from '../UkSymbols';
 
@@ -473,6 +474,31 @@ export function DevolvedLegislaturePanel({
         onClaimPresident={() => handleSpeakerAction('claim')}
         onClaimVice={handleClaimViceSpeaker}
         accentColor={nat.color}
+      />
+
+      {/* Plenário & Sessão ao Vivo (Voz + Texto) — Legislativo Regional */}
+      <LiveSessionPanel
+        institutionId={nat.id as 'scotland' | 'wales' | 'northern_ireland'}
+        institutionName={nat.legislatureName}
+        me={me}
+        world={world}
+        citizens={citizens}
+        isRoyalAdmin={isRoyalAdmin}
+        isPresident={natState.presidingOfficerId === me.userId}
+        isVicePresident={natState.vicePresidingOfficerId === me.userId}
+        userRoleTitle={
+          natState.presidingOfficerId === me.userId
+            ? `Presidente · ${nat.legislatureName}`
+            : natState.vicePresidingOfficerId === me.userId
+            ? `Vice-Presidente · ${nat.legislatureName}`
+            : isRegSeat
+            ? 'Parlamentar Regional'
+            : isFm
+            ? 'Primeiro-Ministro Regional'
+            : `Cidadão (${nat.name})`
+        }
+        queueButtonLabel="Pedir a Palavra"
+        onNotify={onNotify}
       />
 
       {/* Eleição do Presidente da Casa Regional */}

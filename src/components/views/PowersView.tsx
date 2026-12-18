@@ -87,6 +87,7 @@ import { formatLegalDocumentText } from '../../utils/legalDocument';
 import { getSabatinaDiplomaRequirement, hasRequiredUniversityDiploma } from '../../utils/universityHelpers';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
 import { HemicycleBar } from '../HemicycleBar';
+import { LiveSessionPanel } from '../LiveSessionPanel';
 import { LegalDocumentEditor, LegalDocumentView } from '../LegalDocumentEditor';
 import { CitizenAvatar, CrownSvg, GiftBoxSvg, InstitutionBanner } from '../UkSymbols';
 import { DevolvedExecutivePanel } from './DevolvedExecutivePanel';
@@ -2125,35 +2126,42 @@ export function PowersView({
             </div>
           </div>
 
-          {/* Banco Central • Comitê Monetário (movido para 10 Downing Street abaixo de Juros e Inflação) */}
-          <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-yellow-700 text-white flex items-center justify-center shrink-0">
-                  <TrendingUp className="w-5 h-5" />
-                </div>
+          {/* Banco Central • Banco da Inglaterra (Bank of England · Comitê Monetário) */}
+          <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl overflow-hidden space-y-4">
+            <div className="relative h-28 sm:h-36 overflow-hidden">
+              <img
+                src={UK_ASSETS.bankEngland}
+                alt="Banco da Inglaterra"
+                className="w-full h-full object-cover brightness-[0.78]"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-[var(--card)] via-transparent to-black/40" />
+              <div className="absolute bottom-3 left-4 right-4 flex flex-wrap items-end justify-between gap-2">
                 <div>
-                  <h3 className="font-display text-lg font-bold">
-                    Banco Central · Comitê Monetário ({(world.monetaryCommittee || []).length}/{INSTITUTION_CAPACITIES.monetaryCommittee})
+                  <span className="px-2 py-0.5 rounded-md bg-amber-400/90 text-slate-950 text-[10px] font-bold uppercase tracking-wider">
+                    Instituição Pública · Banco Central
+                  </span>
+                  <h3 className="font-display text-xl font-bold text-white drop-shadow">
+                    Banco da Inglaterra (Bank of England)
                   </h3>
-                  <p className="text-xs text-[var(--ink-soft)]">
-                    Órgão técnico suprapartidário responsável pela Taxa Básica de Juros e atas monetárias.
+                  <p className="text-xs text-amber-100/90 drop-shadow">
+                    Autoridade Monetária do Reino Unido · Threadneedle Street, Londres
                   </p>
                 </div>
+                {isCentralBankOfficer ? (
+                  <span className="px-3 py-1 rounded-xl bg-emerald-500/80 border border-emerald-300 text-white text-xs font-bold drop-shadow">
+                    Você integra o Banco da Inglaterra
+                  </span>
+                ) : (
+                  <span className="px-3 py-1 rounded-xl bg-black/60 border border-white/20 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 backdrop-blur-sm">
+                    <Lock className="w-3.5 h-3.5 text-amber-300" />
+                    Suprapartidário · Indicação via Sabatina
+                  </span>
+                )}
               </div>
-              {isCentralBankOfficer ? (
-                <span className="px-3 py-1 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 text-xs font-bold">
-                  Você integra o Comitê Monetário
-                </span>
-              ) : (
-                <span className="px-3 py-1 rounded-xl bg-[var(--paper-2)] border border-[var(--line)] text-[var(--ink-soft)] text-[11px] font-semibold inline-flex items-center gap-1.5">
-                  <Lock className="w-3.5 h-3.5 text-amber-300" />
-                  Acesso restrito ao Comitê (Sem partido via Sabatina)
-                </span>
-              )}
             </div>
 
-            {/* Presidência & Vice-Presidência do Banco Central em destaque */}
+            <div className="p-5 pt-0 space-y-4">
+            {/* Liderança: Governador & Vice-Governador do Banco da Inglaterra */}
             {(() => {
               const committee = world.monetaryCommittee || [];
               const govCit = world.centralBankGovernorId
@@ -2187,7 +2195,7 @@ export function PowersView({
                         )}
                         <div className="min-w-0">
                           <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                            Presidente do Banco Central
+                            Governador do Banco da Inglaterra
                           </div>
                           <div className="font-bold text-white truncate">
                             {world.centralBankGovernorName || 'Cargo Vago'}
@@ -2252,7 +2260,7 @@ export function PowersView({
                         )}
                         <div className="min-w-0">
                           <div className="text-[10px] font-bold uppercase tracking-wider text-sky-300">
-                            Vice-Presidente do Banco Central
+                            Vice-Governador do Banco da Inglaterra
                           </div>
                           <div className="font-bold text-white truncate">
                             {world.centralBankViceGovernorName || 'Cargo Vago'}
@@ -2611,6 +2619,7 @@ export function PowersView({
                 </div>
               );
             })()}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -3647,6 +3656,29 @@ export function PowersView({
             </div>
           )}
 
+          {/* Plenário & Sessão ao Vivo (Voz + Texto) — Câmara dos Comuns */}
+          <LiveSessionPanel
+            institutionId="commons"
+            institutionName="Câmara dos Comuns"
+            me={me}
+            world={world}
+            citizens={citizens}
+            isRoyalAdmin={isRoyalAdmin}
+            isPresident={world.speakerCommonsUserId === me.userId}
+            isVicePresident={world.viceSpeakerCommonsUserId === me.userId}
+            userRoleTitle={
+              world.speakerCommonsUserId === me.userId
+                ? 'Presidente da Câmara dos Comuns'
+                : world.viceSpeakerCommonsUserId === me.userId
+                ? 'Vice-Presidente da Câmara dos Comuns'
+                : isCommonsMP
+                ? 'Membro do Parlamento (Deputado)'
+                : 'Cidadão Observador'
+            }
+            queueButtonLabel="Pedir a Palavra"
+            onNotify={onNotify}
+          />
+
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             {/* Propose Bill Form */}
             <form onSubmit={handleProposeBill} className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 h-fit">
@@ -3951,6 +3983,29 @@ export function PowersView({
               </div>
             </div>
           )}
+
+          {/* Plenário & Sessão ao Vivo (Voz + Texto) — Câmara dos Lordes */}
+          <LiveSessionPanel
+            institutionId="lords"
+            institutionName="Câmara dos Lordes"
+            me={me}
+            world={world}
+            citizens={citizens}
+            isRoyalAdmin={isRoyalAdmin}
+            isPresident={world.lordSpeakerUserId === me.userId}
+            isVicePresident={world.viceLordSpeakerUserId === me.userId}
+            userRoleTitle={
+              world.lordSpeakerUserId === me.userId
+                ? 'Lorde Presidente (Lord Speaker)'
+                : world.viceLordSpeakerUserId === me.userId
+                ? 'Vice-Lorde Presidente'
+                : isLordsPeer
+                ? 'Lorde (Par do Reino)'
+                : 'Cidadão Observador'
+            }
+            queueButtonLabel="Pedir a Palavra"
+            onNotify={onNotify}
+          />
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             {/* Lords Bill Revision */}

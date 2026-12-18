@@ -1103,6 +1103,23 @@ export interface CompanyServiceLog {
   createdAt: number;
 }
 
+export interface BankLoanRequest {
+  id: string;
+  bankId: string;
+  bankName: string;
+  borrowerId: string;
+  borrowerName: string;
+  borrowerCreditScore: number;
+  amountGBP: number;
+  interestRatePct: number;
+  reason: string;
+  status: 'pending' | 'approved' | 'rejected';
+  requestedAt: number;
+  respondedAt?: number;
+  respondedByName?: string;
+  rejectionReason?: string;
+}
+
 export interface Company {
   id: string;
   companyNumber: string;
@@ -1128,6 +1145,13 @@ export interface Company {
   priceHistory?: { day: number; price: number; ts: number }[];
   commissionPct?: number;
   openingFeeGBP?: number;
+  loanInterestRatePct?: number;
+  savingsInterestRatePct?: number;
+  transferFeeGBP?: number;
+  loanRequests?: BankLoanRequest[];
+  bankLicenseStatus?: 'licensed' | 'suspended' | 'pending';
+  bankAuditNotes?: string;
+  bankAuditedAt?: number;
   universityEnrollmentFeeGBP?: number;
   defaultCourseFeeGBP?: number;
   enrolledStudentIds?: string[];
@@ -1339,4 +1363,56 @@ export interface GameSnapshot {
   notifications?: AppNotification[];
   sessionToken?: string;
   recoveryCode?: string;
+}
+
+export type PlenaryInstitutionId =
+  | 'commons'
+  | 'lords'
+  | 'scotland'
+  | 'wales'
+  | 'northern_ireland'
+  | 'supreme_court'
+  | 'electoral_commission';
+
+export interface PlenarySpeaker {
+  slot: number; // 1 to 4
+  userId: string;
+  name: string;
+  role: string;
+  avatarUrl?: string;
+  avatar?: string;
+  joinedAt: number;
+  isMuted?: boolean;
+}
+
+export interface PlenaryQueueItem {
+  id: string;
+  userId: string;
+  name: string;
+  role: string;
+  avatarUrl?: string;
+  avatar?: string;
+  requestedAt: number;
+}
+
+export interface PlenaryMessage {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorRole: string;
+  avatarUrl?: string;
+  avatar?: string;
+  text: string;
+  createdAt: number;
+}
+
+export interface LivePlenarySession {
+  institutionId: PlenaryInstitutionId;
+  title: string;
+  isOpen: boolean;
+  activeTopic?: string;
+  speakers: PlenarySpeaker[];
+  queue: PlenaryQueueItem[];
+  messages: PlenaryMessage[];
+  updatedAt: number;
 }

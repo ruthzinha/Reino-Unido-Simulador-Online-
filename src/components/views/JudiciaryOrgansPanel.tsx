@@ -63,6 +63,7 @@ import {
 import { getCitizenOffices } from '../../utils/citizenOffices';
 import { getSabatinaDiplomaRequirement, hasRequiredUniversityDiploma } from '../../utils/universityHelpers';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
+import { LiveSessionPanel } from '../LiveSessionPanel';
 import { CitizenAvatar, GiftBoxSvg, InstitutionBanner } from '../UkSymbols';
 
 function renderCitAvatar(cit?: Citizen | null, size: 'sm' | 'md' = 'sm') {
@@ -387,7 +388,6 @@ export function JudiciaryOrgansPanel({
     desc: string
   ) {
     const isMember = members.some((m) => m.userId === me.userId);
-    const pct = Math.min(100, Math.round((members.length / cap) * 100));
     const organSabatinas = (world.sabatinas || []).filter((s) => s.organ === organKey);
 
     const roleMetaMap: Record<
@@ -409,7 +409,7 @@ export function JudiciaryOrgansPanel({
         viceName: world.supremeCourtVicePresidentName,
         presTitle: 'Presidente da Suprema Corte',
         viceTitle: 'Vice-Presidente da Suprema Corte',
-        memberTitle: 'Ministro(a) da Suprema Corte',
+        memberTitle: 'Juiz da Suprema Corte',
       },
       cps: {
         presId: world.cpsPresidentId,
@@ -443,34 +443,40 @@ export function JudiciaryOrgansPanel({
         presName: world.auditOfficePresidentName,
         viceId: world.auditOfficeVicePresidentId,
         viceName: world.auditOfficeVicePresidentName,
-        presTitle: 'Presidente do Tribunal de Contas Nacional',
-        viceTitle: 'Vice-Presidente do Tribunal de Contas Nacional',
-        memberTitle: 'Auditor(a) do Tribunal de Contas',
+        presTitle: 'Controlador e Auditor-Geral',
+        viceTitle: 'Vice-Controlador e Auditor-Geral',
+        memberTitle: 'Auditor Público',
       },
     };
 
     const meta = roleMetaMap[organKey];
     const presCit = meta.presId ? citizens.find((c) => c.userId === meta.presId) : undefined;
     const viceCit = meta.viceId ? citizens.find((c) => c.userId === meta.viceId) : undefined;
+    const hasPres = Boolean(meta.presId && (presCit?.politicalName || meta.presName));
+    const hasVice = Boolean(meta.viceId && (viceCit?.politicalName || meta.viceName));
     const regularMembers = members.filter(
       (m) => m.userId !== meta.presId && m.userId !== meta.viceId
     );
+    const totalOccupied = (hasPres ? 1 : 0) + (hasVice ? 1 : 0) + regularMembers.length;
+    const pct = Math.min(100, Math.round((totalOccupied / cap) * 100));
+    const regularCap = Math.max(0, cap - 2);
+    const regularSlots = Array.from({ length: regularCap }, (_, i) => regularMembers[i] || null);
 
     return (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3.5">
+        <div className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3.5 shadow-xs">
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-display text-base font-bold">Presidência, Composição & Vagas</h3>
-            <span className="font-mono-num text-xs font-bold px-2.5 py-0.5 rounded bg-[var(--paper)] border border-[var(--line)]">
-              {members.length}/{cap} cadeiras
+            <span className="font-mono-num text-xs font-bold px-2.5 py-0.5 rounded bg-[var(--paper)] border border-[var(--line)] text-slate-200">
+              {totalOccupied}/{cap} cadeiras ocupadas
             </span>
           </div>
           <p className="text-xs text-[var(--ink-soft)]">{desc}</p>
-          <div className="w-full h-2 rounded-full bg-[var(--paper-2)] overflow-hidden">
-            <div className="h-full bg-amber-400 transition-all" style={{ width: `${pct}%` }} />
+          <div className="w-full h-2 rounded-full bg-slate-900 border border-slate-700/60 overflow-hidden">
+            <div className="h-full bg-amber-400 transition-all duration-300" style={{ width: `${pct}%` }} />
           </div>
 
-          {/* Highlighted Presidency & Vice-Presidency */}
+          {/* Highlighted Presidency & Vice-Presidency (1º e 2º Assentos) */}
           <div className="space-y-2">
             <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
               Presidência & Vice-Presidência
@@ -479,39 +485,44 @@ export function JudiciaryOrgansPanel({
               {[
                 {
                   role: 'president' as const,
+                  badge: '1º',
                   title: meta.presTitle,
                   uid: meta.presId,
                   name: presCit?.politicalName || meta.presName,
                   cit: presCit,
+                  accentBorder: 'border-amber-400/45 bg-amber-500/10 shadow-[0_0_12px_rgba(245,158,11,0.1)]',
+                  badgeStyle: 'border-amber-400/50 bg-amber-500/20 text-amber-300',
+                  titleStyle: 'text-amber-300',
                 },
                 {
                   role: 'vice' as const,
+                  badge: '2º',
                   title: meta.viceTitle,
                   uid: meta.viceId,
                   name: viceCit?.politicalName || meta.viceName,
                   cit: viceCit,
+                  accentBorder: 'border-sky-400/35 bg-sky-500/10 shadow-[0_0_12px_rgba(2,132,199,0.1)]',
+                  badgeStyle: 'border-sky-400/50 bg-sky-500/20 text-sky-300',
+                  titleStyle: 'text-sky-300',
                 },
               ].map((slot) => (
                 <div
                   key={slot.role}
-                  className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/35 space-y-2"
+                  className={`p-3 rounded-xl border ${slot.accentBorder} space-y-2.5`}
                 >
-                  <div className="flex items-center gap-2.5">
-                    {slot.cit ? (
-                      renderCitAvatar(slot.cit, 'sm')
-                    ) : (
-                      <div className="w-8 h-8 rounded-full bg-[var(--paper)] border border-amber-400/30 flex items-center justify-center text-xs text-amber-300">
-                        ⚖
-                      </div>
-                    )}
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className={`w-9 h-9 rounded-xl border flex items-center justify-center text-xs font-bold font-mono-num shrink-0 ${slot.badgeStyle}`}>
+                      {slot.badge}
+                    </div>
+                    {slot.cit && renderCitAvatar(slot.cit, 'sm')}
                     <div className="min-w-0">
-                      <div className="text-[10px] font-bold uppercase tracking-wide text-amber-300 truncate">
+                      <div className={`text-[10px] font-bold uppercase tracking-wide truncate ${slot.titleStyle}`}>
                         {slot.title}
                       </div>
                       <div className="text-xs font-bold text-white truncate">
-                        {slot.name || 'Vago'}
+                        {slot.name || 'Cargo Vago'}
                       </div>
-                      <div className="text-[10px] text-[var(--ink-soft)]">
+                      <div className="text-[10px] text-slate-400">
                         Instituição Suprapartidária
                       </div>
                     </div>
@@ -521,7 +532,7 @@ export function JudiciaryOrgansPanel({
                       type="button"
                       disabled={busy}
                       onClick={() => handleLeadershipAction(organKey, slot.role)}
-                      className="w-full py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-bold disabled:opacity-50"
+                      className="w-full py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-bold disabled:opacity-50 transition-colors"
                     >
                       Assumir {slot.role === 'president' ? 'Presidência' : 'Vice-Presidência'}
                     </button>
@@ -548,49 +559,67 @@ export function JudiciaryOrgansPanel({
             </div>
           </div>
 
-          {/* Regular Seats */}
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--ink-soft)]">
-              Demais Membros Integrados ({regularMembers.length})
+          {/* Demais Membros / Cadeiras Numeradas (3º a cap) */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400 px-0.5">
+              <span>Bancada de Membros ({regularMembers.length}/{regularCap})</span>
+              <span className="font-mono-num text-[10px] text-slate-500">Cadeiras 3º a {cap}º</span>
             </div>
-            {members.length === 0 ? (
-              <div className="text-xs text-[var(--ink-soft)]">
-                Nenhuma vaga preenchida no momento — aguardando indicação oficial e aprovação em Sabatina.
-              </div>
-            ) : regularMembers.length === 0 ? (
-              <div className="text-xs text-[var(--ink-soft)]">
-                Todos os membros atuais exercem cargos na Presidência ou Vice-Presidência acima.
-              </div>
-            ) : (
-              regularMembers.map((m) => {
+
+            <div className="space-y-2">
+              {regularSlots.map((m, idx) => {
+                const seatNumber = idx + 3;
+                if (!m) {
+                  return (
+                    <div
+                      key={`empty-${idx}`}
+                      className="p-3 rounded-xl border border-slate-800 bg-slate-900/40 flex items-center justify-between gap-2.5 min-h-[58px]"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-slate-800/80 border border-slate-700/80 flex items-center justify-center text-xs font-bold font-mono-num text-slate-400 shrink-0">
+                          {seatNumber}º
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500 truncate">
+                            {meta.memberTitle}
+                          </div>
+                          <div className="text-xs font-semibold text-slate-400 truncate">
+                            Cadeira Vaga
+                          </div>
+                        </div>
+                      </div>
+                      <span className="text-[10px] text-slate-500 font-medium shrink-0">
+                        Vaga Aberta
+                      </span>
+                    </div>
+                  );
+                }
+
                 const cit = citizens.find((c) => c.userId === m.userId);
                 return (
                   <div
                     key={m.userId}
-                    className="p-2.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs flex items-center justify-between gap-2.5"
+                    className="p-3 rounded-xl bg-slate-900/80 border border-slate-700/70 text-xs flex items-center justify-between gap-2.5 shadow-xs"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      {cit ? (
-                        renderCitAvatar(cit, 'sm')
-                      ) : (
-                        <div className="w-8 h-8 rounded-full bg-[var(--card)] border border-[var(--line)] flex items-center justify-center text-xs font-bold">
-                          {m.nome.slice(0, 1).toUpperCase()}
-                        </div>
-                      )}
+                      <div className="w-9 h-9 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center text-xs font-bold font-mono-num text-slate-200 shrink-0">
+                        {seatNumber}º
+                      </div>
+                      {cit && renderCitAvatar(cit, 'sm')}
                       <div className="min-w-0">
-                        <div className="text-[10px] font-bold uppercase tracking-wide text-indigo-300 truncate">
+                        <div className="text-[10px] font-bold uppercase tracking-wide text-amber-300/90 truncate">
                           {meta.memberTitle}
                         </div>
                         <div className="font-semibold text-white truncate">{m.nome}</div>
                       </div>
                     </div>
-                    <span className="text-[10px] font-semibold text-[var(--ink-soft)] shrink-0">
+                    <span className="text-[10px] font-semibold text-slate-400 shrink-0">
                       Suprapartidário
                     </span>
                   </div>
                 );
-              })
-            )}
+              })}
+            </div>
           </div>
           {isMember ? (
             <div className="py-2 px-3 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 text-[11px] font-bold text-center">
@@ -1236,6 +1265,31 @@ export function JudiciaryOrgansPanel({
             true,
             'Julga processos constitucionais, criminais e Habeas Corpus, cassa mandatos públicos e anula leis ou decretos contrários à Constituição.'
           )}
+
+          {/* Plenário & Sessão ao Vivo (Voz + Texto) — Suprema Corte */}
+          <LiveSessionPanel
+            institutionId="supreme_court"
+            institutionName="Suprema Corte do Reino Unido"
+            me={me}
+            world={world}
+            citizens={citizens}
+            isRoyalAdmin={isRoyalAdmin}
+            isPresident={world.supremeCourtPresidentId === me.userId}
+            isVicePresident={world.supremeCourtVicePresidentId === me.userId}
+            userRoleTitle={
+              world.supremeCourtPresidentId === me.userId
+                ? 'Presidente da Suprema Corte'
+                : world.supremeCourtVicePresidentId === me.userId
+                ? 'Vice-Presidente da Suprema Corte'
+                : isSupremeJudge
+                ? 'Juiz da Suprema Corte'
+                : me.approvedBar
+                ? 'Advogado(a) / Parte'
+                : 'Cidadão Observador'
+            }
+            queueButtonLabel="Solicitar Sustentação Oral"
+            onNotify={onNotify}
+          />
 
           {/* Cassar Mandatos & Anular Leis/Decretos */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -2114,6 +2168,31 @@ export function JudiciaryOrgansPanel({
             true,
             'Convoca eleições, define e ajusta o calendário eleitoral, julga pedidos de registro de candidatura (Deferir, Indeferir ou Cassar) e publica o Boletim Oficial.'
           )}
+
+          {/* Plenário & Sessão ao Vivo (Voz + Texto) — Comissão Eleitoral */}
+          <LiveSessionPanel
+            institutionId="electoral_commission"
+            institutionName="Comissão Eleitoral do Reino Unido"
+            me={me}
+            world={world}
+            citizens={citizens}
+            isRoyalAdmin={isRoyalAdmin}
+            isPresident={world.electoralCommissionPresidentId === me.userId}
+            isVicePresident={world.electoralCommissionVicePresidentId === me.userId}
+            userRoleTitle={
+              world.electoralCommissionPresidentId === me.userId
+                ? 'Presidente da Comissão Eleitoral'
+                : world.electoralCommissionVicePresidentId === me.userId
+                ? 'Vice-Presidente da Comissão Eleitoral'
+                : isElectoralCommissioner
+                ? 'Conselheiro(a) da Comissão Eleitoral'
+                : me.approvedBar
+                ? 'Advogado(a) / Representante'
+                : 'Cidadão Observador'
+            }
+            queueButtonLabel="Solicitar Sustentação Oral"
+            onNotify={onNotify}
+          />
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             {/* Abrir Eleição & Lista */}

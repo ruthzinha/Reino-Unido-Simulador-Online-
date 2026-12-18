@@ -35,6 +35,11 @@ import {
   fsAuthorizeCompany,
   fsAwardPublicTender,
   fsBankLoanAction,
+  fsConfigureBankParameters,
+  fsRequestBankLoan,
+  fsReviewBankLoanRequest,
+  fsCentralBankToggleBankLicense,
+  fsCentralBankAuditCommercialBank,
   fsBoostAgoraPost,
   fsBuyListedProperty,
   fsBuyProperty,
@@ -870,6 +875,75 @@ export function bankLoanAction(
 ): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsBankLoanAction(action, amountGBP);
   return apiRequest<GameSnapshot>('/api/bank/loan', 'POST', token, { action, amountGBP });
+}
+
+export function configureBankParameters(
+  bankId: string,
+  params: {
+    loanInterestRatePct?: number;
+    savingsInterestRatePct?: number;
+    transferFeeGBP?: number;
+    openingFeeGBP?: number;
+    commissionPct?: number;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsConfigureBankParameters(bankId, params);
+  return apiRequest<GameSnapshot>('/api/bank/configure', 'POST', token, { bankId, params });
+}
+
+export function requestBankLoan(
+  bankId: string,
+  amountGBP: number,
+  reason: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsRequestBankLoan(bankId, amountGBP, reason);
+  return apiRequest<GameSnapshot>('/api/bank/loans/request', 'POST', token, { bankId, amountGBP, reason });
+}
+
+export function reviewBankLoanRequest(
+  bankId: string,
+  requestId: string,
+  decision: 'approved' | 'rejected',
+  rejectionReason?: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsReviewBankLoanRequest(bankId, requestId, decision, rejectionReason);
+  return apiRequest<GameSnapshot>('/api/bank/loans/review', 'POST', token, {
+    bankId,
+    requestId,
+    decision,
+    rejectionReason,
+  });
+}
+
+export function centralBankToggleBankLicense(
+  bankId: string,
+  licenseStatus: 'licensed' | 'suspended',
+  notes?: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCentralBankToggleBankLicense(bankId, licenseStatus, notes);
+  return apiRequest<GameSnapshot>('/api/central-bank/license', 'POST', token, {
+    bankId,
+    licenseStatus,
+    notes,
+  });
+}
+
+export function centralBankAuditCommercialBank(
+  bankId: string,
+  auditVerdict: 'regular' | 'reservations' | 'warning',
+  notes: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCentralBankAuditCommercialBank(bankId, auditVerdict, notes);
+  return apiRequest<GameSnapshot>('/api/central-bank/audit', 'POST', token, {
+    bankId,
+    auditVerdict,
+    notes,
+  });
 }
 
 export function requestIncorporationCertificate(

@@ -31,6 +31,7 @@ import type {
   ApprovalRating,
   AuditReport,
   BankAccount,
+  BankLoanRequest,
   BankTransaction,
   Bill,
   BillAmendment,
@@ -4659,6 +4660,332 @@ export async function fsBankLoanAction(action: 'borrow' | 'repay', amountGBP: nu
     updatedAt: firestoreMod.serverTimestamp(),
   });
   return buildUpdatedSnapshot({ currentUser: updated });
+}
+
+export async function fsConfigureBankParameters(
+  bankId: string,
+  params: {
+    loanInterestRatePct?: number;
+    savingsInterestRatePct?: number;
+    transferFeeGBP?: number;
+    openingFeeGBP?: number;
+    commissionPct?: number;
+  }
+): Promise<GameSnapshot> {
+  const { me } = requireSnapshotAndMe();
+  const list = await getExtrasArray<Company>('companies');
+  const bank = list.find((c) => c.id === bankId);
+  if (!bank) throw new Error('Banco não encontrado.');
+  const isOwner = bank.ownerId === me.userId;
+  const isPres = bank.presidentId === me.userId;
+  if (!isOwner && !isPres && !me.isRoyalty) {
+    throw new Error('Apenas o proprietário ou presidente do banco pode configurar suas taxas.');
+  }
+
+  const updatedBank: Company = {
+    ...bank,
+    loanInterestRatePct:
+      typeof params.loanInterestRatePct === 'number'
+        ? Math.max(0.5, Math.min(50, Math.round(params.loanInterestRatePct * 10) / 10))
+        : (bank.loanInterestRatePct ?? 8.5),
+    savingsInterestRatePct:
+      typeof params.savingsInterestRatePct === 'number'
+        ? Math.max(0.1, Math.min(25, Math.round(params.savingsInterestRatePct * 10) / 10))
+        : (bank.savingsInterestRatePct ?? 4.0),
+    transferFeeGBP:
+      typeof params.transferFeeGBP === 'number'
+        ? Math.max(0, Math.min(100, Math.round(params.transferFeeGBP)))
+        : (bank.transferFeeGBP ?? 5),
+    openingFeeGBP:
+      typeof params.openingFeeGBP === 'number'
+        ? Math.max(0, Math.min(500, Math.round(params.openingFeeGBP)))
+        : (bank.openingFeeGBP ?? 25),
+    commissionPct:
+      typeof params.commissionPct === 'number'
+        ? Math.max(0.1, Math.min(20, Math.round(params.commissionPct * 10) / 10))
+        : (bank.commissionPct ?? 1.5),
+    updatedAt: Date.now(),
+  };
+
+  const nextList = list.map((c) => (c.id === bankId ? updatedBank : c));
+  await setExtrasArray('companies', nextList);
+  return buildUpdatedSnapshot({
+    companies: nextList,
+  });
+}
+
+export async function fsRequestBankLoan(
+  bankId: string,
+  amountGBP: number,
+  reason: string
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const amt = Math.round(amountGBP);
+  if (amt <= 0) throw new Error('Valor do empréstimo deve ser maior que £0.');
+  if (amt > 100000) throw new Error('Valor máximo por solicitação de empréstimo é de £100.000.');
+  if (!reason.trim()) throw new Error('Informe o motivo do pedido de empréstimo.');
+
+  const list = await getExtrasArray<Company>('companies');
+  const bank = list.find(
+    (c) => c.id === bankId && c.authorized && (c.sector === 'bank' || c.sector === 'brokerage' || c.sector === 'finance')
+  );
+  if (!bank) throw new Error('Banco ou instituição financeira autorizada não encontrada.');
+  if (bank.bankLicenseStatus === 'suspended') {
+    throw new Error('As operações de crédito deste banco estão temporariamente suspensas pelo Banco da Inglaterra.');
+  }
+
+  const existingRequests = bank.loanRequests || [];
+  const pendingMine = existingRequests.find((r) => r.borrowerId === me.userId && r.status === 'pending');
+  if (pendingMine) {
+    throw new Error('Você já possui uma solicitação de empréstimo pendente de análise neste banco.');
+  }
+
+  const interestRate = bank.loanInterestRatePct ?? Math.max(4.75, (snap.world.bankRate || 4.75) + 3.5);
+  const newRequest: BankLoanRequest = {
+    id: genId('loan_req'),
+    bankId: bank.id,
+    bankName: bank.name,
+    borrowerId: me.userId,
+    borrowerName: me.politicalName,
+    borrowerCreditScore: me.creditScore || 500,
+    amountGBP: amt,
+    interestRatePct: interestRate,
+    reason: reason.trim().slice(0, 300),
+    status: 'pending',
+    requestedAt: Date.now(),
+  };
+
+  const updatedRequests = [newRequest, ...existingRequests];
+  const updatedBank: Company = {
+    ...bank,
+    loanRequests: updatedRequests,
+    updatedAt: Date.now(),
+  };
+
+  const nextList = list.map((c) => (c.id === bank.id ? updatedBank : c));
+  await setExtrasArray('companies', nextList);
+
+  if (bank.ownerId && bank.ownerId !== me.userId) {
+    await pushNotificationDoc(
+      bank.ownerId,
+      `Nova Solicitação de Empréstimo · ${bank.name}`,
+      `${me.politicalName} solicitou empréstimo de £${amt} (Score: ${me.creditScore} pts). Avalie na Fila de Empréstimos.`,
+      'more'
+    );
+  }
+
+  return buildUpdatedSnapshot({
+    companies: nextList,
+  });
+}
+
+export async function fsReviewBankLoanRequest(
+  bankId: string,
+  requestId: string,
+  decision: 'approved' | 'rejected',
+  rejectionReason?: string
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const list = await getExtrasArray<Company>('companies');
+  const bank = list.find((c) => c.id === bankId);
+  if (!bank) throw new Error('Banco não encontrado.');
+
+  const isOwner = bank.ownerId === me.userId;
+  const isPres = bank.presidentId === me.userId;
+  if (!isOwner && !isPres && !me.isRoyalty) {
+    throw new Error('Apenas a diretoria ou o proprietário do banco pode avaliar solicitações de crédito.');
+  }
+
+  const requests = bank.loanRequests || [];
+  const reqIndex = requests.findIndex((r) => r.id === requestId);
+  if (reqIndex === -1) throw new Error('Solicitação de empréstimo não encontrada.');
+  const targetReq = requests[reqIndex];
+  if (targetReq.status !== 'pending') {
+    throw new Error(`Esta solicitação já foi ${targetReq.status === 'approved' ? 'aprovada' : 'recusada'}.`);
+  }
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+
+  let nextBankCash = bank.cashGBP || 0;
+  let updatedMe = { ...me };
+  let updatedBorrower: Citizen | null = null;
+  let newTx: BankTransaction | null = null;
+
+  if (decision === 'approved') {
+    if (nextBankCash < targetReq.amountGBP) {
+      throw new Error(`O banco não possui liquidez em caixa suficiente (£${formatGBP(nextBankCash)}) para liberar este empréstimo de £${formatGBP(targetReq.amountGBP)}.`);
+    }
+    nextBankCash -= targetReq.amountGBP;
+
+    const borrowerSnap = await firestoreMod.getDoc(firestoreMod.doc(db, 'jogadores', targetReq.borrowerId));
+    if (!borrowerSnap.exists()) throw new Error('Correntista solicitante não encontrado no cadastro.');
+    const borrowerData = borrowerSnap.data() as Citizen;
+    const newBorrowerBalance = (borrowerData.balanceGBP || 0) + targetReq.amountGBP;
+    const newBorrowerLoan = (borrowerData.loanGBP || 0) + targetReq.amountGBP;
+    const newCreditScore = Math.min(1000, (borrowerData.creditScore || 500) + 15);
+
+    await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', targetReq.borrowerId), {
+      balanceGBP: newBorrowerBalance,
+      loanGBP: newBorrowerLoan,
+      creditScore: newCreditScore,
+      updatedAt: firestoreMod.serverTimestamp(),
+    });
+
+    updatedBorrower = {
+      ...borrowerData,
+      balanceGBP: newBorrowerBalance,
+      loanGBP: newBorrowerLoan,
+      creditScore: newCreditScore,
+    };
+    if (updatedBorrower.userId === me.userId) {
+      updatedMe = updatedBorrower;
+    }
+
+    newTx = {
+      id: genId('tx'),
+      fromId: bank.id,
+      fromName: bank.name,
+      toId: targetReq.borrowerId,
+      toName: targetReq.borrowerName,
+      amountGBP: targetReq.amountGBP,
+      category: 'transfer',
+      description: `Empréstimo Comercial Aprovado (${bank.name} · Taxa ${targetReq.interestRatePct}% · ${targetReq.reason})`,
+      claimed: true,
+      createdAt: Date.now(),
+    };
+    await firestoreMod.setDoc(firestoreMod.doc(db, 'transacoes', newTx.id), {
+      ...newTx,
+      createdAt: firestoreMod.serverTimestamp(),
+    });
+
+    await pushNotificationDoc(
+      targetReq.borrowerId,
+      `Empréstimo Aprovado · ${bank.name}`,
+      `Seu pedido de empréstimo de £${targetReq.amountGBP} foi aprovado por ${me.politicalName}! Os fundos foram liberados no seu saldo bancário.`,
+      'more'
+    );
+  } else {
+    await pushNotificationDoc(
+      targetReq.borrowerId,
+      `Empréstimo Recusado · ${bank.name}`,
+      `Sua solicitação de empréstimo de £${targetReq.amountGBP} foi recusada por ${me.politicalName}.${rejectionReason ? ` Motivo: ${rejectionReason}` : ''}`,
+      'more'
+    );
+  }
+
+  const updatedReq: BankLoanRequest = {
+    ...targetReq,
+    status: decision,
+    respondedAt: Date.now(),
+    respondedByName: me.politicalName,
+    rejectionReason: decision === 'rejected' ? (rejectionReason?.trim() || 'Recusado pela mesa de crédito') : undefined,
+  };
+
+  const nextRequests = requests.map((r) => (r.id === requestId ? updatedReq : r));
+  const updatedBank: Company = {
+    ...bank,
+    cashGBP: nextBankCash,
+    loanRequests: nextRequests,
+    updatedAt: Date.now(),
+  };
+
+  const nextList = list.map((c) => (c.id === bank.id ? updatedBank : c));
+  await setExtrasArray('companies', nextList);
+
+  const nextCitizens = (snap.citizens || []).map((c) => {
+    if (updatedBorrower && c.userId === updatedBorrower.userId) return updatedBorrower;
+    if (c.userId === updatedMe.userId) return updatedMe;
+    return c;
+  });
+
+  return buildUpdatedSnapshot({
+    currentUser: updatedMe,
+    citizens: nextCitizens,
+    companies: nextList,
+    transactions: newTx ? [newTx, ...(snap.transactions || [])] : snap.transactions,
+  });
+}
+
+export async function fsCentralBankToggleBankLicense(
+  bankId: string,
+  licenseStatus: 'licensed' | 'suspended',
+  notes?: string
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const isGov = snap.world.centralBankGovernorId === me.userId;
+  const isViceGov = snap.world.centralBankViceGovernorId === me.userId;
+  if (!isGov && !isViceGov && !me.isRoyalty) {
+    throw new Error('Apenas o Governador ou Vice-Governador do Banco da Inglaterra pode conceder ou suspender licenças bancárias.');
+  }
+
+  const list = await getExtrasArray<Company>('companies');
+  const bank = list.find((c) => c.id === bankId);
+  if (!bank) throw new Error('Banco não encontrado.');
+
+  const updatedBank: Company = {
+    ...bank,
+    bankLicenseStatus: licenseStatus,
+    bankAuditNotes: notes?.trim() || (licenseStatus === 'licensed' ? 'Licença bancária regular concedida pelo Banco da Inglaterra.' : 'Operações bancárias suspensas por determinação prudencial do Banco Central.'),
+    bankAuditedAt: Date.now(),
+    updatedAt: Date.now(),
+  };
+
+  const nextList = list.map((c) => (c.id === bankId ? updatedBank : c));
+  await setExtrasArray('companies', nextList);
+
+  if (bank.ownerId) {
+    await pushNotificationDoc(
+      bank.ownerId,
+      `Banco da Inglaterra · Licença Bancária (${bank.name})`,
+      `A licença bancária da sua instituição foi definida como ${licenseStatus === 'licensed' ? 'AUTORIZADA / REGULAR' : 'SUSPENSA'} pelo Banco Central.`,
+      'more'
+    );
+  }
+
+  return buildUpdatedSnapshot({
+    companies: nextList,
+  });
+}
+
+export async function fsCentralBankAuditCommercialBank(
+  bankId: string,
+  auditVerdict: 'regular' | 'reservations' | 'warning',
+  notes: string
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const isGov = snap.world.centralBankGovernorId === me.userId;
+  const isViceGov = snap.world.centralBankViceGovernorId === me.userId;
+  if (!isGov && !isViceGov && !me.isRoyalty) {
+    throw new Error('Apenas a diretoria do Banco da Inglaterra pode emitir auditorias prudenciais de bancos.');
+  }
+
+  const list = await getExtrasArray<Company>('companies');
+  const bank = list.find((c) => c.id === bankId);
+  if (!bank) throw new Error('Banco não encontrado.');
+
+  const verdictLabel =
+    auditVerdict === 'regular'
+      ? 'Conformidade e Liquidez Regulares'
+      : auditVerdict === 'reservations'
+      ? 'Ressalvas de Alavancagem e Reservas'
+      : 'Alerta Grave de Risco de Liquidez';
+
+  const finalNotes = `[${verdictLabel}] ${notes.trim()} (Auditado por ${me.politicalName} · Banco da Inglaterra)`;
+
+  const updatedBank: Company = {
+    ...bank,
+    bankAuditNotes: finalNotes,
+    bankAuditedAt: Date.now(),
+    updatedAt: Date.now(),
+  };
+
+  const nextList = list.map((c) => (c.id === bankId ? updatedBank : c));
+  await setExtrasArray('companies', nextList);
+
+  return buildUpdatedSnapshot({
+    companies: nextList,
+  });
 }
 
 export async function fsRepostAgoraPost(postId: string, comment: string): Promise<GameSnapshot> {

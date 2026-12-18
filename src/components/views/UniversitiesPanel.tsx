@@ -394,7 +394,7 @@ export const UniversitiesPanel: React.FC<UniversitiesPanelProps> = ({
                 : 'bg-[var(--paper)] border border-[var(--line)] text-[var(--ink-soft)]'
             }`}
           >
-            Públicas Reais ({publicCount})
+            Instituições Públicas ({publicCount})
           </button>
           <button
             type="button"
@@ -474,7 +474,7 @@ export const UniversitiesPanel: React.FC<UniversitiesPanelProps> = ({
                               : 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
                           }`}
                         >
-                          {isPublic ? 'Universidade Pública Real' : 'Universidade Privada'}
+                          {isPublic ? 'Instituição Pública' : 'Instituição Privada'}
                         </span>
                         <span className="text-[11px] font-mono-num text-[var(--ink-soft)]">
                           {uni.companyNumber || uni.id}

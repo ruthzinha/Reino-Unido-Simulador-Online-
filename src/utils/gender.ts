@@ -79,21 +79,26 @@ export function getGenderedSecretary(ministryDepartment: string, gender?: string
 }
 
 export function getGenderedMinistryTitle(ministryId: string, gender?: string | null): string {
-  const sec = inflectGender(gender, 'Secretário', 'Secretária', 'Secretárie');
-  const min = inflectGender(gender, 'Ministro', 'Ministra', 'Ministre');
+  const sec = inflectGender(gender, 'Secretário de Estado', 'Secretária de Estado', 'Secretárie de Estado');
+  const minFin = inflectGender(
+    gender,
+    'Ministro das Finanças (Chanceler do Erário)',
+    'Ministra das Finanças (Chanceler do Erário)',
+    'Ministre das Finanças (Chanceler do Erário)'
+  );
   switch (ministryId) {
     case 'treasury':
-      return `${sec} do Tesouro de Sua Majestade`;
+      return minFin;
     case 'home':
-      return `${min} do Interior & Segurança`;
+      return `${sec} do Interior & Segurança`;
     case 'justice':
-      return `${min} da Justiça`;
+      return `${sec} da Justiça (Lorde Chanceler)`;
     case 'education':
-      return `${min} da Educação`;
+      return `${sec} da Educação`;
     case 'trade':
       return `${sec} de Negócios, Comércio & Habitação`;
     default:
-      return `${min} de Estado`;
+      return `${sec} de Estado`;
   }
 }
 
@@ -111,7 +116,11 @@ export function getGenderedOfficeString(rawTitle: string, gender?: string | null
     .replace(/Comissário\(a\)/g, inflectGender(g, 'Comissário', 'Comissária', 'Comissárie'))
     .replace(/Auditor\(a\)/g, inflectGender(g, 'Auditor', 'Auditora', 'Auditore'))
     .replace(/Conselheiro\(a\)/g, inflectGender(g, 'Conselheiro', 'Conselheira', 'Conselheire'))
-    .replace(/Presidente do Banco Central/g, inflectGender(g, 'Presidente do Banco Central', 'Presidenta do Banco Central', 'Presidente do Banco Central'))
+    .replace(/Presidente do Banco Central/g, inflectGender(g, 'Governador do Banco da Inglaterra', 'Governadora do Banco da Inglaterra', 'Governador(a) do Banco da Inglaterra'))
+    .replace(/Vice-Presidente do Banco Central/g, inflectGender(g, 'Vice-Governador do Banco da Inglaterra', 'Vice-Governadora do Banco da Inglaterra', 'Vice-Governador(a) do Banco da Inglaterra'))
+    .replace(/Ministro da Suprema Corte|Ministra da Suprema Corte/g, inflectGender(g, 'Juiz da Suprema Corte', 'Juíza da Suprema Corte', 'Juiz(a) da Suprema Corte'))
+    .replace(/Presidente do Tribunal de Contas Nacional/g, inflectGender(g, 'Controlador e Auditor-Geral', 'Controladora e Auditora-Geral', 'Controlador(a) e Auditor-Geral'))
+    .replace(/Vice-Presidente do Tribunal de Contas Nacional/g, inflectGender(g, 'Vice-Controlador e Auditor-Geral', 'Vice-Controladora e Auditora-Geral', 'Vice-Controlador(a) e Auditor-Geral'))
     .replace(/Detento\(a\)/g, inflectGender(g, 'Detento', 'Detenta', 'Detente'))
     .replace(/Cidadão\(ã\) Eleitor\(a\)|Cidadão Eleitor/g, `${getGenderedCitizenNoun(g)} ${inflectGender(g, 'Eleitor', 'Eleitora', 'Eleitore')}`)
     .replace(/Filho\(a\) da Coroa/g, `${inflectGender(g, 'Filho', 'Filha', 'Filhe')} da Coroa`)

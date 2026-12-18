@@ -211,11 +211,11 @@ export interface UKMinistry {
 }
 
 export const UK_MINISTRIES: UKMinistry[] = [
-  { id: 'treasury', title: 'Secretário(a) do Tesouro de Sua Majestade', department: 'Tesouro de Sua Majestade', color: '#1D4ED8' },
-  { id: 'home', title: 'Ministro(a) do Interior & Segurança', department: 'Ministério do Interior & Segurança', color: '#B91C1C' },
-  { id: 'justice', title: 'Ministro(a) da Justiça', department: 'Ministério da Justiça', color: '#7C2D12' },
-  { id: 'education', title: 'Ministro(a) da Educação', department: 'Educação', color: '#D97706' },
-  { id: 'trade', title: 'Secretário(a) de Negócios, Comércio & Habitação', department: 'Secretaria de Negócios, Comércio & Habitação', color: '#0F766E' },
+  { id: 'treasury', title: 'Ministro(a) das Finanças (Chanceler do Erário)', department: 'Tesouro de Sua Majestade / Finanças', color: '#1D4ED8' },
+  { id: 'home', title: 'Secretário(a) de Estado do Interior & Segurança', department: 'Secretaria de Estado do Interior', color: '#B91C1C' },
+  { id: 'justice', title: 'Secretário(a) de Estado da Justiça (Lorde Chanceler)', department: 'Secretaria de Estado da Justiça', color: '#7C2D12' },
+  { id: 'education', title: 'Secretário(a) de Estado da Educação', department: 'Secretaria de Estado da Educação', color: '#D97706' },
+  { id: 'trade', title: 'Secretário(a) de Estado de Negócios, Comércio & Habitação', department: 'Secretaria de Estado de Negócios & Comércio', color: '#0F766E' },
 ];
 
 export type RegionalMinistryId =

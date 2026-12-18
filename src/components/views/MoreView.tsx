@@ -19,9 +19,12 @@ import {
   Home,
   Landmark,
   LineChart,
+  Lock,
   LogOut,
   MapPin,
   Search,
+  ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Ticket,
   Trash2,
@@ -33,6 +36,7 @@ import {
 import {
   COMPANY_SECTORS,
   INSTITUTION_CAPACITIES,
+  UK_ASSETS,
   UK_AVATARS,
   UK_NATIONS,
   UK_PARTIES,
@@ -51,6 +55,7 @@ import {
 import type {
   ApprovalRating,
   BankAccount,
+  BankLoanRequest,
   BankTransaction,
   Bill,
   ChristmasClaim,
@@ -70,6 +75,11 @@ import {
   appointNotaryStaff,
   authorizeCompany,
   bankLoanAction,
+  centralBankAuditCommercialBank,
+  centralBankToggleBankLicense,
+  configureBankParameters,
+  requestBankLoan,
+  reviewBankLoanRequest,
   buyListedProperty,
   buyProperty,
   candidatePartyBoard,
@@ -284,6 +294,19 @@ export function MoreView({
   const [transferDesc, setTransferDesc] = useState('');
   const [giltsAmount, setGiltsAmount] = useState('250');
   const [loanAmount, setLoanAmount] = useState('500');
+
+  // Commercial Bank & Bank of England state
+  const [loanBankId, setLoanBankId] = useState('');
+  const [loanReqAmount, setLoanReqAmount] = useState('1000');
+  const [loanReqReason, setLoanReqReason] = useState('');
+  const [bankParamsDrafts, setBankParamsDrafts] = useState<
+    Record<string, { loanRate: string; savingsRate: string; transferFee: string; openFee: string }>
+  >({});
+  const [loanRejectReasons, setLoanRejectReasons] = useState<Record<string, string>>({});
+  const [cbAuditNotes, setCbAuditNotes] = useState<Record<string, string>>({});
+  const [cbAuditVerdicts, setCbAuditVerdicts] = useState<
+    Record<string, 'regular' | 'reservations' | 'warning'>
+  >({});
 
   // Properties, Rentals & Sales state
   const [rentPriceDrafts, setRentPriceDrafts] = useState<Record<string, string>>({});
@@ -513,6 +536,28 @@ export function MoreView({
   }, [me.bankAccounts, me.bankId, me.bankName, me.bankAccountNumber, me.createdAt]);
   const primaryBankAccount = myBankAccounts.find((a) => a.isPrimary) || myBankAccounts[0] || null;
   const myBrokerage = brokerages.find((b) => b.id === (primaryBankAccount?.bankId || me.bankId || me.brokerageId)) || null;
+
+  const isCentralBankGov =
+    world.centralBankGovernorId === me.userId ||
+    world.centralBankViceGovernorId === me.userId ||
+    isRoyalAdmin;
+
+  const myManagedBanks = useMemo(() => {
+    return brokerages.filter(
+      (b) => b.ownerId === me.userId || b.presidentId === me.userId || isRoyalAdmin
+    );
+  }, [brokerages, me.userId, isRoyalAdmin]);
+
+  const myLoanRequests = useMemo(() => {
+    const list: BankLoanRequest[] = [];
+    for (const b of brokerages) {
+      for (const r of b.loanRequests || []) {
+        if (r.borrowerId === me.userId) list.push(r);
+      }
+    }
+    return list.sort((a, b) => b.requestedAt - a.requestedAt);
+  }, [brokerages, me.userId]);
+
   const propertyRentals: PropertyRentalListing[] = useMemo(
     () => (Array.isArray(snapshot?.propertyRentals) ? snapshot.propertyRentals : []),
     [snapshot?.propertyRentals]
@@ -735,6 +780,113 @@ export function MoreView({
       onNotify(action === 'borrow' ? `Empréstimo de ${formatGBP(amt)} liberado!` : 'Parcela quitada!');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro na operação de crédito.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleConfigureBankParams(bankId: string) {
+    const draft = bankParamsDrafts[bankId];
+    if (!draft) return;
+    setBusy(true);
+    try {
+      const next = await configureBankParameters(
+        bankId,
+        {
+          loanInterestRatePct: draft.loanRate ? Number(draft.loanRate) : undefined,
+          savingsInterestRatePct: draft.savingsRate ? Number(draft.savingsRate) : undefined,
+          transferFeeGBP: draft.transferFee ? Number(draft.transferFee) : undefined,
+          openingFeeGBP: draft.openFee ? Number(draft.openFee) : undefined,
+        },
+        sessionToken
+      );
+      onSnapshot(next);
+      onNotify('Parâmetros e taxas do banco atualizados com sucesso!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao configurar parâmetros do banco.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRequestBankLoan(e: React.FormEvent) {
+    e.preventDefault();
+    const amt = Number(loanReqAmount);
+    if (!loanBankId) {
+      onNotify('Selecione o banco comercial desejado.');
+      return;
+    }
+    if (!Number.isFinite(amt) || amt <= 0) {
+      onNotify('Informe um valor de empréstimo válido.');
+      return;
+    }
+    if (!loanReqReason.trim()) {
+      onNotify('Informe o motivo do pedido de empréstimo.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const next = await requestBankLoan(loanBankId, amt, loanReqReason.trim(), sessionToken);
+      onSnapshot(next);
+      setLoanReqReason('');
+      onNotify('Solicitação de empréstimo enviada com sucesso para a mesa de crédito do banco!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao solicitar empréstimo.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleReviewBankLoan(
+    bankId: string,
+    requestId: string,
+    decision: 'approved' | 'rejected'
+  ) {
+    const rejectReason = loanRejectReasons[requestId] || '';
+    setBusy(true);
+    try {
+      const next = await reviewBankLoanRequest(bankId, requestId, decision, rejectReason, sessionToken);
+      onSnapshot(next);
+      onNotify(decision === 'approved' ? 'Empréstimo APROVADO com sucesso!' : 'Solicitação RECUSADA.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao revisar empréstimo.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleToggleBankLicense(bankId: string, status: 'licensed' | 'suspended') {
+    setBusy(true);
+    try {
+      const next = await centralBankToggleBankLicense(bankId, status, undefined, sessionToken);
+      onSnapshot(next);
+      onNotify(
+        status === 'licensed'
+          ? 'Licença bancária regular concedida pelo Banco da Inglaterra!'
+          : 'Operações bancárias suspensas por ordem do Banco da Inglaterra!'
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao alterar licença bancária.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAuditCommercialBank(bankId: string) {
+    const notes = cbAuditNotes[bankId] || '';
+    const verdict = cbAuditVerdicts[bankId] || 'regular';
+    if (!notes.trim()) {
+      onNotify('Redija as observações da fiscalização do Banco da Inglaterra antes de publicar.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const next = await centralBankAuditCommercialBank(bankId, verdict, notes.trim(), sessionToken);
+      onSnapshot(next);
+      setCbAuditNotes((p) => ({ ...p, [bankId]: '' }));
+      onNotify('Parecer de auditoria prudencial do Banco da Inglaterra emitido!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao emitir auditoria.');
     } finally {
       setBusy(false);
     }
@@ -2117,8 +2269,19 @@ export function MoreView({
                       <div key={b.id} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
                         <div className="flex items-start justify-between gap-2">
                           <div>
-                            <div className="text-[11px] font-bold text-amber-300 uppercase">
-                              Banco & Instituição Autorizada
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[11px] font-bold text-amber-300 uppercase">
+                                {b.isPublicUniversity
+                                  ? 'Instituição Pública'
+                                  : b.isStateOwned
+                                  ? 'Empresa Estatal'
+                                  : 'Banco Comercial Autorizado'}
+                              </span>
+                              {b.bankLicenseStatus === 'suspended' && (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-500/20 text-rose-300 border border-rose-400/30">
+                                  Licença Suspensa
+                                </span>
+                              )}
                             </div>
                             <h4 className="font-display text-lg font-bold">{b.name}</h4>
                             <div className="text-xs text-[var(--ink-soft)]">
@@ -2132,12 +2295,16 @@ export function MoreView({
                           )}
                         </div>
 
-                        <div className="grid grid-cols-2 gap-2 text-xs font-mono-num">
-                          <div className="p-2.5 rounded-xl bg-[var(--paper-2)]">
-                            <div className="text-[10px] text-[var(--ink-soft)]">Comissão</div>
-                            <div className="font-bold">{(b.commissionPct ?? 1.5).toFixed(1)}%</div>
+                        <div className="grid grid-cols-3 gap-2 text-xs font-mono-num">
+                          <div className="p-2 rounded-xl bg-[var(--paper-2)]">
+                            <div className="text-[10px] text-[var(--ink-soft)]">Juros Empréstimo</div>
+                            <div className="font-bold text-amber-300">{(b.loanInterestRatePct ?? 8.5).toFixed(1)}%</div>
                           </div>
-                          <div className="p-2.5 rounded-xl bg-[var(--paper-2)]">
+                          <div className="p-2 rounded-xl bg-[var(--paper-2)]">
+                            <div className="text-[10px] text-[var(--ink-soft)]">Poupança</div>
+                            <div className="font-bold text-emerald-300">{(b.savingsInterestRatePct ?? 4.0).toFixed(1)}%</div>
+                          </div>
+                          <div className="p-2 rounded-xl bg-[var(--paper-2)]">
                             <div className="text-[10px] text-[var(--ink-soft)]">Abertura</div>
                             <div className="font-bold">{formatGBP(b.openingFeeGBP ?? 25)}</div>
                           </div>
@@ -2208,9 +2375,211 @@ export function MoreView({
         </div>
       )}
 
-      {/* BANCO CENTRAL & CONTAS BANCÁRIAS */}
+      {/* BANCO CENTRAL (BANCO DA INGLATERRA) & SISTEMA BANCÁRIO COMERCIAL */}
       {sub === 'bank' && (
-        <div className="space-y-5">
+        <div className="space-y-6">
+          {/* 1. BANCO DA INGLATERRA (BANK OF ENGLAND) - BANNER & INSTITUIÇÃO PÚBLICA */}
+          <div className="rounded-2xl border border-[var(--line)] bg-[var(--card)] overflow-hidden shadow-sm">
+            <div className="relative h-32 sm:h-44 overflow-hidden">
+              <img
+                src={UK_ASSETS.bankEngland}
+                alt="Banco da Inglaterra"
+                className="w-full h-full object-cover brightness-[0.78]"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-[var(--card)] via-transparent to-black/50" />
+              <div className="absolute bottom-3 left-4 right-4 flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <span className="px-2.5 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[10px] font-bold uppercase tracking-wider">
+                    Instituição Pública · Banco Central do Reino Unido
+                  </span>
+                  <h3 className="font-display text-xl sm:text-2xl font-bold text-white drop-shadow mt-1">
+                    Banco da Inglaterra (Bank of England)
+                  </h3>
+                  <p className="text-xs text-amber-100/90 drop-shadow">
+                    Fundado em 1694 · Threadneedle Street, Cidade de Londres · Autoridade Monetária e Regulatória Soberana
+                  </p>
+                </div>
+                {isCentralBankGov ? (
+                  <span className="px-3 py-1 rounded-xl bg-emerald-500/90 border border-emerald-300 text-white text-xs font-bold drop-shadow flex items-center gap-1.5">
+                    <ShieldCheck className="w-4 h-4" /> Diretoria do Banco da Inglaterra
+                  </span>
+                ) : (
+                  <span className="px-3 py-1 rounded-xl bg-black/60 border border-white/20 text-white text-[11px] font-semibold backdrop-blur-sm flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-amber-300" /> Órgão Técnico Suprapartidário
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Indicadores Macroeconômicos & Conta do Tesouro */}
+            <div className="p-4 sm:p-5 grid grid-cols-2 lg:grid-cols-4 gap-3 bg-[var(--paper)]">
+              <div className="p-3 rounded-xl bg-[var(--card)] border border-[var(--line)]">
+                <div className="text-[10px] font-bold uppercase text-amber-300">Taxa Básica (Bank Rate)</div>
+                <div className="font-mono-num text-lg sm:text-xl font-bold mt-0.5 text-white">
+                  {world.bankRate.toFixed(2)}% <span className="text-xs text-[var(--ink-soft)] font-normal">a.a.</span>
+                </div>
+                <div className="text-[10px] text-[var(--ink-soft)] mt-0.5">Definida pelo Comitê Monetário</div>
+              </div>
+              <div className="p-3 rounded-xl bg-[var(--card)] border border-[var(--line)]">
+                <div className="text-[10px] font-bold uppercase text-rose-300">Inflação Anual</div>
+                <div className="font-mono-num text-lg sm:text-xl font-bold mt-0.5 text-white">
+                  {world.inflation.toFixed(1)}% <span className="text-xs text-[var(--ink-soft)] font-normal">IPCA</span>
+                </div>
+                <div className="text-[10px] text-[var(--ink-soft)] mt-0.5">Meta Oficial: 2.0% ao ano</div>
+              </div>
+              <div className="p-3 rounded-xl bg-[var(--card)] border border-[var(--line)]">
+                <div className="text-[10px] font-bold uppercase text-sky-300">Câmbio Oficial Soberano</div>
+                <div className="font-mono-num text-sm sm:text-base font-bold mt-0.5 text-white">
+                  £1.00 = $1.28 <span className="text-xs text-[var(--ink-soft)]">USD</span>
+                </div>
+                <div className="text-[10px] text-[var(--ink-soft)] mt-0.5">£1.00 = €1.17 EUR (Estável)</div>
+              </div>
+              <div className="p-3 rounded-xl bg-[var(--card)] border border-emerald-400/30">
+                <div className="text-[10px] font-bold uppercase text-emerald-300">Conta do Tesouro Real</div>
+                <div className="font-mono-num text-lg sm:text-xl font-bold mt-0.5 text-emerald-300">
+                  {formatGBP(world.lotteryJackpotGBP ? world.lotteryJackpotGBP * 12 : 125000)}
+                </div>
+                <div className="text-[10px] text-[var(--ink-soft)] mt-0.5">Reservas Nacionais no Banco Central</div>
+              </div>
+            </div>
+
+            {/* Painel Exclusivo de Supervisão e Licenciamento do Banco da Inglaterra */}
+            {isCentralBankGov && (
+              <div className="p-5 border-t border-[var(--line)] space-y-4 bg-slate-950/40">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ShieldAlert className="w-5 h-5 text-amber-300" />
+                    <div>
+                      <h4 className="font-display text-sm font-bold text-white">
+                        Supervisão e Fiscalização Prudencial dos Bancos Comerciais
+                      </h4>
+                      <p className="text-[11px] text-[var(--ink-soft)]">
+                        Painel privativo do Governador e Vice-Governador do Banco da Inglaterra para licenciar e auditar a solidez dos bancos.
+                      </p>
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-lg bg-amber-400/20 text-amber-200 border border-amber-400/30 text-[10px] font-bold">
+                    {brokerages.length} Instituição(ões) Cadastrada(s)
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                  {brokerages.map((bk) => {
+                    const isLicensed = bk.bankLicenseStatus !== 'suspended';
+                    const auditNoteDraft = cbAuditNotes[bk.id] || '';
+                    const auditVerdictDraft = cbAuditVerdicts[bk.id] || 'regular';
+                    const pendingLoansCount = (bk.loanRequests || []).filter((r) => r.status === 'pending').length;
+
+                    return (
+                      <div
+                        key={bk.id}
+                        className={`p-4 rounded-xl border space-y-3 ${
+                          isLicensed
+                            ? 'bg-[var(--card)] border-[var(--line)]'
+                            : 'bg-rose-950/20 border-rose-500/40'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-bold text-white text-sm">{bk.name}</span>
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                  isLicensed
+                                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
+                                    : 'bg-rose-500/20 text-rose-300 border border-rose-400/30'
+                                }`}
+                              >
+                                {isLicensed ? 'Licenciado / Regular' : 'Licença Suspensa'}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-[var(--ink-soft)] mt-0.5">
+                              Gestor: <strong className="text-white">{bk.ownerName}</strong> · CNPJ: {bk.companyNumber}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleToggleBankLicense(bk.id, isLicensed ? 'suspended' : 'licensed')}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold ${
+                              isLicensed
+                                ? 'bg-rose-600/80 hover:bg-rose-600 text-white'
+                                : 'bg-emerald-600/80 hover:bg-emerald-600 text-white'
+                            }`}
+                          >
+                            {isLicensed ? 'Suspender Licença' : 'Reativar Licença'}
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2 text-center font-mono-num text-[11px]">
+                          <div className="p-2 rounded-lg bg-[var(--paper)]">
+                            <div className="text-[10px] text-[var(--ink-soft)]">Caixa Reserva</div>
+                            <div className="font-bold text-emerald-300">{formatGBP(bk.cashGBP || 0)}</div>
+                          </div>
+                          <div className="p-2 rounded-lg bg-[var(--paper)]">
+                            <div className="text-[10px] text-[var(--ink-soft)]">Correntistas</div>
+                            <div className="font-bold text-white">{(bk.clients || []).length}</div>
+                          </div>
+                          <div className="p-2 rounded-lg bg-[var(--paper)]">
+                            <div className="text-[10px] text-[var(--ink-soft)]">Fila Crédito</div>
+                            <div className="font-bold text-amber-300">{pendingLoansCount} ped.</div>
+                          </div>
+                        </div>
+
+                        {bk.bankAuditNotes && (
+                          <div className="p-2.5 rounded-lg bg-[var(--paper-2)] border border-[var(--line)] text-[11px] text-amber-200/90">
+                            <strong>Parecer Anterior:</strong> {bk.bankAuditNotes}
+                          </div>
+                        )}
+
+                        {/* Formulário de Auditoria Prudencial */}
+                        <div className="pt-2 border-t border-[var(--line)] space-y-2">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-bold text-sky-200">Fiscalização do Banco Central:</span>
+                            <select
+                              value={auditVerdictDraft}
+                              onChange={(e) =>
+                                setCbAuditVerdicts((p) => ({
+                                  ...p,
+                                  [bk.id]: e.target.value as 'regular' | 'reservations' | 'warning',
+                                }))
+                              }
+                              className="px-2 py-0.5 rounded bg-[var(--paper)] border border-[var(--line)] text-[10px]"
+                            >
+                              <option value="regular">Conformidade Regular</option>
+                              <option value="reservations">Com Ressalvas</option>
+                              <option value="warning">Alerta de Liquidez</option>
+                            </select>
+                          </div>
+                          <div className="flex gap-1.5">
+                            <input
+                              type="text"
+                              value={auditNoteDraft}
+                              onChange={(e) =>
+                                setCbAuditNotes((p) => ({ ...p, [bk.id]: e.target.value }))
+                              }
+                              placeholder="Observações da inspeção técnica..."
+                              className="flex-1 px-2.5 py-1 rounded-lg bg-[var(--paper)] border border-[var(--line)] text-[11px]"
+                            />
+                            <button
+                              type="button"
+                              disabled={busy || !auditNoteDraft.trim()}
+                              onClick={() => handleAuditCommercialBank(bk.id)}
+                              className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-bold text-[10px] whitespace-nowrap"
+                            >
+                              Publicar Parecer
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 2. MINHA SITUAÇÃO BANCÁRIA: SALDOS, TÍTULOS E PONTUAÇÃO */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="rounded-2xl p-4 bg-gradient-to-br from-blue-600 to-indigo-700 text-white">
               <div className="text-[11px] text-blue-100">Conta Corrente</div>
@@ -2225,13 +2594,14 @@ export function MoreView({
               <div className="font-mono-num text-xl font-bold mt-1">{formatGBP(me.loanGBP || 0)}</div>
             </div>
             <div className="rounded-2xl p-4 bg-gradient-to-br from-amber-500 to-orange-600 text-white">
-              <div className="text-[11px] text-amber-100">Pontuação · Juros Base</div>
+              <div className="text-[11px] text-amber-100">Score de Crédito · Juros Base</div>
               <div className="font-mono-num text-xl font-bold mt-1">
-                {me.creditScore} · {world.bankRate.toFixed(2)}%
+                {me.creditScore} pts · {world.bankRate.toFixed(2)}%
               </div>
             </div>
           </div>
 
+          {/* Minha Conta Bancária Principal & Contas Abertas */}
           <div className="rounded-2xl bg-[var(--card)] border border-[var(--line)] p-5 space-y-4 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
@@ -2244,7 +2614,7 @@ export function MoreView({
                   </div>
                   <div className="text-[var(--ink-soft)] font-mono-num mt-0.5">
                     {primaryBankAccount
-                      ? `Conta ${primaryBankAccount.accountNumber} · Recebimentos de aluguéis de imóveis caem automaticamente nesta conta`
+                      ? `Conta ${primaryBankAccount.accountNumber} · Créditos de salários, aluguéis e vendas caem automaticamente nesta conta`
                       : 'Escolha um banco autorizado abaixo para emitir seu número de conta e definir sua conta principal.'}
                   </div>
                 </div>
@@ -2293,7 +2663,7 @@ export function MoreView({
             {brokerages.length > 0 && (
               <div className="pt-3 border-t border-[var(--line)] space-y-2">
                 <div className="text-[11px] font-semibold text-[var(--ink-soft)]">
-                  Bancos Autorizados Disponíveis para Abertura de Conta
+                  Bancos Comerciais Autorizados para Abertura de Conta
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {brokerages.map((bk) => {
@@ -2321,6 +2691,438 @@ export function MoreView({
             )}
           </div>
 
+          {/* 3. SISTEMA BANCÁRIO COMERCIAL AVANÇADO (PAINEL DO DONO / GESTOR DO BANCO) */}
+          {myManagedBanks.length > 0 && (
+            <div className="rounded-2xl bg-[var(--card)] border border-amber-400/35 p-5 space-y-5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center font-bold">
+                    <Building2 className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                      Painel do Banqueiro & Gestão de Crédito
+                    </div>
+                    <h3 className="font-display text-lg font-bold text-white">
+                      Gestão Bancária & Fila de Empréstimos
+                    </h3>
+                  </div>
+                </div>
+                <span className="text-xs text-[var(--ink-soft)]">
+                  Gerenciando {myManagedBanks.length} banco(s) comercial(is)
+                </span>
+              </div>
+
+              {myManagedBanks.map((mb) => {
+                const draft = bankParamsDrafts[mb.id] || {
+                  loanRate: String(mb.loanInterestRatePct ?? 8.5),
+                  savingsRate: String(mb.savingsInterestRatePct ?? 4.0),
+                  transferFee: String(mb.transferFeeGBP ?? 5),
+                  openFee: String(mb.openingFeeGBP ?? 25),
+                };
+                const allReqs = mb.loanRequests || [];
+                const pendingReqs = allReqs.filter((r) => r.status === 'pending');
+                const historyReqs = allReqs.filter((r) => r.status !== 'pending');
+
+                return (
+                  <div
+                    key={mb.id}
+                    className="p-4 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h4 className="font-display text-base font-bold text-white flex items-center gap-2">
+                          {mb.name}
+                          <span className="text-[11px] font-normal font-mono-num text-[var(--ink-soft)]">
+                            ({mb.companyNumber})
+                          </span>
+                        </h4>
+                        <div className="text-[11px] text-[var(--ink-soft)] mt-0.5">
+                          Caixa do Banco: <strong className="font-mono-num text-emerald-300">{formatGBP(mb.cashGBP || 0)}</strong> · {(mb.clients || []).length} correntista(s)
+                        </div>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-full bg-amber-400/20 text-amber-200 border border-amber-400/35 text-[10px] font-bold">
+                        {pendingReqs.length} solicitação(ões) pendente(s)
+                      </span>
+                    </div>
+
+                    {/* Bloco 1: Configurar Taxas do Banco */}
+                    <div className="p-3.5 rounded-xl bg-[var(--card)] border border-[var(--line)] space-y-3">
+                      <div className="font-bold text-amber-300 text-xs flex items-center justify-between">
+                        <span>Configurar Taxas da Instituição (Juros, Poupança e Tarifas)</span>
+                        <span className="text-[10px] text-[var(--ink-soft)] font-normal">
+                          Configurado pelo Dono / Diretor
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        <div>
+                          <label className="block text-[10px] text-[var(--ink-soft)] mb-1">
+                            Juros Empréstimo (%/ciclo)
+                          </label>
+                          <input
+                            type="number"
+                            step="0.5"
+                            min={0.5}
+                            max={50}
+                            value={draft.loanRate}
+                            onChange={(e) =>
+                              setBankParamsDrafts((p) => ({
+                                ...p,
+                                [mb.id]: { ...draft, loanRate: e.target.value },
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] font-mono-num"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] text-[var(--ink-soft)] mb-1">
+                            Remuneração Poupança (%)
+                          </label>
+                          <input
+                            type="number"
+                            step="0.5"
+                            min={0.1}
+                            max={25}
+                            value={draft.savingsRate}
+                            onChange={(e) =>
+                              setBankParamsDrafts((p) => ({
+                                ...p,
+                                [mb.id]: { ...draft, savingsRate: e.target.value },
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] font-mono-num"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] text-[var(--ink-soft)] mb-1">
+                            Tarifa Transferência (£)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            value={draft.transferFee}
+                            onChange={(e) =>
+                              setBankParamsDrafts((p) => ({
+                                ...p,
+                                [mb.id]: { ...draft, transferFee: e.target.value },
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] font-mono-num"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] text-[var(--ink-soft)] mb-1">
+                            Taxa Abertura Conta (£)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={500}
+                            value={draft.openFee}
+                            onChange={(e) =>
+                              setBankParamsDrafts((p) => ({
+                                ...p,
+                                [mb.id]: { ...draft, openFee: e.target.value },
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] font-mono-num"
+                          />
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleConfigureBankParams(mb.id)}
+                        className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold"
+                      >
+                        Salvar Parâmetros do Banco
+                      </button>
+                    </div>
+
+                    {/* Bloco 2: Fila de Solicitações Pendentes (Gestão de Crédito) */}
+                    <div className="space-y-3">
+                      <div className="font-bold text-white flex items-center justify-between text-xs">
+                        <span className="text-amber-300">
+                          Fila de Solicitações Pendentes ({pendingReqs.length})
+                        </span>
+                        <span className="text-[10px] text-[var(--ink-soft)]">
+                          Privacidade Bancária: Saldo do requerente protegido por lei
+                        </span>
+                      </div>
+
+                      {pendingReqs.length === 0 ? (
+                        <div className="p-3.5 rounded-xl bg-[var(--card)] border border-[var(--line)] text-center text-xs text-[var(--ink-soft)]">
+                          Nenhuma solicitação de empréstimo pendente neste banco no momento.
+                        </div>
+                      ) : (
+                        <div className="space-y-2.5">
+                          {pendingReqs.map((req) => {
+                            const rejNote = loanRejectReasons[req.id] || '';
+                            return (
+                              <div
+                                key={req.id}
+                                className="p-3.5 rounded-xl bg-[var(--card)] border border-amber-400/40 space-y-2.5 text-xs"
+                              >
+                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                  <div>
+                                    <div className="font-bold text-white text-sm">
+                                      {req.borrowerName}
+                                    </div>
+                                    <div className="text-[11px] text-[var(--ink-soft)] flex flex-wrap items-center gap-x-3 gap-y-1 mt-0.5">
+                                      <span>
+                                        Pontuação de Crédito: <strong className="text-amber-300">{req.borrowerCreditScore} pts</strong>
+                                      </span>
+                                      <span>
+                                        Taxa Contratada: <strong className="text-sky-300">{req.interestRatePct}%</strong>
+                                      </span>
+                                      <span>{new Date(req.requestedAt).toLocaleString('pt-BR')}</span>
+                                    </div>
+                                  </div>
+                                  <div className="text-right">
+                                    <div className="text-[10px] text-[var(--ink-soft)]">Valor Solicitado</div>
+                                    <div className="font-mono-num font-bold text-base text-emerald-300">
+                                      {formatGBP(req.amountGBP)}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="p-2.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] text-[11px]">
+                                  <span className="text-[var(--ink-soft)]">Finalidade / Motivo declarado:</span>{' '}
+                                  <span className="text-white font-medium">{req.reason}</span>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--line)]">
+                                  <button
+                                    type="button"
+                                    disabled={busy || (mb.cashGBP || 0) < req.amountGBP}
+                                    onClick={() => handleReviewBankLoan(mb.id, req.id, 'approved')}
+                                    className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs whitespace-nowrap"
+                                  >
+                                    ✓ Aprovar Empréstimo ({formatGBP(req.amountGBP)})
+                                  </button>
+
+                                  <input
+                                    type="text"
+                                    value={rejNote}
+                                    onChange={(e) =>
+                                      setLoanRejectReasons((p) => ({ ...p, [req.id]: e.target.value }))
+                                    }
+                                    placeholder="Motivo da recusa (opcional)..."
+                                    className="flex-1 min-w-[150px] px-2.5 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] text-[11px]"
+                                  />
+
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => handleReviewBankLoan(mb.id, req.id, 'rejected')}
+                                    className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs whitespace-nowrap"
+                                  >
+                                    ✕ Recusar Empréstimo
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Bloco 3: Histórico de Empréstimos Concedidos e Recusados */}
+                    {historyReqs.length > 0 && (
+                      <div className="pt-2 border-t border-[var(--line)] space-y-2">
+                        <div className="text-[11px] font-bold text-[var(--ink-soft)] uppercase tracking-wider">
+                          Histórico Recente de Crédito ({historyReqs.length})
+                        </div>
+                        <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                          {historyReqs.slice(0, 6).map((hr) => (
+                            <div
+                              key={hr.id}
+                              className="p-2.5 rounded-lg bg-[var(--card)] border border-[var(--line)] flex items-center justify-between text-[11px]"
+                            >
+                              <div>
+                                <span className="font-bold text-white">{hr.borrowerName}</span> ·{' '}
+                                <span className="font-mono-num">{formatGBP(hr.amountGBP)}</span>
+                                {hr.rejectionReason && (
+                                  <span className="text-[var(--ink-soft)] ml-1">({hr.rejectionReason})</span>
+                                )}
+                              </div>
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                  hr.status === 'approved'
+                                    ? 'bg-emerald-500/20 text-emerald-300'
+                                    : 'bg-rose-500/20 text-rose-300'
+                                }`}
+                              >
+                                {hr.status === 'approved' ? 'Aprovado' : 'Recusado'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* 4. MESA DE CRÉDITO DO CIDADÃO: SOLICITAR EMPRÉSTIMO & MINHAS SOLICITAÇÕES */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Solicitar Empréstimo Comercial */}
+            <form
+              onSubmit={handleRequestBankLoan}
+              className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3.5 text-xs"
+            >
+              <div className="flex items-center gap-2">
+                <Landmark className="w-4 h-4 text-amber-300" />
+                <h3 className="font-display text-base font-bold text-white">
+                  Solicitar Empréstimo em Banco Comercial
+                </h3>
+              </div>
+              <p className="text-[11px] text-[var(--ink-soft)]">
+                Seu pedido é enviado para a fila de crédito do banco selecionado com seu Score ({me.creditScore} pts).
+                O banco avalia seu perfil sem ver seu saldo em conta.
+              </p>
+
+              <div>
+                <label className="block text-[11px] text-[var(--ink-soft)] mb-1">
+                  Selecione o Banco Comercial
+                </label>
+                <select
+                  required
+                  value={loanBankId}
+                  onChange={(e) => setLoanBankId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                >
+                  <option value="">Selecione o banco...</option>
+                  {brokerages.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name} (Juros: {b.loanInterestRatePct ?? 8.5}% · Caixa: {formatGBP(b.cashGBP || 0)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-[var(--ink-soft)] mb-1">
+                  Valor Desejado (£)
+                </label>
+                <input
+                  type="number"
+                  min={100}
+                  max={100000}
+                  step={50}
+                  required
+                  value={loanReqAmount}
+                  onChange={(e) => setLoanReqAmount(e.target.value)}
+                  placeholder="Valor (£)"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs font-mono-num"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-[var(--ink-soft)] mb-1">
+                  Finalidade / Motivo da Solicitação
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={loanReqReason}
+                  onChange={(e) => setLoanReqReason(e.target.value)}
+                  placeholder="Ex: Capital de giro para empresa, compra de residência..."
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={busy || !loanBankId || !loanReqReason.trim()}
+                className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 font-bold"
+              >
+                Enviar Solicitação de Empréstimo
+              </button>
+            </form>
+
+            {/* Minhas Solicitações de Empréstimo & Quitação de Dívida */}
+            <div className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4 text-xs">
+              <div>
+                <h3 className="font-display text-base font-bold text-white mb-1">
+                  Minhas Solicitações de Empréstimo ({myLoanRequests.length})
+                </h3>
+                {myLoanRequests.length === 0 ? (
+                  <p className="text-[11px] text-[var(--ink-soft)]">
+                    Você ainda não enviou solicitações de empréstimo para bancos comerciais.
+                  </p>
+                ) : (
+                  <div className="space-y-2 max-h-44 overflow-y-auto">
+                    {myLoanRequests.map((req) => (
+                      <div
+                        key={req.id}
+                        className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-white">{req.bankName}</span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              req.status === 'approved'
+                                ? 'bg-emerald-500/20 text-emerald-300'
+                                : req.status === 'rejected'
+                                ? 'bg-rose-500/20 text-rose-300'
+                                : 'bg-amber-500/20 text-amber-300'
+                            }`}
+                          >
+                            {req.status === 'approved'
+                              ? 'Aprovado'
+                              : req.status === 'rejected'
+                              ? 'Recusado'
+                              : 'Em Análise'}
+                          </span>
+                        </div>
+                        <div className="text-[11px] flex justify-between font-mono-num text-[var(--ink-soft)]">
+                          <span>{req.reason}</span>
+                          <span className="font-bold text-white">{formatGBP(req.amountGBP)}</span>
+                        </div>
+                        {req.rejectionReason && (
+                          <div className="text-[10px] text-rose-300">Motivo: {req.rejectionReason}</div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Quitar ou Amortizar Empréstimo Ativo */}
+              <div className="pt-3 border-t border-[var(--line)] space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-white">Quitar Empréstimo Ativo</span>
+                  <span className="font-mono-num font-bold text-rose-300">
+                    Dívida: {formatGBP(me.loanGBP || 0)}
+                  </span>
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="number"
+                    min={1}
+                    value={loanAmount}
+                    onChange={(e) => setLoanAmount(e.target.value)}
+                    placeholder="Valor a quitar (£)"
+                    className="flex-1 px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] font-mono-num"
+                  />
+                  <button
+                    type="button"
+                    disabled={busy || (me.loanGBP || 0) <= 0}
+                    onClick={() => handleLoan('repay')}
+                    className="px-4 py-2 rounded-xl bg-[#012169] hover:bg-[#13388A] disabled:opacity-50 text-white font-bold whitespace-nowrap"
+                  >
+                    Quitar Parcela
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* 5. TRANSFERÊNCIAS, POUPANÇA EM TÍTULOS (GILTS) E EXTRATO */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <form onSubmit={handleTransfer} className="lg:col-span-4 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
               <h3 className="font-display text-lg font-bold">Transferência Instantânea</h3>
@@ -2376,42 +3178,26 @@ export function MoreView({
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-[var(--line)] space-y-2">
-                <h3 className="font-display text-base font-bold">Crédito & Empréstimos</h3>
-                <input
-                  type="number"
-                  min={1}
-                  value={loanAmount}
-                  onChange={(e) => setLoanAmount(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs font-mono-num"
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <button type="button" disabled={busy} onClick={() => handleLoan('borrow')} className="py-2 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold">
-                    Tomar Empréstimo
-                  </button>
-                  <button type="button" disabled={busy} onClick={() => handleLoan('repay')} className="py-2 rounded-xl bg-[#012169] text-white text-xs font-bold">
-                    Quitar Dívida
-                  </button>
-                </div>
+              <div className="pt-3 border-t border-[var(--line)] text-xs text-[var(--ink-soft)] space-y-1">
+                <p>
+                  Títulos do Tesouro Real remuneram com base na Taxa do Banco da Inglaterra (<strong>{world.bankRate.toFixed(2)}%</strong>).
+                </p>
               </div>
             </div>
 
             <div className="lg:col-span-4 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
-              <h3 className="font-display text-base font-bold">Orçamento & Finanças Públicas</h3>
-              <p className="text-xs text-[var(--ink-soft)]">
-                O planejamento financeiro da União é definido pelo <strong>Orçamento do Mandato</strong> em <strong>Poderes → 10 Downing Street</strong> e executado manualmente pelo Tesouro de Sua Majestade.
-              </p>
-
-              <div className="pt-3 border-t border-[var(--line)]">
-                <div className="text-xs font-bold mb-2">Extrato Recente ({transactions.length})</div>
-                <div className="space-y-1.5 max-h-44 overflow-y-auto text-xs">
-                  {transactions.slice(0, 8).map((tx) => (
-                    <div key={tx.id} className="flex justify-between gap-2">
+              <h3 className="font-display text-base font-bold">Extrato Recente ({transactions.length})</h3>
+              <div className="space-y-1.5 max-h-56 overflow-y-auto text-xs">
+                {transactions.length === 0 ? (
+                  <p className="text-xs text-[var(--ink-soft)]">Nenhuma transação bancária registrada ainda.</p>
+                ) : (
+                  transactions.slice(0, 10).map((tx) => (
+                    <div key={tx.id} className="flex justify-between gap-2 p-2 rounded-lg bg-[var(--paper)]">
                       <span className="truncate">{tx.description}</span>
                       <span className="font-mono-num font-bold shrink-0">{formatGBP(tx.amountGBP)}</span>
                     </div>
-                  ))}
-                </div>
+                  ))
+                )}
               </div>
             </div>
           </div>
@@ -2690,11 +3476,15 @@ export function MoreView({
                                 <span className="px-2 py-0.5 rounded bg-blue-500/20 text-sky-200 text-[10px] font-bold">
                                   {getSectorLabel(c.sector)}
                                 </span>
-                                {c.isStateOwned && (
+                                {c.isPublicUniversity ? (
                                   <span className="px-2 py-0.5 rounded bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold">
-                                    Estatal Pública
+                                    Instituição Pública
                                   </span>
-                                )}
+                                ) : c.isStateOwned ? (
+                                  <span className="px-2 py-0.5 rounded bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold">
+                                    Empresa Estatal
+                                  </span>
+                                ) : null}
                                 {c.ipoActive && (
                                   <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[10px] font-bold">
                                     Na Bolsa de Londres
