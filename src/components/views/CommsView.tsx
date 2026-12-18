@@ -630,7 +630,6 @@ export function CommsView({
         <div className="inline-flex flex-wrap gap-1.5 p-1.5 rounded-2xl bg-[var(--card)] border border-[var(--line)] shadow-xs">
           {[
             { id: 'agora', label: SOCIAL_NETWORK_NAME, icon: Megaphone },
-            { id: 'gazette', label: 'Gazeta Oficial do Reino Unido', icon: Newspaper },
             { id: 'chat', label: 'Bate-papo ao Vivo', icon: MessageSquare },
           ].map((t) => {
             const Icon = t.icon;

@@ -35,6 +35,7 @@ import type {
   ElectionOffice,
   GameSnapshot,
   GazetteEntry,
+  InternalElection,
   WorldState,
 } from '../../types/game';
 import {
@@ -49,6 +50,7 @@ import {
   updateElectionCalendar,
 } from '../../services/worldService';
 import { ElectionTallyPanel } from '../ElectionTallyPanel';
+import { InternalElectionsHub } from '../InternalElectionPanel';
 import { UkMap } from '../UkMap';
 import { CitizenAvatar, CrownSvg, GiftBoxSvg, UnionJackSvg } from '../UkSymbols';
 
@@ -57,6 +59,7 @@ interface ElectionsViewProps {
   me: Citizen;
   citizens?: Citizen[];
   elections: Election[];
+  internalElections?: InternalElection[];
   gazette?: GazetteEntry[];
   claims: ChristmasClaim[];
   initialSub?: string;
@@ -113,6 +116,7 @@ export function ElectionsView({
   me,
   citizens = [],
   elections,
+  internalElections = [],
   gazette = [],
   claims,
   initialSub,
@@ -123,6 +127,12 @@ export function ElectionsView({
   onNotify,
 }: ElectionsViewProps) {
   const mapSectionRef = useRef<HTMLDivElement | null>(null);
+  const [elecTab, setElecTab] = useState<'general' | 'internal'>(() =>
+    initialSub?.startsWith('internal') ? 'internal' : 'general'
+  );
+  const initialInternalId = initialSub?.startsWith('internal:')
+    ? initialSub.slice('internal:'.length)
+    : undefined;
   const [selectedElectionId, setSelectedElectionId] = useState<string>(elections[0]?.id || '');
   const [manifesto, setManifesto] = useState('');
   const [newTitle, setNewTitle] = useState('Eleição Geral da Câmara dos Comuns');
@@ -176,8 +186,13 @@ export function ElectionsView({
   );
 
   useEffect(() => {
-    if (initialSub === 'map' && mapSectionRef.current) {
-      mapSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (initialSub?.startsWith('internal')) {
+      setElecTab('internal');
+    } else if (initialSub === 'map') {
+      setElecTab('general');
+      if (mapSectionRef.current) {
+        mapSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     }
   }, [initialSub]);
 
@@ -504,6 +519,62 @@ export function ElectionsView({
         )}
       </div>
 
+      {/* Sub-abas: Eleições Gerais vs Eleições Internas */}
+      <div className="flex flex-wrap items-center gap-2 p-2 rounded-2xl bg-[var(--card)] border border-[var(--line)]">
+        <button
+          type="button"
+          onClick={() => setElecTab('general')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
+            elecTab === 'general'
+              ? 'bg-gradient-to-r from-[#012169] to-[#1E3A8A] text-white shadow-xs'
+              : 'text-[var(--ink-soft)] hover:text-white hover:bg-[var(--paper-2)]'
+          }`}
+        >
+          <Vote className="w-4 h-4" />
+          <span>Eleições Gerais</span>
+          <span className="px-1.5 py-0.5 rounded-full bg-white/15 text-[10px] font-mono-num">
+            {elections.filter((e) => e.status !== 'finished').length}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setElecTab('internal')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
+            elecTab === 'internal'
+              ? 'bg-gradient-to-r from-amber-500 to-amber-400 text-slate-950 shadow-xs'
+              : 'text-[var(--ink-soft)] hover:text-white hover:bg-[var(--paper-2)]'
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          <span>Eleições Internas</span>
+          <span
+            className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num ${
+              elecTab === 'internal'
+                ? 'bg-slate-950/20 text-slate-950'
+                : 'bg-amber-500/20 text-amber-300'
+            }`}
+          >
+            {internalElections.filter((e) => e.phase !== 'finished').length}
+          </span>
+        </button>
+      </div>
+
+      {elecTab === 'internal' && (
+        <InternalElectionsHub
+          initialElectionId={initialInternalId}
+          world={world}
+          me={me}
+          citizens={citizens}
+          internalElections={internalElections}
+          isRoyalAdmin={isRoyalAdmin}
+          sessionToken={sessionToken}
+          onSnapshot={onSnapshot}
+          onNotify={onNotify}
+        />
+      )}
+
+      {elecTab === 'general' && (
+        <>
       {/* Faixa de Situação da Comissão Eleitoral */}
       <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="text-xs space-y-0.5">
@@ -1407,6 +1478,8 @@ export function ElectionsView({
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

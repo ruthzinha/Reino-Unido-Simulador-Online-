@@ -1205,6 +1205,9 @@ export interface BirthCertificateMetadata {
   childUserId: string;
   childName: string;
   childGender?: GenderType;
+  birthDay?: number;
+  birthMonth?: string;
+  birthDayMonth?: string;
   inheritedSurname?: string;
   parents: BirthCertificateParentRecord[];
 }
@@ -1345,6 +1348,7 @@ export interface GameSnapshot {
   bills?: Bill[];
   cpis?: ParliamentaryCPI[];
   elections?: Election[];
+  internalElections?: InternalElection[];
   gazette?: GazetteEntry[];
   posts?: AgoraPost[];
   chats?: Record<string, ChatMessage[]>;
@@ -1409,6 +1413,7 @@ export interface PlenaryMessage {
 export interface LivePlenarySession {
   institutionId: PlenaryInstitutionId;
   title: string;
+  customName?: string;
   isOpen: boolean;
   activeTopic?: string;
   speakers: PlenarySpeaker[];
@@ -1416,3 +1421,69 @@ export interface LivePlenarySession {
   messages: PlenaryMessage[];
   updatedAt: number;
 }
+
+export type InternalElectionInstitutionKey =
+  | 'commons_leadership'
+  | 'union_pm'
+  | 'lords_leadership'
+  | 'supreme_court_leadership'
+  | 'scotland_leadership'
+  | 'scotland_fm'
+  | 'wales_leadership'
+  | 'wales_fm'
+  | 'northern_ireland_leadership'
+  | 'northern_ireland_fm';
+
+export type InternalElectionTargetRole = 'president' | 'vice' | 'pm' | 'fm';
+
+export type InternalElectionPhase = 'candidacy' | 'voting' | 'simultaneous' | 'finished';
+
+export interface InternalElectionCandidate {
+  id: string;
+  userId: string;
+  politicalName: string;
+  party: string;
+  avatar?: string;
+  avatarUrl?: string;
+  targetRole: InternalElectionTargetRole;
+  manifesto?: string;
+  votesCount: number;
+  registeredAt: number;
+}
+
+export interface InternalElectionBallot {
+  userId: string;
+  voterName: string;
+  targetRole: InternalElectionTargetRole;
+  candidateId: string;
+  votedAt: number;
+}
+
+export interface InternalElection {
+  id: string;
+  institutionKey: InternalElectionInstitutionKey;
+  institutionName: string;
+  title: string;
+  notes?: string;
+  roles: InternalElectionTargetRole[];
+  phase: InternalElectionPhase;
+  openedById: string;
+  openedByName: string;
+  candidates: InternalElectionCandidate[];
+  ballots: InternalElectionBallot[];
+  winners?: Partial<
+    Record<
+      InternalElectionTargetRole,
+      {
+        userId: string;
+        politicalName: string;
+        party: string;
+        votesCount: number;
+      }
+    >
+  >;
+  createdAt: number;
+  closedAt?: number;
+  updatedAt: number;
+}
+

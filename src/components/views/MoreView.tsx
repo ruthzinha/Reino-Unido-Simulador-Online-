@@ -129,6 +129,7 @@ import {
   votePartyBoard,
 } from '../../services/worldService';
 import {
+  BIRTH_MONTH_OPTIONS,
   buildIntelligentBirthCertificateCopy,
   formatParentRoleLabel,
   getNotaryAuthority,
@@ -369,6 +370,8 @@ export function MoreView({
   const [filiationInheritSurname, setFiliationInheritSurname] = useState(true);
   const [siblingTargetUid, setSiblingTargetUid] = useState('');
   const [birthChildUid, setBirthChildUid] = useState('');
+  const [birthDay, setBirthDay] = useState('1');
+  const [birthMonth, setBirthMonth] = useState<string>('Janeiro');
   const [birthParent1Uid, setBirthParent1Uid] = useState('');
   const [birthParent1Type, setBirthParent1Type] = useState<'biologico' | 'adotivo'>('biologico');
   const [birthParent2Uid, setBirthParent2Uid] = useState('');
@@ -412,6 +415,7 @@ export function MoreView({
     issuedAt: number;
     body: string;
     parties?: string;
+    metadata?: { label: string; value: string }[];
     signatureStatus?: NotaryDocument['signatureStatus'];
     royalSignedBy?: string;
     royalSignedAt?: number;
@@ -1132,6 +1136,8 @@ export function MoreView({
           parent1Type: birthParent1Type,
           parent2UserId: birthParent2Uid || undefined,
           parent2Type: birthParent2Uid ? birthParent2Type : undefined,
+          birthDay: Number(birthDay) || 1,
+          birthMonth,
           inheritedSurname: birthInheritedSurname.trim() || undefined,
           parent1NewSurname: birthParent1NewSurname.trim() || undefined,
           parent2NewSurname: birthParent2NewSurname.trim() || undefined,
@@ -1140,6 +1146,8 @@ export function MoreView({
       );
       onSnapshot(next);
       setBirthChildUid('');
+      setBirthDay('1');
+      setBirthMonth('Janeiro');
       setBirthParent1Uid('');
       setBirthParent2Uid('');
       setBirthInheritedSurname('');
@@ -4895,6 +4903,8 @@ export function MoreView({
                 childSurname: effectiveInheritedSurname,
                 childUserId: birthChild.userId,
                 childCreatedAt: birthChild.createdAt,
+                birthDay: Number(birthDay) || 1,
+                birthMonth,
                 childUkIdNumber: birthChild.ukIdNumber,
                 nationId: birthChild.nation,
                 constituency: birthChild.constituency,
@@ -5209,6 +5219,50 @@ export function MoreView({
                           )}
                         </>
                       )}
+                    </div>
+                  </div>
+
+                  {/* Data de Nascimento (Dia e Mês apenas — sem ano) */}
+                  <div className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-xs text-amber-300">
+                        Data de Nascimento na Certidão (Dia e Mês)
+                      </span>
+                      <span className="text-[11px] text-[var(--ink-soft)]">
+                        Apenas Dia e Mês (sem ano de nascimento)
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <label className="block">
+                        <span className="text-[11px] text-[var(--ink-soft)]">Dia</span>
+                        <select
+                          required
+                          value={birthDay}
+                          onChange={(e) => setBirthDay(e.target.value)}
+                          className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)]"
+                        >
+                          {Array.from({ length: 31 }, (_, idx) => idx + 1).map((d) => (
+                            <option key={d} value={String(d)}>
+                              {d}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="block">
+                        <span className="text-[11px] text-[var(--ink-soft)]">Mês</span>
+                        <select
+                          required
+                          value={birthMonth}
+                          onChange={(e) => setBirthMonth(e.target.value)}
+                          className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)]"
+                        >
+                          {BIRTH_MONTH_OPTIONS.map((m) => (
+                            <option key={m} value={m}>
+                              {m}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
                     </div>
                   </div>
 
@@ -5752,6 +5806,7 @@ export function MoreView({
                       {notaryDocs.map((d) => {
                         let displayBody = d.body;
                         let displayParties = d.parties;
+                        let birthDayMonthLabel: string | null = null;
                         if (d.type === 'nascimento' && d.birthDetails) {
                           const targetChild = citizens.find((c) => c.userId === d.birthDetails!.childUserId);
                           if (targetChild) {
@@ -5770,6 +5825,9 @@ export function MoreView({
                               childSurname: targetChild.familySurname,
                               childUserId: targetChild.userId,
                               childCreatedAt: targetChild.createdAt,
+                              birthDay: d.birthDetails.birthDay,
+                              birthMonth: d.birthDetails.birthMonth,
+                              birthDayMonth: d.birthDetails.birthDayMonth,
                               childUkIdNumber: targetChild.ukIdNumber,
                               nationId: targetChild.nation,
                               constituency: targetChild.constituency,
@@ -5778,6 +5836,7 @@ export function MoreView({
                             });
                             displayBody = dyn.body;
                             displayParties = dyn.parties;
+                            birthDayMonthLabel = dyn.birthDayMonthLabel;
                           }
                         }
                         const isRoyalSigned = d.signatureStatus === 'signed';
@@ -5799,7 +5858,7 @@ export function MoreView({
                                     HM Government · {d.crownNumber || d.protocol} · {d.type.toUpperCase()}
                                   </div>
                                   <div className="text-[11px] text-[var(--ink-soft)] truncate">
-                                    Lavrado por {d.authorName}
+                                    Lavrado por {d.authorName} · Emissão: {new Date(d.createdAt).toLocaleDateString('pt-BR')}
                                     {typeof d.feePaidGBP === 'number' && d.feePaidGBP > 0 ? ` · Taxa £${d.feePaidGBP}` : ''}
                                   </div>
                                 </div>
@@ -5816,6 +5875,12 @@ export function MoreView({
                             </div>
                             <div className="text-sm font-bold text-white">{d.title}</div>
                             <div className="text-[var(--ink-soft)]">Partes: {displayParties}</div>
+                            {birthDayMonthLabel && (
+                              <div className="text-[11px] text-amber-200">
+                                Data de Nascimento: <strong>{birthDayMonthLabel}</strong> · Data de Emissão:{' '}
+                                <span className="font-mono-num">{new Date(d.createdAt).toLocaleDateString('pt-BR')}</span>
+                              </div>
+                            )}
                             <p>{displayBody}</p>
                             <AttachmentBadges docUrl={d.docUrl} pdfName={d.pdfName} pdfDataUrl={d.pdfDataUrl} />
                             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
@@ -5830,6 +5895,14 @@ export function MoreView({
                                     issuedAt: d.createdAt,
                                     parties: displayParties,
                                     body: displayBody,
+                                    metadata: [
+                                      { label: 'Registro Crown Office', value: d.crownNumber || `HMG-CO-${d.protocol}` },
+                                      { label: 'Partes / Titular', value: displayParties },
+                                      ...(birthDayMonthLabel
+                                        ? [{ label: 'Data de Nascimento (Dia e Mês)', value: birthDayMonthLabel }]
+                                        : []),
+                                      { label: 'Data de Emissão', value: new Date(d.createdAt).toLocaleDateString('pt-BR') },
+                                    ],
                                     signatureStatus: d.signatureStatus || 'pending_royal',
                                     royalSignedBy: d.royalSignedBy,
                                     royalSignedAt: d.royalSignedAt,
@@ -6042,6 +6115,7 @@ export function MoreView({
               crownNumber={certPreview?.crownNumber}
               issuedAt={certPreview?.issuedAt || Date.now()}
               parties={certPreview?.parties}
+              metadata={certPreview?.metadata}
               body={certPreview?.body || ''}
               signer="Cartório Real & Crown Office do Reino Unido"
               signatureStatus={certPreview?.signatureStatus}

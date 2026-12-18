@@ -167,6 +167,7 @@ export function ProfileDocumentsSection({
   function openNotaryDocumentModal(doc: NotaryDocument) {
     let resolvedBody = doc.body;
     let resolvedParties = doc.parties;
+    let birthDayMonthLabel: string | null = null;
     if (doc.type === 'nascimento' && doc.birthDetails) {
       const targetChild = citizens.find((c) => c.userId === doc.birthDetails!.childUserId);
       const liveParents = doc.birthDetails.parents.map((p) => {
@@ -185,6 +186,9 @@ export function ProfileDocumentsSection({
           childSurname: targetChild.familySurname,
           childUserId: targetChild.userId,
           childCreatedAt: targetChild.createdAt,
+          birthDay: doc.birthDetails.birthDay,
+          birthMonth: doc.birthDetails.birthMonth,
+          birthDayMonth: doc.birthDetails.birthDayMonth,
           childUkIdNumber: targetChild.ukIdNumber,
           nationId: targetChild.nation,
           constituency: targetChild.constituency,
@@ -193,6 +197,7 @@ export function ProfileDocumentsSection({
         });
         resolvedBody = dynamicCopy.body;
         resolvedParties = dynamicCopy.parties;
+        birthDayMonthLabel = dynamicCopy.birthDayMonthLabel;
       }
     }
     const isPersonalUkDoc =
@@ -224,6 +229,10 @@ export function ProfileDocumentsSection({
         { label: 'Classificação Oficial', value: NOTARY_TYPE_LABEL[doc.type] || doc.type },
         { label: 'Registro Crown Office', value: doc.crownNumber || `HMG-CO-${doc.protocol}` },
         { label: 'Titular / Partes', value: resolvedParties },
+        ...(birthDayMonthLabel
+          ? [{ label: 'Data de Nascimento (Dia e Mês)', value: birthDayMonthLabel }]
+          : []),
+        { label: 'Data de Emissão', value: new Date(doc.createdAt).toLocaleDateString('pt-BR') },
         { label: 'Circunscrição', value: `${nation.name} (${docHolder.constituency || nation.capital})` },
         { label: 'Emitido no Cartório por', value: doc.authorName },
         {
@@ -322,6 +331,38 @@ export function ProfileDocumentsSection({
               <div className={`grid ${twoColGrid} gap-3`}>
                 {linkedNotaryDocs.map((doc) => {
                   const isSigned = doc.signatureStatus === 'signed';
+                  let cardParties = doc.parties;
+                  let cardBody = doc.body;
+                  if (doc.type === 'nascimento' && doc.birthDetails) {
+                    const targetChild = citizens.find((c) => c.userId === doc.birthDetails!.childUserId);
+                    if (targetChild) {
+                      const dyn = buildIntelligentBirthCertificateCopy({
+                        childName: targetChild.politicalName,
+                        childGender: targetChild.gender,
+                        childSurname: targetChild.familySurname,
+                        childUserId: targetChild.userId,
+                        childCreatedAt: targetChild.createdAt,
+                        birthDay: doc.birthDetails.birthDay,
+                        birthMonth: doc.birthDetails.birthMonth,
+                        birthDayMonth: doc.birthDetails.birthDayMonth,
+                        childUkIdNumber: targetChild.ukIdNumber,
+                        nationId: targetChild.nation,
+                        constituency: targetChild.constituency,
+                        parents: doc.birthDetails.parents.map((p) => {
+                          const liveP = citizens.find((c) => c.userId === p.userId);
+                          return {
+                            ...p,
+                            name: liveP?.politicalName || p.name,
+                            gender: normalizeGender(liveP?.gender || p.gender),
+                            familySurname: liveP?.familySurname || p.familySurname,
+                          };
+                        }),
+                        inheritedSurname: targetChild.familySurname || doc.birthDetails.inheritedSurname,
+                      });
+                      cardParties = dyn.parties;
+                      cardBody = dyn.body;
+                    }
+                  }
                   return (
                     <button
                       key={doc.id}
@@ -354,10 +395,10 @@ export function ProfileDocumentsSection({
                           {doc.title}
                         </div>
                         <div className="text-[11px] text-slate-700 line-clamp-1">
-                          Titular / Partes: <strong>{doc.parties}</strong>
+                          Titular / Partes: <strong>{cardParties}</strong>
                         </div>
                         <p className="text-[11px] text-slate-600 line-clamp-2 leading-relaxed">
-                          {doc.body}
+                          {cardBody}
                         </p>
 
                         <div className="pt-2 border-t border-[#D8C59B] flex items-center justify-between gap-2 text-[10px]">

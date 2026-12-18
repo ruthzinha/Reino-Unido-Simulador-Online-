@@ -41,6 +41,7 @@ import type {
   Election,
   GameSnapshot,
   GazetteEntry,
+  InternalElection,
   LegalArticle,
   LegislativeHouseId,
   MinutaType,
@@ -87,6 +88,7 @@ import { formatLegalDocumentText } from '../../utils/legalDocument';
 import { getSabatinaDiplomaRequirement, hasRequiredUniversityDiploma } from '../../utils/universityHelpers';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
 import { HemicycleBar } from '../HemicycleBar';
+import { InstitutionInternalElectionBanner } from '../InternalElectionPanel';
 import { LiveSessionPanel } from '../LiveSessionPanel';
 import { LegalDocumentEditor, LegalDocumentView } from '../LegalDocumentEditor';
 import { CitizenAvatar, CrownSvg, GiftBoxSvg, InstitutionBanner } from '../UkSymbols';
@@ -102,6 +104,7 @@ interface PowersViewProps {
   bills: Bill[];
   cpis: ParliamentaryCPI[];
   elections?: Election[];
+  internalElections?: InternalElection[];
   gazette?: GazetteEntry[];
   courtCases: CourtCase[];
   claims: ChristmasClaim[];
@@ -112,7 +115,7 @@ interface PowersViewProps {
   onVoteBill: (bill: Bill, choice: 'aye' | 'no' | 'abstain') => Promise<void>;
   onClaimGift: (giftKey: string, label: string, rewardGBP: number) => Promise<void>;
   onOpenRoyalAdmin: () => void;
-  onNavigate?: (tab: 'home' | 'powers' | 'elections' | 'comms' | 'more', sub?: string) => void;
+  onNavigate?: (tab: 'home' | 'comms' | 'powers' | 'elections' | 'gazette' | 'more', sub?: string) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -183,6 +186,7 @@ export function PowersView({
   bills,
   cpis,
   elections = [],
+  internalElections = [],
   gazette = [],
   courtCases,
   claims,
@@ -1933,6 +1937,18 @@ export function PowersView({
             }
           />
 
+          <InstitutionInternalElectionBanner
+            institutionKeys={['union_pm']}
+            world={world}
+            me={me}
+            citizens={citizens}
+            internalElections={internalElections}
+            isRoyalAdmin={isRoyalAdmin}
+            sessionToken={sessionToken}
+            onSnapshot={onSnapshot}
+            onNotify={onNotify}
+          />
+
           {/* Convite Real Pendente para o Líder Parlamentar Aceitar */}
           {world.pmNomination?.status === 'invited' &&
             world.pmNomination.userId === me.userId &&
@@ -2087,7 +2103,7 @@ export function PowersView({
                           onClick={() => handleAppointDeputyPM(deputyPmPick)}
                           className="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold disabled:opacity-50"
                         >
-                          Nomear
+                          Nomear Vice-Primeiro-Ministro
                         </button>
                         {world.deputyPmUserId && (
                           <button
@@ -3601,6 +3617,18 @@ export function PowersView({
             </div>
           )}
 
+          <InstitutionInternalElectionBanner
+            institutionKeys={['commons_leadership', 'union_pm']}
+            world={world}
+            me={me}
+            citizens={citizens}
+            internalElections={internalElections}
+            isRoyalAdmin={isRoyalAdmin}
+            sessionToken={sessionToken}
+            onSnapshot={onSnapshot}
+            onNotify={onNotify}
+          />
+
           <HemicycleBar
             title="Bancadas da Câmara dos Comuns"
             subtitle={`Presidência: ${world.speakerCommonsName || 'Vaga'} · Vice-Presidência: ${world.viceSpeakerCommonsName || 'Vaga'}`}
@@ -3929,6 +3957,18 @@ export function PowersView({
             </div>
           )}
 
+          <InstitutionInternalElectionBanner
+            institutionKeys={['lords_leadership']}
+            world={world}
+            me={me}
+            citizens={citizens}
+            internalElections={internalElections}
+            isRoyalAdmin={isRoyalAdmin}
+            sessionToken={sessionToken}
+            onSnapshot={onSnapshot}
+            onNotify={onNotify}
+          />
+
           <HemicycleBar
             title="Bancadas da Câmara dos Lordes"
             subtitle={`Presidência: ${world.lordSpeakerName || 'Vaga'} · Vice-Presidência: ${world.viceLordSpeakerName || 'Vaga'}`}
@@ -3996,12 +4036,12 @@ export function PowersView({
             isVicePresident={world.viceLordSpeakerUserId === me.userId}
             userRoleTitle={
               world.lordSpeakerUserId === me.userId
-                ? 'Lorde Presidente (Lord Speaker)'
+                ? 'Lorde Presidente'
                 : world.viceLordSpeakerUserId === me.userId
                 ? 'Vice-Lorde Presidente'
                 : isLordsPeer
-                ? 'Lorde (Par do Reino)'
-                : 'Cidadão Observador'
+                ? 'Lorde'
+                : 'Cidadão'
             }
             queueButtonLabel="Pedir a Palavra"
             onNotify={onNotify}
@@ -4266,6 +4306,7 @@ export function PowersView({
                   me={me}
                   citizens={citizens}
                   bills={bills}
+                  internalElections={internalElections}
                   isRoyalAdmin={isRoyalAdmin}
                   sessionToken={sessionToken}
                   onVoteBill={onVoteBill}
@@ -4286,6 +4327,7 @@ export function PowersView({
                 bills={bills}
                 companies={companies}
                 gazette={gazette}
+                internalElections={internalElections}
                 isRoyalAdmin={isRoyalAdmin}
                 sessionToken={sessionToken}
                 onSnapshot={onSnapshot}
@@ -4305,6 +4347,7 @@ export function PowersView({
           citizens={citizens}
           bills={bills}
           elections={elections}
+          internalElections={internalElections}
           gazette={gazette}
           courtCases={courtCases}
           isRoyalAdmin={isRoyalAdmin}

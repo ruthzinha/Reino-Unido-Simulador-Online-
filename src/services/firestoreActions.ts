@@ -57,6 +57,12 @@ import type {
   GameSnapshot,
   GazetteEntry,
   GovernmentBudget,
+  InternalElection,
+  InternalElectionBallot,
+  InternalElectionCandidate,
+  InternalElectionInstitutionKey,
+  InternalElectionPhase,
+  InternalElectionTargetRole,
   LegalArticle,
   LegislativeHouseId,
   LegislativeSession,
@@ -112,6 +118,12 @@ import {
   buildIntelligentBirthCertificateCopy,
   getNotaryAuthority,
 } from '../utils/birthCertificate';
+import {
+  INTERNAL_ELECTION_CATALOG,
+  canManageInternalElection,
+  getInternalRoleLabel,
+  isEligibleForInternalElection,
+} from '../utils/internalElections';
 import {
   OperationType,
   handleFirestoreError,
@@ -6337,6 +6349,8 @@ export async function fsRegisterBirthCertificate(payload: {
   parent1Type: 'biologico' | 'adotivo';
   parent2UserId?: string;
   parent2Type?: 'biologico' | 'adotivo';
+  birthDay?: number;
+  birthMonth?: string;
   inheritedSurname?: string;
   parent1NewSurname?: string;
   parent2NewSurname?: string;
@@ -6490,12 +6504,22 @@ export async function fsRegisterBirthCertificate(payload: {
     });
   }
 
+  const parsedDay = Number(payload.birthDay);
+  const safeBirthDay =
+    Number.isFinite(parsedDay) && parsedDay >= 1 && parsedDay <= 31 ? Math.trunc(parsedDay) : undefined;
+  const safeBirthMonth = (payload.birthMonth || '').trim() || undefined;
+  const safeBirthDayMonth =
+    safeBirthDay && safeBirthMonth ? `${safeBirthDay} de ${safeBirthMonth}` : undefined;
+
   const certCopy = buildIntelligentBirthCertificateCopy({
     childName: child.politicalName,
     childGender: child.gender,
     childSurname: inheritedSurname,
     childUserId: child.userId,
     childCreatedAt: child.createdAt,
+    birthDay: safeBirthDay,
+    birthMonth: safeBirthMonth,
+    birthDayMonth: safeBirthDayMonth,
     childUkIdNumber: child.ukIdNumber,
     nationId: child.nation,
     constituency: child.constituency,
@@ -6523,6 +6547,9 @@ export async function fsRegisterBirthCertificate(payload: {
       childUserId: child.userId,
       childName: child.politicalName,
       childGender: normalizeGender(child.gender),
+      ...(safeBirthDay ? { birthDay: safeBirthDay } : {}),
+      ...(safeBirthMonth ? { birthMonth: safeBirthMonth } : {}),
+      ...(safeBirthDayMonth ? { birthDayMonth: safeBirthDayMonth } : {}),
       inheritedSurname: inheritedSurname || undefined,
       parents: parentRecords,
     },
@@ -9484,6 +9511,395 @@ export async function fsClaimOrAssignOrganLeadership(
   );
   return buildUpdatedSnapshot({ world: nextWorld });
 }
+
+export async function fsOpenInternalElection(payload: {
+  institutionKey: InternalElectionInstitutionKey;
+  mode: 'candidacy' | 'simultaneous';
+  title?: string;
+  notes?: string;
+}): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const meta = INTERNAL_ELECTION_CATALOG[payload.institutionKey];
+  if (!meta) throw new Error('Instituição inválida para eleição interna.');
+
+  if (!canManageInternalElection(payload.institutionKey, me, snap.world, Boolean(me.isRoyalty))) {
+    throw new Error(
+      `Somente o(a) Presidente atual de ${meta.institutionName}, a Monarca ou o Administrador podem abrir esta eleição interna.`
+    );
+  }
+
+  const list = await getExtrasArray<InternalElection>('internal_elections');
+  if (list.some((e) => e.institutionKey === payload.institutionKey && e.phase !== 'finished')) {
+    throw new Error(`Já existe uma eleição interna em andamento em ${meta.institutionName}.`);
+  }
+
+  const now = Date.now();
+  const entry: InternalElection = {
+    id: genId('ie'),
+    institutionKey: payload.institutionKey,
+    institutionName: meta.institutionName,
+    title: (payload.title || meta.defaultTitle).trim().slice(0, 140),
+    notes: (payload.notes || '').trim().slice(0, 400) || undefined,
+    roles: [...meta.roles],
+    phase: payload.mode === 'simultaneous' ? 'simultaneous' : 'candidacy',
+    openedById: me.userId,
+    openedByName: me.politicalName,
+    candidates: [],
+    ballots: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const nextList = [entry, ...list];
+  await setExtrasArray('internal_elections', nextList);
+
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: meta.key === 'supreme_court_leadership' ? 'supreme_court' : 'electoral_commission',
+    title: `Edital de Eleição Interna · ${meta.institutionName}`,
+    body: `${me.politicalName} declarou aberta a ${entry.title} (${entry.phase === 'simultaneous' ? 'Candidaturas e Votação abertas simultaneamente' : 'Etapa de Candidaturas aberta'}). ${meta.voterRequirementLabel}.`,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    nationScope: meta.nationId || 'uk',
+    createdAt: now,
+  });
+
+  return buildUpdatedSnapshot({ internalElections: nextList });
+}
+
+export async function fsUpdateInternalElectionPhase(
+  electionId: string,
+  phase: 'candidacy' | 'voting' | 'simultaneous'
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const list = await getExtrasArray<InternalElection>('internal_elections');
+  const idx = list.findIndex((e) => e.id === electionId);
+  if (idx < 0) throw new Error('Eleição interna não encontrada.');
+
+  const current = list[idx];
+  if (current.phase === 'finished') {
+    throw new Error('Esta eleição interna já foi encerrada.');
+  }
+  if (!canManageInternalElection(current.institutionKey, me, snap.world, Boolean(me.isRoyalty))) {
+    throw new Error('Somente o(a) Presidente da instituição, a Monarca ou o Administrador podem alterar a etapa.');
+  }
+
+  const updated: InternalElection = {
+    ...current,
+    phase,
+    updatedAt: Date.now(),
+  };
+  const nextList = [...list];
+  nextList[idx] = updated;
+  await setExtrasArray('internal_elections', nextList);
+  return buildUpdatedSnapshot({ internalElections: nextList });
+}
+
+export async function fsRegisterInternalCandidate(payload: {
+  electionId: string;
+  targetRole: InternalElectionTargetRole;
+  manifesto?: string;
+}): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const list = await getExtrasArray<InternalElection>('internal_elections');
+  const idx = list.findIndex((e) => e.id === payload.electionId);
+  if (idx < 0) throw new Error('Eleição interna não encontrada.');
+
+  const current = list[idx];
+  if (current.phase !== 'candidacy' && current.phase !== 'simultaneous') {
+    throw new Error('O prazo de candidaturas não está aberto nesta eleição interna.');
+  }
+  if (!current.roles.includes(payload.targetRole)) {
+    throw new Error('Cargo não disponível nesta eleição interna.');
+  }
+  if (!isEligibleForInternalElection(current.institutionKey, me, snap.world)) {
+    throw new Error(`Apenas membros de ${current.institutionName} podem lançar candidatura.`);
+  }
+  if (
+    (current.candidates || []).some(
+      (c) => c.userId === me.userId && c.targetRole === payload.targetRole
+    )
+  ) {
+    throw new Error('Você já registrou candidatura para este cargo.');
+  }
+
+  const candidate: InternalElectionCandidate = {
+    id: genId('iec'),
+    userId: me.userId,
+    politicalName: me.politicalName,
+    party: me.party,
+    avatar: me.avatar,
+    avatarUrl: me.avatarUrl,
+    targetRole: payload.targetRole,
+    manifesto: (payload.manifesto || '').trim().slice(0, 260) || undefined,
+    votesCount: 0,
+    registeredAt: Date.now(),
+  };
+
+  const updated: InternalElection = {
+    ...current,
+    candidates: [...(current.candidates || []), candidate],
+    updatedAt: Date.now(),
+  };
+  const nextList = [...list];
+  nextList[idx] = updated;
+  await setExtrasArray('internal_elections', nextList);
+  return buildUpdatedSnapshot({ internalElections: nextList });
+}
+
+export async function fsCastInternalBallot(payload: {
+  electionId: string;
+  targetRole: InternalElectionTargetRole;
+  candidateId: string;
+}): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const list = await getExtrasArray<InternalElection>('internal_elections');
+  const idx = list.findIndex((e) => e.id === payload.electionId);
+  if (idx < 0) throw new Error('Eleição interna não encontrada.');
+
+  const current = list[idx];
+  if (current.phase !== 'voting' && current.phase !== 'simultaneous') {
+    throw new Error('A urna de votação ainda não está aberta nesta eleição interna.');
+  }
+  if (!isEligibleForInternalElection(current.institutionKey, me, snap.world)) {
+    throw new Error(`Apenas membros habilitados de ${current.institutionName} podem votar.`);
+  }
+  if (
+    (current.ballots || []).some(
+      (b) => b.userId === me.userId && b.targetRole === payload.targetRole
+    )
+  ) {
+    throw new Error('Você já registrou seu voto para este cargo.');
+  }
+
+  const cand = (current.candidates || []).find(
+    (c) => c.id === payload.candidateId && c.targetRole === payload.targetRole
+  );
+  if (!cand) throw new Error('Candidatura inválida para este cargo.');
+
+  const ballot: InternalElectionBallot = {
+    userId: me.userId,
+    voterName: me.politicalName,
+    targetRole: payload.targetRole,
+    candidateId: cand.id,
+    votedAt: Date.now(),
+  };
+
+  const updated: InternalElection = {
+    ...current,
+    candidates: (current.candidates || []).map((c) =>
+      c.id === cand.id ? { ...c, votesCount: (c.votesCount || 0) + 1 } : c
+    ),
+    ballots: [...(current.ballots || []), ballot],
+    updatedAt: Date.now(),
+  };
+  const nextList = [...list];
+  nextList[idx] = updated;
+  await setExtrasArray('internal_elections', nextList);
+  return buildUpdatedSnapshot({ internalElections: nextList });
+}
+
+export async function fsCloseInternalElection(electionId: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const list = await getExtrasArray<InternalElection>('internal_elections');
+  const idx = list.findIndex((e) => e.id === electionId);
+  if (idx < 0) throw new Error('Eleição interna não encontrada.');
+
+  const current = list[idx];
+  if (current.phase === 'finished') {
+    throw new Error('Esta eleição interna já foi encerrada.');
+  }
+  if (!canManageInternalElection(current.institutionKey, me, snap.world, Boolean(me.isRoyalty))) {
+    throw new Error('Somente o(a) Presidente da instituição, a Monarca ou o Administrador podem encerrar a eleição.');
+  }
+
+  const winners: NonNullable<InternalElection['winners']> = {};
+  const resultLines: string[] = [];
+
+  for (const role of current.roles) {
+    const roleCandidates = (current.candidates || [])
+      .filter((c) => c.targetRole === role)
+      .sort((a, b) => {
+        if ((b.votesCount || 0) !== (a.votesCount || 0)) {
+          return (b.votesCount || 0) - (a.votesCount || 0);
+        }
+        return (a.registeredAt || 0) - (b.registeredAt || 0);
+      });
+
+    if (roleCandidates.length > 0) {
+      const top = roleCandidates[0];
+      winners[role] = {
+        userId: top.userId,
+        politicalName: top.politicalName,
+        party: top.party,
+        votesCount: top.votesCount || 0,
+      };
+      resultLines.push(
+        `${getInternalRoleLabel(current.institutionKey, role)}: ${top.politicalName} (${top.votesCount || 0} voto(s))`
+      );
+    } else {
+      resultLines.push(`${getInternalRoleLabel(current.institutionKey, role)}: sem candidatos inscritos`);
+    }
+  }
+
+  const now = Date.now();
+  const nextNations = {
+    ...(snap.world.nations || {}),
+  } as NonNullable<WorldState['nations']>;
+
+  const nextWorld: WorldState = {
+    ...snap.world,
+    nations: nextNations,
+  };
+
+  let isRegional = false;
+  let syncMundoPmNomination = false;
+  const key = current.institutionKey;
+
+  if (key === 'commons_leadership') {
+    if (winners.president) {
+      nextWorld.speakerCommonsUserId = winners.president.userId;
+      nextWorld.speakerCommonsName = winners.president.politicalName;
+    }
+    if (winners.vice) {
+      nextWorld.viceSpeakerCommonsUserId = winners.vice.userId;
+      nextWorld.viceSpeakerCommonsName = winners.vice.politicalName;
+    }
+  } else if (key === 'lords_leadership') {
+    if (winners.president) {
+      nextWorld.lordSpeakerUserId = winners.president.userId;
+      nextWorld.lordSpeakerName = winners.president.politicalName;
+    }
+    if (winners.vice) {
+      nextWorld.viceLordSpeakerUserId = winners.vice.userId;
+      nextWorld.viceLordSpeakerName = winners.vice.politicalName;
+    }
+  } else if (key === 'supreme_court_leadership') {
+    if (winners.president) {
+      nextWorld.supremeCourtPresidentId = winners.president.userId;
+      nextWorld.supremeCourtPresidentName = winners.president.politicalName;
+    }
+    if (winners.vice) {
+      nextWorld.supremeCourtVicePresidentId = winners.vice.userId;
+      nextWorld.supremeCourtVicePresidentName = winners.vice.politicalName;
+    }
+  } else if (key === 'union_pm') {
+    if (winners.pm) {
+      nextWorld.pmUserId = winners.pm.userId;
+      nextWorld.pmName = winners.pm.politicalName;
+      nextWorld.pmNomination = {
+        userId: winners.pm.userId,
+        nome: winners.pm.politicalName,
+        party: winners.pm.party,
+        reason: 'Eleição Interna Parlamentar na Câmara dos Comuns',
+        majoritySeats: winners.pm.votesCount || 1,
+        totalSeats: Math.max((snap.world.commonsSeats || []).length, 1),
+        invitedByCrown: false,
+        status: 'accepted',
+        nominatedAt: now,
+        acceptedAt: now,
+      };
+      syncMundoPmNomination = true;
+    }
+  } else if (
+    key === 'scotland_leadership' ||
+    key === 'wales_leadership' ||
+    key === 'northern_ireland_leadership'
+  ) {
+    isRegional = true;
+    const natId = key.replace('_leadership', '') as DevolvedNationId;
+    const prevNat = nextNations[natId];
+    nextNations[natId] = {
+      ...prevNat,
+      ...(winners.president
+        ? {
+            presidingOfficerId: winners.president.userId,
+            presidingOfficerName: winners.president.politicalName,
+          }
+        : {}),
+      ...(winners.vice
+        ? {
+            vicePresidingOfficerId: winners.vice.userId,
+            vicePresidingOfficerName: winners.vice.politicalName,
+          }
+        : {}),
+    };
+  } else if (key === 'scotland_fm' || key === 'wales_fm' || key === 'northern_ireland_fm') {
+    isRegional = true;
+    const natId = key.replace('_fm', '') as DevolvedNationId;
+    const prevNat = nextNations[natId];
+    if (winners.fm) {
+      nextNations[natId] = {
+        ...prevNat,
+        firstMinisterId: winners.fm.userId,
+        firstMinisterName: winners.fm.politicalName,
+      };
+    }
+  }
+
+  const updated: InternalElection = {
+    ...current,
+    phase: 'finished',
+    winners,
+    closedAt: now,
+    updatedAt: now,
+  };
+  const nextList = [...list];
+  nextList[idx] = updated;
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await setExtrasArray('internal_elections', nextList);
+
+  if (isRegional) {
+    await firestoreMod.setDoc(
+      firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+      {
+        nations: nextNations,
+        updatedAtMs: now,
+        updatedAt: firestoreMod.serverTimestamp(),
+      },
+      { merge: true }
+    );
+  } else {
+    await firestoreMod.setDoc(
+      firestoreMod.doc(db, 'cargos', 'westminster'),
+      { ...buildCargosDocFromWorld(nextWorld), updatedAt: firestoreMod.serverTimestamp() },
+      { merge: true }
+    );
+    if (syncMundoPmNomination) {
+      await firestoreMod.setDoc(
+        firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+        {
+          pmNomination: nextWorld.pmNomination ?? null,
+          updatedAtMs: now,
+          updatedAt: firestoreMod.serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
+  }
+
+  const meta = INTERNAL_ELECTION_CATALOG[key];
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: meta.nationId
+      ? 'regional_gazette'
+      : key === 'supreme_court_leadership'
+      ? 'supreme_court'
+      : key === 'union_pm'
+      ? 'downing_street'
+      : 'electoral_commission',
+    title: `Resultado Oficial & Posse · ${current.institutionName}`,
+    body: `Encerrada a ${current.title} (${(current.ballots || []).length} voto(s) apurado(s)). Posse automática conferida: ${resultLines.join(' · ')}.`,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    nationScope: meta.nationId || 'uk',
+    createdAt: now,
+  });
+
+  return buildUpdatedSnapshot({ world: nextWorld, internalElections: nextList });
+}
+
 
 
 

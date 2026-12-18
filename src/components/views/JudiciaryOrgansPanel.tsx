@@ -34,6 +34,7 @@ import type {
   ElectionOffice,
   GameSnapshot,
   GazetteEntry,
+  InternalElection,
   SabatinaEntry,
   SeatHolder,
   WorldState,
@@ -63,6 +64,7 @@ import {
 import { getCitizenOffices } from '../../utils/citizenOffices';
 import { getSabatinaDiplomaRequirement, hasRequiredUniversityDiploma } from '../../utils/universityHelpers';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
+import { InstitutionInternalElectionBanner } from '../InternalElectionPanel';
 import { LiveSessionPanel } from '../LiveSessionPanel';
 import { CitizenAvatar, GiftBoxSvg, InstitutionBanner } from '../UkSymbols';
 
@@ -101,6 +103,7 @@ interface JudiciaryOrgansPanelProps {
   citizens: Citizen[];
   bills: Bill[];
   elections: Election[];
+  internalElections?: InternalElection[];
   gazette: GazetteEntry[];
   courtCases: CourtCase[];
   isRoyalAdmin: boolean;
@@ -162,6 +165,7 @@ export function JudiciaryOrgansPanel({
   citizens,
   bills,
   elections,
+  internalElections = [],
   gazette,
   courtCases,
   isRoyalAdmin,
@@ -1265,6 +1269,18 @@ export function JudiciaryOrgansPanel({
             true,
             'Julga processos constitucionais, criminais e Habeas Corpus, cassa mandatos públicos e anula leis ou decretos contrários à Constituição.'
           )}
+
+          <InstitutionInternalElectionBanner
+            institutionKeys={['supreme_court_leadership']}
+            world={world}
+            me={me}
+            citizens={citizens}
+            internalElections={internalElections}
+            isRoyalAdmin={isRoyalAdmin}
+            sessionToken={sessionToken}
+            onSnapshot={onSnapshot}
+            onNotify={onNotify}
+          />
 
           {/* Plenário & Sessão ao Vivo (Voz + Texto) — Suprema Corte */}
           <LiveSessionPanel

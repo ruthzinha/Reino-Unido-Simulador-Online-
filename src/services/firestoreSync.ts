@@ -16,6 +16,7 @@ import type {
   GameSnapshot,
   GazetteEntry,
   IncorporationCertificate,
+  InternalElection,
   LegislativeSession,
   LotteryTicket,
   MinisterialMinuta,
@@ -958,6 +959,7 @@ function assembleSnapshotFromSlices(
     bills,
     cpis: getExtra<ParliamentaryCPI>('cpis'),
     elections,
+    internalElections: getExtra<InternalElection>('internal_elections'),
     gazette,
     posts,
     chats,
@@ -1025,7 +1027,7 @@ export async function fetchFirestoreSnapshotOnce(
     getDocs(query(collection(db, 'noticias'), limit(100))).catch(() => null),
     getDocs(query(collection(db, 'posts'), limit(120))).catch(() => null),
     getDocs(query(collection(db, 'mensagens'), limit(200))).catch(() => null),
-    getDocs(query(collection(db, 'extras'), limit(20))).catch(() => null),
+    getDocs(query(collection(db, 'extras'), limit(100))).catch(() => null),
   ]);
 
   if (mundoSnap?.exists()) slices.mundoEstado = mundoSnap.data() as Record<string, unknown>;
@@ -1343,7 +1345,7 @@ export function subscribeToFirestoreWorld(
 
   unsubs.push(
     onSnapshot(
-      query(collection(db, 'extras'), limit(20)),
+      query(collection(db, 'extras'), limit(100)),
       (snap) => {
         slices.extras.clear();
         for (const d of snap.docs) {

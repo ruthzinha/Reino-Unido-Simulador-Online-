@@ -41,9 +41,10 @@ import { HomeView } from './components/views/HomeView';
 import { PowersView } from './components/views/PowersView';
 import { ElectionsView } from './components/views/ElectionsView';
 import { CommsView } from './components/views/CommsView';
+import { GazetteView } from './components/views/GazetteView';
 import { MoreView } from './components/views/MoreView';
 
-type MainTab = 'home' | 'powers' | 'elections' | 'comms' | 'more';
+type MainTab = 'home' | 'comms' | 'powers' | 'elections' | 'gazette' | 'more';
 
 const SESSION_STORAGE_KEY = 'reino_unido_session_token';
 
@@ -445,6 +446,7 @@ function ReinoUnidoApp() {
   const bills = snapshot?.bills || [];
   const cpis = snapshot?.cpis || [];
   const elections = snapshot?.elections || [];
+  const internalElections = snapshot?.internalElections || [];
   const gazette = snapshot?.gazette || [];
   const posts = snapshot?.posts || [];
   const chats = snapshot?.chats || {};
@@ -473,6 +475,12 @@ function ReinoUnidoApp() {
     : [];
 
   function navigateTo(nextTab: MainTab, sub?: string) {
+    if (nextTab === 'comms' && sub === 'gazette') {
+      setSubTarget(undefined);
+      setTab('gazette');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     setSubTarget(sub);
     setTab(nextTab);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -697,6 +705,7 @@ function ReinoUnidoApp() {
               { id: 'comms', label: SOCIAL_NETWORK_NAME },
               { id: 'powers', label: 'Poderes' },
               { id: 'elections', label: 'Eleições' },
+              { id: 'gazette', label: 'Gazeta' },
               { id: 'more', label: 'Mais' },
             ].map((item) => (
               <button
@@ -905,13 +914,10 @@ function ReinoUnidoApp() {
             citizens={citizens}
             bills={bills}
             elections={elections}
-            posts={posts}
-            gazette={gazette}
+            internalElections={internalElections}
             polls={polls}
             approvals={approvals}
-            claims={claims}
             companies={companies}
-            chats={chats}
             isRoyalAdmin={isRoyalAdmin}
             sessionToken={sessionToken}
             onSnapshot={applySnapshot}
@@ -919,7 +925,6 @@ function ReinoUnidoApp() {
             onOpenProfile={(c) => setProfileModalCitizen(c)}
             onOpenTutorial={() => setTutorialOpen(true)}
             onVoteBill={handleVoteBill}
-            onClaimGift={handleClaimGift}
             onNotify={showToast}
           />
         )}
@@ -934,6 +939,7 @@ function ReinoUnidoApp() {
             bills={bills}
             cpis={cpis}
             elections={elections}
+            internalElections={internalElections}
             gazette={gazette}
             courtCases={courtCases}
             claims={claims}
@@ -957,6 +963,7 @@ function ReinoUnidoApp() {
             me={me}
             citizens={citizens}
             elections={elections}
+            internalElections={internalElections}
             gazette={gazette}
             claims={claims}
             isRoyalAdmin={isRoyalAdmin}
@@ -985,6 +992,18 @@ function ReinoUnidoApp() {
             onOpenProfile={(c) => setProfileModalCitizen(c)}
             onOpenDirectory={() => setDirectoryOpen(true)}
             onClaimGift={handleClaimGift}
+            onNotify={showToast}
+          />
+        )}
+
+        {tab === 'gazette' && (
+          <GazetteView
+            world={world}
+            me={me}
+            gazette={gazette}
+            isRoyalAdmin={isRoyalAdmin}
+            sessionToken={sessionToken}
+            onSnapshot={applySnapshot}
             onNotify={showToast}
           />
         )}
@@ -1023,26 +1042,54 @@ function ReinoUnidoApp() {
         )}
       </main>
 
-      {/* Mobile Bottom Navigation */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#081736]/95 backdrop-blur-md border-t border-[var(--line)] grid grid-cols-5">
+      {/* Mobile Bottom Navigation — Native App Style */}
+      <nav
+        aria-label="Navegação principal"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#081736]/96 backdrop-blur-lg border-t border-amber-300/20 grid grid-cols-6 shadow-[0_-6px_24px_rgba(0,0,0,0.45)] pb-[env(safe-area-inset-bottom)]"
+      >
         {[
-          { id: 'home', label: 'Início' },
-          { id: 'comms', label: 'Rede' },
-          { id: 'powers', label: 'Poderes' },
-          { id: 'elections', label: 'Eleições' },
-          { id: 'more', label: 'Mais' },
-        ].map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => navigateTo(item.id as MainTab)}
-            className={`py-3 text-[11px] font-semibold text-center ${
-              tab === item.id ? 'text-amber-300 font-bold' : 'text-blue-100/70'
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
+          { id: 'home', label: 'Início', emoji: '🏠' },
+          { id: 'comms', label: 'Rede', emoji: '💬' },
+          { id: 'powers', label: 'Poderes', emoji: '🏛️' },
+          { id: 'elections', label: 'Eleições', emoji: '🗳️' },
+          { id: 'gazette', label: 'Gazeta', emoji: '📜' },
+          { id: 'more', label: 'Mais', emoji: '☰' },
+        ].map((item) => {
+          const isActive = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => navigateTo(item.id as MainTab)}
+              aria-current={isActive ? 'page' : undefined}
+              className={`relative min-h-[54px] px-1 py-1.5 flex flex-col items-center justify-center gap-0.5 transition-all whitespace-nowrap ${
+                isActive ? 'text-amber-300' : 'text-blue-100/70 hover:text-white'
+              }`}
+            >
+              {isActive && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-0 inset-x-2.5 h-0.5 rounded-full bg-amber-400"
+                />
+              )}
+              <span
+                aria-hidden="true"
+                className={`text-lg leading-none transition-transform ${
+                  isActive ? 'scale-110' : 'opacity-85'
+                }`}
+              >
+                {item.emoji}
+              </span>
+              <span
+                className={`text-[10px] leading-tight tracking-tight ${
+                  isActive ? 'font-bold text-amber-300' : 'font-semibold'
+                }`}
+              >
+                {item.label}
+              </span>
+            </button>
+          );
+        })}
       </nav>
 
       {/* Create Action Sheet (+ Criar) */}

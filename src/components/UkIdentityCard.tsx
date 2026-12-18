@@ -382,7 +382,7 @@ export function OfficialCertificateModal({
               {/* Bottom: Official Emission Info + Monarch Signature Gate */}
               <div className="pt-4 border-t-2 border-[#8B6914]/30 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-700 font-mono-num">
-                  <span>Lavrado em: {new Date(issuedAt).toLocaleString('pt-BR')}</span>
+                  <span>Data de Emissão: {new Date(issuedAt).toLocaleString('pt-BR')}</span>
                   <span className="font-sans font-semibold text-[#081736]">{signer}</span>
                 </div>
 

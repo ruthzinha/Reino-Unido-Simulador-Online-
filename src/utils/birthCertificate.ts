@@ -54,12 +54,49 @@ export function formatParentRoleLabel(
   return 'pai biológico';
 }
 
+export const BIRTH_MONTH_OPTIONS = [
+  'Janeiro',
+  'Fevereiro',
+  'Março',
+  'Abril',
+  'Maio',
+  'Junho',
+  'Julho',
+  'Agosto',
+  'Setembro',
+  'Outubro',
+  'Novembro',
+  'Dezembro',
+] as const;
+
+export function formatBirthDayMonth(params: {
+  birthDay?: number;
+  birthMonth?: string;
+  birthDayMonth?: string;
+  fallbackTimestamp?: number;
+}): string {
+  const custom = (params.birthDayMonth || '').trim();
+  if (custom) return custom;
+  const month = (params.birthMonth || '').trim();
+  const dayNum = Number(params.birthDay);
+  if (Number.isFinite(dayNum) && dayNum >= 1 && dayNum <= 31 && month) {
+    return `${Math.trunc(dayNum)} de ${month}`;
+  }
+  const ref = params.fallbackTimestamp ? new Date(params.fallbackTimestamp) : new Date();
+  const d = ref.getDate();
+  const m = BIRTH_MONTH_OPTIONS[ref.getMonth()] || 'Janeiro';
+  return `${d} de ${m}`;
+}
+
 export function buildIntelligentBirthCertificateCopy(params: {
   childName: string;
   childGender?: string | null;
   childSurname?: string | null;
   childUserId: string;
   childCreatedAt?: number;
+  birthDay?: number;
+  birthMonth?: string;
+  birthDayMonth?: string;
   childUkIdNumber?: string;
   nationId: Citizen['nation'];
   constituency?: string;
@@ -69,6 +106,7 @@ export function buildIntelligentBirthCertificateCopy(params: {
   title: string;
   parties: string;
   filiationText: string;
+  birthDayMonthLabel: string;
   body: string;
 } {
   const g = normalizeGender(params.childGender);
@@ -79,9 +117,12 @@ export function buildIntelligentBirthCertificateCopy(params: {
   const genderLabel = getGenderLabel(g);
   const nation = getNation(params.nationId);
   const place = params.constituency || nation.capital;
-  const regDate = params.childCreatedAt
-    ? new Date(params.childCreatedAt).toLocaleDateString('pt-BR')
-    : new Date().toLocaleDateString('pt-BR');
+  const birthDayMonthLabel = formatBirthDayMonth({
+    birthDay: params.birthDay,
+    birthMonth: params.birthMonth,
+    birthDayMonth: params.birthDayMonth,
+    fallbackTimestamp: params.childCreatedAt,
+  });
   const ukId = params.childUkIdNumber || 'Emissão via Cartório Real';
 
   const parentDescriptions = params.parents.map((p) => {
@@ -101,7 +142,7 @@ export function buildIntelligentBirthCertificateCopy(params: {
     ? ` Por força deste assento civil, ${inflectGender(g, 'o registrado', 'a registrada', 'a pessoa registrada')} passa a portar oficialmente o sobrenome familiar "${params.inheritedSurname}".`
     : '';
 
-  const body = `Certificamos que no Livro de Registro Civil do Cartório Público do Reino Unido consta o assento oficial de nascimento de ${childFullName} (Registro Geral ${ukId}), ${bornAdj} em ${regDate}, gênero ${genderLabel.toLowerCase()}, natural de ${place} (${nation.name}), ${registeredAdj} como ${childNoun} de ${filiationText}.${surnameClause}`;
+  const body = `Certificamos que no Livro de Registro Civil do Cartório Público do Reino Unido consta o assento oficial de nascimento de ${childFullName} (Registro Geral ${ukId}), ${bornAdj} em ${birthDayMonthLabel}, gênero ${genderLabel.toLowerCase()}, natural de ${place} (${nation.name}), ${registeredAdj} como ${childNoun} de ${filiationText}.${surnameClause}`;
 
   const parties = [childFullName, ...params.parents.map((p) => p.name)].join(' · ');
 
@@ -109,6 +150,7 @@ export function buildIntelligentBirthCertificateCopy(params: {
     title: `Certidão de Nascimento: ${childFullName}`,
     parties,
     filiationText,
+    birthDayMonthLabel,
     body,
   };
 }

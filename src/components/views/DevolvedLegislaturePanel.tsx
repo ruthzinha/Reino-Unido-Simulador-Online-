@@ -26,6 +26,7 @@ import type {
   Citizen,
   DevolvedNationState,
   GameSnapshot,
+  InternalElection,
   LegalArticle,
   LegislativeHouseId,
   WorldState,
@@ -47,6 +48,7 @@ import {
 import { formatLegalDocumentText } from '../../utils/legalDocument';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
 import { HemicycleBar } from '../HemicycleBar';
+import { InstitutionInternalElectionBanner } from '../InternalElectionPanel';
 import { LiveSessionPanel } from '../LiveSessionPanel';
 import { LegalDocumentEditor, LegalDocumentView } from '../LegalDocumentEditor';
 import { InstitutionBanner } from '../UkSymbols';
@@ -57,6 +59,7 @@ interface DevolvedLegislaturePanelProps {
   me: Citizen;
   citizens?: Citizen[];
   bills: Bill[];
+  internalElections?: InternalElection[];
   isRoyalAdmin: boolean;
   sessionToken: string | null;
   onVoteBill: (bill: Bill, choice: 'aye' | 'no' | 'abstain') => Promise<void>;
@@ -86,6 +89,7 @@ export function DevolvedLegislaturePanel({
   me,
   citizens = [],
   bills,
+  internalElections = [],
   isRoyalAdmin,
   sessionToken,
   onVoteBill,
@@ -450,6 +454,18 @@ export function DevolvedLegislaturePanel({
           </div>
         </div>
       </div>
+
+      <InstitutionInternalElectionBanner
+        institutionKeys={[`${nationId}_leadership`, `${nationId}_fm`]}
+        world={world}
+        me={me}
+        citizens={citizens}
+        internalElections={internalElections}
+        isRoyalAdmin={isRoyalAdmin}
+        sessionToken={sessionToken}
+        onSnapshot={onSnapshot}
+        onNotify={onNotify}
+      />
 
       <HemicycleBar
         title={`Bancada · ${nat.legislatureName}`}

@@ -10,6 +10,8 @@ import type {
   ElectionOffice,
   GameSnapshot,
   GazetteEntry,
+  InternalElectionInstitutionKey,
+  InternalElectionTargetRole,
   LegalArticle,
   LegislativeHouseId,
   MinutaType,
@@ -164,6 +166,11 @@ import {
   fsVoteRegionalBudget,
   fsVoteRegionalNoConfidence,
   fsVoteSabatina,
+  fsOpenInternalElection,
+  fsUpdateInternalElectionPhase,
+  fsRegisterInternalCandidate,
+  fsCastInternalBallot,
+  fsCloseInternalElection,
 } from './firestoreActions';
 import {
   fetchFirestoreSnapshotOnce,
@@ -1578,6 +1585,8 @@ export function registerBirthCertificate(
     parent1Type: 'biologico' | 'adotivo';
     parent2UserId?: string;
     parent2Type?: 'biologico' | 'adotivo';
+    birthDay?: number;
+    birthMonth?: string;
     inheritedSurname?: string;
     parent1NewSurname?: string;
     parent2NewSurname?: string;
@@ -1827,5 +1836,60 @@ export function claimOrAssignOrganLeadership(
   if (isFirebaseConnected()) return fsClaimOrAssignOrganLeadership(organ, role, targetUserId);
   return apiRequest<GameSnapshot>(`/api/organs/${organ}/leadership`, 'POST', token, { role, targetUserId });
 }
+
+export function openInternalElection(
+  payload: {
+    institutionKey: InternalElectionInstitutionKey;
+    mode: 'candidacy' | 'simultaneous';
+    title?: string;
+    notes?: string;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsOpenInternalElection(payload);
+  return apiRequest<GameSnapshot>('/api/internal-elections/open', 'POST', token, payload);
+}
+
+export function updateInternalElectionPhase(
+  electionId: string,
+  phase: 'candidacy' | 'voting' | 'simultaneous',
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsUpdateInternalElectionPhase(electionId, phase);
+  return apiRequest<GameSnapshot>(`/api/internal-elections/${electionId}/phase`, 'POST', token, { phase });
+}
+
+export function registerInternalCandidate(
+  payload: {
+    electionId: string;
+    targetRole: InternalElectionTargetRole;
+    manifesto?: string;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsRegisterInternalCandidate(payload);
+  return apiRequest<GameSnapshot>(`/api/internal-elections/${payload.electionId}/register`, 'POST', token, payload);
+}
+
+export function castInternalBallot(
+  payload: {
+    electionId: string;
+    targetRole: InternalElectionTargetRole;
+    candidateId: string;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCastInternalBallot(payload);
+  return apiRequest<GameSnapshot>(`/api/internal-elections/${payload.electionId}/vote`, 'POST', token, payload);
+}
+
+export function closeInternalElection(
+  electionId: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCloseInternalElection(electionId);
+  return apiRequest<GameSnapshot>(`/api/internal-elections/${electionId}/close`, 'POST', token, {});
+}
+
 
 

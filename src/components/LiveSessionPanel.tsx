@@ -16,6 +16,9 @@ import {
   Sparkles,
   Settings,
   Trash2,
+  Pencil,
+  Check,
+  X,
 } from 'lucide-react';
 import type {
   Citizen,
@@ -27,8 +30,9 @@ import type {
   WorldState,
 } from '../types/game';
 import { CitizenAvatar } from './UkSymbols';
-import { getParty, isUnaffiliatedParty } from '../data/ukData';
+import { UK_MINISTRIES, REGIONAL_MINISTRIES, getNation, type DevolvedNationId } from '../data/ukData';
 import { getActiveBundleOrThrow } from '../services/firestoreSync';
+import { getCitizenOffices } from '../utils/citizenOffices';
 
 interface LiveSessionPanelProps {
   institutionId: PlenaryInstitutionId;
@@ -74,6 +78,242 @@ interface RtcSignalingDoc {
   answers?: Record<string, RtcSignalEntry>;
 }
 
+interface PlenaryRoleBadge {
+  label: string;
+  badgeClass: string;
+}
+
+function sanitizePortugueseRole(raw: string): string {
+  if (!raw) return 'Cidadão';
+  let label = raw
+    .replace(/\(Lord Speaker\)/gi, '')
+    .replace(/Prime Minister/gi, 'Primeiro-Ministro')
+    .replace(/Membro do Parlamento \(Deputado\)/gi, 'Deputado')
+    .replace(/\bMPs\b/g, 'Deputados')
+    .replace(/\bMP\b/g, 'Deputado')
+    .replace(/Cidadão Observador/gi, 'Cidadão')
+    .replace(/Cidadão \([^)]+\)/gi, 'Cidadão')
+    .trim();
+  if (!label || label.toLowerCase().includes('eleitor')) return 'Cidadão';
+  return label;
+}
+
+function resolvePlenaryRoleBadge(
+  userId: string,
+  institutionId: PlenaryInstitutionId,
+  world: WorldState,
+  citizens: Citizen[],
+  fallbackRole?: string
+): PlenaryRoleBadge {
+  const cit = citizens.find((c) => c.userId === userId);
+
+  // 1. Leadership inside this institution (highest priority)
+  if (institutionId === 'commons') {
+    if (world.speakerCommonsUserId === userId) {
+      return {
+        label: 'Presidente da Câmara',
+        badgeClass: 'bg-amber-500/25 text-amber-200 border-amber-400/60',
+      };
+    }
+    if (world.viceSpeakerCommonsUserId === userId) {
+      return {
+        label: 'Vice-Presidente',
+        badgeClass: 'bg-sky-500/25 text-sky-200 border-sky-400/60',
+      };
+    }
+  } else if (institutionId === 'lords') {
+    if (world.lordSpeakerUserId === userId) {
+      return {
+        label: 'Lorde Presidente',
+        badgeClass: 'bg-amber-500/25 text-amber-200 border-amber-400/60',
+      };
+    }
+    if (world.viceLordSpeakerUserId === userId) {
+      return {
+        label: 'Vice-Lorde Presidente',
+        badgeClass: 'bg-sky-500/25 text-sky-200 border-sky-400/60',
+      };
+    }
+  } else if (institutionId === 'supreme_court') {
+    if (world.supremeCourtPresidentId === userId) {
+      return {
+        label: 'Presidente da Suprema Corte',
+        badgeClass: 'bg-amber-500/25 text-amber-200 border-amber-400/60',
+      };
+    }
+    if (world.supremeCourtVicePresidentId === userId) {
+      return {
+        label: 'Vice-Presidente da Suprema Corte',
+        badgeClass: 'bg-sky-500/25 text-sky-200 border-sky-400/60',
+      };
+    }
+  } else if (institutionId === 'electoral_commission') {
+    if (world.electoralCommissionPresidentId === userId) {
+      return {
+        label: 'Presidente da Comissão Eleitoral',
+        badgeClass: 'bg-amber-500/25 text-amber-200 border-amber-400/60',
+      };
+    }
+    if (world.electoralCommissionVicePresidentId === userId) {
+      return {
+        label: 'Vice-Presidente',
+        badgeClass: 'bg-sky-500/25 text-sky-200 border-sky-400/60',
+      };
+    }
+  } else {
+    const natState = world.nations?.[institutionId as DevolvedNationId];
+    if (natState?.presidingOfficerId === userId) {
+      return {
+        label: 'Presidente da Casa',
+        badgeClass: 'bg-amber-500/25 text-amber-200 border-amber-400/60',
+      };
+    }
+    if (natState?.vicePresidingOfficerId === userId) {
+      return {
+        label: 'Vice-Presidente',
+        badgeClass: 'bg-sky-500/25 text-sky-200 border-sky-400/60',
+      };
+    }
+  }
+
+  // 2. Crown / National Executive
+  if (cit?.isRoyalty) {
+    return {
+      label: 'Monarca · Coroa',
+      badgeClass: 'bg-amber-500/25 text-amber-200 border-amber-400/65',
+    };
+  }
+  if (world.pmUserId === userId) {
+    return {
+      label: 'Primeiro-Ministro',
+      badgeClass: 'bg-emerald-500/25 text-emerald-200 border-emerald-400/60',
+    };
+  }
+  if (world.deputyPmUserId === userId) {
+    return {
+      label: 'Vice-Primeiro-Ministro',
+      badgeClass: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50',
+    };
+  }
+  if (world.cabinet) {
+    const ministryShortLabels: Record<string, string> = {
+      treasury: 'Chanceler do Erário',
+      home: 'Ministro do Interior',
+      justice: 'Ministro da Justiça',
+      education: 'Ministro da Educação',
+      trade: 'Ministro do Comércio',
+    };
+    for (const m of UK_MINISTRIES) {
+      if (world.cabinet[m.id]?.userId === userId) {
+        return {
+          label: ministryShortLabels[m.id] || `Ministro`,
+          badgeClass: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50',
+        };
+      }
+    }
+  }
+
+  // 3. Regional Executive (if devolved)
+  for (const natId of ['scotland', 'wales', 'northern_ireland'] as DevolvedNationId[]) {
+    const natState = world.nations?.[natId];
+    const natName = getNation(natId).name;
+    if (natState?.firstMinisterId === userId) {
+      return {
+        label: `Primeiro-Ministro (${natName})`,
+        badgeClass: 'bg-teal-500/25 text-teal-200 border-teal-400/55',
+      };
+    }
+    if (natState?.cabinet) {
+      for (const rm of REGIONAL_MINISTRIES) {
+        if (natState.cabinet[rm.id]?.userId === userId) {
+          return {
+            label: `Secretário Regional · ${rm.shortLabel}`,
+            badgeClass: 'bg-teal-500/20 text-teal-200 border-teal-400/45',
+          };
+        }
+      }
+    }
+  }
+
+  // 4. Institutional seat holder
+  if ((world.supremeCourt || []).some((s) => s.userId === userId)) {
+    return {
+      label: 'Juiz da Suprema Corte',
+      badgeClass: 'bg-purple-500/25 text-purple-200 border-purple-400/60',
+    };
+  }
+  if ((world.electoralCommission || []).some((s) => s.userId === userId)) {
+    return {
+      label: 'Conselheiro Eleitoral',
+      badgeClass: 'bg-purple-500/25 text-purple-200 border-purple-400/60',
+    };
+  }
+  if ((world.commonsSeats || []).some((s) => s.userId === userId)) {
+    return {
+      label: 'Deputado',
+      badgeClass: 'bg-blue-500/25 text-blue-200 border-blue-400/55',
+    };
+  }
+  if ((world.lordsSeats || []).some((s) => s.userId === userId)) {
+    return {
+      label: 'Lorde',
+      badgeClass: 'bg-rose-500/25 text-rose-200 border-rose-400/55',
+    };
+  }
+  if (
+    institutionId === 'scotland' ||
+    institutionId === 'wales' ||
+    institutionId === 'northern_ireland'
+  ) {
+    if ((world.devolvedSeats?.[institutionId] || []).some((s) => s.userId === userId)) {
+      return {
+        label: 'Parlamentar Regional',
+        badgeClass: 'bg-blue-500/25 text-blue-200 border-blue-400/55',
+      };
+    }
+  }
+
+  // 5. Any other office held by citizen
+  if (cit) {
+    const offices = getCitizenOffices(cit, world);
+    const primary = offices.find((o) => !o.includes('Eleitor'));
+    if (primary) {
+      return {
+        label: sanitizePortugueseRole(primary),
+        badgeClass: 'bg-indigo-500/25 text-indigo-200 border-indigo-400/50',
+      };
+    }
+    if (cit.approvedBar) {
+      return {
+        label: 'Advogado',
+        badgeClass: 'bg-cyan-500/20 text-cyan-200 border-cyan-400/45',
+      };
+    }
+  }
+
+  const sanitizedFallback = sanitizePortugueseRole(fallbackRole || '');
+  if (sanitizedFallback && sanitizedFallback !== 'Cidadão') {
+    return {
+      label: sanitizedFallback,
+      badgeClass: 'bg-indigo-500/25 text-indigo-200 border-indigo-400/50',
+    };
+  }
+
+  return {
+    label: 'Cidadão',
+    badgeClass: 'bg-slate-800 text-slate-300 border-slate-700',
+  };
+}
+
+function getShortDisplayName(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/);
+  if (parts.length <= 1) return fullName.trim();
+  const first = parts[0];
+  const second = parts[1];
+  const combined = `${first} ${second}`;
+  return combined.length <= 16 ? combined : first;
+}
+
 function waitForIceGathering(pc: RTCPeerConnection, timeoutMs = 1200): Promise<void> {
   if (pc.iceGatheringState === 'complete') return Promise.resolve();
   return new Promise((resolve) => {
@@ -96,6 +336,7 @@ export function LiveSessionPanel({
   institutionId,
   institutionName,
   me,
+  world,
   citizens = [],
   isRoyalAdmin,
   isPresident,
@@ -105,6 +346,7 @@ export function LiveSessionPanel({
   onNotify,
 }: LiveSessionPanelProps) {
   const canModerate = isPresident || isVicePresident || isRoyalAdmin;
+  const canEditPlenaryName = isPresident || isVicePresident;
   const isJudicial = institutionId === 'supreme_court' || institutionId === 'electoral_commission';
   const effectiveQueueLabel =
     queueButtonLabel || (isJudicial ? 'Solicitar Sustentação Oral' : 'Pedir a Palavra');
@@ -112,6 +354,7 @@ export function LiveSessionPanel({
   const [session, setSession] = useState<LivePlenarySession>(() => ({
     institutionId,
     title: `Plenário & Sessão ao Vivo · ${institutionName}`,
+    customName: '',
     isOpen: true,
     activeTopic: DEFAULT_TOPICS[institutionId],
     speakers: [],
@@ -125,6 +368,9 @@ export function LiveSessionPanel({
   const [chatInput, setChatInput] = useState('');
   const [editingTopic, setEditingTopic] = useState(false);
   const [topicDraft, setTopicDraft] = useState('');
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
+  const [showQueuePanel, setShowQueuePanel] = useState(false);
   const [busy, setBusy] = useState(false);
 
   // Audio / WebRTC state
@@ -160,6 +406,11 @@ export function LiveSessionPanel({
   const amInQueue = useMemo(
     () => session.queue.some((q) => q.userId === me.userId),
     [session.queue, me.userId]
+  );
+
+  const myCurrentBadge = useMemo(
+    () => resolvePlenaryRoleBadge(me.userId, institutionId, world, citizens, userRoleTitle),
+    [me.userId, institutionId, world, citizens, userRoleTitle]
   );
 
   // Sync Plenary session document in Firestore (`extras/plenary_${institutionId}`)
@@ -314,7 +565,7 @@ export function LiveSessionPanel({
     };
   }, [mySpeakerSlot?.userId, mySpeakerSlot?.joinedAt, onNotify]);
 
-  // Monitor audio levels (local + remote speakers) for golden glow border
+  // Monitor audio levels (local + remote speakers) for glowing border
   useEffect(() => {
     const dataArray = new Uint8Array(128);
     let lastUpdate = 0;
@@ -349,7 +600,6 @@ export function LiveSessionPanel({
     };
   }, [me.userId, mySpeakerSlot, localMuted]);
 
-  // Sync audio output mute across all remote <audio> elements
   useEffect(() => {
     peersRef.current.forEach(({ audioEl }) => {
       audioEl.muted = audioOutputMuted;
@@ -360,7 +610,6 @@ export function LiveSessionPanel({
   useEffect(() => {
     const activeSpeakerIds = new Set(session.speakers.map((s) => s.userId));
 
-    // Close peers that are no longer on stage
     peersRef.current.forEach((entry, remoteUid) => {
       if (!activeSpeakerIds.has(remoteUid)) {
         entry.pc.close();
@@ -420,7 +669,7 @@ export function LiveSessionPanel({
           src.connect(analyser);
           remoteAnalysersRef.current.set(remoteUid, analyser);
         } catch {
-          // ignore WebAudio analyzer restrictions
+          // ignore WebAudio restrictions
         }
       };
 
@@ -441,9 +690,6 @@ export function LiveSessionPanel({
       return entry;
     };
 
-    // Initiate offers to active speakers where this client should be the offerer:
-    // - If listener (not speaker): offer `recvonly` to every active speaker
-    // - If speaker: offer to other speakers with higher userId (`me.userId < remoteUid`)
     const initiateOffers = async () => {
       if (amSpeaker && !localStreamReady) return;
       for (const spk of session.speakers) {
@@ -501,7 +747,6 @@ export function LiveSessionPanel({
         const offers = data.offers || {};
         const answers = data.answers || {};
 
-        // 1) Handle incoming offers addressed to me (when I am a speaker)
         if (amSpeaker && localStreamReady) {
           for (const [pairKey, offerEntry] of Object.entries(offers)) {
             if (!offerEntry || offerEntry.to !== me.userId) continue;
@@ -517,15 +762,16 @@ export function LiveSessionPanel({
               await peer.pc.setLocalDescription(answer);
               await waitForIceGathering(peer.pc);
 
-              if (peer.pc.localDescription) {
+              const finalAnswer = (peer.pc as RTCPeerConnection).localDescription || answer;
+              if (finalAnswer) {
                 await firestoreMod.setDoc(
                   rtcRef,
                   {
                     answers: {
                       [pairKey]: {
                         sdp: {
-                          type: peer.pc.localDescription.type,
-                          sdp: peer.pc.localDescription.sdp,
+                          type: finalAnswer.type,
+                          sdp: finalAnswer.sdp,
                         },
                         from: me.userId,
                         to: offerEntry.from,
@@ -544,7 +790,6 @@ export function LiveSessionPanel({
           }
         }
 
-        // 2) Handle incoming answers to my offers
         for (const [, answerEntry] of Object.entries(answers)) {
           if (!answerEntry || answerEntry.to !== me.userId) continue;
           if (Date.now() - answerEntry.ts > 120_000) continue;
@@ -576,7 +821,6 @@ export function LiveSessionPanel({
     audioOutputMuted,
   ]);
 
-  // Cleanup all peer connections and AudioContext on unmount
   useEffect(() => {
     return () => {
       peersRef.current.forEach((entry) => {
@@ -620,7 +864,7 @@ export function LiveSessionPanel({
     onNotify('Você desceu do Palco de Voz.');
   };
 
-  // Queue actions: "Pedir a Palavra" / "Solicitar Sustentação Oral"
+  // Queue actions
   const handleToggleQueue = async () => {
     if (amInQueue) {
       await persistSession((prev) => ({
@@ -633,7 +877,7 @@ export function LiveSessionPanel({
         id: `q_${Date.now()}_${me.userId}`,
         userId: me.userId,
         name: me.politicalName,
-        role: userRoleTitle,
+        role: myCurrentBadge.label,
         avatar: me.avatar,
         avatarUrl: me.avatarUrl,
         requestedAt: Date.now(),
@@ -645,11 +889,12 @@ export function LiveSessionPanel({
           queue: [...prev.queue, newItem],
         };
       });
+      if (canModerate) setShowQueuePanel(true);
       onNotify(`${effectiveQueueLabel}: Sua solicitação foi incluída na fila da Mesa Diretora!`);
     }
   };
 
-  // Moderation: Grant speech ("Conceder Palavra")
+  // Moderation: Grant speech
   const handleGrantSpeech = async (queueItem: PlenaryQueueItem) => {
     if (!canModerate) return;
     let grantedSlot = 0;
@@ -689,13 +934,13 @@ export function LiveSessionPanel({
     });
 
     if (!grantedSlot) {
-      onNotify('O Palco de Voz atingiu a capacidade máxima (4 oradores simultâneos). Encerre uma fala antes.');
+      onNotify('O Palco de Voz já está com 4 oradores simultâneos. Encerre uma fala antes.');
     } else {
-      onNotify(`Palavra concedida a ${queueItem.name} no Slot #${grantedSlot}!`);
+      onNotify(`Palavra concedida a ${queueItem.name}!`);
     }
   };
 
-  // Moderation: End speech ("Encerrar Fala")
+  // Moderation: End speech
   const handleEndSpeech = async (userId: string) => {
     if (!canModerate) return;
     const spk = session.speakers.find((s) => s.userId === userId);
@@ -703,7 +948,7 @@ export function LiveSessionPanel({
       ...prev,
       speakers: prev.speakers.filter((s) => s.userId !== userId),
     }));
-    onNotify(`Fala do orador ${spk?.name || ''} encerrada.`);
+    onNotify(`Fala de ${spk?.name || 'orador'} encerrada.`);
   };
 
   // Moderation: Remove from queue
@@ -738,6 +983,22 @@ export function LiveSessionPanel({
     onNotify('Pauta da Sessão atualizada!');
   };
 
+  // Chair only (Presidente / Vice-Presidente): Save custom plenary name (Homenagem)
+  const handleSaveCustomName = async () => {
+    if (!canEditPlenaryName) return;
+    const trimmed = titleDraft.trim();
+    await persistSession((prev) => ({
+      ...prev,
+      customName: trimmed,
+    }));
+    setEditingTitle(false);
+    onNotify(
+      trimmed
+        ? `Nome do Plenário atualizado para "${trimmed}"!`
+        : 'Nome padrão do Plenário restaurado.'
+    );
+  };
+
   // Send Chat Message
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -747,7 +1008,7 @@ export function LiveSessionPanel({
       id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       authorId: me.userId,
       authorName: me.politicalName,
-      authorRole: userRoleTitle,
+      authorRole: myCurrentBadge.label,
       avatar: me.avatar,
       avatarUrl: me.avatarUrl,
       text: chatInput.trim(),
@@ -775,7 +1036,7 @@ export function LiveSessionPanel({
       ...prev,
       messages: [],
     }));
-    onNotify('Bancada de texto limpa pela Mesa.');
+    onNotify('Chat da sessão limpo pela Mesa.');
   };
 
   const slotsMap: Record<number, PlenarySpeaker | undefined> = {};
@@ -783,145 +1044,191 @@ export function LiveSessionPanel({
     slotsMap[spk.slot] = spk;
   }
 
+  const displayedTitle = session.customName?.trim() || 'Plenário & Sessão ao Vivo';
+
   return (
-    <div className="bg-slate-950/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-5 shadow-xl text-slate-100">
-      {/* Top Header & Status */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 pb-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0">
-            {isJudicial ? <Gavel className="w-5 h-5" /> : <Radio className="w-5 h-5 animate-pulse" />}
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="font-display text-base sm:text-lg font-bold text-white">
-                Plenário & Sessão ao Vivo
-              </h3>
-              <span
-                className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
-                  session.isOpen
-                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                    : 'bg-slate-800 text-slate-400 border-slate-700'
-                }`}
-              >
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    session.isOpen ? 'bg-emerald-400 animate-ping' : 'bg-slate-500'
-                  }`}
-                />
-                {session.isOpen ? 'Sessão Aberta' : 'Em Recesso'}
-              </span>
+    <div className="bg-slate-950/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl text-slate-100">
+      {/* TOP BAR (Intact structure: Title + Rename Pencil + Status + Audio + Session Controls) */}
+      <div className="p-4 sm:p-5 pb-3.5 space-y-3 border-b border-slate-800/80">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0">
+              {isJudicial ? (
+                <Gavel className="w-5 h-5" />
+              ) : (
+                <Radio className="w-5 h-5 animate-pulse" />
+              )}
             </div>
-            <p className="text-xs text-slate-400 mt-0.5">{institutionName}</p>
+            <div className="min-w-0">
+              {editingTitle && canEditPlenaryName ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={titleDraft}
+                    onChange={(e) => setTitleDraft(e.target.value)}
+                    placeholder={`Ex: Plenário Winston Churchill - ${institutionName}`}
+                    maxLength={90}
+                    className="px-2.5 py-1 rounded-lg bg-slate-900 border border-amber-400/60 text-xs sm:text-sm font-bold text-white min-w-[220px] sm:min-w-[300px] focus:outline-hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveCustomName}
+                    className="p-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950"
+                    title="Salvar nome do plenário"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingTitle(false)}
+                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+                    title="Cancelar"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="font-display text-base sm:text-lg font-bold text-white truncate">
+                    {displayedTitle}
+                  </h3>
+                  {canEditPlenaryName && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTitleDraft(session.customName || '');
+                        setEditingTitle(true);
+                      }}
+                      className="p-1 rounded-md text-slate-400 hover:text-amber-300 hover:bg-slate-800/80 transition-colors"
+                      title="Editar nome do Plenário (Homenagem)"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  <span
+                    className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                      session.isOpen
+                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                        : 'bg-slate-800 text-slate-400 border-slate-700'
+                    }`}
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        session.isOpen ? 'bg-emerald-400 animate-ping' : 'bg-slate-500'
+                      }`}
+                    />
+                    {session.isOpen ? 'Sessão Aberta' : 'Em Recesso'}
+                  </span>
+                </div>
+              )}
+              <p className="text-xs text-slate-400 mt-0.5 truncate">
+                {session.customName ? `Plenário & Sessão ao Vivo · ${institutionName}` : institutionName}
+              </p>
+            </div>
+          </div>
+
+          {/* Leadership Moderation Controls (Intact) */}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setAudioOutputMuted((v) => !v)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-colors ${
+                audioOutputMuted
+                  ? 'bg-slate-800 text-slate-400 border-slate-700'
+                  : 'bg-sky-500/15 text-sky-300 border-sky-400/40 hover:bg-sky-500/25'
+              }`}
+              title={audioOutputMuted ? 'Ativar áudio do Plenário' : 'Silenciar áudio recebido'}
+            >
+              {audioOutputMuted ? (
+                <VolumeX className="w-3.5 h-3.5" />
+              ) : (
+                <Volume2 className="w-3.5 h-3.5" />
+              )}
+              <span>{audioOutputMuted ? 'Som Mutado' : 'Ouvindo Plenário'}</span>
+            </button>
+
+            {canModerate && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleToggleSessionStatus}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+                    session.isOpen
+                      ? 'bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 border border-rose-500/40'
+                      : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs'
+                  }`}
+                >
+                  {session.isOpen ? 'Suspender Sessão' : 'Abrir Sessão Plenária'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTopicDraft(session.activeTopic || '');
+                    setEditingTopic(!editingTopic);
+                  }}
+                  className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center gap-1.5 transition-colors"
+                >
+                  <Settings className="w-3.5 h-3.5" />
+                  <span>Pauta</span>
+                </button>
+                <span className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-amber-500/15 border border-amber-400/40 text-amber-300 flex items-center gap-1">
+                  <Crown className="w-3 h-3" />
+                  <span>Mesa Diretora</span>
+                </span>
+              </>
+            )}
           </div>
         </div>
 
-        {/* Audio Output & Leadership Moderation Controls */}
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setAudioOutputMuted((v) => !v)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-colors ${
-              audioOutputMuted
-                ? 'bg-slate-800 text-slate-400 border-slate-700'
-                : 'bg-sky-500/15 text-sky-300 border-sky-400/40 hover:bg-sky-500/25'
-            }`}
-            title={audioOutputMuted ? 'Ativar áudio do Plenário' : 'Silenciar áudio recebido'}
-          >
-            {audioOutputMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-            <span>{audioOutputMuted ? 'Som Mutado' : 'Ouvindo Plenário'}</span>
-          </button>
-
-          {canModerate && (
-            <>
+        {/* Pauta Banner */}
+        {editingTopic && canModerate ? (
+          <div className="p-3 rounded-xl bg-slate-900 border border-amber-400/30 space-y-2">
+            <label className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+              Definir Pauta da Sessão
+            </label>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={topicDraft}
+                onChange={(e) => setTopicDraft(e.target.value)}
+                placeholder="Ex: Julgamento da Ação Constitucional #12 ou Votação do Orçamento..."
+                className="flex-1 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
+              />
               <button
                 type="button"
-                onClick={handleToggleSessionStatus}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
-                  session.isOpen
-                    ? 'bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 border border-rose-500/40'
-                    : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs'
-                }`}
+                onClick={handleSaveTopic}
+                className="px-3.5 py-1.5 rounded-lg bg-amber-400 text-slate-950 text-xs font-bold"
               >
-                {session.isOpen ? 'Suspender Sessão' : 'Abrir Sessão Plenária'}
+                Salvar Pauta
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setTopicDraft(session.activeTopic || '');
-                  setEditingTopic(!editingTopic);
-                }}
-                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center gap-1.5 transition-colors"
+                onClick={() => setEditingTopic(false)}
+                className="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-xs"
               >
-                <Settings className="w-3.5 h-3.5" />
-                <span>Pauta</span>
+                Cancelar
               </button>
-              <span className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-amber-500/15 border border-amber-400/40 text-amber-300 flex items-center gap-1">
-                <Crown className="w-3 h-3" />
-                <span>Mesa Diretora</span>
-              </span>
-            </>
-          )}
-        </div>
+            </div>
+          </div>
+        ) : (
+          <div className="px-3 py-2 rounded-xl bg-slate-900/60 border border-slate-800/80 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <div className="text-xs text-slate-300 truncate">
+                <strong className="text-amber-300">Pauta:</strong>{' '}
+                {session.activeTopic || 'Debates livres do plenário.'}
+              </div>
+            </div>
+            <span className="text-[11px] font-mono-num text-slate-400 shrink-0">
+              {session.speakers.length}/4 voz
+            </span>
+          </div>
+        )}
       </div>
 
-      {/* Editable Topic / Pauta Banner */}
-      {editingTopic && canModerate ? (
-        <div className="p-3.5 rounded-xl bg-slate-900 border border-amber-400/30 space-y-2">
-          <label className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-            Definir Pauta da Sessão
-          </label>
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={topicDraft}
-              onChange={(e) => setTopicDraft(e.target.value)}
-              placeholder="Ex: Julgamento da Ação Constitucional #12 ou Votação do Orçamento..."
-              className="flex-1 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
-            />
-            <button
-              type="button"
-              onClick={handleSaveTopic}
-              className="px-3.5 py-1.5 rounded-lg bg-amber-400 text-slate-950 text-xs font-bold"
-            >
-              Salvar Pauta
-            </button>
-            <button
-              type="button"
-              onClick={() => setEditingTopic(false)}
-              className="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-xs"
-            >
-              Cancelar
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="p-3 rounded-xl bg-slate-900/60 border border-slate-800/80 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
-            <div className="text-xs text-slate-300 truncate">
-              <strong className="text-amber-300">Pauta da Sessão:</strong>{' '}
-              {session.activeTopic || 'Debates livres do plenário.'}
-            </div>
-          </div>
-          <div className="text-[11px] font-mono-num text-slate-400 shrink-0">
-            {session.speakers.length}/4 oradores no palco
-          </div>
-        </div>
-      )}
-
-      {/* PALCO DE VOZ (Até 4 Oradores Simultâneos) */}
-      <div className="space-y-2.5">
-        <div className="flex items-center justify-between px-1">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-300">
-            <Volume2 className="w-4 h-4 text-amber-400" />
-            <span>Palco de Voz · Oradores Ativos (Máx. 4)</span>
-          </div>
-          <span className="text-[11px] text-slate-400 font-mono-num">
-            WebRTC Áudio ao Vivo
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      {/* 1. PALCO DE VOZ COMPACTO LADO A LADO (ESTILO AMINO — grid-cols-4) */}
+      <div className="bg-slate-900/80 border-b border-slate-800 px-3 sm:px-5 py-3 space-y-2.5">
+        <div className="grid grid-cols-4 gap-2 sm:gap-3">
           {[1, 2, 3, 4].map((slotNumber) => {
             const spk = slotsMap[slotNumber];
             const isMe = spk?.userId === me.userId;
@@ -932,359 +1239,351 @@ export function LiveSessionPanel({
               return (
                 <div
                   key={slotNumber}
-                  className="p-3.5 rounded-xl border border-slate-800 bg-slate-900/40 flex flex-col justify-between min-h-[144px] text-center"
+                  className="py-2 px-1.5 rounded-xl bg-slate-950/50 border border-slate-800/80 flex flex-col items-center justify-center gap-1.5 min-w-0"
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold font-mono-num bg-slate-800/80 text-slate-400 border border-slate-700/60">
-                      Slot #{slotNumber}
-                    </span>
-                    <span className="text-[10px] text-slate-500">Disponível</span>
+                  <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full border border-dashed border-slate-700 bg-slate-900/70 flex items-center justify-center text-slate-600">
+                    <MicOff className="w-4 h-4" />
                   </div>
-                  <div className="flex flex-col items-center justify-center py-2">
-                    <div className="w-10 h-10 rounded-full border border-dashed border-slate-700 flex items-center justify-center text-slate-600 mb-1">
-                      <MicOff className="w-4 h-4" />
-                    </div>
-                    <div className="text-xs font-semibold text-slate-400">Microfone Vago</div>
-                    <div className="text-[10px] text-slate-500">Aguardando orador da fila</div>
-                  </div>
-                  <div className="text-[10px] text-slate-600 font-medium">Mesa Diretora concede</div>
+                  <span className="text-[11px] font-medium text-slate-500 truncate max-w-full">
+                    Vago
+                  </span>
                 </div>
               );
             }
 
             const cit = citizens.find((c) => c.userId === spk.userId);
-            const party = getParty(cit?.party || 'IND');
-            const unaffiliated = isUnaffiliatedParty(cit?.party || 'IND');
+            const shortName = getShortDisplayName(spk.name);
 
             return (
               <div
                 key={slotNumber}
-                className={`p-3.5 rounded-xl border transition-all flex flex-col justify-between min-h-[144px] relative ${
+                className={`relative py-2 px-1.5 rounded-xl border transition-all flex flex-col items-center justify-center gap-1.5 min-w-0 ${
                   isActivelySpeaking
-                    ? 'border-amber-400 bg-slate-900 shadow-[0_0_22px_rgba(245,158,11,0.35)] ring-2 ring-amber-400/60'
-                    : 'border-slate-700/80 bg-slate-900/90 shadow-sm'
+                    ? 'bg-slate-900 border-amber-400 shadow-[0_0_16px_rgba(245,158,11,0.35)] ring-1 ring-amber-400/70'
+                    : 'bg-slate-950/80 border-slate-800'
                 }`}
               >
-                {/* Header Slot badge & Audio Wave */}
-                <div className="flex items-center justify-between gap-1">
-                  <span className="px-2 py-0.5 rounded-md text-[10px] font-bold font-mono-num bg-amber-500/20 text-amber-300 border border-amber-400/40">
-                    {slotNumber}º Orador
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    {isActivelySpeaking ? (
-                      <div className="flex items-center gap-0.5">
-                        <span className="w-1 h-3 rounded-full bg-amber-400 animate-bounce" />
-                        <span className="w-1 h-4 rounded-full bg-amber-300 animate-pulse" />
-                        <span className="w-1 h-2 rounded-full bg-amber-400 animate-bounce" />
-                      </div>
-                    ) : (
-                      <span className="text-[10px] text-slate-500">
-                        {spk.isMuted ? 'Mutado' : 'Conectado'}
-                      </span>
-                    )}
-                    {spk.isMuted ? (
-                      <span className="p-1 rounded-md bg-rose-500/20 text-rose-300">
-                        <MicOff className="w-3 h-3" />
-                      </span>
-                    ) : (
-                      <span className="p-1 rounded-md bg-emerald-500/20 text-emerald-300">
-                        <Mic className="w-3 h-3" />
-                      </span>
-                    )}
-                  </div>
-                </div>
+                {/* Discreet close/eject button for self or Chair moderation */}
+                {(isMe || canModerate) && (
+                  <button
+                    type="button"
+                    onClick={() => (isMe ? handleLeaveStage() : handleEndSpeech(spk.userId))}
+                    className="absolute top-1 right-1 w-4 h-4 rounded-full bg-slate-800/90 hover:bg-rose-600 text-slate-300 hover:text-white flex items-center justify-center transition-colors z-10"
+                    title={isMe ? 'Descer do Palco de Voz' : 'Encerrar Fala'}
+                  >
+                    <X className="w-2.5 h-2.5" />
+                  </button>
+                )}
 
-                {/* Speaker Identity */}
-                <div className="flex items-center gap-2.5 my-2 min-w-0">
+                {/* Circular Avatar */}
+                <button
+                  type="button"
+                  disabled={!isMe}
+                  onClick={isMe ? handleToggleMute : undefined}
+                  title={
+                    isMe
+                      ? localMuted
+                        ? 'Clique para desmutar microfone'
+                        : 'Clique para mutar microfone'
+                      : spk.name
+                  }
+                  className={`relative rounded-full transition-transform ${
+                    isMe ? 'cursor-pointer hover:scale-105' : 'cursor-default'
+                  } ${
+                    isActivelySpeaking
+                      ? 'ring-2 ring-amber-400 shadow-[0_0_14px_rgba(245,158,11,0.65)]'
+                      : 'ring-1 ring-slate-700'
+                  }`}
+                >
                   <CitizenAvatar
                     avatarUrl={cit?.avatarUrl || spk.avatarUrl}
                     avatar={cit?.avatar || spk.avatar}
                     name={spk.name}
-                    partyColor={unaffiliated ? '#64748B' : party.color}
-                    sizeClass="w-10 h-10"
+                    partyColor={isActivelySpeaking ? '#F59E0B' : '#334155'}
+                    sizeClass="w-11 h-11 sm:w-12 sm:h-12"
                     textClass="text-sm"
-                    roundedClass="rounded-xl"
+                    roundedClass="rounded-full"
                   />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300 truncate">
-                      {spk.role}
-                    </div>
-                    <div className="text-xs font-bold text-white truncate">{spk.name}</div>
-                    <div className="text-[10px] text-slate-400">
-                      {isMe ? '(Você)' : unaffiliated ? 'Sem partido' : party.shortName}
-                    </div>
-                  </div>
-                </div>
+                  <span
+                    className={`absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full border border-slate-950 flex items-center justify-center ${
+                      spk.isMuted
+                        ? 'bg-rose-600 text-white'
+                        : 'bg-emerald-500 text-slate-950'
+                    }`}
+                  >
+                    {spk.isMuted ? (
+                      <MicOff className="w-2.5 h-2.5" />
+                    ) : (
+                      <Mic className="w-2.5 h-2.5" />
+                    )}
+                  </span>
+                </button>
 
-                {/* Actions: Mute / Eject */}
-                <div className="flex items-center gap-1.5 pt-1 border-t border-slate-800">
-                  {isMe ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={handleToggleMute}
-                        className={`flex-1 py-1 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition-colors ${
-                          localMuted
-                            ? 'bg-rose-600 hover:bg-rose-500 text-white'
-                            : 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                        }`}
-                      >
-                        {localMuted ? <MicOff className="w-3 h-3" /> : <Mic className="w-3 h-3" />}
-                        <span>{localMuted ? 'Desmutar' : 'Mutar'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleLeaveStage}
-                        className="px-2 py-1 rounded-lg text-[10px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-300"
-                        title="Descer do Palco"
-                      >
-                        Sair
-                      </button>
-                    </>
-                  ) : canModerate ? (
-                    <button
-                      type="button"
-                      onClick={() => handleEndSpeech(spk.userId)}
-                      className="w-full py-1 rounded-lg text-[10px] font-bold bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 transition-colors"
-                    >
-                      Encerrar Fala
-                    </button>
-                  ) : (
-                    <span className="text-[10px] text-slate-500 text-center w-full">
-                      {spk.isMuted ? 'Microfone Mutado' : 'Em Pronunciamento'}
-                    </span>
-                  )}
-                </div>
+                {/* Short Name Underneath */}
+                <span
+                  className={`text-[11px] font-bold truncate max-w-full px-1 ${
+                    isActivelySpeaking ? 'text-amber-300' : 'text-slate-100'
+                  }`}
+                >
+                  {shortName}
+                </span>
               </div>
             );
           })}
         </div>
-      </div>
 
-      {/* 2-COLUMNS: FILA DE FALA & BANCADA DE TEXTO */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-2">
-        {/* COLUNA 1: FILA DE INSCRITOS */}
-        <div className="lg:col-span-5 bg-slate-900/70 border border-slate-800 rounded-2xl p-4 space-y-3.5 flex flex-col justify-between">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
-              <div className="flex items-center gap-2">
-                <Users className="w-4 h-4 text-sky-400" />
-                <h4 className="font-display text-sm font-bold text-white">
-                  Fila de Inscrições ({session.queue.length})
-                </h4>
-              </div>
-              <span className="text-[11px] font-mono-num text-slate-400">
-                Ordem cronológica
-              </span>
-            </div>
-
-            {/* Main Action: Pedir a Palavra / Solicitar Sustentação Oral */}
-            <div>
-              {mySpeakerSlot ? (
-                <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 text-xs flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                    <span>Você está no Palco de Voz (Slot #{mySpeakerSlot.slot}).</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleLeaveStage}
-                    className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-[11px] font-bold shrink-0"
-                  >
-                    Descer
-                  </button>
-                </div>
-              ) : (
+        {/* Slim Voice & Queue Action Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+          <div className="flex flex-wrap items-center gap-2">
+            {mySpeakerSlot ? (
+              <>
                 <button
                   type="button"
-                  onClick={handleToggleQueue}
-                  className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all shadow-md ${
-                    amInQueue
-                      ? 'bg-rose-600/30 hover:bg-rose-600/40 text-rose-200 border border-rose-500/50'
-                      : 'bg-sky-600 hover:bg-sky-500 text-white shadow-sky-900/40'
+                  onClick={handleToggleMute}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 transition-colors ${
+                    localMuted
+                      ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                      : 'bg-emerald-600 hover:bg-emerald-500 text-white'
                   }`}
                 >
-                  <Hand className="w-4 h-4" />
-                  <span>{amInQueue ? 'Cancelar Pedido de Fala' : effectiveQueueLabel}</span>
+                  {localMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+                  <span>{localMuted ? 'Desmutar Microfone' : 'Microfone Ativo'}</span>
                 </button>
-              )}
-            </div>
+                <button
+                  type="button"
+                  onClick={handleLeaveStage}
+                  className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-200"
+                >
+                  Descer do Palco
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={handleToggleQueue}
+                className={`px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 transition-colors ${
+                  amInQueue
+                    ? 'bg-rose-600/25 hover:bg-rose-600/35 text-rose-200 border border-rose-500/45'
+                    : 'bg-sky-600 hover:bg-sky-500 text-white shadow-xs'
+                }`}
+              >
+                <Hand className="w-3.5 h-3.5" />
+                <span>{amInQueue ? 'Cancelar Pedido de Fala' : effectiveQueueLabel}</span>
+              </button>
+            )}
+          </div>
 
-            {/* Queue List */}
-            <div className="space-y-2 max-h-[280px] overflow-y-auto pr-1">
-              {session.queue.length === 0 ? (
-                <div className="p-4 rounded-xl border border-dashed border-slate-800 text-center text-xs text-slate-500">
-                  Nenhum orador inscrito na fila neste momento.
-                </div>
-              ) : (
-                session.queue.map((item, idx) => {
+          <button
+            type="button"
+            onClick={() => setShowQueuePanel((v) => !v)}
+            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border flex items-center gap-1.5 transition-colors ${
+              session.queue.length > 0
+                ? 'bg-amber-500/15 text-amber-200 border-amber-400/45 hover:bg-amber-500/25'
+                : 'bg-slate-950/70 text-slate-400 border-slate-800 hover:text-slate-200'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span>Fila de Fala ({session.queue.length})</span>
+          </button>
+        </div>
+
+        {/* Expandable Queue Panel (shown when opened or when Chair has queued items) */}
+        {(showQueuePanel || (canModerate && session.queue.length > 0)) && (
+          <div className="p-2.5 rounded-xl bg-slate-950/85 border border-slate-800 space-y-2">
+            <div className="flex items-center justify-between text-[11px] text-slate-400 px-1">
+              <span className="font-bold text-slate-200">
+                Oradores na Fila ({session.queue.length})
+              </span>
+              <span>Mesa Diretora concede a palavra</span>
+            </div>
+            {session.queue.length === 0 ? (
+              <div className="text-[11px] text-slate-500 text-center py-2">
+                Nenhum inscrito na fila no momento.
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {session.queue.map((item, idx) => {
                   const cit = citizens.find((c) => c.userId === item.userId);
-                  const isCurrent = item.userId === me.userId;
+                  const badge = resolvePlenaryRoleBadge(
+                    item.userId,
+                    institutionId,
+                    world,
+                    citizens,
+                    item.role
+                  );
                   return (
                     <div
                       key={item.id}
-                      className={`p-2.5 rounded-xl border text-xs flex items-center justify-between gap-2.5 ${
-                        isCurrent
-                          ? 'border-sky-500/50 bg-sky-500/10'
-                          : 'border-slate-800 bg-slate-900/90'
-                      }`}
+                      className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-7 h-7 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center text-xs font-bold font-mono-num text-slate-300 shrink-0">
-                          {idx + 1}º
-                        </div>
-                        <CitizenAvatar
-                          avatarUrl={cit?.avatarUrl || item.avatarUrl}
-                          avatar={cit?.avatar || item.avatar}
-                          name={item.name}
-                          partyColor="#64748B"
-                          sizeClass="w-7 h-7"
-                          textClass="text-xs"
-                          roundedClass="rounded-md"
-                        />
-                        <div className="min-w-0">
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">
-                            {item.role}
-                          </div>
-                          <div className="font-bold text-white truncate">
-                            {item.name} {isCurrent && '(Você)'}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Moderation for this queued item */}
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {canModerate && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => handleGrantSpeech(item)}
-                              className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-bold shadow-xs transition-colors"
-                              title="Conceder Palavra"
-                            >
-                              Conceder Palavra
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveFromQueue(item.id)}
-                              className="p-1 rounded-lg text-slate-400 hover:text-rose-400"
-                              title="Remover da Fila"
-                            >
-                              <XCircle className="w-3.5 h-3.5" />
-                            </button>
-                          </>
-                        )}
-                        {!canModerate && isCurrent && (
-                          <span className="text-[10px] text-sky-300 font-semibold">
-                            Aguardando Mesa
-                          </span>
-                        )}
-                      </div>
+                      <span className="text-[10px] font-mono-num font-bold text-slate-400">
+                        {idx + 1}º
+                      </span>
+                      <CitizenAvatar
+                        avatarUrl={cit?.avatarUrl || item.avatarUrl}
+                        avatar={cit?.avatar || item.avatar}
+                        name={item.name}
+                        partyColor="#64748B"
+                        sizeClass="w-6 h-6"
+                        textClass="text-[10px]"
+                        roundedClass="rounded-full"
+                      />
+                      <span className="font-bold text-white">{getShortDisplayName(item.name)}</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${badge.badgeClass}`}
+                      >
+                        {badge.label}
+                      </span>
+                      {canModerate && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleGrantSpeech(item)}
+                            className="px-2 py-0.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[10px] font-bold"
+                          >
+                            Conceder Palavra
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveFromQueue(item.id)}
+                            className="text-slate-400 hover:text-rose-400"
+                            title="Remover da Fila"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      )}
                     </div>
                   );
-                })
-              )}
-            </div>
+                })}
+              </div>
+            )}
           </div>
+        )}
+      </div>
 
-          <div className="text-[10px] text-slate-500 pt-2 border-t border-slate-800 flex items-center justify-between">
-            <span>Mesa Diretora conduz a ordem dos oradores</span>
-            <span>Máx 4 no palco</span>
+      {/* 3. CHAT DE TEXTO CONECTADO LOGO ABAIXO (ESTILO AMINO COM TAGS DE CARGO) */}
+      <div className="flex flex-col bg-slate-950/60">
+        {/* Chat Subheader */}
+        <div className="px-4 py-2 border-b border-slate-800/80 flex items-center justify-between bg-slate-900/40">
+          <div className="flex items-center gap-2">
+            <MessageSquare className="w-3.5 h-3.5 text-amber-400" />
+            <span className="text-xs font-bold text-slate-200">
+              Chat do Plenário
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-mono-num text-slate-400">
+              {session.messages.length} mensagens
+            </span>
+            {canModerate && session.messages.length > 0 && (
+              <button
+                type="button"
+                onClick={handleClearChat}
+                className="p-1 rounded text-slate-500 hover:text-rose-400 transition-colors"
+                title="Limpar Chat"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
 
-        {/* COLUNA 2: BANCADA DE TEXTO (CHAT AO VIVO) */}
-        <div className="lg:col-span-7 bg-slate-900/70 border border-slate-800 rounded-2xl p-4 space-y-3 flex flex-col justify-between">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
-              <div className="flex items-center gap-2">
-                <MessageSquare className="w-4 h-4 text-amber-400" />
-                <h4 className="font-display text-sm font-bold text-white">
-                  Bancada de Texto & Manifestações
-                </h4>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] font-mono-num text-slate-400">
-                  {session.messages.length} mensagens
-                </span>
-                {canModerate && session.messages.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleClearChat}
-                    className="p-1 rounded text-slate-500 hover:text-rose-400"
-                    title="Limpar Bancada de Texto"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
+        {/* Messages Feed (Amino Style) */}
+        <div className="p-4 space-y-3.5 max-h-[360px] min-h-[220px] overflow-y-auto">
+          {session.messages.length === 0 ? (
+            <div className="py-10 text-center text-xs text-slate-500">
+              Nenhuma mensagem no plenário ainda. Envie sua manifestação na barra abaixo.
             </div>
+          ) : (
+            session.messages.map((m) => {
+              const cit = citizens.find((c) => c.userId === m.authorId);
+              const roleBadge = resolvePlenaryRoleBadge(
+                m.authorId,
+                institutionId,
+                world,
+                citizens,
+                m.authorRole
+              );
+              const isMeMsg = m.authorId === me.userId;
 
-            {/* Messages Scroll Area */}
-            <div className="space-y-2.5 max-h-[300px] min-h-[180px] overflow-y-auto pr-1">
-              {session.messages.length === 0 ? (
-                <div className="p-6 text-center text-xs text-slate-500">
-                  Nenhuma manifestação registrada ainda. Cidadãos e parlamentares podem se manifestar abaixo.
-                </div>
-              ) : (
-                session.messages.map((m) => {
-                  const isAuthor = m.authorId === me.userId;
-                  return (
+              return (
+                <div key={m.id} className="flex items-start gap-2.5">
+                  {/* Left: Circular Avatar */}
+                  <CitizenAvatar
+                    avatarUrl={cit?.avatarUrl || m.avatarUrl}
+                    avatar={cit?.avatar || m.avatar}
+                    name={m.authorName}
+                    partyColor="#475569"
+                    sizeClass="w-9 h-9"
+                    textClass="text-xs"
+                    roundedClass="rounded-full"
+                  />
+
+                  {/* Right: Name + Colored Role Tag + Speech Bubble */}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                      <span className="text-xs font-bold text-white truncate">
+                        {m.authorName}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold border leading-tight ${roleBadge.badgeClass}`}
+                      >
+                        {roleBadge.label}
+                      </span>
+                      <span className="text-[10px] font-mono-num text-slate-500 ml-auto shrink-0">
+                        {new Date(m.createdAt).toLocaleTimeString('pt-BR', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </div>
+
                     <div
-                      key={m.id}
-                      className={`p-2.5 rounded-xl border text-xs space-y-1 ${
-                        isAuthor
-                          ? 'bg-slate-900/90 border-slate-700/80 ml-4'
-                          : 'bg-slate-950/60 border-slate-800/80 mr-4'
+                      className={`inline-block max-w-full px-3.5 py-2 rounded-2xl rounded-tl-sm border text-xs leading-relaxed break-words ${
+                        isMeMsg
+                          ? 'bg-sky-950/60 border-sky-500/35 text-slate-100'
+                          : 'bg-slate-900/95 border-slate-800 text-slate-200'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="text-[10px] font-bold text-amber-300/90 truncate">
-                            {m.authorRole}
-                          </span>
-                          <span className="font-bold text-white truncate">{m.authorName}</span>
-                          {isAuthor && (
-                            <span className="text-[9px] text-slate-500 font-mono-num">(você)</span>
-                          )}
-                        </div>
-                        <span className="text-[10px] font-mono-num text-slate-500 shrink-0">
-                          {new Date(m.createdAt).toLocaleTimeString('pt-BR', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </span>
-                      </div>
-                      <p className="text-slate-200 text-xs leading-relaxed break-words">{m.text}</p>
+                      {m.text}
                     </div>
-                  );
-                })
-              )}
-              <div ref={chatBottomRef} />
-            </div>
-          </div>
-
-          {/* Chat Form */}
-          <form onSubmit={handleSendMessage} className="flex gap-2 pt-2 border-t border-slate-800">
-            <input
-              type="text"
-              value={chatInput}
-              disabled={busy}
-              onChange={(e) => setChatInput(e.target.value)}
-              placeholder="Manifestação no plenário (máx 400 caracteres)..."
-              maxLength={400}
-              className="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-hidden focus:border-amber-400"
-            />
-            <button
-              type="submit"
-              disabled={busy || !chatInput.trim()}
-              className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold disabled:opacity-50 flex items-center gap-1.5 transition-colors"
-            >
-              <Send className="w-3.5 h-3.5" />
-              <span>Enviar</span>
-            </button>
-          </form>
+                  </div>
+                </div>
+              );
+            })
+          )}
+          <div ref={chatBottomRef} />
         </div>
+
+        {/* Fixed Footer Input Bar */}
+        <form
+          onSubmit={handleSendMessage}
+          className="p-3 bg-slate-900/90 border-t border-slate-800 flex items-center gap-2"
+        >
+          <span
+            className={`hidden sm:inline-flex px-2 py-1 rounded-lg text-[10px] font-bold border shrink-0 ${myCurrentBadge.badgeClass}`}
+          >
+            {myCurrentBadge.label}
+          </span>
+          <input
+            type="text"
+            value={chatInput}
+            disabled={busy}
+            onChange={(e) => setChatInput(e.target.value)}
+            placeholder="Escreva sua fala no plenário (máx. 400 caracteres)..."
+            maxLength={400}
+            className="flex-1 px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-hidden focus:border-amber-400"
+          />
+          <button
+            type="submit"
+            disabled={busy || !chatInput.trim()}
+            className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold disabled:opacity-50 flex items-center gap-1.5 transition-colors shrink-0"
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>Enviar</span>
+          </button>
+        </form>
       </div>
     </div>
   );

@@ -18,6 +18,7 @@ export type CreateActionTarget =
   | { tab: 'comms'; sub?: string }
   | { tab: 'powers'; sub?: string }
   | { tab: 'elections'; sub?: string }
+  | { tab: 'gazette'; sub?: string }
   | { tab: 'more'; sub?: string };
 
 interface CreateActionModalProps {

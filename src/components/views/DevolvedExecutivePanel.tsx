@@ -29,6 +29,7 @@ import type {
   ExecutiveDecree,
   GameSnapshot,
   GazetteEntry,
+  InternalElection,
   LegalArticle,
   MinutaType,
   WorldState,
@@ -52,6 +53,7 @@ import {
 } from '../../services/worldService';
 import { formatLegalDocumentText } from '../../utils/legalDocument';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
+import { InstitutionInternalElectionBanner } from '../InternalElectionPanel';
 import { LegalDocumentEditor, LegalDocumentView } from '../LegalDocumentEditor';
 import { CitizenAvatar, InstitutionBanner } from '../UkSymbols';
 
@@ -63,6 +65,7 @@ interface DevolvedExecutivePanelProps {
   bills: Bill[];
   companies: Company[];
   gazette: GazetteEntry[];
+  internalElections?: InternalElection[];
   isRoyalAdmin: boolean;
   sessionToken: string | null;
   onSnapshot: (snap: GameSnapshot) => void;
@@ -85,6 +88,7 @@ export function DevolvedExecutivePanel({
   bills,
   companies,
   gazette,
+  internalElections = [],
   isRoyalAdmin,
   sessionToken,
   onSnapshot,
@@ -501,6 +505,18 @@ export function DevolvedExecutivePanel({
         }
       />
 
+      <InstitutionInternalElectionBanner
+        institutionKeys={[`${nationId}_fm`]}
+        world={world}
+        me={me}
+        citizens={citizens}
+        internalElections={internalElections}
+        isRoyalAdmin={isRoyalAdmin}
+        sessionToken={sessionToken}
+        onSnapshot={onSnapshot}
+        onNotify={onNotify}
+      />
+
       {/* KPI Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
         <div className="p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--line)]">
@@ -647,7 +663,7 @@ export function DevolvedExecutivePanel({
                       onClick={() => handleAppointDeputyFM(deputyFmPick)}
                       className="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold disabled:opacity-50"
                     >
-                      Nomear
+                      Nomear Vice-Primeiro-Ministro Regional
                     </button>
                     {natState.deputyFirstMinisterId && (
                       <button
