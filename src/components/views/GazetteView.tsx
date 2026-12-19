@@ -46,6 +46,9 @@ export function matchesGazetteFilter(entry: GazetteEntry, filter: GazetteFilterI
   }
 
   if (filter === 'leis') {
+    if (/(renúnci|renunci|nota oficial de renúncia)/i.test(text)) {
+      return false;
+    }
     return (
       entry.type === 'act_of_parliament' ||
       entry.type === 'royal_assent' ||

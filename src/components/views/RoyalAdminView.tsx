@@ -21,6 +21,7 @@ import {
   Database,
   FileCheck2,
   ScrollText,
+  Search,
   Server,
   ShieldAlert,
   Sparkles,
@@ -30,7 +31,7 @@ import {
   WifiOff,
   XCircle,
 } from 'lucide-react';
-import type { Bill, Citizen, Company, GameSnapshot, MandateDurationsConfig, NotaryDocument, WorldState } from '../../types/game';
+import type { Bill, Citizen, Company, GameSnapshot, GazetteEntry, MandateDurationsConfig, NotaryDocument, WorldState } from '../../types/game';
 import {
   clearServerFirebaseConfig,
   connectFirebaseWithConfig,
@@ -49,6 +50,11 @@ import {
   writeStoredPlayerUid,
 } from '../../services/firestoreSync';
 import {
+  adminDeleteBill,
+  adminDeleteDecree,
+  adminDeleteGazetteEntry,
+  adminDeleteNotaryDoc,
+  adminDeleteSessionMinute,
   authorizeCompany,
   createFictionalPerson,
   crownInvitePrimeMinister,
@@ -76,6 +82,7 @@ interface RoyalAdminViewProps {
   bills: Bill[];
   companies: Company[];
   notaryDocs?: NotaryDocument[];
+  gazette?: GazetteEntry[];
   snapshot: GameSnapshot | null;
   firebaseReady: boolean;
   sessionToken: string | null;
@@ -95,6 +102,7 @@ export function RoyalAdminView({
   bills,
   companies,
   notaryDocs = [],
+  gazette = [],
   snapshot,
   firebaseReady,
   sessionToken,
@@ -135,6 +143,12 @@ export function RoyalAdminView({
   const [ficName, setFicName] = useState('');
   const [ficGender, setFicGender] = useState<GenderType>('masculino');
   const [ficSurname, setFicSurname] = useState('');
+
+  const [deleteCenterTab, setDeleteCenterTab] = useState<'certidoes' | 'leis' | 'historicos'>('certidoes');
+  const [notaryFilter, setNotaryFilter] = useState<'nascimento' | 'todos'>('nascimento');
+  const [historyFilter, setHistoryFilter] = useState<'todos' | 'renuncias' | 'atas' | 'gazeta'>('todos');
+  const [deleteSearch, setDeleteSearch] = useState('');
+  const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
 
   const curMandates = getMandateDurations(world.mandateDurations);
   const [mandateDraft, setMandateDraft] = useState<Record<keyof MandateDurationsConfig, string>>({
@@ -595,6 +609,104 @@ export function RoyalAdminView({
       setBusy(false);
     }
   }
+
+  async function handleAdminDeleteItem(
+    kind: 'notary' | 'bill' | 'decree' | 'gazette' | 'minute',
+    id: string,
+    label: string
+  ) {
+    setBusy(true);
+    try {
+      let next: GameSnapshot;
+      if (kind === 'notary') next = await adminDeleteNotaryDoc(id, sessionToken);
+      else if (kind === 'bill') next = await adminDeleteBill(id, sessionToken);
+      else if (kind === 'decree') next = await adminDeleteDecree(id, sessionToken);
+      else if (kind === 'gazette') next = await adminDeleteGazetteEntry(id, sessionToken);
+      else next = await adminDeleteSessionMinute(id, sessionToken);
+      onSnapshot(next);
+      setConfirmDeleteKey(null);
+      onNotify(`${label} apagado definitivamente do Firebase.`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao excluir registro.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!me?.isRoyalty) {
+    return null;
+  }
+
+  const normalizedDeleteSearch = deleteSearch.trim().toLowerCase();
+  const isResignationEntry = (entry: GazetteEntry) =>
+    /(renúnci|renunci|nota oficial de renúncia)/i.test(`${entry.title || ''} ${entry.body || ''}`);
+
+  const visibleNotaryDocs = notaryDocs
+    .filter((d) => (notaryFilter === 'nascimento' ? d.type === 'nascimento' : true))
+    .filter((d) => {
+      if (!normalizedDeleteSearch) return true;
+      return `${d.title} ${d.parties} ${d.protocol} ${d.authorName}`.toLowerCase().includes(normalizedDeleteSearch);
+    })
+    .slice()
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+  const visibleBills = bills
+    .filter((b) => {
+      if (!normalizedDeleteSearch) return true;
+      return `${b.number} ${b.title} ${b.authorName} ${b.summary}`.toLowerCase().includes(normalizedDeleteSearch);
+    })
+    .slice()
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+  const visibleDecrees = (world.decrees || [])
+    .filter((d) => {
+      if (!normalizedDeleteSearch) return true;
+      return `${d.number} ${d.title} ${d.authorName} ${d.body}`.toLowerCase().includes(normalizedDeleteSearch);
+    })
+    .slice()
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+  const sessionMinutesList = world.sessionMinutes || [];
+  const visibleMinutes = (historyFilter === 'todos' || historyFilter === 'atas' ? sessionMinutesList : [])
+    .filter((m) => {
+      if (!normalizedDeleteSearch) return true;
+      return `${m.title} ${m.houseLabel} ${m.presidingName} ${m.scheduledDate}`.toLowerCase().includes(normalizedDeleteSearch);
+    })
+    .slice()
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+  const visibleGazetteHistory = gazette
+    .filter((g) => {
+      if (historyFilter === 'atas') return false;
+      if (historyFilter === 'renuncias') return isResignationEntry(g);
+      if (historyFilter === 'gazeta') return !isResignationEntry(g);
+      return true;
+    })
+    .filter((g) => {
+      if (!normalizedDeleteSearch) return true;
+      return `${g.title} ${g.body} ${g.authorName}`.toLowerCase().includes(normalizedDeleteSearch);
+    })
+    .slice()
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+  const billStatusLabel = (status: Bill['status']) => {
+    switch (status) {
+      case 'commons_debate':
+        return 'Câmara dos Comuns';
+      case 'lords_review':
+        return 'Revisão nos Lordes';
+      case 'awaiting_royal_assent':
+        return 'Aguardando Sanção Real';
+      case 'royal_assent_granted':
+        return 'Lei Sancionada';
+      case 'vetoed_by_crown':
+        return 'Vetado pela Coroa';
+      case 'rejected':
+        return 'Rejeitado';
+      default:
+        return status;
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -1507,6 +1619,413 @@ export function RoyalAdminView({
             </div>
           )}
         </div>
+      </div>
+
+      {/* Central de Gerenciamento & Exclusão Exclusiva da Administradora */}
+      <div className="bg-[var(--card)] border border-[#D4AF37]/35 rounded-2xl p-5 space-y-4 shadow-xs">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--line)] pb-3">
+          <div className="space-y-1">
+            <h3 className="font-display text-lg font-bold text-[#D4AF37] flex items-center gap-2">
+              <Trash2 className="w-4 h-4" />
+              <span>Central de Exclusão & Limpeza (Administradora)</span>
+            </h3>
+            <p className="text-xs text-[var(--ink-soft)] leading-relaxed max-w-2xl">
+              Gerencie e apague definitivamente registros do Firebase em um único lugar privado: Certidões de Nascimento e documentos do Cartório, Leis/Projetos/Decretos e Históricos do jogo (renúncias, atas e eventos da Gazeta).
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {[
+            {
+              id: 'certidoes' as const,
+              label: `Certidões & Cartório (${notaryDocs.filter((d) => d.type === 'nascimento').length}/${notaryDocs.length})`,
+              icon: FileCheck2,
+            },
+            {
+              id: 'leis' as const,
+              label: `Leis, Projetos & Decretos (${bills.length + (world.decrees || []).length})`,
+              icon: ScrollText,
+            },
+            {
+              id: 'historicos' as const,
+              label: `Históricos do Jogo (${gazette.length + sessionMinutesList.length})`,
+              icon: Clock,
+            },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const active = deleteCenterTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setDeleteCenterTab(tab.id);
+                  setConfirmDeleteKey(null);
+                }}
+                className={`px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border transition-colors ${
+                  active
+                    ? 'bg-[#D4AF37] text-[#071124] border-[#E8C966]'
+                    : 'bg-[#0B1C3D] text-slate-300 border-[#D4AF37]/25 hover:border-[#D4AF37]/50'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="relative">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={deleteSearch}
+            onChange={(e) => setDeleteSearch(e.target.value)}
+            placeholder="Filtrar por título, protocolo, número, autor..."
+            className="w-full pl-9 pr-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs text-white placeholder:text-slate-500"
+          />
+        </div>
+
+        {deleteCenterTab === 'certidoes' && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setNotaryFilter('nascimento')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                  notaryFilter === 'nascimento'
+                    ? 'bg-[#D4AF37]/20 border-[#D4AF37] text-[#D4AF37]'
+                    : 'bg-[var(--paper)] border-[var(--line)] text-slate-400'
+                }`}
+              >
+                Certidões de Nascimento ({notaryDocs.filter((d) => d.type === 'nascimento').length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setNotaryFilter('todos')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                  notaryFilter === 'todos'
+                    ? 'bg-[#D4AF37]/20 border-[#D4AF37] text-[#D4AF37]'
+                    : 'bg-[var(--paper)] border-[var(--line)] text-slate-400'
+                }`}
+              >
+                Todos do Cartório ({notaryDocs.length})
+              </button>
+            </div>
+
+            {visibleNotaryDocs.length === 0 ? (
+              <p className="text-xs text-[var(--ink-soft)] py-3">Nenhum registro do Cartório encontrado para este filtro.</p>
+            ) : (
+              <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                {visibleNotaryDocs.map((docItem) => {
+                  const key = `notary:${docItem.id}`;
+                  const isConfirming = confirmDeleteKey === key;
+                  return (
+                    <div
+                      key={docItem.id}
+                      className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="font-bold text-white truncate">
+                          {docItem.title}
+                        </div>
+                        <div className="text-[11px] text-[var(--ink-soft)] truncate">
+                          {docItem.type === 'nascimento' ? 'Certidão de Nascimento' : `Tipo: ${docItem.type}`} · Prot. {docItem.protocol} · {docItem.parties || docItem.authorName}
+                        </div>
+                      </div>
+                      {isConfirming ? (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleAdminDeleteItem('notary', docItem.id, 'Registro do Cartório')}
+                            className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold"
+                          >
+                            Confirmar Exclusão
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setConfirmDeleteKey(null)}
+                            className="px-2.5 py-1.5 rounded-lg bg-[#0B1C3D] border border-white/15 text-slate-300 text-[11px] font-semibold"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setConfirmDeleteKey(key)}
+                          className="px-2.5 py-1.5 rounded-lg bg-[#0B1C3D] border border-rose-400/40 hover:bg-rose-500/20 text-rose-300 text-[11px] font-bold inline-flex items-center gap-1 shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Apagar</span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {deleteCenterTab === 'leis' && (
+          <div className="space-y-4 max-h-80 overflow-y-auto pr-1">
+            <div className="space-y-2">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#D4AF37]">
+                Leis & Projetos de Lei ({visibleBills.length})
+              </div>
+              {visibleBills.length === 0 ? (
+                <p className="text-xs text-[var(--ink-soft)]">Nenhuma lei ou projeto encontrado.</p>
+              ) : (
+                visibleBills.map((bill) => {
+                  const key = `bill:${bill.id}`;
+                  const isConfirming = confirmDeleteKey === key;
+                  return (
+                    <div
+                      key={bill.id}
+                      className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="font-bold text-white truncate">
+                          {bill.number} — {bill.title}
+                        </div>
+                        <div className="text-[11px] text-[var(--ink-soft)] truncate">
+                          {billStatusLabel(bill.status)} · Autor: {bill.authorName}
+                        </div>
+                      </div>
+                      {isConfirming ? (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleAdminDeleteItem('bill', bill.id, `Lei/Projeto ${bill.number}`)}
+                            className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold"
+                          >
+                            Confirmar Exclusão
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setConfirmDeleteKey(null)}
+                            className="px-2.5 py-1.5 rounded-lg bg-[#0B1C3D] border border-white/15 text-slate-300 text-[11px] font-semibold"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setConfirmDeleteKey(key)}
+                          className="px-2.5 py-1.5 rounded-lg bg-[#0B1C3D] border border-rose-400/40 hover:bg-rose-500/20 text-rose-300 text-[11px] font-bold inline-flex items-center gap-1 shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Apagar</span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="space-y-2 pt-2 border-t border-[var(--line)]">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#D4AF37]">
+                Decretos Executivos & Reais ({visibleDecrees.length})
+              </div>
+              {visibleDecrees.length === 0 ? (
+                <p className="text-xs text-[var(--ink-soft)]">Nenhum decreto encontrado.</p>
+              ) : (
+                visibleDecrees.map((dec) => {
+                  const key = `decree:${dec.id}`;
+                  const isConfirming = confirmDeleteKey === key;
+                  return (
+                    <div
+                      key={dec.id}
+                      className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="font-bold text-white truncate">
+                          {dec.number} — {dec.title}
+                        </div>
+                        <div className="text-[11px] text-[var(--ink-soft)] truncate">
+                          {dec.isRoyalDecree ? 'Decreto Real' : 'Decreto Executivo'} · {dec.authorName}
+                        </div>
+                      </div>
+                      {isConfirming ? (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleAdminDeleteItem('decree', dec.id, `Decreto ${dec.number}`)}
+                            className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold"
+                          >
+                            Confirmar Exclusão
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setConfirmDeleteKey(null)}
+                            className="px-2.5 py-1.5 rounded-lg bg-[#0B1C3D] border border-white/15 text-slate-300 text-[11px] font-semibold"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setConfirmDeleteKey(key)}
+                          className="px-2.5 py-1.5 rounded-lg bg-[#0B1C3D] border border-rose-400/40 hover:bg-rose-500/20 text-rose-300 text-[11px] font-bold inline-flex items-center gap-1 shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Apagar</span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
+
+        {deleteCenterTab === 'historicos' && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-2">
+              {[
+                { id: 'todos' as const, label: `Todos (${gazette.length + sessionMinutesList.length})` },
+                { id: 'renuncias' as const, label: `Renúncias (${gazette.filter(isResignationEntry).length})` },
+                { id: 'atas' as const, label: `Atas Legislativas (${sessionMinutesList.length})` },
+                { id: 'gazeta' as const, label: `Gazeta / Eventos (${gazette.filter((g) => !isResignationEntry(g)).length})` },
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setHistoryFilter(f.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                    historyFilter === f.id
+                      ? 'bg-[#D4AF37]/20 border-[#D4AF37] text-[#D4AF37]'
+                      : 'bg-[var(--paper)] border-[var(--line)] text-slate-400'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            {visibleMinutes.length === 0 && visibleGazetteHistory.length === 0 ? (
+              <p className="text-xs text-[var(--ink-soft)] py-3">Nenhum registro histórico encontrado para este filtro.</p>
+            ) : (
+              <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                {visibleMinutes.map((min) => {
+                  const key = `minute:${min.id}`;
+                  const isConfirming = confirmDeleteKey === key;
+                  return (
+                    <div
+                      key={min.id}
+                      className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="font-bold text-white truncate">
+                          Ata: {min.title}
+                        </div>
+                        <div className="text-[11px] text-[var(--ink-soft)] truncate">
+                          {min.houseLabel} · {min.scheduledDate} {min.scheduledTime} · Pres.: {min.presidingName}
+                        </div>
+                      </div>
+                      {isConfirming ? (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleAdminDeleteItem('minute', min.id, 'Ata Legislativa')}
+                            className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold"
+                          >
+                            Confirmar Exclusão
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setConfirmDeleteKey(null)}
+                            className="px-2.5 py-1.5 rounded-lg bg-[#0B1C3D] border border-white/15 text-slate-300 text-[11px] font-semibold"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setConfirmDeleteKey(key)}
+                          className="px-2.5 py-1.5 rounded-lg bg-[#0B1C3D] border border-rose-400/40 hover:bg-rose-500/20 text-rose-300 text-[11px] font-bold inline-flex items-center gap-1 shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Apagar</span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+
+                {visibleGazetteHistory.map((entry) => {
+                  const key = `gazette:${entry.id}`;
+                  const isConfirming = confirmDeleteKey === key;
+                  const isResig = isResignationEntry(entry);
+                  return (
+                    <div
+                      key={entry.id}
+                      className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="font-bold text-white truncate">
+                          {entry.title}
+                        </div>
+                        <div className="text-[11px] text-[var(--ink-soft)] truncate">
+                          {isResig ? 'Registro de Renúncia' : 'Gazeta / Evento'} · Autor: {entry.authorName}
+                        </div>
+                      </div>
+                      {isConfirming ? (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleAdminDeleteItem('gazette', entry.id, isResig ? 'Registro de Renúncia' : 'Publicação da Gazeta')}
+                            className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold"
+                          >
+                            Confirmar Exclusão
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setConfirmDeleteKey(null)}
+                            className="px-2.5 py-1.5 rounded-lg bg-[#0B1C3D] border border-white/15 text-slate-300 text-[11px] font-semibold"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setConfirmDeleteKey(key)}
+                          className="px-2.5 py-1.5 rounded-lg bg-[#0B1C3D] border border-rose-400/40 hover:bg-rose-500/20 text-rose-300 text-[11px] font-bold inline-flex items-center gap-1 shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Apagar</span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Citizens Moderation */}

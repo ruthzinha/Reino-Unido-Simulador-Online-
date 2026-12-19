@@ -267,46 +267,54 @@ export function HomeView({
     });
   }
 
-  // Noble Deep Navy & Royal Gold (#D4AF37) Quick Access Icon Grid
+  // Colorful Quick Access Icon Grid
   const quickIcons = [
     {
       label: 'Gazeta Oficial',
       icon: Newspaper,
+      colorClass: 'from-sky-500 to-blue-600 shadow-sky-900/40',
       onClick: () => onNavigate('gazette'),
     },
     {
       label: 'Urnas',
       icon: Vote,
+      colorClass: 'from-emerald-500 to-teal-600 shadow-emerald-900/40',
       onClick: () => onNavigate('elections'),
     },
     {
       label: 'Bolsa Londres',
       icon: LineChart,
+      colorClass: 'from-violet-500 to-purple-600 shadow-purple-900/40',
       onClick: () => onNavigate('more', 'stock_exchange'),
     },
     {
       label: 'Empresas',
       icon: Building2,
+      colorClass: 'from-amber-500 to-orange-600 shadow-orange-900/40',
       onClick: () => onNavigate('more', 'companies'),
     },
     {
       label: 'Leis',
       icon: ScrollText,
+      colorClass: 'from-indigo-500 to-blue-700 shadow-indigo-900/40',
       onClick: () => onNavigate('powers', 'commons'),
     },
     {
       label: 'Justiça',
       icon: Gavel,
+      colorClass: 'from-rose-500 to-red-700 shadow-rose-900/40',
       onClick: () => onNavigate('powers', 'judiciary'),
     },
     {
       label: 'Banco (£)',
       icon: Coins,
+      colorClass: 'from-emerald-600 to-green-700 shadow-emerald-900/40',
       onClick: () => onNavigate('more', 'bank'),
     },
     {
       label: 'Mapas & Guia',
       icon: Compass,
+      colorClass: 'from-cyan-500 to-sky-600 shadow-cyan-900/40',
       onClick: () => onNavigate('elections', 'map'),
     },
   ];
@@ -524,11 +532,11 @@ export function HomeView({
                     className="flex flex-col items-center gap-1.5 p-2 rounded-2xl hover:bg-[#0D1E42] active:scale-95 transition-all group"
                   >
                     <div
-                      className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#0F244D] to-[#081530] border border-[#D4AF37]/30 group-hover:border-[#D4AF37]/70 text-[#D4AF37] flex items-center justify-center shadow-md group-hover:scale-105 transition-all"
+                      className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${act.colorClass} text-white flex items-center justify-center shadow-md ring-1 ring-white/20 group-hover:scale-105 transition-transform`}
                     >
-                      <Icon className="w-5 h-5" strokeWidth={1.75} />
+                      <Icon className="w-5 h-5" strokeWidth={2} />
                     </div>
-                    <span className="text-[11px] font-semibold text-slate-400 group-hover:text-[#E8C966] text-center leading-tight">
+                    <span className="text-[11px] font-semibold text-slate-200 group-hover:text-white text-center leading-tight">
                       {act.label}
                     </span>
                   </button>

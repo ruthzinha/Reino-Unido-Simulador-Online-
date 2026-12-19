@@ -365,6 +365,42 @@ export const ROYAL_FAMILY_EXCLUSIVE_TITLES: CrownTitleOption[] = [
     description: 'Título dinástico reservado ao Patriarca / Pai Real.',
   },
   {
+    title: 'Duque de York',
+    category: 'royal_family',
+    successionLabel: 'Duque Real · Pais/Irmãos da Rainha',
+    description: 'Título de Duque Real reservado aos pais e irmãos da Rainha.',
+  },
+  {
+    title: 'Duque de Gloucester',
+    category: 'royal_family',
+    successionLabel: 'Duque Real · Pais/Irmãos da Rainha',
+    description: 'Título de Duque Real reservado aos pais e irmãos da Rainha.',
+  },
+  {
+    title: 'Duque de Kent',
+    category: 'royal_family',
+    successionLabel: 'Duque Real · Pais/Irmãos da Rainha',
+    description: 'Título de Duque Real reservado aos pais e irmãos da Rainha.',
+  },
+  {
+    title: 'Príncipe e Duque de Edimburgo',
+    category: 'royal_family',
+    successionLabel: 'Príncipe Real · Filho da Rainha',
+    description: 'Título principesco concedido ao filho da Soberana.',
+  },
+  {
+    title: 'Príncipe e Duque de Cambridge',
+    category: 'royal_family',
+    successionLabel: 'Príncipe Real · Filho da Rainha',
+    description: 'Título principesco concedido ao filho da Soberana.',
+  },
+  {
+    title: 'Príncipe e Conde de Wessex',
+    category: 'royal_family',
+    successionLabel: 'Príncipe Real · Filho da Rainha',
+    description: 'Título principesco concedido ao filho da Soberana.',
+  },
+  {
     title: 'Lady / Lorde da Casa Real',
     category: 'royal_family',
     successionLabel: 'Filhos Adotivos / Nobreza Real',

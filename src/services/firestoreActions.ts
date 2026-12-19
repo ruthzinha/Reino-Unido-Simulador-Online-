@@ -1056,7 +1056,7 @@ export async function fsResignOffice(): Promise<GameSnapshot> {
 
   await pushGazetteDoc({
     id: genId('gaz'),
-    type: cleanedWorld.pmUserId === null && vacatedLabels.some((l) => l.includes('Primeiro-Ministro')) ? 'downing_street' : 'act_of_parliament',
+    type: 'downing_street',
     title: `Nota Oficial de Renúncia: ${me.politicalName}`,
     body: `${me.politicalName} renunciou formalmente aos seguintes cargos: ${Array.from(new Set(vacatedLabels)).join(', ')}. As vagas encontram-se declaradas em aberto.`,
     authorId: me.userId,
@@ -10191,6 +10191,94 @@ export async function fsDeleteFictionalPerson(personId: string): Promise<GameSna
   );
   return buildUpdatedSnapshot({
     world: { ...snap.world, fictionalPeople: nextPeople },
+  });
+}
+
+export async function fsAdminDeleteNotaryDoc(docId: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  if (!me.isRoyalty) {
+    throw new Error('Somente a Administradora / Casa Real pode apagar certidões e registros do Cartório.');
+  }
+  const current = await getExtrasArray<NotaryDocument>('notaryDocs');
+  const source = current.length > 0 ? current : snap.notaryDocs || [];
+  if (!source.some((d) => d.id === docId)) {
+    throw new Error('Certidão ou documento de cartório não encontrado.');
+  }
+  const nextDocs = source.filter((d) => d.id !== docId);
+  await setExtrasArray('notaryDocs', nextDocs);
+  return buildUpdatedSnapshot({ notaryDocs: nextDocs });
+}
+
+export async function fsAdminDeleteBill(billId: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  if (!me.isRoyalty) {
+    throw new Error('Somente a Administradora / Casa Real pode apagar leis ou projetos de lei.');
+  }
+  const currentBills = snap.bills || [];
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.deleteDoc(firestoreMod.doc(db, 'leis', billId));
+  const nextBills = currentBills.filter((b) => b.id !== billId);
+  return buildUpdatedSnapshot({ bills: nextBills });
+}
+
+export async function fsAdminDeleteDecree(decreeId: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  if (!me.isRoyalty) {
+    throw new Error('Somente a Administradora / Casa Real pode apagar decretos.');
+  }
+  const currentDecrees = snap.world.decrees || [];
+  if (!currentDecrees.some((d) => d.id === decreeId)) {
+    throw new Error('Decreto não encontrado.');
+  }
+  const nextDecrees = currentDecrees.filter((d) => d.id !== decreeId);
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    {
+      decrees: nextDecrees,
+      updatedAtMs: Date.now(),
+      updatedAt: firestoreMod.serverTimestamp(),
+    },
+    { merge: true }
+  );
+  return buildUpdatedSnapshot({
+    world: { ...snap.world, decrees: nextDecrees },
+  });
+}
+
+export async function fsAdminDeleteGazetteEntry(entryId: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  if (!me.isRoyalty) {
+    throw new Error('Somente a Administradora / Casa Real pode apagar registros da Gazeta / históricos.');
+  }
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.deleteDoc(firestoreMod.doc(db, 'noticias', entryId));
+  const nextGazette = (snap.gazette || []).filter((g) => g.id !== entryId);
+  return buildUpdatedSnapshot({ gazette: nextGazette });
+}
+
+export async function fsAdminDeleteSessionMinute(minuteId: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  if (!me.isRoyalty) {
+    throw new Error('Somente a Administradora / Casa Real pode apagar atas legislativas.');
+  }
+  const currentMinutes = snap.world.sessionMinutes || [];
+  if (!currentMinutes.some((m) => m.id === minuteId)) {
+    throw new Error('Ata legislativa não encontrada.');
+  }
+  const nextMinutes = currentMinutes.filter((m) => m.id !== minuteId);
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    {
+      sessionMinutes: nextMinutes,
+      updatedAtMs: Date.now(),
+      updatedAt: firestoreMod.serverTimestamp(),
+    },
+    { merge: true }
+  );
+  return buildUpdatedSnapshot({
+    world: { ...snap.world, sessionMinutes: nextMinutes },
   });
 }
 

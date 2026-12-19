@@ -175,6 +175,11 @@ import {
   fsUpdateMandateDurations,
   fsCreateFictionalPerson,
   fsDeleteFictionalPerson,
+  fsAdminDeleteNotaryDoc,
+  fsAdminDeleteBill,
+  fsAdminDeleteDecree,
+  fsAdminDeleteGazetteEntry,
+  fsAdminDeleteSessionMinute,
 } from './firestoreActions';
 import {
   fetchFirestoreSnapshotOnce,
@@ -1917,4 +1922,44 @@ export function deleteFictionalPerson(
 ): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsDeleteFictionalPerson(personId);
   return apiRequest<GameSnapshot>(`/api/cartorio/fictional-people/${personId}`, 'DELETE', token);
+}
+
+export function adminDeleteNotaryDoc(
+  docId: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsAdminDeleteNotaryDoc(docId);
+  return apiRequest<GameSnapshot>(`/api/admin/notary-docs/${docId}`, 'DELETE', token);
+}
+
+export function adminDeleteBill(
+  billId: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsAdminDeleteBill(billId);
+  return apiRequest<GameSnapshot>(`/api/admin/bills/${billId}`, 'DELETE', token);
+}
+
+export function adminDeleteDecree(
+  decreeId: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsAdminDeleteDecree(decreeId);
+  return apiRequest<GameSnapshot>(`/api/admin/decrees/${decreeId}`, 'DELETE', token);
+}
+
+export function adminDeleteGazetteEntry(
+  entryId: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsAdminDeleteGazetteEntry(entryId);
+  return apiRequest<GameSnapshot>(`/api/admin/gazette/${entryId}`, 'DELETE', token);
+}
+
+export function adminDeleteSessionMinute(
+  minuteId: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsAdminDeleteSessionMinute(minuteId);
+  return apiRequest<GameSnapshot>(`/api/admin/session-minutes/${minuteId}`, 'DELETE', token);
 }

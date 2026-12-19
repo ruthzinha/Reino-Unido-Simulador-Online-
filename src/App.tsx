@@ -37,12 +37,10 @@ import { CreateActionModal, type CreateActionTarget } from './components/CreateA
 import { DirectoryModal } from './components/DirectoryModal';
 import { TutorialModal } from './components/TutorialModal';
 import {
-  ChristmasLightsSvg,
   CrownSvg,
   GoldenSparklesEffectOverlay,
   HollyBranchSvg,
   LondonNewYearHeaderFireworks,
-  NewYearLightsSvg,
   SnowEffectOverlay,
   UnionJackSvg,
 } from './components/UkSymbols';
@@ -882,25 +880,6 @@ function ReinoUnidoApp() {
             )}
           </div>
         </div>
-
-        {/* Automatic UK Seasonal Lights (Christmas until Dec 25 20:59; London New Year from Dec 25 21:00 onwards) */}
-        {(() => {
-          if (effectiveSeason === 'new_year') {
-            return (
-              <div className="max-w-6xl mx-auto px-4 relative z-10">
-                <NewYearLightsSvg />
-              </div>
-            );
-          }
-          if (effectiveSeason === 'christmas') {
-            return (
-              <div className="max-w-6xl mx-auto px-4 relative z-10">
-                <ChristmasLightsSvg />
-              </div>
-            );
-          }
-          return null;
-        })()}
       </header>
 
       {/* Prison Status Notice */}
@@ -1088,6 +1067,7 @@ function ReinoUnidoApp() {
             lotteryTickets={lotteryTickets}
             claims={claims}
             bills={bills}
+            gazette={gazette}
             isRoyalAdmin={isRoyalAdmin}
             isRealRoyalOwner={isRealRoyalOwner}
             citizenPreviewMode={citizenPreviewMode}

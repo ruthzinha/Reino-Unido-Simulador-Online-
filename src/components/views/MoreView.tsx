@@ -64,6 +64,7 @@ import type {
   Company,
   CompanySector,
   GameSnapshot,
+  GazetteEntry,
   LotteryTicket,
   NotaryDocument,
   NotaryFeesConfig,
@@ -168,6 +169,7 @@ interface MoreViewProps {
   lotteryTickets: LotteryTicket[];
   claims: ChristmasClaim[];
   bills: Bill[];
+  gazette?: GazetteEntry[];
   isRoyalAdmin: boolean;
   isRealRoyalOwner: boolean;
   citizenPreviewMode: boolean;
@@ -244,6 +246,7 @@ export function MoreView({
   lotteryTickets,
   claims,
   bills,
+  gazette = [],
   isRoyalAdmin,
   isRealRoyalOwner,
   citizenPreviewMode,
@@ -282,10 +285,17 @@ export function MoreView({
       ? 'education'
       : initialSub === 'profile_edit'
       ? 'profile'
+      : initialSub === 'royal_admin' && !isRoyalAdmin
+      ? 'hub'
       : validSubs.has(initialSub as MoreSub)
       ? (initialSub as MoreSub)
       : 'hub';
   const [sub, setSub] = useState<MoreSub>(resolvedInitialSub);
+  useEffect(() => {
+    if (sub === 'royal_admin' && !isRoyalAdmin) {
+      setSub('hub');
+    }
+  }, [sub, isRoyalAdmin]);
   const [searchQuery, setSearchQuery] = useState('');
 
   // Stock Exchange state
@@ -631,12 +641,14 @@ export function MoreView({
           title: 'Meu Perfil Político',
           desc: `${me.politicalName} · @${me.handle || me.userId.slice(0, 8)}`,
           icon: User,
+          tone: 'from-blue-500 to-indigo-600 shadow-blue-900/40',
         },
         {
           id: 'tutorial' as const,
           title: 'Como Jogar (Tutorial)',
           desc: 'Guia das Instituições, Rede Britânia e Bolsa de Londres',
           icon: BookOpen,
+          tone: 'from-amber-500 to-orange-600 shadow-amber-900/40',
         },
       ],
     },
@@ -648,18 +660,21 @@ export function MoreView({
           title: 'Banco Central & Bancos (£)',
           desc: `Saldo ${formatGBP(me.balanceGBP)} · Títulos Públicos · Empréstimos`,
           icon: Landmark,
+          tone: 'from-emerald-500 to-green-700 shadow-emerald-900/40',
         },
         {
           id: 'stock_exchange' as const,
           title: 'Bolsa de Valores de Londres',
           desc: `Índice ${lseIndexNow} pts · ${listedCompanies.length} ações · ${brokerages.length} banco(s)`,
           icon: LineChart,
+          tone: 'from-violet-500 to-purple-600 shadow-purple-900/40',
         },
         {
           id: 'lottery' as const,
           title: 'Loteria Real do Reino Unido',
           desc: `Prêmio acumulado: ${formatGBP(world.lotteryJackpotGBP || 5000)}`,
           icon: Ticket,
+          tone: 'from-amber-400 to-yellow-600 shadow-amber-900/40',
         },
       ],
     },
@@ -671,12 +686,14 @@ export function MoreView({
           title: 'Empresas, Estatais & Licitações',
           desc: `${authorizedCompanies.length} ativas · ${openTenders.length} licitação(ões) aberta(s)`,
           icon: Building2,
+          tone: 'from-sky-500 to-cyan-600 shadow-sky-900/40',
         },
         {
           id: 'properties' as const,
           title: 'Imóveis & Aluguéis',
           desc: `${me.ownedProperties?.length || 0} imóvel(is) · moradia e aluguel`,
           icon: Home,
+          tone: 'from-rose-500 to-pink-600 shadow-rose-900/40',
         },
       ],
     },
@@ -688,12 +705,14 @@ export function MoreView({
           title: 'Universidades do Reino Unido',
           desc: 'Oxford, Cambridge, Edimburgo, LSE, Privadas & Diplomas',
           icon: GraduationCap,
+          tone: 'from-indigo-500 to-violet-700 shadow-indigo-900/40',
         },
         {
           id: 'notary' as const,
           title: 'Cartório Público Civil & Família',
           desc: `Certidão de Nascimento, Sobrenome, Casamento & ${notaryDocs.length} ato(s)`,
           icon: FileText,
+          tone: 'from-teal-500 to-emerald-600 shadow-teal-900/40',
         },
       ],
     },
@@ -705,18 +724,21 @@ export function MoreView({
           title: 'Partidos, Mesas & Alianças',
           desc: `Filiação atual: ${getParty(me.party).shortName}`,
           icon: Users,
+          tone: 'from-red-500 to-rose-700 shadow-red-900/40',
         },
         {
           id: 'polls' as const,
           title: 'Aprovação & Pesquisas',
           desc: `${polls.length} enquete(s) · Avalie o Governo`,
           icon: BarChart3,
+          tone: 'from-cyan-500 to-blue-600 shadow-cyan-900/40',
         },
         {
           id: 'rankings' as const,
           title: 'Rankings Forbes & Popularidade',
           desc: 'Maiores fortunas e lideranças',
           icon: Award,
+          tone: 'from-yellow-500 to-amber-600 shadow-amber-900/40',
         },
       ],
     },
@@ -730,6 +752,7 @@ export function MoreView({
                 title: 'Painel da Coroa (Admin)',
                 desc: 'Aceitar contas, Títulos, Selo Verificado, Mandatos & Sanção',
                 icon: Sparkles,
+                tone: 'from-[#D4AF37] to-amber-600 shadow-amber-900/50',
               },
             ],
           },
@@ -1941,11 +1964,13 @@ export function MoreView({
                         }}
                         className="text-left p-4 rounded-2xl bg-[var(--card)] border border-[var(--line)] hover:border-[#D4AF37]/70 hover:shadow-sm transition-all flex items-center gap-3.5 group"
                       >
-                        <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#0F244D] to-[#081530] border border-[#D4AF37]/30 text-[#D4AF37] flex items-center justify-center shrink-0 shadow-xs group-hover:border-[#D4AF37]/70 transition-colors">
-                          <Icon className="w-5 h-5" strokeWidth={1.75} />
+                        <div
+                          className={`w-11 h-11 rounded-xl bg-gradient-to-br ${item.tone} text-white flex items-center justify-center shrink-0 shadow-md ring-1 ring-white/20 group-hover:scale-105 transition-transform`}
+                        >
+                          <Icon className="w-5 h-5" strokeWidth={2} />
                         </div>
                         <div className="min-w-0">
-                          <div className="font-bold text-sm truncate group-hover:text-[#E8C966] transition-colors">{item.title}</div>
+                          <div className="font-bold text-sm truncate group-hover:text-white transition-colors">{item.title}</div>
                           <div className="text-xs text-[var(--ink-soft)] truncate">{item.desc}</div>
                         </div>
                       </button>
@@ -7220,6 +7245,7 @@ export function MoreView({
           bills={bills}
           companies={companies}
           notaryDocs={notaryDocs}
+          gazette={gazette}
           snapshot={snapshot}
           firebaseReady={firebaseReady}
           sessionToken={sessionToken}
