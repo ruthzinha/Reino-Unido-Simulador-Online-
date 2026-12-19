@@ -705,6 +705,39 @@ export function getUkSeasonMode(christmasMode?: boolean, now = new Date()): UkSe
   return getEffectiveSeasonMode('auto', now);
 }
 
+/**
+ * Returns true between Dec 25 at 21:00 and Jan 1 at 00:01 (Europe/London game clock).
+ * During this celebratory window, the loading screen plays the full 1-minute Big Ben & NYE show.
+ */
+export function isNewYearMinuteLoadingWindow(now = new Date()): boolean {
+  try {
+    const formatter = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Europe/London',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      hour12: false,
+    });
+    const parts = formatter.formatToParts(now);
+    const month = Number(parts.find((p) => p.type === 'month')?.value || 1);
+    const day = Number(parts.find((p) => p.type === 'day')?.value || 1);
+    const rawHour = Number(parts.find((p) => p.type === 'hour')?.value || 0);
+    const hour = rawHour === 24 ? 0 : rawHour;
+    const minute = Number(parts.find((p) => p.type === 'minute')?.value || 0);
+
+    // Dec 25 21:00 through Dec 31 23:59
+    if (month === 12 && (day > 25 || (day === 25 && hour >= 21))) {
+      return true;
+    }
+    // Jan 1 up to and including 00:01
+    if (month === 1 && day === 1 && hour === 0 && minute <= 1) {
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
 export function formatSeasonalDateString(date: Date = new Date(), previewMode: SeasonalPreviewMode = 'auto'): string {
   const baseDate = formatRealAccessDate(date);
   const mode = getEffectiveSeasonMode(previewMode, date);

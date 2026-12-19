@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, BookOpen, Eye, Home, Landmark, Lock, Menu, MessageSquare, Moon, Plus, ScrollText, Search, Sparkles, Sun, Vote, X } from 'lucide-react';
-import { SOCIAL_NETWORK_NAME, getEffectiveSeasonMode, getUkSeasonMode, londonTimeNow, type SeasonalPreviewMode } from './data/ukData';
+import { SOCIAL_NETWORK_NAME, getEffectiveSeasonMode, getUkSeasonMode, isNewYearMinuteLoadingWindow, londonTimeNow, type SeasonalPreviewMode } from './data/ukData';
 import type { Bill, Citizen, GameSnapshot } from './types/game';
 import {
   connectFirebaseWithConfig,
@@ -207,11 +207,13 @@ function ReinoUnidoApp() {
         console.warn('Erro na conexão automática com o Firebase:', err);
       });
 
-    const t1 = setTimeout(() => active && setLoadingStep(1), 3000);
-    const t2 = setTimeout(() => active && setLoadingStep(2), 6000);
-    const t3 = setTimeout(() => active && setLoadingStep(3), 9000);
-    const t4 = setTimeout(() => active && setLoadingStep(4), 12000);
-    const tDone = setTimeout(() => active && setBootDone(true), 15000);
+    const loadingDurationMs = isNewYearMinuteLoadingWindow() ? 60000 : 15000;
+    const stepUnit = loadingDurationMs / 5;
+    const t1 = setTimeout(() => active && setLoadingStep(1), stepUnit * 1);
+    const t2 = setTimeout(() => active && setLoadingStep(2), stepUnit * 2);
+    const t3 = setTimeout(() => active && setLoadingStep(3), stepUnit * 3);
+    const t4 = setTimeout(() => active && setLoadingStep(4), stepUnit * 4);
+    const tDone = setTimeout(() => active && setBootDone(true), loadingDurationMs);
 
     return () => {
       active = false;
@@ -597,12 +599,15 @@ function ReinoUnidoApp() {
     }
   }
 
+  const loadingDurationMs = isNewYearMinuteLoadingWindow() ? 60000 : 15000;
+
   if (!bootDone || (firebaseReady && !snapshot)) {
     return (
       <ChristmasLoadingScreen
         stepIndex={loadingStep}
         ready={loadingStep >= 4}
         christmasMode={snapshot?.world?.christmasMode}
+        durationMs={loadingDurationMs}
       />
     );
   }
@@ -622,6 +627,7 @@ function ReinoUnidoApp() {
         stepIndex={3}
         ready={false}
         christmasMode={snapshot?.world?.christmasMode}
+        durationMs={loadingDurationMs}
       />
     );
   }
