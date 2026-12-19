@@ -9,7 +9,7 @@ export const PLENARY_ICE_SERVERS: RTCConfiguration = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'stun:google.com' },
+    { urls: 'stun:stun2.l.google.com:19302' },
     {
       urls: 'turn:openrelay.metered.ca:80',
       username: 'openrelayproject',
@@ -27,14 +27,17 @@ export const PLENARY_ICE_SERVERS: RTCConfiguration = {
     },
   ],
   iceCandidatePoolSize: 4,
+  iceTransportPolicy: 'all',
 };
 
 const SIGNAL_TTL_MS = 120_000;
 const PRESENCE_TTL_MS = 110_000;
 const PRESENCE_HEARTBEAT_MS = 45_000;
 const ICE_BATCH_FLUSH_MS = 140;
+const ICE_GATHER_WAIT_MS = 1800;
 
 export type VoiceConnectionStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'error';
+export type MicErrorKind = 'permission' | 'unsupported' | 'device' | null;
 
 export interface RemoteAudioStreamEntry {
   userId: string;
@@ -85,6 +88,7 @@ interface PeerRecord {
   addedCandidateKeys: Set<string>;
   outgoingIceBuffer: RTCIceCandidateInit[];
   iceFlushTimer: number | null;
+  iceGatherTimer: number | null;
   iceSeq: number;
   localTrackAttached: boolean;
   connectionState: RTCPeerConnectionState;
@@ -100,6 +104,10 @@ interface UsePlenaryVoiceParams {
   onNotify: (msg: string) => void;
 }
 
+// Global shared AudioContext singleton for iOS Safari / Chrome / Brave gesture unlocking
+let globalPlenaryAudioCtx: AudioContext | null = null;
+let globalWarmupPlayed = false;
+
 function getAudioContextConstructor(): typeof AudioContext | null {
   if (typeof window === 'undefined') return null;
   return (
@@ -109,8 +117,161 @@ function getAudioContextConstructor(): typeof AudioContext | null {
   );
 }
 
+export function getOrCreateGlobalAudioContext(): AudioContext | null {
+  const AudioCtx = getAudioContextConstructor();
+  if (!AudioCtx) return null;
+  if (!globalPlenaryAudioCtx || globalPlenaryAudioCtx.state === 'closed') {
+    globalPlenaryAudioCtx = new AudioCtx();
+    globalWarmupPlayed = false;
+  }
+  return globalPlenaryAudioCtx;
+}
+
+export function resumeGlobalAudioContext(): AudioContext | null {
+  try {
+    const ctx = getOrCreateGlobalAudioContext();
+    if (!ctx) return null;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    if (!globalWarmupPlayed) {
+      globalWarmupPlayed = true;
+      try {
+        const buffer = ctx.createBuffer(1, 1, 22050);
+        const src = ctx.createBufferSource();
+        src.buffer = buffer;
+        src.connect(ctx.destination);
+        src.start(0);
+      } catch {
+        // Ignore silent warmup errors
+      }
+    }
+    return ctx;
+  } catch {
+    return null;
+  }
+}
+
+function suspendGlobalAudioContext(): void {
+  try {
+    if (globalPlenaryAudioCtx && globalPlenaryAudioCtx.state === 'running') {
+      globalPlenaryAudioCtx.suspend().catch(() => {});
+    }
+  } catch {
+    // ignore
+  }
+}
+
 function getCandidateKey(c: RTCIceCandidateInit): string {
   return `${c.candidate || ''}|${c.sdpMid ?? ''}|${c.sdpMLineIndex ?? ''}`;
+}
+
+/**
+ * Validates ICE candidates safely for Brave / mDNS privacy policies so empty or malformed
+ * candidates never stall or throw inside RTCPeerConnection.addIceCandidate().
+ */
+function isValidIceCandidate(c: RTCIceCandidateInit | null | undefined): c is RTCIceCandidateInit {
+  if (!c || typeof c.candidate !== 'string') return false;
+  const trimmed = c.candidate.trim();
+  if (!trimmed) return false;
+  // Standard ICE candidate string begins with "candidate:" and has at least host/port tokens
+  if (!trimmed.startsWith('candidate:')) return false;
+  const parts = trimmed.split(/\s+/);
+  return parts.length >= 6;
+}
+
+/**
+ * Sets Opus as the top codec preference on all audio transceivers (Safari iOS 15+, Chrome, Brave).
+ */
+function preferOpusOnTransceiver(pc: RTCPeerConnection): void {
+  try {
+    const caps =
+      (typeof RTCRtpReceiver !== 'undefined' && RTCRtpReceiver.getCapabilities?.('audio')) ||
+      (typeof RTCRtpSender !== 'undefined' && RTCRtpSender.getCapabilities?.('audio'));
+    if (!caps || !Array.isArray(caps.codecs) || caps.codecs.length === 0) return;
+
+    const opusCodecs = caps.codecs.filter((c) => c.mimeType.toLowerCase() === 'audio/opus');
+    if (opusCodecs.length === 0) return;
+    const otherCodecs = caps.codecs.filter((c) => c.mimeType.toLowerCase() !== 'audio/opus');
+    const ordered = [...opusCodecs, ...otherCodecs];
+
+    pc.getTransceivers().forEach((transceiver) => {
+      const kind = transceiver.receiver?.track?.kind || transceiver.sender?.track?.kind;
+      if (kind === 'audio' && typeof transceiver.setCodecPreferences === 'function') {
+        try {
+          transceiver.setCodecPreferences(ordered);
+        } catch {
+          // Ignore unsupported codec list errors on older WebKit builds
+        }
+      }
+    });
+  } catch {
+    // Ignore capability lookup errors
+  }
+}
+
+/**
+ * Reorders the SDP `m=audio` payload list so Opus (`opus/48000/2`) is negotiated first on
+ * Safari iOS, Chrome, and Brave, while preserving fallback codecs and enabling FEC safely.
+ */
+function preferOpusInSdp(sdp: string | undefined): string | undefined {
+  if (!sdp) return sdp;
+  const lineEnding = sdp.includes('\r\n') ? '\r\n' : '\n';
+  const lines = sdp.split(lineEnding);
+
+  let mAudioIndex = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].startsWith('m=audio ')) {
+      mAudioIndex = i;
+      break;
+    }
+  }
+  if (mAudioIndex === -1) return sdp;
+
+  const opusPayloadTypes: string[] = [];
+  for (const line of lines) {
+    const match = line.match(/^a=rtpmap:(\d+)\s+opus\/\d+/i);
+    if (match && match[1]) {
+      opusPayloadTypes.push(match[1]);
+    }
+  }
+  if (opusPayloadTypes.length === 0) return sdp;
+
+  const mParts = lines[mAudioIndex].split(' ');
+  if (mParts.length <= 3) return sdp;
+
+  const header = mParts.slice(0, 3);
+  const payloads = mParts.slice(3);
+  const opusSet = new Set(opusPayloadTypes);
+  const prioritized = [
+    ...payloads.filter((pt) => opusSet.has(pt)),
+    ...payloads.filter((pt) => !opusSet.has(pt)),
+  ];
+  lines[mAudioIndex] = [...header, ...prioritized].join(' ');
+
+  // Ensure in-band FEC is enabled on Opus fmtp for better resilience on 4G/5G/mobile networks
+  for (let i = 0; i < lines.length; i++) {
+    for (const pt of opusPayloadTypes) {
+      const prefix = `a=fmtp:${pt} `;
+      if (lines[i].startsWith(prefix)) {
+        const params = lines[i].slice(prefix.length);
+        if (!/useinbandfec=/i.test(params)) {
+          lines[i] = `${prefix}${params};useinbandfec=1`;
+        }
+      }
+    }
+  }
+
+  return lines.join(lineEnding);
+}
+
+function safeDisconnectNode(node: AudioNode | null | undefined): void {
+  if (!node) return;
+  try {
+    node.disconnect();
+  } catch {
+    // ignore
+  }
 }
 
 export function usePlenaryVoice({
@@ -124,6 +285,7 @@ export function usePlenaryVoice({
 }: UsePlenaryVoiceParams) {
   const [localStreamReady, setLocalStreamReady] = useState(false);
   const [localMicError, setLocalMicError] = useState<string | null>(null);
+  const [localMicErrorKind, setLocalMicErrorKind] = useState<MicErrorKind>(null);
   const [micReadyAt, setMicReadyAt] = useState<number>(0);
   const [remoteStreams, setRemoteStreams] = useState<RemoteAudioStreamEntry[]>([]);
   const [speakerVolumeMap, setSpeakerVolumeMap] = useState<Record<string, boolean>>({});
@@ -133,8 +295,9 @@ export function usePlenaryVoice({
   const [roomListeners, setRoomListeners] = useState<string[]>([]);
 
   const localStreamRef = useRef<MediaStream | null>(null);
-  const audioContextRef = useRef<AudioContext | null>(null);
+  const localSourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const localAnalyserRef = useRef<AnalyserNode | null>(null);
+  const remoteSourceNodesRef = useRef<Map<string, MediaStreamAudioSourceNode>>(new Map());
   const remoteAnalysersRef = useRef<Map<string, AnalyserNode>>(new Map());
   const audioElementsRef = useRef<Map<string, HTMLAudioElement>>(new Map());
   const peersRef = useRef<Map<string, PeerRecord>>(new Map());
@@ -149,7 +312,6 @@ export function usePlenaryVoice({
   speakersRef.current = speakers;
   const micReadyAtRef = useRef(micReadyAt);
   micReadyAtRef.current = micReadyAt;
-  const hasUnlockedOnceRef = useRef(false);
   const prevAmSpeakerRef = useRef<boolean>(Boolean(mySpeakerSlot));
   const [speakerMicReadyMap, setSpeakerMicReadyMap] = useState<Record<string, number>>({});
 
@@ -239,70 +401,53 @@ export function usePlenaryVoice({
 
   const attachRemoteAnalyser = useCallback((remoteUid: string, stream: MediaStream) => {
     try {
-      const AudioCtx = getAudioContextConstructor();
-      if (!AudioCtx) return;
-      if (!audioContextRef.current || audioContextRef.current.state === 'closed') {
-        audioContextRef.current = new AudioCtx();
-      }
-      const ctx = audioContextRef.current;
+      const ctx = getOrCreateGlobalAudioContext();
+      if (!ctx) return;
+
+      // Clean up any previous node for this peer before attaching the new stream
+      safeDisconnectNode(remoteSourceNodesRef.current.get(remoteUid));
+      safeDisconnectNode(remoteAnalysersRef.current.get(remoteUid));
+
       const src = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 256;
       src.connect(analyser);
+      remoteSourceNodesRef.current.set(remoteUid, src);
       remoteAnalysersRef.current.set(remoteUid, analyser);
     } catch {
-      // Ignore WebAudio restrictions until unlocked
+      // Ignore WebAudio restrictions until unlocked by user gesture
     }
   }, []);
 
   const attachLocalAnalyser = useCallback((stream: MediaStream) => {
     try {
-      const AudioCtx = getAudioContextConstructor();
-      if (!AudioCtx) return;
-      if (!audioContextRef.current || audioContextRef.current.state === 'closed') {
-        audioContextRef.current = new AudioCtx();
-      }
-      const ctx = audioContextRef.current;
+      const ctx = getOrCreateGlobalAudioContext();
+      if (!ctx) return;
+
+      safeDisconnectNode(localSourceNodeRef.current);
+      safeDisconnectNode(localAnalyserRef.current);
+
       const src = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 256;
       src.connect(analyser);
+      localSourceNodeRef.current = src;
       localAnalyserRef.current = analyser;
     } catch {
-      // Ignore WebAudio restrictions
+      // Ignore WebAudio restrictions until unlocked by user gesture
     }
   }, []);
 
   /**
    * Unlocks audio playback directly inside a user gesture (Safari iOS, Chrome, Brave).
-   * Calls AudioContext.resume() + plays a silent WebKit warm-up buffer + calls .play() on all <audio> elements.
+   * Initializes & resumes the global AudioContext + plays a silent WebKit warm-up buffer
+   * + calls .play() synchronously on every mounted <audio> element.
    */
-  const unlockRoomAudio = useCallback(() => {
-    try {
-      const AudioCtx = getAudioContextConstructor();
-      if (AudioCtx) {
-        if (!audioContextRef.current || audioContextRef.current.state === 'closed') {
-          audioContextRef.current = new AudioCtx();
-        }
-        const ctx = audioContextRef.current;
-        if (ctx.state === 'suspended') {
-          ctx.resume().catch(() => {});
-        }
-        if (!hasUnlockedOnceRef.current) {
-          hasUnlockedOnceRef.current = true;
-          try {
-            const buffer = ctx.createBuffer(1, 1, 22050);
-            const src = ctx.createBufferSource();
-            src.buffer = buffer;
-            src.connect(ctx.destination);
-            src.start(0);
-          } catch {
-            // ignore silent warmup failure
-          }
-        }
-      }
-    } catch {
-      // ignore AudioContext error
+  const unlockRoomAudio = useCallback((forceUnmute = false) => {
+    resumeGlobalAudioContext();
+
+    if (forceUnmute) {
+      audioOutputMutedRef.current = false;
     }
 
     let anyBlocked = false;
@@ -312,7 +457,9 @@ export function usePlenaryVoice({
       if (stream && el.srcObject !== stream) {
         el.srcObject = stream;
       }
-      el.muted = audioOutputMutedRef.current;
+      el.setAttribute('playsinline', 'true');
+      el.setAttribute('webkit-playsinline', 'true');
+      el.muted = forceUnmute ? false : audioOutputMutedRef.current;
       el.volume = 1;
       const p = el.play().catch((err: unknown) => {
         const name = (err as { name?: string })?.name;
@@ -335,7 +482,7 @@ export function usePlenaryVoice({
 
   /**
    * Acquires microphone stream with Safari/Brave/Chrome friendly audio constraints.
-   * Safe to call directly inside a click handler ("Subir ao Palco" / "Ativar Microfone").
+   * Must be called ONLY from an explicit user click gesture ("Subir ao Palco" / "Ativar Microfone").
    */
   const acquireLocalMicrophone = useCallback(async (): Promise<MediaStream | null> => {
     if (localStreamRef.current && localStreamRef.current.getAudioTracks().some((t) => t.readyState === 'live')) {
@@ -344,12 +491,17 @@ export function usePlenaryVoice({
       });
       setLocalStreamReady(true);
       setLocalMicError(null);
+      setLocalMicErrorKind(null);
       return localStreamRef.current;
     }
 
-    if (!navigator.mediaDevices?.getUserMedia) {
-      const msg = 'Este navegador não suporta captura de microfone ao vivo.';
+    if (typeof window === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      const msg =
+        typeof window !== 'undefined' && !window.isSecureContext
+          ? 'O microfone ao vivo exige conexão segura (HTTPS).'
+          : 'Este navegador não suporta captura de microfone ao vivo.';
       setLocalMicError(msg);
+      setLocalMicErrorKind('unsupported');
       onNotify(msg);
       return null;
     }
@@ -374,13 +526,16 @@ export function usePlenaryVoice({
       setMicReadyAt(now);
       setLocalStreamReady(true);
       setLocalMicError(null);
+      setLocalMicErrorKind(null);
 
       // Immediately push real track into any already-open peer connections
       const audioTrack = stream.getAudioTracks()[0];
       if (audioTrack) {
         peersRef.current.forEach((peer) => {
           const senders = peer.pc.getSenders();
-          const audioSender = senders.find((s) => s.track?.kind === 'audio' || (!s.track && peer.pc.getTransceivers().some((t) => t.sender === s)));
+          const audioSender = senders.find(
+            (s) => s.track?.kind === 'audio' || (!s.track && peer.pc.getTransceivers().some((t) => t.sender === s))
+          );
           if (audioSender) {
             audioSender.replaceTrack(audioTrack).catch(() => {});
             peer.localTrackAttached = true;
@@ -392,50 +547,61 @@ export function usePlenaryVoice({
               // ignore if closed
             }
           }
+          preferOpusOnTransceiver(peer.pc);
         });
       }
 
       return stream;
     } catch (err: unknown) {
       const name = (err as { name?: string })?.name;
-      const msg =
-        name === 'NotAllowedError' || name === 'PermissionDeniedError'
-          ? 'Permita acesso ao microfone no navegador para transmitir sua voz.'
-          : 'Não foi possível acessar o microfone deste dispositivo.';
-      setLocalMicError(msg);
-      setLocalStreamReady(false);
-      onNotify(msg);
+      if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+        setLocalMicErrorKind('permission');
+        const msg =
+          'Acesso ao microfone bloqueado pelo navegador. Libere no ícone de cadeado ou escudo na barra de endereço e tente novamente.';
+        setLocalMicError(msg);
+        setLocalStreamReady(false);
+        onNotify(msg);
+      } else {
+        setLocalMicErrorKind('device');
+        const msg =
+          name === 'NotFoundError'
+            ? 'Nenhum microfone foi encontrado neste dispositivo.'
+            : 'Não foi possível acessar o microfone deste dispositivo.';
+        setLocalMicError(msg);
+        setLocalStreamReady(false);
+        onNotify(msg);
+      }
       return null;
     }
   }, [attachLocalAnalyser, onNotify]);
 
   const stopLocalMicrophone = useCallback(() => {
     if (localStreamRef.current) {
-      localStreamRef.current.getTracks().forEach((t) => t.stop());
+      localStreamRef.current.getTracks().forEach((t) => {
+        try {
+          t.stop();
+        } catch {
+          // ignore
+        }
+      });
       localStreamRef.current = null;
     }
+    safeDisconnectNode(localSourceNodeRef.current);
+    safeDisconnectNode(localAnalyserRef.current);
+    localSourceNodeRef.current = null;
     localAnalyserRef.current = null;
     setLocalStreamReady(false);
     setLocalMicError(null);
+    setLocalMicErrorKind(null);
     setMicReadyAt(0);
   }, []);
 
-  // Automatically acquire/release mic when speaker slot changes
+  // Automatically release microphone when leaving the speaker stage (mic acquisition is strictly gesture-driven)
   useEffect(() => {
     if (!mySpeakerSlot) {
       stopLocalMicrophone();
-      return;
     }
-    let cancelled = false;
-    acquireLocalMicrophone().then((stream) => {
-      if (cancelled && stream) {
-        // Leave cleanup to unmount/leave effect
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [mySpeakerSlot?.userId, mySpeakerSlot?.joinedAt, acquireLocalMicrophone, stopLocalMicrophone]);
+  }, [mySpeakerSlot?.userId, mySpeakerSlot?.joinedAt, stopLocalMicrophone]);
 
   // Apply mute state to outgoing audio track(s)
   useEffect(() => {
@@ -496,7 +662,7 @@ export function usePlenaryVoice({
     return () => cancelAnimationFrame(rafId);
   }, [myUserId]);
 
-  // Helper to cleanly dispose one peer connection
+  // Helper to cleanly dispose one peer connection, its audio nodes, remote tracks, and <audio> element
   const closePeer = useCallback(
     (remoteUid: string) => {
       const existing = peersRef.current.get(remoteUid);
@@ -505,8 +671,13 @@ export function usePlenaryVoice({
           window.clearTimeout(existing.iceFlushTimer);
           existing.iceFlushTimer = null;
         }
+        if (existing.iceGatherTimer !== null) {
+          window.clearTimeout(existing.iceGatherTimer);
+          existing.iceGatherTimer = null;
+        }
         try {
           existing.pc.onicecandidate = null;
+          existing.pc.onicegatheringstatechange = null;
           existing.pc.ontrack = null;
           existing.pc.onconnectionstatechange = null;
           existing.pc.oniceconnectionstatechange = null;
@@ -516,8 +687,31 @@ export function usePlenaryVoice({
         }
         peersRef.current.delete(remoteUid);
       }
+
+      safeDisconnectNode(remoteSourceNodesRef.current.get(remoteUid));
+      safeDisconnectNode(remoteAnalysersRef.current.get(remoteUid));
+      remoteSourceNodesRef.current.delete(remoteUid);
       remoteAnalysersRef.current.delete(remoteUid);
-      if (remoteStreamsMapRef.current.has(remoteUid)) {
+
+      const audioEl = audioElementsRef.current.get(remoteUid);
+      if (audioEl) {
+        try {
+          audioEl.pause();
+          audioEl.srcObject = null;
+        } catch {
+          // ignore
+        }
+      }
+
+      const remoteStream = remoteStreamsMapRef.current.get(remoteUid);
+      if (remoteStream) {
+        remoteStream.getTracks().forEach((t) => {
+          try {
+            t.stop();
+          } catch {
+            // ignore
+          }
+        });
         remoteStreamsMapRef.current.delete(remoteUid);
         syncRemoteStreamsState();
       }
@@ -649,7 +843,7 @@ export function usePlenaryVoice({
 
     const queueRemoteCandidates = async (peer: PeerRecord, incoming: RTCIceCandidateInit[]) => {
       for (const cand of incoming) {
-        if (!cand || !cand.candidate) continue;
+        if (!isValidIceCandidate(cand)) continue;
         const key = getCandidateKey(cand);
         if (peer.addedCandidateKeys.has(key)) continue;
         peer.addedCandidateKeys.add(key);
@@ -657,8 +851,8 @@ export function usePlenaryVoice({
         if (peer.pc.remoteDescription && peer.pc.remoteDescription.type) {
           try {
             await peer.pc.addIceCandidate(new RTCIceCandidate(cand));
-          } catch (err) {
-            console.warn('[Plenary WebRTC] addIceCandidate warning:', err);
+          } catch {
+            // Safely ignore mDNS / unsupported candidates on Brave & Safari
           }
         } else {
           peer.pendingIceCandidates.push(cand);
@@ -670,11 +864,11 @@ export function usePlenaryVoice({
       if (!peer.pc.remoteDescription || !peer.pc.remoteDescription.type) return;
       while (peer.pendingIceCandidates.length > 0) {
         const cand = peer.pendingIceCandidates.shift();
-        if (!cand) continue;
+        if (!isValidIceCandidate(cand)) continue;
         try {
           await peer.pc.addIceCandidate(new RTCIceCandidate(cand));
-        } catch (err) {
-          console.warn('[Plenary WebRTC] queued addIceCandidate warning:', err);
+        } catch {
+          // Safely ignore mDNS / unsupported candidates on Brave & Safari
         }
       }
     };
@@ -733,25 +927,47 @@ export function usePlenaryVoice({
         addedCandidateKeys: new Set<string>(),
         outgoingIceBuffer: [],
         iceFlushTimer: null,
+        iceGatherTimer: null,
         iceSeq: 0,
         localTrackAttached: false,
         connectionState: pc.connectionState,
       };
 
+      const flushNow = () => {
+        if (peer.iceFlushTimer !== null) {
+          window.clearTimeout(peer.iceFlushTimer);
+          peer.iceFlushTimer = null;
+        }
+        if (peer.iceGatherTimer !== null) {
+          window.clearTimeout(peer.iceGatherTimer);
+          peer.iceGatherTimer = null;
+        }
+        flushIceBuffer(peer);
+      };
+
       pc.onicecandidate = (ev) => {
         if (!ev.candidate) {
           // End of gathering -> flush any remaining candidates immediately
-          if (peer.iceFlushTimer !== null) {
-            window.clearTimeout(peer.iceFlushTimer);
-            peer.iceFlushTimer = null;
-          }
-          flushIceBuffer(peer);
+          flushNow();
           return;
         }
         const json = ev.candidate.toJSON();
+        if (!isValidIceCandidate(json)) return;
         peer.outgoingIceBuffer.push(json);
         if (peer.iceFlushTimer === null) {
           peer.iceFlushTimer = window.setTimeout(() => flushIceBuffer(peer), ICE_BATCH_FLUSH_MS);
+        }
+      };
+
+      // Stall guard for Brave Shields / mDNS local IP masking: flush gathered STUN/TURN candidates promptly
+      pc.onicegatheringstatechange = () => {
+        if (pc.iceGatheringState === 'gathering' && peer.iceGatherTimer === null) {
+          peer.iceGatherTimer = window.setTimeout(() => {
+            peer.iceGatherTimer = null;
+            flushIceBuffer(peer);
+          }, ICE_GATHER_WAIT_MS);
+        } else if (pc.iceGatheringState === 'complete') {
+          flushNow();
         }
       };
 
@@ -766,6 +982,8 @@ export function usePlenaryVoice({
           if (audioEl.srcObject !== remoteStream) {
             audioEl.srcObject = remoteStream;
           }
+          audioEl.setAttribute('playsinline', 'true');
+          audioEl.setAttribute('webkit-playsinline', 'true');
           audioEl.muted = audioOutputMutedRef.current;
           audioEl.volume = 1;
           audioEl
@@ -812,6 +1030,8 @@ export function usePlenaryVoice({
         pc.addTransceiver('audio', { direction: 'recvonly' });
       }
 
+      preferOpusOnTransceiver(pc);
+
       peersRef.current.set(remoteUid, peer);
       recomputeConnectionStatus();
       return peer;
@@ -834,13 +1054,23 @@ export function usePlenaryVoice({
           }
         }
 
+        preferOpusOnTransceiver(peer.pc);
+
         const offer = await peer.pc.createOffer({
           offerToReceiveAudio: true,
         });
-        await peer.pc.setLocalDescription(offer);
+        const opusOffer: RTCSessionDescriptionInit = {
+          type: offer.type,
+          sdp: preferOpusInSdp(offer.sdp),
+        };
+        try {
+          await peer.pc.setLocalDescription(opusOffer);
+        } catch {
+          await peer.pc.setLocalDescription(offer);
+        }
 
         const pairKey = `${myUserId}__${remoteUid}`;
-        const localDesc = peer.pc.localDescription || offer;
+        const localDesc = peer.pc.localDescription || opusOffer;
 
         await firestoreMod.setDoc(
           rtcRef,
@@ -966,14 +1196,23 @@ export function usePlenaryVoice({
 
               // Ensure local microphone track is attached cleanly on answer (crucial for Safari iOS!)
               attachLocalTracks(peer.pc, peer);
+              preferOpusOnTransceiver(peer.pc);
 
               // Drain any ICE candidates that arrived before setRemoteDescription
               await drainPendingCandidates(peer);
 
               const answer = await peer.pc.createAnswer();
-              await peer.pc.setLocalDescription(answer);
+              const opusAnswer: RTCSessionDescriptionInit = {
+                type: answer.type,
+                sdp: preferOpusInSdp(answer.sdp),
+              };
+              try {
+                await peer.pc.setLocalDescription(opusAnswer);
+              } catch {
+                await peer.pc.setLocalDescription(answer);
+              }
 
-              const localDesc = peer.pc.localDescription || answer;
+              const localDesc = peer.pc.localDescription || opusAnswer;
               await firestoreMod.setDoc(
                 rtcRef,
                 {
@@ -1092,28 +1331,68 @@ export function usePlenaryVoice({
     });
   }, [mySpeakerSlot, localStreamReady, micReadyAt]);
 
-  // Full cleanup on unmount
+  // Full cleanup on unmount: stop all local & remote tracks, disconnect audio nodes, close peers, suspend global AudioContext
   useEffect(() => {
     return () => {
       peersRef.current.forEach((entry) => {
         if (entry.iceFlushTimer !== null) window.clearTimeout(entry.iceFlushTimer);
+        if (entry.iceGatherTimer !== null) window.clearTimeout(entry.iceGatherTimer);
         try {
+          entry.pc.onicecandidate = null;
+          entry.pc.onicegatheringstatechange = null;
+          entry.pc.ontrack = null;
+          entry.pc.onconnectionstatechange = null;
+          entry.pc.oniceconnectionstatechange = null;
           entry.pc.close();
         } catch {
           // ignore
         }
       });
       peersRef.current.clear();
-      remoteStreamsMapRef.current.clear();
+
+      remoteSourceNodesRef.current.forEach((node) => safeDisconnectNode(node));
+      remoteSourceNodesRef.current.clear();
+      remoteAnalysersRef.current.forEach((node) => safeDisconnectNode(node));
       remoteAnalysersRef.current.clear();
+
+      audioElementsRef.current.forEach((el) => {
+        try {
+          el.pause();
+          el.srcObject = null;
+        } catch {
+          // ignore
+        }
+      });
       audioElementsRef.current.clear();
+
+      remoteStreamsMapRef.current.forEach((stream) => {
+        stream.getTracks().forEach((t) => {
+          try {
+            t.stop();
+          } catch {
+            // ignore
+          }
+        });
+      });
+      remoteStreamsMapRef.current.clear();
+
+      safeDisconnectNode(localSourceNodeRef.current);
+      safeDisconnectNode(localAnalyserRef.current);
+      localSourceNodeRef.current = null;
+      localAnalyserRef.current = null;
+
       if (localStreamRef.current) {
-        localStreamRef.current.getTracks().forEach((t) => t.stop());
+        localStreamRef.current.getTracks().forEach((t) => {
+          try {
+            t.stop();
+          } catch {
+            // ignore
+          }
+        });
         localStreamRef.current = null;
       }
-      if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
-        audioContextRef.current.close().catch(() => {});
-      }
+
+      suspendGlobalAudioContext();
     };
   }, []);
 
@@ -1131,6 +1410,7 @@ export function usePlenaryVoice({
   return {
     localStreamReady,
     localMicError,
+    localMicErrorKind,
     remoteStreams,
     speakerVolumeMap,
     connectionStatus,
@@ -1142,6 +1422,7 @@ export function usePlenaryVoice({
     handlePlaybackStarted,
     unlockRoomAudio,
     acquireLocalMicrophone,
+    stopLocalMicrophone,
     retryVoiceConnections,
   };
 }

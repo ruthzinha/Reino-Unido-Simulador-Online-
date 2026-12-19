@@ -21,6 +21,7 @@ import {
   X,
   Wifi,
   RefreshCw,
+  ShieldAlert,
 } from 'lucide-react';
 import type {
   Citizen,
@@ -58,6 +59,11 @@ function RemoteAudioElement({
 
   useEffect(() => {
     const el = elRef.current;
+    if (el) {
+      el.setAttribute('playsinline', 'true');
+      el.setAttribute('webkit-playsinline', 'true');
+      el.setAttribute('x-webkit-airplay', 'allow');
+    }
     registerEl(userId, el);
     return () => {
       registerEl(userId, null);
@@ -67,6 +73,8 @@ function RemoteAudioElement({
   useEffect(() => {
     const el = elRef.current;
     if (!el) return;
+    el.setAttribute('playsinline', 'true');
+    el.setAttribute('webkit-playsinline', 'true');
     if (el.srcObject !== stream) {
       el.srcObject = stream;
     }
@@ -86,6 +94,7 @@ function RemoteAudioElement({
       ref={elRef}
       autoPlay
       playsInline
+      preload="auto"
       muted={muted}
       controls={false}
     />
@@ -415,6 +424,8 @@ export function LiveSessionPanel({
 
   const {
     localStreamReady,
+    localMicError,
+    localMicErrorKind,
     remoteStreams,
     speakerVolumeMap,
     connectionStatus,
@@ -426,6 +437,7 @@ export function LiveSessionPanel({
     handlePlaybackStarted,
     unlockRoomAudio,
     acquireLocalMicrophone,
+    stopLocalMicrophone,
     retryVoiceConnections,
   } = usePlenaryVoice({
     institutionId,
@@ -602,8 +614,9 @@ export function LiveSessionPanel({
     }
   };
 
-  // Leave voice stage
+  // Leave voice stage: stop local tracks & disconnect audio nodes immediately
   const handleLeaveStage = async () => {
+    stopLocalMicrophone();
     await persistSession((prev) => ({
       ...prev,
       speakers: prev.speakers.filter((s) => s.userId !== me.userId),
@@ -795,8 +808,11 @@ export function LiveSessionPanel({
 
   return (
     <div className="bg-slate-950/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl text-slate-100">
-      {/* Mounted real <audio autoPlay playsInline> elements for Safari iOS, Chrome & Brave */}
-      <div className="sr-only" aria-hidden="true">
+      {/* Mounted real <audio autoPlay playsInline> elements kept alive in DOM for Safari iOS, Chrome & Brave */}
+      <div
+        className="fixed w-px h-px opacity-0 pointer-events-none overflow-hidden"
+        aria-hidden="true"
+      >
         {remoteStreams.map(({ userId, stream }) => (
           <RemoteAudioElement
             key={userId}
@@ -809,6 +825,23 @@ export function LiveSessionPanel({
           />
         ))}
       </div>
+
+      {/* Prominent floating button shown immediately if Safari/Brave blocks remote audio autoplay */}
+      {audioBlocked && (
+        <button
+          type="button"
+          onClick={() => {
+            if (audioOutputMuted) setAudioOutputMuted(false);
+            unlockRoomAudio(true);
+            onNotify('Som do Plenário ativado neste dispositivo!');
+          }}
+          className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-full bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 font-bold text-sm shadow-[0_10px_35px_rgba(245,158,11,0.55)] border-2 border-amber-200 flex items-center gap-2.5 transition-all whitespace-nowrap"
+          title="Toque para ativar o áudio do Plenário"
+        >
+          <Volume2 className="w-5 h-5 shrink-0" />
+          <span>Ativar Som do Plenário</span>
+        </button>
+      )}
 
       {/* TOP BAR (Intact structure: Title + Rename Pencil + Status + Audio + Session Controls) */}
       <div className="p-4 sm:p-5 pb-3.5 space-y-3 border-b border-slate-800/80">
@@ -891,27 +924,12 @@ export function LiveSessionPanel({
 
           {/* Leadership Moderation Controls (Intact) + Real WebRTC Audio Unlock */}
           <div className="flex flex-wrap items-center gap-2">
-            {audioBlocked && (
-              <button
-                type="button"
-                onClick={() => {
-                  unlockRoomAudio();
-                  if (audioOutputMuted) setAudioOutputMuted(false);
-                  onNotify('Áudio do Plenário liberado neste dispositivo!');
-                }}
-                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-400 hover:bg-amber-300 text-slate-950 border border-amber-300 flex items-center gap-1.5 animate-pulse transition-colors"
-                title="Toque para liberar o som bloqueado pelo navegador"
-              >
-                <Volume2 className="w-3.5 h-3.5" />
-                <span>Liberar Som</span>
-              </button>
-            )}
-
             <button
               type="button"
               onClick={() => {
-                unlockRoomAudio();
-                setAudioOutputMuted((v) => !v);
+                const nextMuted = !audioOutputMuted;
+                setAudioOutputMuted(nextMuted);
+                unlockRoomAudio(!nextMuted);
               }}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-colors ${
                 audioOutputMuted
@@ -1215,6 +1233,58 @@ export function LiveSessionPanel({
             <span>Fila de Fala ({session.queue.length})</span>
           </button>
         </div>
+
+        {/* Resilient Microphone Permission Prompt / Brave & Safari Address-Bar Guide */}
+        {localMicError && (
+          <div className="p-2.5 sm:p-3 rounded-xl bg-amber-500/10 border border-amber-400/40 flex flex-wrap items-start justify-between gap-2.5 text-xs">
+            <div className="flex items-start gap-2 min-w-0 flex-1">
+              <ShieldAlert className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+              <div className="space-y-0.5 min-w-0">
+                <p className="font-bold text-amber-200">
+                  {localMicErrorKind === 'permission'
+                    ? 'Microfone bloqueado pelo navegador'
+                    : localMicErrorKind === 'unsupported'
+                      ? 'Microfone indisponível neste ambiente'
+                      : 'Falha ao acessar o microfone'}
+                </p>
+                <p className="text-[11px] text-slate-200/90 leading-snug">
+                  {localMicErrorKind === 'permission'
+                    ? 'Toque no ícone de cadeado ou escudo na barra de endereço (Safari, Chrome ou Brave) → Permissões → Microfone → Permitir.'
+                    : localMicError}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                unlockRoomAudio();
+                await acquireLocalMicrophone();
+              }}
+              className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-bold shrink-0 transition-colors"
+            >
+              Tentar Novamente
+            </button>
+          </div>
+        )}
+
+        {/* Prompt for speaker promoted from queue by the Chair so mic is requested on explicit click */}
+        {mySpeakerSlot && !localStreamReady && !localMicError && (
+          <div className="p-2.5 rounded-xl bg-sky-500/10 border border-sky-400/35 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 text-sky-200 min-w-0">
+              <Mic className="w-4 h-4 shrink-0" />
+              <span className="text-[11px] font-medium">
+                A palavra foi concedida a você! Toque ao lado para liberar seu microfone e falar ao vivo.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleToggleMute}
+              className="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-[11px] font-bold shrink-0 transition-colors"
+            >
+              Ativar Microfone
+            </button>
+          </div>
+        )}
 
         {/* Expandable Queue Panel (shown when opened or when Chair has queued items) */}
         {(showQueuePanel || (canModerate && session.queue.length > 0)) && (
