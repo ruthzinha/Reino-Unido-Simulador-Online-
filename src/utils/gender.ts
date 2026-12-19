@@ -56,6 +56,114 @@ export function getGenderedFamilyRole(
   return inflectGender(targetGender, 'Pai', 'Mãe', 'Responsável');
 }
 
+interface ResolvableFamilyLink {
+  relation: 'filho' | 'pai_mae' | 'irmao';
+  targetUserId: string;
+  targetName: string;
+  targetGender?: string;
+}
+
+interface ResolvableCitizen {
+  userId: string;
+  politicalName: string;
+  gender?: string | null;
+}
+
+interface ResolvableFictionalPerson {
+  id: string;
+  name: string;
+  gender?: string | null;
+}
+
+interface ResolvableNotaryDoc {
+  type: string;
+  birthDetails?: {
+    childUserId?: string;
+    childGender?: string;
+    parents?: Array<{
+      userId?: string;
+      name?: string;
+      gender?: string;
+      roleLabel?: string;
+    }>;
+  };
+}
+
+function normName(s?: string | null): string {
+  return (s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+export function resolveFamilyRoleLabel(
+  link: ResolvableFamilyLink,
+  ownerCitizen?: { userId: string } | null,
+  citizens: ResolvableCitizen[] = [],
+  fictionalPeople: ResolvableFictionalPerson[] = [],
+  notaryDocs: ResolvableNotaryDoc[] = []
+): string {
+  let resolvedGender: string | null | undefined = undefined;
+
+  const targetCit = citizens.find((c) => c.userId === link.targetUserId);
+  if (targetCit?.gender) {
+    resolvedGender = targetCit.gender;
+  }
+
+  if (!resolvedGender) {
+    const fic = fictionalPeople.find(
+      (f) => f.id === link.targetUserId || (link.targetName && normName(f.name) === normName(link.targetName))
+    );
+    if (fic?.gender) {
+      resolvedGender = fic.gender;
+    }
+  }
+
+  if (!resolvedGender && notaryDocs.length > 0) {
+    const targetNameNorm = normName(link.targetName);
+    const relevantBirthDocs = notaryDocs.filter(
+      (d) =>
+        d.type === 'nascimento' &&
+        d.birthDetails &&
+        (!ownerCitizen ||
+          d.birthDetails.childUserId === ownerCitizen.userId ||
+          (d.birthDetails.parents || []).some((p) => p.userId === ownerCitizen.userId))
+    );
+    for (const doc of relevantBirthDocs) {
+      const bd = doc.birthDetails;
+      if (!bd) continue;
+      if (link.relation === 'pai_mae') {
+        const matchedParent = (bd.parents || []).find(
+          (p) =>
+            (p.userId && p.userId === link.targetUserId) ||
+            (targetNameNorm && p.name && normName(p.name) === targetNameNorm) ||
+            (targetNameNorm && p.name && normName(p.name).startsWith(targetNameNorm))
+        );
+        if (matchedParent) {
+          if (matchedParent.gender === 'feminino' || /mãe|mae/i.test(matchedParent.roleLabel || '')) {
+            resolvedGender = 'feminino';
+            break;
+          }
+          if (matchedParent.gender === 'masculino' || /\bpai\b/i.test(matchedParent.roleLabel || '')) {
+            resolvedGender = 'masculino';
+            break;
+          }
+          if (matchedParent.gender) {
+            resolvedGender = matchedParent.gender;
+            break;
+          }
+        }
+      } else if (link.relation === 'filho' && bd.childUserId === link.targetUserId && bd.childGender) {
+        resolvedGender = bd.childGender;
+        break;
+      }
+    }
+  }
+
+  if (!resolvedGender && link.targetGender) {
+    resolvedGender = link.targetGender;
+  }
+
+  return getGenderedFamilyRole(link.relation, resolvedGender);
+}
+
 export function getGenderedCitizenNoun(gender?: string | null): string {
   return inflectGender(gender, 'Cidadão', 'Cidadã', 'Cidadã(o)');
 }

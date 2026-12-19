@@ -207,7 +207,7 @@ function ReinoUnidoApp() {
         console.warn('Erro na conexão automática com o Firebase:', err);
       });
 
-    const loadingDurationMs = isNewYearMinuteLoadingWindow() ? 60000 : 15000;
+    const loadingDurationMs = 80000;
     const stepUnit = loadingDurationMs / 5;
     const t1 = setTimeout(() => active && setLoadingStep(1), stepUnit * 1);
     const t2 = setTimeout(() => active && setLoadingStep(2), stepUnit * 2);
@@ -599,7 +599,7 @@ function ReinoUnidoApp() {
     }
   }
 
-  const loadingDurationMs = isNewYearMinuteLoadingWindow() ? 60000 : 15000;
+  const loadingDurationMs = 80000;
 
   if (!bootDone || (firebaseReady && !snapshot)) {
     return (
@@ -1225,6 +1225,7 @@ function ReinoUnidoApp() {
         citizens={citizens}
         world={world}
         bills={bills}
+        companies={companies}
         notaryDocs={notaryDocs}
         incorporationCertificates={snapshot?.incorporationCertificates || []}
         onClose={() => setProfileModalCitizen(null)}

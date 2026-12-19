@@ -739,6 +739,7 @@ export interface FamilyLink {
   relation: 'filho' | 'pai_mae' | 'irmao';
   targetUserId: string;
   targetName: string;
+  targetGender?: GenderType;
   adoptedSurname?: string;
   createdAt: number;
 }
@@ -1159,6 +1160,7 @@ export interface Company {
   ownerName: string;
   isStateOwned?: boolean;
   isPublicUniversity?: boolean;
+  logoUrl?: string;
   presidentId?: string | null;
   presidentName?: string | null;
   authorized: boolean;

@@ -20,6 +20,7 @@ import {
   Clock,
   Database,
   FileCheck2,
+  GraduationCap,
   ScrollText,
   Search,
   Server,
@@ -52,7 +53,9 @@ import {
 import {
   adminDeleteBill,
   adminDeleteDecree,
+  adminDeleteDiploma,
   adminDeleteGazetteEntry,
+  adminDeleteLegacyCourse,
   adminDeleteNotaryDoc,
   adminDeleteSessionMinute,
   authorizeCompany,
@@ -144,7 +147,7 @@ export function RoyalAdminView({
   const [ficGender, setFicGender] = useState<GenderType>('masculino');
   const [ficSurname, setFicSurname] = useState('');
 
-  const [deleteCenterTab, setDeleteCenterTab] = useState<'certidoes' | 'leis' | 'historicos'>('certidoes');
+  const [deleteCenterTab, setDeleteCenterTab] = useState<'certidoes' | 'diplomas' | 'leis' | 'historicos'>('certidoes');
   const [notaryFilter, setNotaryFilter] = useState<'nascimento' | 'todos'>('nascimento');
   const [historyFilter, setHistoryFilter] = useState<'todos' | 'renuncias' | 'atas' | 'gazeta'>('todos');
   const [deleteSearch, setDeleteSearch] = useState('');
@@ -633,6 +636,28 @@ export function RoyalAdminView({
     }
   }
 
+  async function handleAdminDeleteDiplomaItem(
+    kind: 'diploma' | 'legacy',
+    targetUserId: string,
+    itemIdOrTitle: string,
+    label: string
+  ) {
+    setBusy(true);
+    try {
+      const next =
+        kind === 'diploma'
+          ? await adminDeleteDiploma(targetUserId, itemIdOrTitle, sessionToken)
+          : await adminDeleteLegacyCourse(targetUserId, itemIdOrTitle, sessionToken);
+      onSnapshot(next);
+      setConfirmDeleteKey(null);
+      onNotify(`${label} apagado definitivamente do Firebase.`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao excluir certificado/diploma.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (!me?.isRoyalty) {
     return null;
   }
@@ -640,6 +665,76 @@ export function RoyalAdminView({
   const normalizedDeleteSearch = deleteSearch.trim().toLowerCase();
   const isResignationEntry = (entry: GazetteEntry) =>
     /(renúnci|renunci|nota oficial de renúncia)/i.test(`${entry.title || ''} ${entry.body || ''}`);
+
+  type AdminAcademicRow =
+    | {
+        kind: 'diploma';
+        key: string;
+        userId: string;
+        citizenName: string;
+        diplomaId: string;
+        title: string;
+        institution: string;
+        code: string;
+        dateMs: number;
+      }
+    | {
+        kind: 'legacy';
+        key: string;
+        userId: string;
+        citizenName: string;
+        courseTitle: string;
+        title: string;
+        institution: string;
+        code: string;
+        dateMs: number;
+      };
+
+  const allAcademicItems: AdminAcademicRow[] = [];
+  for (const cit of citizens) {
+    const dipList = cit.universityDiplomas || [];
+    const dipTitles = new Set(dipList.map((d) => d.courseTitle.trim().toLowerCase()));
+    const citName = `${cit.politicalName}${cit.familySurname ? ` ${cit.familySurname}` : ''}`;
+    for (const d of dipList) {
+      allAcademicItems.push({
+        kind: 'diploma',
+        key: `dip:${cit.userId}:${d.id}`,
+        userId: cit.userId,
+        citizenName: citName,
+        diplomaId: d.id,
+        title: d.courseTitle,
+        institution: d.universityName,
+        code: d.verificationCode || d.id.slice(-6).toUpperCase(),
+        dateMs: d.graduatedAt || 0,
+      });
+    }
+    const seenLegacy = new Set<string>();
+    for (const raw of [...(cit.coursesCompleted || []), ...(cit.universityDegree ? [cit.universityDegree] : [])]) {
+      const clean = (raw || '').trim();
+      const low = clean.toLowerCase();
+      if (!clean || dipTitles.has(low) || seenLegacy.has(low)) continue;
+      seenLegacy.add(low);
+      allAcademicItems.push({
+        kind: 'legacy',
+        key: `leg:${cit.userId}:${low}`,
+        userId: cit.userId,
+        citizenName: citName,
+        courseTitle: clean,
+        title: clean,
+        institution: 'Registro Acadêmico Anterior',
+        code: 'LEGADO',
+        dateMs: cit.updatedAt || cit.createdAt || 0,
+      });
+    }
+  }
+  const visibleAcademicItems = allAcademicItems
+    .filter((item) => {
+      if (!normalizedDeleteSearch) return true;
+      return `${item.title} ${item.citizenName} ${item.institution} ${item.code}`
+        .toLowerCase()
+        .includes(normalizedDeleteSearch);
+    })
+    .sort((a, b) => b.dateMs - a.dateMs);
 
   const visibleNotaryDocs = notaryDocs
     .filter((d) => (notaryFilter === 'nascimento' ? d.type === 'nascimento' : true))
@@ -1643,6 +1738,11 @@ export function RoyalAdminView({
               icon: FileCheck2,
             },
             {
+              id: 'diplomas' as const,
+              label: `Certificados & Diplomas (${allAcademicItems.length})`,
+              icon: GraduationCap,
+            },
+            {
               id: 'leis' as const,
               label: `Leis, Projetos & Decretos (${bills.length + (world.decrees || []).length})`,
               icon: ScrollText,
@@ -2013,6 +2113,71 @@ export function RoyalAdminView({
                           type="button"
                           disabled={busy}
                           onClick={() => setConfirmDeleteKey(key)}
+                          className="px-2.5 py-1.5 rounded-lg bg-[#0B1C3D] border border-rose-400/40 hover:bg-rose-500/20 text-rose-300 text-[11px] font-bold inline-flex items-center gap-1 shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Apagar</span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {deleteCenterTab === 'diplomas' && (
+          <div className="space-y-2.5">
+            {visibleAcademicItems.length === 0 ? (
+              <p className="text-xs text-[var(--ink-soft)] py-3">
+                Nenhum certificado acadêmico ou diploma encontrado para este filtro.
+              </p>
+            ) : (
+              <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                {visibleAcademicItems.map((item) => {
+                  const isConfirming = confirmDeleteKey === item.key;
+                  return (
+                    <div
+                      key={item.key}
+                      className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="font-bold text-white truncate">
+                          {item.title}
+                        </div>
+                        <div className="text-[11px] text-[var(--ink-soft)] truncate">
+                          Titular: <strong className="text-amber-200">{item.citizenName}</strong> · {item.institution} · Cód. {item.code}
+                        </div>
+                      </div>
+                      {isConfirming ? (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              item.kind === 'diploma'
+                                ? handleAdminDeleteDiplomaItem('diploma', item.userId, item.diplomaId, `Diploma "${item.title}"`)
+                                : handleAdminDeleteDiplomaItem('legacy', item.userId, item.courseTitle, `Certificado "${item.title}"`)
+                            }
+                            className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold"
+                          >
+                            Confirmar Exclusão
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setConfirmDeleteKey(null)}
+                            className="px-2.5 py-1.5 rounded-lg bg-[#0B1C3D] border border-white/15 text-slate-300 text-[11px] font-semibold"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setConfirmDeleteKey(item.key)}
                           className="px-2.5 py-1.5 rounded-lg bg-[#0B1C3D] border border-rose-400/40 hover:bg-rose-500/20 text-rose-300 text-[11px] font-bold inline-flex items-center gap-1 shrink-0"
                         >
                           <Trash2 className="w-3.5 h-3.5" />

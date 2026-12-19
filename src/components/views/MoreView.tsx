@@ -144,9 +144,9 @@ import {
   type GenderType,
   getGenderLabel,
   getGenderedCitizenNoun,
-  getGenderedFamilyRole,
   getGenderedMaritalStatus,
   normalizeGender,
+  resolveFamilyRoleLabel,
 } from '../../utils/gender';
 import { resizeImageToDataUrl } from '../../utils/imageUpload';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
@@ -433,7 +433,7 @@ export function MoreView({
     issuedAt: number;
     body: string;
     parties?: string;
-    metadata?: { label: string; value: string }[];
+    metadata?: { label: string; value: string; fullWidth?: boolean }[];
     signatureStatus?: NotaryDocument['signatureStatus'];
     royalSignedBy?: string;
     royalSignedAt?: number;
@@ -5710,8 +5710,13 @@ export function MoreView({
                       ) : (
                         <div className="space-y-2">
                           {(me.familyLinks || []).map((link) => {
-                            const targetCit = citizens.find((c) => c.userId === link.targetUserId);
-                            const roleLabel = getGenderedFamilyRole(link.relation, targetCit?.gender);
+                            const roleLabel = resolveFamilyRoleLabel(
+                              link,
+                              me,
+                              citizens,
+                              fictionalPeopleList,
+                              notaryDocs
+                            );
                             return (
                               <div key={link.id} className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex items-center justify-between gap-2">
                                 <div>
@@ -5761,7 +5766,7 @@ export function MoreView({
                     </span>
                   </div>
                   <p className="text-[11px] text-[var(--ink-soft)] leading-relaxed">
-                    Todo documento lavrado no Cartório Real recebe numeração Crown Office e permanece com status{' '}
+                    Todo documento lavrado no Cartório Real recebe numeração da Chancelaria da Coroa e permanece com status{' '}
                     <strong className="text-amber-200">Aguardando Assinatura Real</strong> até a assinatura oficial da Monarca.
                   </p>
                   <select
@@ -5774,19 +5779,19 @@ export function MoreView({
                         setNotTitle(`Documento Oficial de Identidade Britânica · ${targetCit.politicalName}`);
                         setNotParties(targetCit.politicalName);
                         setNotBody(
-                          `Solicitação formal de emissão de Cédula Oficial de Identidade do Reino Unido perante o HM Government · Crown Office para ${targetCit.politicalName}, domiciliado(a) em ${getNation(targetCit.nation).name} (${targetCit.constituency}).`
+                          `Solicitação formal de emissão de Cédula Oficial de Identidade do Reino Unido perante a Chancelaria da Coroa para ${targetCit.politicalName}, domiciliado(a) em ${getNation(targetCit.nation).name} (${targetCit.constituency}).`
                         );
                       } else if (nextType === 'cidadania') {
                         setNotTitle(`Certidão de Cidadania Britânica · ${targetCit.politicalName}`);
                         setNotParties(targetCit.politicalName);
                         setNotBody(
-                          `Certidão solene de cidadania plena e nacionalidade britânica registrada nos arquivos do Crown Office para ${targetCit.politicalName} (${getNation(targetCit.nation).name}).`
+                          `Certidão solene de cidadania plena e nacionalidade britânica registrada nos arquivos da Chancelaria da Coroa para ${targetCit.politicalName} (${getNation(targetCit.nation).name}).`
                         );
                       } else if (nextType === 'titulo_eleitoral') {
                         setNotTitle(`Título Eleitoral do Reino Unido · ${targetCit.politicalName}`);
                         setNotParties(targetCit.politicalName);
                         setNotBody(
-                          `Habilitação oficial de eleitor(a) perante a Comissão Eleitoral e o Crown Office, vinculada ao distrito eleitoral de ${targetCit.constituency} (${getNation(targetCit.nation).name}).`
+                          `Habilitação oficial de eleitor(a) perante a Comissão Eleitoral e a Chancelaria da Coroa, vinculada ao distrito eleitoral de ${targetCit.constituency} (${getNation(targetCit.nation).name}).`
                         );
                       } else if (nextType === 'passaporte') {
                         setNotTitle(`Passaporte Britânico Oficial · ${targetCit.politicalName}`);
@@ -5907,6 +5912,7 @@ export function MoreView({
                         let displayParties = d.parties;
                         let birthDayMonthLabel: string | null = null;
                         let displayFiliation: string | null = null;
+                        let birthRows: { label: string; value: string; fullWidth?: boolean }[] | null = null;
                         if (d.type === 'nascimento' && d.birthDetails) {
                           const targetChild = citizens.find((c) => c.userId === d.birthDetails!.childUserId);
                           const ficChild = !targetChild
@@ -5922,13 +5928,20 @@ export function MoreView({
                               familySurname: liveP?.familySurname || ficP?.familySurname || p.familySurname,
                             };
                           });
+                          const childName = targetChild?.politicalName || ficChild?.name || d.birthDetails.childName;
+                          const childSurname =
+                            targetChild?.familySurname ||
+                            ficChild?.familySurname ||
+                            d.birthDetails.inheritedSurname;
+                          const childFullName = `${childName}${childSurname ? ` ${childSurname}` : ''}`;
+                          const childGender = targetChild?.gender || ficChild?.gender || d.birthDetails.childGender;
+                          const childNation = getNation(targetChild?.nation || 'england');
+                          const childPlace =
+                            targetChild?.constituency || (targetChild ? childNation.capital : 'Londres');
                           const dyn = buildIntelligentBirthCertificateCopy({
-                            childName: targetChild?.politicalName || ficChild?.name || d.birthDetails.childName,
-                            childGender: targetChild?.gender || ficChild?.gender || d.birthDetails.childGender,
-                            childSurname:
-                              targetChild?.familySurname ||
-                              ficChild?.familySurname ||
-                              d.birthDetails.inheritedSurname,
+                            childName,
+                            childGender,
+                            childSurname,
                             childUserId: targetChild?.userId || d.birthDetails.childUserId,
                             childCreatedAt: targetChild?.createdAt || ficChild?.createdAt || d.createdAt,
                             birthDay: d.birthDetails.birthDay,
@@ -5936,18 +5949,86 @@ export function MoreView({
                             birthDayMonth: d.birthDetails.birthDayMonth,
                             childUkIdNumber: targetChild?.ukIdNumber,
                             nationId: targetChild?.nation || 'england',
-                            constituency:
-                              targetChild?.constituency || (targetChild ? undefined : 'Registro Civil Britânico'),
+                            constituency: childPlace,
                             parents: liveParents,
-                            inheritedSurname:
-                              targetChild?.familySurname ||
-                              ficChild?.familySurname ||
-                              d.birthDetails.inheritedSurname,
+                            inheritedSurname: childSurname,
                           });
-                          displayBody = dyn.body;
+                          displayBody =
+                            'Certificamos que o presente documento é uma cópia fiel e autêntica do assento oficial de nascimento lavrado nos livros de Registro Civil do Cartório Público do Reino Unido, devidamente averbado nos arquivos da Coroa e validado para todos os efeitos civis e legais no território do Reino Unido da Grã-Bretanha e Irlanda do Norte.';
                           displayParties = dyn.parties;
                           birthDayMonthLabel = dyn.birthDayMonthLabel;
                           displayFiliation = dyn.filiationText;
+
+                          const fatherEntries = liveParents.filter((p) => p.gender === 'masculino');
+                          const motherEntries = liveParents.filter((p) => p.gender === 'feminino');
+                          const neutralEntries = liveParents.filter(
+                            (p) => p.gender !== 'masculino' && p.gender !== 'feminino'
+                          );
+                          const formatP = (p: (typeof liveParents)[number]) =>
+                            `${p.name}${p.familySurname ? ` ${p.familySurname}` : ''} (${formatParentRoleLabel(
+                              p.gender,
+                              p.relationType
+                            )})`;
+                          const parentRows: { label: string; value: string; fullWidth?: boolean }[] = [];
+                          if (fatherEntries.length > 0 && motherEntries.length > 0) {
+                            parentRows.push({ label: 'Pai (Filiação)', value: fatherEntries.map(formatP).join(' / ') });
+                            parentRows.push({ label: 'Mãe (Filiação)', value: motherEntries.map(formatP).join(' / ') });
+                          } else if (fatherEntries.length > 0) {
+                            parentRows.push({
+                              label: fatherEntries.length > 1 ? 'Pais (Filiação)' : 'Pai (Filiação)',
+                              value: fatherEntries.map(formatP).join(' e '),
+                              fullWidth: true,
+                            });
+                          } else if (motherEntries.length > 0) {
+                            parentRows.push({
+                              label: motherEntries.length > 1 ? 'Mães (Filiação)' : 'Mãe (Filiação)',
+                              value: motherEntries.map(formatP).join(' e '),
+                              fullWidth: true,
+                            });
+                          }
+                          if (neutralEntries.length > 0) {
+                            parentRows.push({
+                              label: 'Responsável (Filiação)',
+                              value: neutralEntries.map(formatP).join(' e '),
+                              fullWidth: true,
+                            });
+                          }
+                          if (parentRows.length === 0) {
+                            parentRows.push({
+                              label: 'Filiação',
+                              value: 'Registro Civil Originário da Coroa Britânica',
+                              fullWidth: true,
+                            });
+                          }
+                          birthRows = [
+                            {
+                              label: 'Data e Local de Nascimento',
+                              value: `${dyn.birthDayMonthLabel} · ${childPlace}, ${childNation.name}`,
+                              fullWidth: true,
+                            },
+                            { label: 'Nome Completo', value: childFullName },
+                            { label: 'Sexo', value: getGenderLabel(childGender) },
+                            ...parentRows,
+                            { label: 'Registrador / Cartório', value: `Cartório Real · ${d.authorName}`, fullWidth: true },
+                            {
+                              label: 'Data de Emissão',
+                              value: new Date(d.createdAt).toLocaleString('pt-BR', {
+                                day: '2-digit',
+                                month: 'long',
+                                year: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                                second: '2-digit',
+                              }),
+                            },
+                            {
+                              label: 'Chancela Real',
+                              value:
+                                d.signatureStatus === 'signed'
+                                  ? d.royalSealCode || 'Assinado por Sua Majestade'
+                                  : 'Aguardando Assinatura Real',
+                            },
+                          ];
                         }
                         const isRoyalSigned = d.signatureStatus === 'signed';
                         const holderCitizen = d.holderUserId
@@ -5965,7 +6046,7 @@ export function MoreView({
                                 <RoyalCoatOfArmsSvg className="w-7 h-7 shrink-0" />
                                 <div className="min-w-0">
                                   <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300 font-mono-num">
-                                    HM Government · {d.crownNumber || d.protocol} · {d.type.toUpperCase()}
+                                    Chancelaria da Coroa · {d.crownNumber || d.protocol} · {d.type.toUpperCase()}
                                   </div>
                                   <div className="text-[11px] text-[var(--ink-soft)] truncate">
                                     Lavrado por {d.authorName} · Emissão: {new Date(d.createdAt).toLocaleDateString('pt-BR')}
@@ -5998,21 +6079,22 @@ export function MoreView({
                                 type="button"
                                 onClick={() =>
                                   setCertPreview({
-                                    title: d.title,
-                                    subtitle: `HM Government · Crown Office · Cartório Real (${d.type.toUpperCase()})`,
+                                    title: d.type === 'nascimento' ? 'CERTIDÃO DE NASCIMENTO' : d.title,
+                                    subtitle: `Chancelaria da Coroa · Cartório Real (${d.type.toUpperCase()})`,
                                     protocol: d.protocol,
                                     crownNumber: d.crownNumber,
                                     issuedAt: d.createdAt,
                                     parties: displayParties,
                                     body: displayBody,
-                                    metadata: [
-                                      { label: 'Registro Crown Office', value: d.crownNumber || `HMG-CO-${d.protocol}` },
-                                      { label: 'Partes / Titular', value: displayParties },
-                                      ...(displayFiliation ? [{ label: 'Filiação', value: displayFiliation }] : []),
+                                    metadata: birthRows || [
+                                      { label: 'Nº Registro Oficial', value: d.crownNumber || `CHC-${d.protocol}` },
+                                      { label: 'Partes / Titular', value: displayParties, fullWidth: true },
+                                      ...(displayFiliation ? [{ label: 'Filiação', value: displayFiliation, fullWidth: true }] : []),
                                       ...(birthDayMonthLabel
-                                        ? [{ label: 'Data de Nascimento (Dia e Mês)', value: birthDayMonthLabel }]
+                                        ? [{ label: 'Data de Nascimento', value: birthDayMonthLabel }]
                                         : []),
                                       { label: 'Data de Emissão', value: new Date(d.createdAt).toLocaleDateString('pt-BR') },
+                                      { label: 'Registrador / Cartório', value: `Cartório Real · ${d.authorName}` },
                                     ],
                                     signatureStatus: d.signatureStatus || 'pending_royal',
                                     royalSignedBy: d.royalSignedBy,
@@ -6223,14 +6305,14 @@ export function MoreView({
               open={Boolean(certPreview)}
               onClose={() => setCertPreview(null)}
               title={certPreview?.title || ''}
-              subtitle={certPreview?.subtitle || 'HM Government · Crown Office · Cartório Real'}
+              subtitle={certPreview?.subtitle || 'Governo de Sua Majestade · Chancelaria da Coroa'}
               protocol={certPreview?.protocol || ''}
               crownNumber={certPreview?.crownNumber}
               issuedAt={certPreview?.issuedAt || Date.now()}
               parties={certPreview?.parties}
               metadata={certPreview?.metadata}
               body={certPreview?.body || ''}
-              signer="Cartório Real & Crown Office do Reino Unido"
+              signer="Cartório Real · Registro Civil do Reino Unido"
               signatureStatus={certPreview?.signatureStatus}
               royalSignedBy={certPreview?.royalSignedBy}
               royalSignedAt={certPreview?.royalSignedAt}
@@ -6835,6 +6917,7 @@ export function MoreView({
                 citizen={liveMe}
                 citizens={citizens}
                 fictionalPeople={world.fictionalPeople}
+                companies={companies}
                 notaryDocs={notaryDocs}
                 incorporationCertificates={incorporationCerts}
                 activeTab={profileSubTab as ProfileCredentialsTab}

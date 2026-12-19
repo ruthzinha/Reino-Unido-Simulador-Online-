@@ -10282,6 +10282,119 @@ export async function fsAdminDeleteSessionMinute(minuteId: string): Promise<Game
   });
 }
 
+export async function fsAdminDeleteDiploma(
+  targetUserId: string,
+  diplomaId: string
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  if (!me.isRoyalty) {
+    throw new Error('Somente a Administradora / Casa Real pode apagar certificados e diplomas acadêmicos.');
+  }
+  const targetCit = (snap.citizens || []).find((c) => c.userId === targetUserId);
+  if (!targetCit) {
+    throw new Error('Cidadão não encontrado.');
+  }
+  const currentDiplomas = targetCit.universityDiplomas || [];
+  const removed = currentDiplomas.find((d) => d.id === diplomaId);
+  if (!removed) {
+    throw new Error('Diploma não encontrado.');
+  }
+  const nextDiplomas = currentDiplomas.filter((d) => d.id !== diplomaId);
+  const stillHasCourseId = nextDiplomas.some((d) => d.courseId === removed.courseId);
+  const stillHasCourseTitle = nextDiplomas.some(
+    (d) => d.courseTitle.trim().toLowerCase() === removed.courseTitle.trim().toLowerCase()
+  );
+  const nextCoursesCompleted = (targetCit.coursesCompleted || []).filter((c) => {
+    const low = c.trim().toLowerCase();
+    if (!stillHasCourseId && removed.courseId && low === removed.courseId.trim().toLowerCase()) return false;
+    if (!stillHasCourseTitle && low === removed.courseTitle.trim().toLowerCase()) return false;
+    return true;
+  });
+  let nextDegree = targetCit.universityDegree || '';
+  if (nextDegree && nextDegree.toLowerCase().includes(removed.courseTitle.trim().toLowerCase())) {
+    nextDegree = nextDiplomas[0]
+      ? `${nextDiplomas[0].courseTitle} (${nextDiplomas[0].universityName})`
+      : '';
+  }
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', targetUserId), {
+    universityDiplomas: nextDiplomas,
+    coursesCompleted: nextCoursesCompleted,
+    universityDegree: nextDegree,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+
+  const nextCitizens = (snap.citizens || []).map((c) =>
+    c.userId === targetUserId
+      ? {
+          ...c,
+          universityDiplomas: nextDiplomas,
+          coursesCompleted: nextCoursesCompleted,
+          universityDegree: nextDegree,
+        }
+      : c
+  );
+  const nextMe =
+    snap.currentUser?.userId === targetUserId
+      ? {
+          ...snap.currentUser,
+          universityDiplomas: nextDiplomas,
+          coursesCompleted: nextCoursesCompleted,
+          universityDegree: nextDegree,
+        }
+      : snap.currentUser;
+
+  return buildUpdatedSnapshot({
+    citizens: nextCitizens,
+    currentUser: nextMe,
+  });
+}
+
+export async function fsAdminDeleteLegacyCourse(
+  targetUserId: string,
+  courseTitle: string
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  if (!me.isRoyalty) {
+    throw new Error('Somente a Administradora / Casa Real pode apagar certificados acadêmicos.');
+  }
+  const targetCit = (snap.citizens || []).find((c) => c.userId === targetUserId);
+  if (!targetCit) {
+    throw new Error('Cidadão não encontrado.');
+  }
+  const cleanLow = courseTitle.trim().toLowerCase();
+  const nextCoursesCompleted = (targetCit.coursesCompleted || []).filter(
+    (c) => c.trim().toLowerCase() !== cleanLow
+  );
+  const nextDegree =
+    (targetCit.universityDegree || '').trim().toLowerCase() === cleanLow
+      ? ''
+      : targetCit.universityDegree || '';
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', targetUserId), {
+    coursesCompleted: nextCoursesCompleted,
+    universityDegree: nextDegree,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+
+  const nextCitizens = (snap.citizens || []).map((c) =>
+    c.userId === targetUserId
+      ? { ...c, coursesCompleted: nextCoursesCompleted, universityDegree: nextDegree }
+      : c
+  );
+  const nextMe =
+    snap.currentUser?.userId === targetUserId
+      ? { ...snap.currentUser, coursesCompleted: nextCoursesCompleted, universityDegree: nextDegree }
+      : snap.currentUser;
+
+  return buildUpdatedSnapshot({
+    citizens: nextCitizens,
+    currentUser: nextMe,
+  });
+}
+
 
 
 

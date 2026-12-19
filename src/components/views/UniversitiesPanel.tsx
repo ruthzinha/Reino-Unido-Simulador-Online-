@@ -1093,6 +1093,7 @@ export const UniversitiesPanel: React.FC<UniversitiesPanelProps> = ({
           <ExpandedDiplomaModal
             diploma={selectedDiploma}
             citizen={me}
+            companies={companies}
             onClose={() => setSelectedDiploma(null)}
           />
         </div>

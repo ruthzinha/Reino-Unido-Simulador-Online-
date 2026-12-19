@@ -408,11 +408,235 @@ export function RoyalCoatOfArmsSvg({ className = 'w-12 h-12' }: { className?: st
         <path d="M86 41C89 48 92 58 85 72" stroke="#F59E0B" strokeWidth="1.2" strokeDasharray="2 1.5" fill="none" />
       </g>
 
-      {/* Motto Banner: DIEU ET MON DROIT */}
+      {/* Faixa Inferior em Português */}
       <path d="M18 82H102C106 82 108 93 102 96H18C12 93 14 82 18 82Z" fill="#0F172A" stroke="#E8B84B" strokeWidth="1.6" />
-      <text x="60" y="91.5" fill="#FDE68A" fontSize="6.4" fontWeight="800" letterSpacing="0.8" textAnchor="middle">
-        DIEU ET MON DROIT
+      <text x="60" y="91.5" fill="#FDE68A" fontSize="6.1" fontWeight="800" letterSpacing="0.8" textAnchor="middle">
+        REINO UNIDO · COROA
       </text>
+    </svg>
+  );
+}
+
+export function UniversityCrestSvg({
+  className = 'w-16 h-16',
+  universityName = 'Universidade',
+  logoUrl,
+}: {
+  className?: string;
+  universityName?: string;
+  logoUrl?: string;
+}) {
+  const [imgErr, setImgErr] = useState(false);
+
+  if (logoUrl && !imgErr) {
+    return (
+      <img
+        src={logoUrl}
+        alt={`Brasão de ${universityName}`}
+        referrerPolicy="no-referrer"
+        onError={() => setImgErr(true)}
+        className={`${className} object-contain shrink-0`}
+      />
+    );
+  }
+
+  const words = universityName
+    .replace(/^universidade\s+(de|da|do)\s+/i, '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  const monogram =
+    words.length >= 2
+      ? `${words[0][0] || ''}${words[1][0] || ''}`.toUpperCase()
+      : (words[0] || 'RU').slice(0, 3).toUpperCase();
+
+  return (
+    <svg viewBox="0 0 120 112" className={className} fill="none" aria-label={`Brasão acadêmico de ${universityName}`}>
+      {/* Gold laurel wreath left */}
+      <g stroke="#B88E38" strokeWidth="1.5" fill="#C9A24B" fillOpacity="0.85">
+        <path d="M58 98 C30 92, 16 70, 20 42 C22 28, 30 16, 39 10" fill="none" stroke="#9B7524" strokeWidth="2.2" />
+        <ellipse cx="22" cy="40" rx="5.5" ry="2.4" transform="rotate(-55 22 40)" />
+        <ellipse cx="20" cy="52" rx="6" ry="2.4" transform="rotate(-38 20 52)" />
+        <ellipse cx="22" cy="64" rx="6" ry="2.4" transform="rotate(-18 22 64)" />
+        <ellipse cx="28" cy="76" rx="6" ry="2.4" transform="rotate(8 28 76)" />
+        <ellipse cx="37" cy="86" rx="6" ry="2.4" transform="rotate(28 37 86)" />
+        <ellipse cx="48" cy="94" rx="5.5" ry="2.2" transform="rotate(42 48 94)" />
+        <ellipse cx="28" cy="28" rx="5.2" ry="2.2" transform="rotate(-70 28 28)" />
+        <ellipse cx="36" cy="18" rx="4.6" ry="2" transform="rotate(-82 36 18)" />
+      </g>
+      {/* Gold laurel wreath right */}
+      <g stroke="#B88E38" strokeWidth="1.5" fill="#C9A24B" fillOpacity="0.85">
+        <path d="M62 98 C90 92, 104 70, 100 42 C98 28, 90 16, 81 10" fill="none" stroke="#9B7524" strokeWidth="2.2" />
+        <ellipse cx="98" cy="40" rx="5.5" ry="2.4" transform="rotate(55 98 40)" />
+        <ellipse cx="100" cy="52" rx="6" ry="2.4" transform="rotate(38 100 52)" />
+        <ellipse cx="98" cy="64" rx="6" ry="2.4" transform="rotate(18 98 64)" />
+        <ellipse cx="92" cy="76" rx="6" ry="2.4" transform="rotate(-8 92 76)" />
+        <ellipse cx="83" cy="86" rx="6" ry="2.4" transform="rotate(-28 83 86)" />
+        <ellipse cx="72" cy="94" rx="5.5" ry="2.2" transform="rotate(-42 72 94)" />
+        <ellipse cx="92" cy="28" rx="5.2" ry="2.2" transform="rotate(70 92 28)" />
+        <ellipse cx="84" cy="18" rx="4.6" ry="2" transform="rotate(82 84 18)" />
+      </g>
+      {/* Bottom ribbon knot */}
+      <path d="M52 96L60 101L68 96" stroke="#9B7524" strokeWidth="2" fill="none" strokeLinecap="round" />
+      {/* Royal Navy Academic Shield */}
+      <path
+        d="M35 20 H85 V55 C85 74 60 88 60 88 C60 88 35 74 35 55 Z"
+        fill="#132548"
+        stroke="#C5A059"
+        strokeWidth="3"
+      />
+      <path
+        d="M38.5 23.5 H81.5 V54 C81.5 70.5 60 83.2 60 83.2 C60 83.2 38.5 70.5 38.5 54 Z"
+        fill="#10203E"
+        stroke="#E6C982"
+        strokeWidth="0.9"
+        strokeOpacity="0.65"
+      />
+      {/* Top two small academic crowns */}
+      <path d="M43 32 L42 27 L45 29.2 L47 26.5 L49 29.2 L52 27 L51 32 Z" fill="#E3BE6C" />
+      <path d="M69 32 L68 27 L71 29.2 L73 26.5 L75 29.2 L78 27 L77 32 Z" fill="#E3BE6C" />
+      {/* Bottom small academic crown */}
+      <path d="M55 72 L54 67.5 L57 69.5 L60 66.8 L63 69.5 L66 67.5 L65 72 Z" fill="#E3BE6C" />
+      {/* Open parchment book in center */}
+      <path
+        d="M42 40 Q51 38 60 42 Q69 38 78 40 L78 60 Q69 57.5 60 61.5 Q51 57.5 42 60 Z"
+        fill="#FBF7EC"
+        stroke="#C5A059"
+        strokeWidth="1.2"
+      />
+      <path d="M60 42 V61.5" stroke="#8C6D2F" strokeWidth="1" />
+      {/* Book monogram lines */}
+      <text
+        x="51"
+        y="53"
+        fill="#132548"
+        fontSize="6.8"
+        fontWeight="800"
+        textAnchor="middle"
+        fontFamily="Georgia, serif"
+      >
+        {monogram.slice(0, 2)}
+      </text>
+      <path d="M64 46 H74 M64 49.5 H74 M64 53 H72 M64 56 H71" stroke="#334155" strokeWidth="1" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export function CrimsonWaxSealSvg({ className = 'w-24 h-24' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 132 132" className={className} fill="none" aria-label="Selo Real de Lacre da Chancelaria da Coroa">
+      <defs>
+        <radialGradient id="crimsonWaxOuter" cx="35%" cy="28%" r="74%">
+          <stop offset="0%" stopColor="#C43B35" />
+          <stop offset="48%" stopColor="#9E2A2B" />
+          <stop offset="86%" stopColor="#6E1618" />
+          <stop offset="100%" stopColor="#4B0D0F" />
+        </radialGradient>
+        <radialGradient id="crimsonWaxInner" cx="42%" cy="34%" r="68%">
+          <stop offset="0%" stopColor="#8E2022" />
+          <stop offset="70%" stopColor="#6B1315" />
+          <stop offset="100%" stopColor="#4D0B0C" />
+        </radialGradient>
+        <path id="cwTopArc" d="M 22 66 A 44 44 0 1 1 110 66" />
+        <path id="cwBottomArc" d="M 112 68 A 46 46 0 1 1 20 68" />
+      </defs>
+      {/* Organic wax seal wavy perimeter */}
+      <path
+        d="M66 5 C77 4, 83 10, 94 12 C105 14, 111 22, 116 32 C121 42, 127 50, 126 62 C125 74, 122 84, 116 94 C110 104, 102 113, 91 119 C80 124, 70 128, 59 125 C48 123, 38 119, 29 111 C20 104, 13 94, 9 82 C5 70, 5 57, 10 45 C14 33, 21 23, 32 16 C42 9, 55 6, 66 5 Z"
+        fill="url(#crimsonWaxOuter)"
+        stroke="#4D0E10"
+        strokeWidth="1.5"
+      />
+      <circle cx="66" cy="66" r="52" stroke="#E5B95C" strokeWidth="1.2" strokeOpacity="0.65" />
+      <circle cx="66" cy="66" r="48" fill="url(#crimsonWaxInner)" stroke="#D9A74A" strokeWidth="1.6" />
+      <circle cx="66" cy="66" r="35" stroke="#E5C068" strokeWidth="1" strokeDasharray="2.5 2" strokeOpacity="0.7" />
+      <text fill="#F6DBA0" fontSize="6.7" fontWeight="700" letterSpacing="1.3">
+        <textPath href="#cwTopArc" startOffset="50%" textAnchor="middle">
+          SELO REAL · CHANCELARIA
+        </textPath>
+      </text>
+      <text fill="#F6DBA0" fontSize="6.6" fontWeight="700" letterSpacing="1.3">
+        <textPath href="#cwBottomArc" startOffset="50%" textAnchor="middle">
+          VALIDADO
+        </textPath>
+      </text>
+      {/* Embossed gold crown & shield in center */}
+      <g transform="translate(42, 42)">
+        <path d="M24 3V9M21 6H27" stroke="#F6DBA0" strokeWidth="1.8" strokeLinecap="round" />
+        <path
+          d="M12 20 L10 12 L17 16 L24 9.5 L31 16 L38 12 L36 20 Z"
+          fill="#D4A64B"
+          stroke="#FCE7B2"
+          strokeWidth="0.9"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M13 23 H35 V34 C35 41 24 46 24 46 C24 46 13 41 13 34 Z"
+          fill="#9E2A2B"
+          stroke="#F6DBA0"
+          strokeWidth="1.3"
+        />
+        <path d="M24 23 V46 M13 33.5 H35" stroke="#F6DBA0" strokeWidth="1" strokeOpacity="0.85" />
+      </g>
+    </svg>
+  );
+}
+
+export function NavyAcademicSealSvg({
+  className = 'w-24 h-24',
+  universityName = 'Universidade',
+  logoUrl,
+}: {
+  className?: string;
+  universityName?: string;
+  logoUrl?: string;
+}) {
+  const shortUni = universityName
+    .replace(/^universidade\s+(de|da|do)\s+/i, '')
+    .toUpperCase()
+    .slice(0, 18);
+
+  return (
+    <svg viewBox="0 0 132 132" className={className} fill="none" aria-label={`Selo Acadêmico de ${universityName}`}>
+      <defs>
+        <radialGradient id="navySealGrad" cx="35%" cy="28%" r="74%">
+          <stop offset="0%" stopColor="#1D3566" />
+          <stop offset="55%" stopColor="#112240" />
+          <stop offset="100%" stopColor="#091326" />
+        </radialGradient>
+        <path id="naTopArc" d="M 22 66 A 44 44 0 1 1 110 66" />
+        <path id="naBottomArc" d="M 112 68 A 46 46 0 1 1 20 68" />
+      </defs>
+      {/* Serrated edge */}
+      <circle cx="66" cy="66" r="61" fill="url(#navySealGrad)" stroke="#091326" strokeWidth="1.5" />
+      <circle cx="66" cy="66" r="57" stroke="#C5A059" strokeWidth="2.4" strokeDasharray="3.5 2.5" />
+      <circle cx="66" cy="66" r="52" stroke="#E5C068" strokeWidth="1.2" strokeOpacity="0.8" />
+      <circle cx="66" cy="66" r="35" stroke="#C5A059" strokeWidth="1.1" strokeOpacity="0.7" />
+      <text fill="#EED28C" fontSize="6.1" fontWeight="700" letterSpacing="1.05">
+        <textPath href="#naTopArc" startOffset="50%" textAnchor="middle">
+          {`SELO ACADÊMICO · ${shortUni}`}
+        </textPath>
+      </text>
+      <text fill="#EED28C" fontSize="6.4" fontWeight="700" letterSpacing="1.4">
+        <textPath href="#naBottomArc" startOffset="50%" textAnchor="middle">
+          VALIDADO
+        </textPath>
+      </text>
+      {logoUrl ? (
+        <image href={logoUrl} x="42" y="42" width="48" height="48" preserveAspectRatio="xMidYMid meet" />
+      ) : (
+        <g transform="translate(42, 41)">
+          <path
+            d="M8 8 H40 V26 C40 37 24 45 24 45 C24 45 8 37 8 26 Z"
+            fill="#1B3464"
+            stroke="#E5C068"
+            strokeWidth="1.6"
+          />
+          <path d="M13 18 Q18.5 16.5 24 19 Q29.5 16.5 35 18 V30 Q29.5 28.5 24 31 Q18.5 28.5 13 30 Z" fill="#FBF7EC" />
+          <path d="M24 19 V31" stroke="#112240" strokeWidth="0.9" />
+          <path d="M18 14 L17.5 11 L20.5 12.6 L24 10.2 L27.5 12.6 L30.5 11 L30 14 Z" fill="#E5C068" />
+        </g>
+      )}
     </svg>
   );
 }
@@ -681,7 +905,7 @@ export function QueenOfficialSignature({
               : 'bg-[#D4AF37]/25 border-[#D4AF37]/50 text-[#7C5808]'
           }`}
         >
-          HM CROWN SEAL · VALIDADO
+          SELO REAL · VALIDADO
         </span>
       </div>
     </div>

@@ -516,8 +516,8 @@ export function LegalDocumentView({
             </div>
             <div className="text-xs font-serif italic text-white truncate">
               {royalSeal
-                ? 'Dieu et mon droit · Sancionado e Validado pelo Selo Real'
-                : 'Dieu et mon droit · Aguardando Selo Real da Coroa para Validação'}
+                ? 'Sancionado e Validado pelo Selo Real da Coroa'
+                : 'Aguardando Selo Real da Coroa para Validação'}
             </div>
           </div>
         </div>

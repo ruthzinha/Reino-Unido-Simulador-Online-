@@ -180,6 +180,8 @@ import {
   fsAdminDeleteDecree,
   fsAdminDeleteGazetteEntry,
   fsAdminDeleteSessionMinute,
+  fsAdminDeleteDiploma,
+  fsAdminDeleteLegacyCourse,
 } from './firestoreActions';
 import {
   fetchFirestoreSnapshotOnce,
@@ -1962,4 +1964,22 @@ export function adminDeleteSessionMinute(
 ): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsAdminDeleteSessionMinute(minuteId);
   return apiRequest<GameSnapshot>(`/api/admin/session-minutes/${minuteId}`, 'DELETE', token);
+}
+
+export function adminDeleteDiploma(
+  targetUserId: string,
+  diplomaId: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsAdminDeleteDiploma(targetUserId, diplomaId);
+  return apiRequest<GameSnapshot>(`/api/admin/diplomas/${targetUserId}/${diplomaId}`, 'DELETE', token);
+}
+
+export function adminDeleteLegacyCourse(
+  targetUserId: string,
+  courseTitle: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsAdminDeleteLegacyCourse(targetUserId, courseTitle);
+  return apiRequest<GameSnapshot>(`/api/admin/legacy-courses/${targetUserId}`, 'DELETE', token);
 }
