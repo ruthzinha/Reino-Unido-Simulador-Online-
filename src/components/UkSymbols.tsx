@@ -427,54 +427,267 @@ export function RoyalSealBadge({ className = 'w-24 h-24' }: { className?: string
   );
 }
 
+export function HollyBranchSvg({ className = 'w-8 h-5 shrink-0' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 40 24" className={className} fill="none" aria-hidden="true">
+      <path d="M4 20C12 20 20 12 36 4M12 20C16 14 24 10 36 4" stroke="#15803D" strokeWidth="2" strokeLinecap="round" />
+      <path d="M14 16C12 12 18 10 22 14C18 16 14 16 14 16Z" fill="#16A34A" />
+      <path d="M22 10C20 6 26 4 30 8C26 10 22 10 22 10Z" fill="#16A34A" />
+      <circle cx="18" cy="12" r="2.5" fill="#DC2626" />
+      <circle cx="21" cy="14" r="2" fill="#FBBF24" />
+      <circle cx="25" cy="8" r="2.5" fill="#DC2626" />
+    </svg>
+  );
+}
+
+export function LondonNewYearHeaderFireworks() {
+  return (
+    <div className="absolute inset-0 pointer-events-none overflow-hidden z-10 select-none" aria-hidden="true">
+      {/* Burst 1: Royal Gold (Left 18%) */}
+      <div className="absolute left-[16%] top-[30%] -translate-x-1/2 -translate-y-1/2 animate-firework-burst-1">
+        <svg viewBox="0 0 60 60" className="w-12 h-12">
+          <circle cx="30" cy="30" r="1.5" fill="#FEF08A" />
+          {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => (
+            <line
+              key={deg}
+              x1="30"
+              y1="30"
+              x2={30 + 15 * Math.cos((deg * Math.PI) / 180)}
+              y2={30 + 15 * Math.sin((deg * Math.PI) / 180)}
+              stroke="#FBBF24"
+              strokeWidth="1.2"
+              strokeLinecap="round"
+              strokeDasharray="2 3"
+            />
+          ))}
+          <circle cx="17" cy="19" r="1" fill="#D4AF37" />
+          <circle cx="43" cy="20" r="1" fill="#FEF08A" />
+          <circle cx="20" cy="41" r="1" fill="#FBBF24" />
+          <circle cx="41" cy="40" r="1" fill="#D4AF37" />
+        </svg>
+      </div>
+
+      {/* Burst 2: Elegant Silver (Center 50%) */}
+      <div className="absolute left-[50%] top-[35%] -translate-x-1/2 -translate-y-1/2 animate-firework-burst-2">
+        <svg viewBox="0 0 60 60" className="w-14 h-14">
+          <circle cx="30" cy="30" r="1.5" fill="#FFFFFF" />
+          {[22, 67, 112, 157, 202, 247, 292, 337].map((deg) => (
+            <line
+              key={deg}
+              x1="30"
+              y1="30"
+              x2={30 + 16 * Math.cos((deg * Math.PI) / 180)}
+              y2={30 + 16 * Math.sin((deg * Math.PI) / 180)}
+              stroke="#E2E8F0"
+              strokeWidth="1.1"
+              strokeLinecap="round"
+              strokeDasharray="2 2"
+            />
+          ))}
+          <circle cx="19" cy="21" r="1" fill="#F8FAFC" />
+          <circle cx="41" cy="19" r="1" fill="#E2E8F0" />
+          <circle cx="22" cy="41" r="1" fill="#F8FAFC" />
+          <circle cx="39" cy="39" r="1" fill="#CBD5E1" />
+        </svg>
+      </div>
+
+      {/* Burst 3: Royal Blue (Right 80%) */}
+      <div className="absolute left-[80%] top-[30%] -translate-x-1/2 -translate-y-1/2 animate-firework-burst-3">
+        <svg viewBox="0 0 60 60" className="w-12 h-12">
+          <circle cx="30" cy="30" r="1.5" fill="#38BDF8" />
+          {[10, 55, 100, 145, 190, 235, 280, 325].map((deg) => (
+            <line
+              key={deg}
+              x1="30"
+              y1="30"
+              x2={30 + 14 * Math.cos((deg * Math.PI) / 180)}
+              y2={30 + 14 * Math.sin((deg * Math.PI) / 180)}
+              stroke="#60A5FA"
+              strokeWidth="1.2"
+              strokeLinecap="round"
+              strokeDasharray="2 3"
+            />
+          ))}
+          <circle cx="19" cy="19" r="1" fill="#38BDF8" />
+          <circle cx="41" cy="22" r="1" fill="#93C5FD" />
+          <circle cx="22" cy="39" r="1" fill="#60A5FA" />
+          <circle cx="39" cy="38" r="1" fill="#38BDF8" />
+        </svg>
+      </div>
+
+      <style>{`
+        @keyframes fireworkBurst1 {
+          0% { transform: scale(0.2); opacity: 0; }
+          25% { transform: scale(1); opacity: 0.95; }
+          50% { transform: scale(1.15) translateY(2px); opacity: 0.6; }
+          75% { transform: scale(1.25) translateY(4px); opacity: 0; }
+          100% { opacity: 0; }
+        }
+        @keyframes fireworkBurst2 {
+          0% { opacity: 0; }
+          30% { transform: scale(0.2); opacity: 0; }
+          50% { transform: scale(1); opacity: 0.95; }
+          75% { transform: scale(1.2) translateY(2px); opacity: 0.5; }
+          90% { transform: scale(1.3) translateY(4px); opacity: 0; }
+          100% { opacity: 0; }
+        }
+        @keyframes fireworkBurst3 {
+          0% { opacity: 0; }
+          60% { transform: scale(0.2); opacity: 0; }
+          75% { transform: scale(1); opacity: 0.95; }
+          90% { transform: scale(1.15) translateY(2px); opacity: 0.5; }
+          100% { transform: scale(1.25) translateY(4px); opacity: 0; }
+        }
+        .animate-firework-burst-1 { animation: fireworkBurst1 2.8s infinite ease-out; }
+        .animate-firework-burst-2 { animation: fireworkBurst2 2.8s infinite ease-out; }
+        .animate-firework-burst-3 { animation: fireworkBurst3 2.8s infinite ease-out; }
+      `}</style>
+    </div>
+  );
+}
+
+export function SnowEffectOverlay() {
+  const flakes = Array.from({ length: 22 }, (_, i) => ({
+    id: i,
+    left: `${(i * 4.5) % 100}%`,
+    size: `${Math.max(3, (i % 4) + 3)}px`,
+    duration: `${6 + (i % 7)}s`,
+    delay: `${(i * 0.4) % 5}s`,
+    opacity: 0.4 + (i % 5) * 0.12,
+  }));
+
+  return (
+    <div className="fixed inset-0 pointer-events-none z-20 overflow-hidden" aria-hidden="true">
+      {flakes.map((f) => (
+        <div
+          key={f.id}
+          className="absolute bg-white rounded-full animate-snow-fall"
+          style={{
+            left: f.left,
+            top: '-20px',
+            width: f.size,
+            height: f.size,
+            opacity: f.opacity,
+            animationDuration: f.duration,
+            animationDelay: f.delay,
+            animationIterationCount: 'infinite',
+            animationTimingFunction: 'linear',
+          }}
+        />
+      ))}
+      <style>{`
+        @keyframes snowFall {
+          0% { transform: translateY(-10px) translateX(0px); }
+          50% { transform: translateY(50vh) translateX(15px); }
+          100% { transform: translateY(105vh) translateX(-10px); }
+        }
+        .animate-snow-fall {
+          animation-name: snowFall;
+        }
+      `}</style>
+    </div>
+  );
+}
+
+export function GoldenSparklesEffectOverlay() {
+  const sparkles = Array.from({ length: 22 }, (_, i) => ({
+    id: i,
+    left: `${(i * 4.5) % 100}%`,
+    size: `${Math.max(4, (i % 4) + 4)}px`,
+    color: i % 2 === 0 ? '#FBBF24' : '#E2E8F0',
+    duration: `${5 + (i % 6)}s`,
+    delay: `${(i * 0.35) % 4}s`,
+    opacity: 0.5 + (i % 4) * 0.12,
+  }));
+
+  return (
+    <div className="fixed inset-0 pointer-events-none z-20 overflow-hidden" aria-hidden="true">
+      {sparkles.map((s) => (
+        <div
+          key={s.id}
+          className="absolute rotate-45 animate-sparkle-fall"
+          style={{
+            left: s.left,
+            top: '-20px',
+            width: s.size,
+            height: s.size,
+            backgroundColor: s.color,
+            boxShadow: `0 0 8px 1px ${s.color}`,
+            opacity: s.opacity,
+            animationDuration: s.duration,
+            animationDelay: s.delay,
+            animationIterationCount: 'infinite',
+            animationTimingFunction: 'linear',
+          }}
+        />
+      ))}
+      <style>{`
+        @keyframes sparkleFall {
+          0% { transform: translateY(-10px) rotate(0deg) scale(0.8); }
+          50% { transform: translateY(50vh) rotate(180deg) scale(1.2); }
+          100% { transform: translateY(105vh) rotate(360deg) scale(0.9); }
+        }
+        .animate-sparkle-fall {
+          animation-name: sparkleFall;
+        }
+      `}</style>
+    </div>
+  );
+}
+
 export function QueenOfficialSignature({
   monarchName = 'Elizabeth II, Regina',
-  label = 'Assinatura Oficial da Rainha & Selo Real',
+  label = 'Assinatura Oficial da Monarca & Selo Real',
   dark = false,
+  className = '',
 }: {
   monarchName?: string;
   label?: string;
   dark?: boolean;
+  className?: string;
 }) {
   return (
     <div
-      className={`flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 rounded-xl border ${
+      className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
         dark
-          ? 'border-amber-400/50 bg-gradient-to-r from-[#1A1305]/90 via-[#0B1730]/90 to-[#1D1506]/90 text-amber-100'
-          : 'border-[#C89B3C]/60 bg-gradient-to-r from-[#FBF3DC] via-[#FFFDF6] to-[#FBF3DC] text-[#081736]'
-      }`}
+          ? 'bg-[#050C1A] border-[#D4AF37]/35 text-[#F5E6B3]'
+          : 'bg-[#FDF8EB] border-[#D4AF37]/40 text-[#4A3805]'
+      } ${className}`}
     >
-      <div className="flex items-center gap-2.5">
+      <div className="flex items-center gap-3">
         <div
-          className={`p-1.5 rounded-xl border shrink-0 ${
-            dark ? 'bg-amber-500/20 border-amber-400/50' : 'bg-[#081736] border-[#C89B3C]'
+          className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 border ${
+            dark
+              ? 'bg-[#0B1E40] border-[#D4AF37]/50 text-[#D4AF37]'
+              : 'bg-[#D4AF37]/20 border-[#D4AF37]/60 text-[#7C5808]'
           }`}
         >
-          <RoyalCoatOfArmsSvg className="w-11 h-11" />
+          <CrownSvg className="w-5 h-5" />
         </div>
-        <div className="text-left">
-          <div className={`text-[10px] font-bold uppercase tracking-wider ${dark ? 'text-amber-300' : 'text-[#7C5808]'}`}>
-            Selo Real da Coroa Britânica
+        <div>
+          <div className="text-[10px] uppercase font-bold tracking-wider opacity-75">
+            {label}
           </div>
-          <div className="text-[11px] font-semibold">
-            Documento Validado · Dieu et mon droit
+          <div className="font-serif italic text-base font-bold tracking-wide">
+            {monarchName}
           </div>
         </div>
       </div>
-      <div className={`text-center sm:text-right border-t sm:border-t-0 pt-2 sm:pt-0 w-full sm:w-auto ${dark ? 'border-amber-400/25' : 'border-[#E5CFA0]'}`}>
-        <div
-          className={`text-lg sm:text-xl font-bold italic tracking-wide ${dark ? 'text-amber-200' : 'text-[#081736]'}`}
-          style={{ fontFamily: "'Fraunces', Georgia, serif" }}
+      <div className="text-right shrink-0">
+        <span
+          className={`px-2.5 py-1 rounded text-[10px] font-mono-num font-bold border uppercase ${
+            dark
+              ? 'bg-[#D4AF37]/15 border-[#D4AF37]/40 text-[#D4AF37]'
+              : 'bg-[#D4AF37]/25 border-[#D4AF37]/50 text-[#7C5808]'
+          }`}
         >
-          {monarchName}
-        </div>
-        <div className={`text-[9px] font-bold uppercase tracking-widest ${dark ? 'text-amber-300/80' : 'text-[#7C5808]'}`}>
-          {label}
-        </div>
+          HM CROWN SEAL · VALIDADO
+        </span>
       </div>
     </div>
   );
 }
+
 
 
 

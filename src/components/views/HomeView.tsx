@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BadgeCheck,
   BookOpen,
@@ -21,9 +21,10 @@ import {
 import {
   UK_ASSETS,
   formatGBP,
-  formatRealAccessDate,
+  formatSeasonalDateString,
   getNation,
   getParty,
+  type SeasonalPreviewMode,
 } from '../../data/ukData';
 import type {
   ApprovalRating,
@@ -54,6 +55,7 @@ interface HomeViewProps {
   companies: Company[];
   isRoyalAdmin: boolean;
   sessionToken: string | null;
+  seasonalPreviewMode?: SeasonalPreviewMode;
   onSnapshot: (snap: GameSnapshot) => void;
   onNavigate: (
     tab: 'home' | 'comms' | 'powers' | 'elections' | 'gazette' | 'more',
@@ -77,6 +79,7 @@ export function HomeView({
   companies,
   isRoyalAdmin,
   sessionToken,
+  seasonalPreviewMode = 'auto',
   onSnapshot,
   onNavigate,
   onOpenProfile,
@@ -86,6 +89,12 @@ export function HomeView({
 }: HomeViewProps) {
   const [confirmResignHome, setConfirmResignHome] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [currentTime, setCurrentTime] = useState(() => new Date());
+
+  useEffect(() => {
+    const timer = setInterval(() => setCurrentTime(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   const myParty = getParty(me.party);
   const myNation = getNation(me.nation);
@@ -330,12 +339,10 @@ export function HomeView({
             <div className="relative p-4 sm:p-5 space-y-3.5">
               {/* Top Bar */}
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/30 border border-[#D4AF37]/25 text-[11px] font-semibold">
-                  <UnionJackSvg className="w-4 h-2.5" />
-                  <Calendar className="w-3.5 h-3.5 text-[#D4AF37]" strokeWidth={1.75} />
-                  <span>{formatRealAccessDate()}</span>
-                  <span className="text-[#D4AF37]/60">·</span>
-                  <span className="text-slate-300">{world.parliamentDissolved ? 'Parlamento Dissolvido' : 'Westminster'}</span>
+                <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/35 border border-[#D4AF37]/30 text-[11px] font-semibold">
+                  <UnionJackSvg className="w-4 h-2.5 shrink-0" />
+                  <Calendar className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" strokeWidth={1.75} />
+                  <span>{formatSeasonalDateString(currentTime, isRoyalAdmin ? seasonalPreviewMode : 'auto')}</span>
                 </div>
 
                 <div className="flex items-center gap-1.5">

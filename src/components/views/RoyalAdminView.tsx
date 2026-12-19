@@ -7,10 +7,11 @@ import {
   UK_ASSETS,
   UK_NATIONS,
   formatGBP,
-  formatRealAccessDate,
+  formatSeasonalDateString,
   getParty,
   getPartyCodeOrLabel,
   getSectorLabel,
+  type SeasonalPreviewMode,
 } from '../../data/ukData';
 import {
   BadgeCheck,
@@ -22,6 +23,7 @@ import {
   ScrollText,
   Server,
   ShieldAlert,
+  Sparkles,
   Trash2,
   UserPlus,
   Wifi,
@@ -78,6 +80,8 @@ interface RoyalAdminViewProps {
   firebaseReady: boolean;
   sessionToken: string | null;
   recoveryCode: string | null;
+  seasonalPreviewMode?: SeasonalPreviewMode;
+  onSeasonalPreviewChange?: (mode: SeasonalPreviewMode) => void;
   onSnapshot: (snap: GameSnapshot) => void;
   onFirebaseConnected: () => void;
   onFirebaseDisconnected: () => void;
@@ -95,6 +99,8 @@ export function RoyalAdminView({
   firebaseReady,
   sessionToken,
   recoveryCode,
+  seasonalPreviewMode = 'auto',
+  onSeasonalPreviewChange,
   onSnapshot,
   onFirebaseConnected,
   onFirebaseDisconnected,
@@ -601,7 +607,7 @@ export function RoyalAdminView({
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1C3D] border border-[#D4AF37]/40 text-[#D4AF37] text-xs font-bold">
               <Calendar className="w-3.5 h-3.5" />
-              <span>{formatRealAccessDate()}</span>
+              <span>{formatSeasonalDateString(new Date(), seasonalPreviewMode)}</span>
             </span>
             <button
               type="button"
@@ -1327,6 +1333,37 @@ export function RoyalAdminView({
               Conceder £
             </button>
           </div>
+        </div>
+      </div>
+
+      {/* Pré-visualizar Tema Sazonal */}
+      <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 shadow-xs text-xs">
+        <div className="flex items-center gap-2">
+          <Sparkles className="w-4 h-4 text-[#D4AF37]" />
+          <h3 className="font-display text-lg font-bold">Pré-visualizar Tema Sazonal (Admin)</h3>
+        </div>
+        <p className="text-[11px] text-[var(--ink-soft)]">
+          Selecione o tema sazonal aplicado imediatamente na sua sessão para testes e inspeção visual. Os demais jogadores visualizam automaticamente conforme a data e o relógio de Londres.
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          {[
+            { id: 'auto', label: 'Automático (Data/Hora Real)' },
+            { id: 'christmas', label: 'Testar Natal Real' },
+            { id: 'new_year', label: 'Testar Ano Novo em Londres' },
+          ].map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => onSeasonalPreviewChange?.(opt.id as SeasonalPreviewMode)}
+              className={`p-3 rounded-xl border text-left font-bold transition-colors ${
+                (seasonalPreviewMode || 'auto') === opt.id
+                  ? 'bg-[#D4AF37] text-[#071124] border-[#E8C966]'
+                  : 'bg-[var(--paper)] text-slate-300 border-[var(--line)] hover:border-[#D4AF37]/50'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
         </div>
       </div>
 

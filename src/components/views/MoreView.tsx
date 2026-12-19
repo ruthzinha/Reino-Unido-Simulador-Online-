@@ -51,6 +51,7 @@ import {
   getUkSeasonMode,
   isUnaffiliatedParty,
   type NationId,
+  type SeasonalPreviewMode,
 } from '../../data/ukData';
 import type {
   ApprovalRating,
@@ -174,6 +175,8 @@ interface MoreViewProps {
   firebaseReady: boolean;
   sessionToken: string | null;
   recoveryCode: string | null;
+  seasonalPreviewMode?: SeasonalPreviewMode;
+  onSeasonalPreviewChange?: (mode: SeasonalPreviewMode) => void;
   onSnapshot: (snap: GameSnapshot) => void;
   onFirebaseConnected: () => void;
   onFirebaseDisconnected: () => void;
@@ -248,6 +251,8 @@ export function MoreView({
   firebaseReady,
   sessionToken,
   recoveryCode,
+  seasonalPreviewMode,
+  onSeasonalPreviewChange,
   onSnapshot,
   onFirebaseConnected,
   onFirebaseDisconnected,
@@ -354,7 +359,8 @@ export function MoreView({
   const [allianceTargetDrafts, setAllianceTargetDrafts] = useState<Record<string, string>>({});
 
   // Notary & Civil Registry state
-  const [notarySubTab, setNotarySubTab] = useState<'civil' | 'docs' | 'gestao'>('civil');
+  const [notarySubTab, setNotarySubTab] = useState<'civil' | 'gestao'>('civil');
+  const [notaryCivilSection, setNotaryCivilSection] = useState<'fam' | 'atos'>('fam');
   const [notType, setNotType] = useState<NotaryDocument['type']>('procuracao');
   const [notTitle, setNotTitle] = useState('');
   const [notParties, setNotParties] = useState(me.politicalName);
@@ -381,9 +387,6 @@ export function MoreView({
   const [birthInheritedSurname, setBirthInheritedSurname] = useState('');
   const [birthParent1NewSurname, setBirthParent1NewSurname] = useState('');
   const [birthParent2NewSurname, setBirthParent2NewSurname] = useState('');
-  const [ficPersonName, setFicPersonName] = useState('');
-  const [ficPersonGender, setFicPersonGender] = useState<GenderType>('masculino');
-  const [ficPersonSurname, setFicPersonSurname] = useState('');
   const [notaryAppointUid, setNotaryAppointUid] = useState('');
   const [notaryAppointRole, setNotaryAppointRole] = useState<'appoint_head' | 'appoint_staff'>('appoint_head');
   const notaryFees = getNotaryFees(world.notaryFees);
@@ -1208,47 +1211,6 @@ export function MoreView({
       );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro na gestão do Cartório.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleCreateFictionalPersonCartorio(e: React.FormEvent) {
-    e.preventDefault();
-    if (!ficPersonName.trim()) return;
-    setBusy(true);
-    try {
-      const next = await createFictionalPerson(
-        {
-          name: ficPersonName.trim(),
-          gender: ficPersonGender,
-          familySurname: ficPersonSurname.trim() || undefined,
-        },
-        sessionToken
-      );
-      onSnapshot(next);
-      setFicPersonName('');
-      setFicPersonSurname('');
-      onNotify('Pessoa fictícia cadastrada para uso no Cartório!');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao cadastrar pessoa fictícia.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleDeleteFictionalPersonCartorio(personId: string) {
-    setBusy(true);
-    try {
-      const next = await deleteFictionalPerson(personId, sessionToken);
-      onSnapshot(next);
-      if (birthChildUid === personId) setBirthChildUid('');
-      if (birthParent1Uid === personId) setBirthParent1Uid('');
-      if (birthParent2Uid === personId) setBirthParent2Uid('');
-      if (filiationTargetUid === personId) setFiliationTargetUid('');
-      onNotify('Pessoa fictícia excluída do cadastro.');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao excluir pessoa fictícia.');
     } finally {
       setBusy(false);
     }
@@ -5104,40 +5066,57 @@ export function MoreView({
               <button
                 type="button"
                 onClick={() => setNotarySubTab('civil')}
-                className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors border ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors border ${
                   notarySubTab === 'civil'
                     ? 'bg-[#D4AF37] text-[#071124] border-[#E8C966]'
                     : 'bg-transparent border-transparent text-slate-400 hover:text-white'
                 }`}
               >
-                Certidão de Nascimento, Sobrenome & Família
-              </button>
-              <button
-                type="button"
-                onClick={() => setNotarySubTab('docs')}
-                className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors border ${
-                  notarySubTab === 'docs'
-                    ? 'bg-[#D4AF37] text-[#071124] border-[#E8C966]'
-                    : 'bg-transparent border-transparent text-slate-400 hover:text-white'
-                }`}
-              >
-                Atos, Procurações & Certidões ({notaryDocs.length})
+                Registros & Certidões
               </button>
               <button
                 type="button"
                 onClick={() => setNotarySubTab('gestao')}
-                className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors border ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors border ${
                   notarySubTab === 'gestao'
                     ? 'bg-[#D4AF37] text-[#071124] border-[#E8C966]'
                     : 'bg-transparent border-transparent text-slate-400 hover:text-white'
                 }`}
               >
-                Cargos, Pessoas Fictícias & Taxas (£)
+                Tabeliães & Taxas (£)
               </button>
             </div>
 
             {notarySubTab === 'civil' && (
               <div className="space-y-5">
+                {/* Seletor interno de Registros & Certidões */}
+                <div className="flex items-center gap-2 border-b border-[var(--line)] pb-2 text-xs overflow-x-auto no-scrollbar">
+                  <button
+                    type="button"
+                    onClick={() => setNotaryCivilSection('fam')}
+                    className={`px-3 py-1.5 rounded-xl font-bold transition-colors whitespace-nowrap ${
+                      notaryCivilSection === 'fam'
+                        ? 'bg-[#012169] text-white border border-[#D4AF37]/40 shadow-xs'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Certidões Civis, Nascimento & Família
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNotaryCivilSection('atos')}
+                    className={`px-3 py-1.5 rounded-xl font-bold transition-colors whitespace-nowrap ${
+                      notaryCivilSection === 'atos'
+                        ? 'bg-[#012169] text-white border border-[#D4AF37]/40 shadow-xs'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Atos, Identidade & Acervo Oficial ({notaryDocs.length})
+                  </button>
+                </div>
+
+                {notaryCivilSection === 'fam' && (
+                  <>
                 {/* Sistema Inteligente de Certidão de Nascimento e Filiação */}
                 <form
                   onSubmit={handleRegisterBirthCertificate}
@@ -5152,7 +5131,7 @@ export function MoreView({
                         </h3>
                       </div>
                       <p className="text-[var(--ink-soft)] mt-0.5">
-                        Lê automaticamente o gênero do perfil do(a) filho(a) e dos até dois responsáveis (cidadãos ou pessoas fictícias cadastradas pelo Admin), aplica vínculo biológico ou adotivo e herda o sobrenome familiar.
+                        Lê automaticamente o gênero do perfil do(a) filho(a) e dos responsáveis selecionados, aplica vínculo biológico ou adotivo e herda o sobrenome familiar.
                       </p>
                     </div>
                     <span className="px-3 py-1 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#D4AF37] font-bold font-mono-num">
@@ -5179,28 +5158,21 @@ export function MoreView({
                         className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)]"
                       >
                         <option value="">Selecionar filho(a)...</option>
-                        <optgroup label="Cidadãos Registrados">
-                          {citizens.map((c) => (
-                            <option key={c.userId} value={c.userId}>
-                              {c.politicalName} {c.familySurname ? `(${c.familySurname})` : ''} · {getGenderLabel(c.gender)}
-                            </option>
-                          ))}
-                        </optgroup>
-                        {fictionalPeopleList.length > 0 && (
-                          <optgroup label="Pessoas Fictícias / Registro">
-                            {fictionalPeopleList.map((f) => (
-                              <option key={f.id} value={f.id}>
-                                {f.name} {f.familySurname ? `(${f.familySurname})` : ''} · {getGenderLabel(f.gender)} (Fictício)
-                              </option>
-                            ))}
-                          </optgroup>
-                        )}
+                        {citizens.map((c) => (
+                          <option key={c.userId} value={c.userId}>
+                            {c.politicalName} {c.familySurname ? `(${c.familySurname})` : ''} · {getGenderLabel(c.gender)}
+                          </option>
+                        ))}
+                        {fictionalPeopleList.map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.name} {f.familySurname ? `(${f.familySurname})` : ''} · {getGenderLabel(f.gender)}
+                          </option>
+                        ))}
                       </select>
                       {birthChild && (
                         <div className="text-[11px] text-blue-100/85">
                           Gênero: <strong className="text-white">{getGenderLabel(birthChild.gender)}</strong> · Sobrenome:{' '}
                           <strong>{birthChild.familySurname || 'Sem sobrenome'}</strong>
-                          {birthChild.isFictional ? ' · Pessoa Fictícia' : ''}
                         </div>
                       )}
                     </div>
@@ -5217,26 +5189,20 @@ export function MoreView({
                         className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)]"
                       >
                         <option value="">Selecionar 1º responsável...</option>
-                        <optgroup label="Cidadãos Registrados">
-                          {citizens
-                            .filter((c) => c.userId !== birthChildUid && c.userId !== birthParent2Uid)
-                            .map((c) => (
-                              <option key={c.userId} value={c.userId}>
-                                {c.politicalName} {c.familySurname ? `(${c.familySurname})` : ''} · {getGenderLabel(c.gender)}
-                              </option>
-                            ))}
-                        </optgroup>
-                        {fictionalPeopleList.filter((f) => f.id !== birthChildUid && f.id !== birthParent2Uid).length > 0 && (
-                          <optgroup label="Pessoas Fictícias / Registro">
-                            {fictionalPeopleList
-                              .filter((f) => f.id !== birthChildUid && f.id !== birthParent2Uid)
-                              .map((f) => (
-                                <option key={f.id} value={f.id}>
-                                  {f.name} {f.familySurname ? `(${f.familySurname})` : ''} · {getGenderLabel(f.gender)} (Fictício)
-                                </option>
-                              ))}
-                          </optgroup>
-                        )}
+                        {citizens
+                          .filter((c) => c.userId !== birthChildUid && c.userId !== birthParent2Uid)
+                          .map((c) => (
+                            <option key={c.userId} value={c.userId}>
+                              {c.politicalName} {c.familySurname ? `(${c.familySurname})` : ''} · {getGenderLabel(c.gender)}
+                            </option>
+                          ))}
+                        {fictionalPeopleList
+                          .filter((f) => f.id !== birthChildUid && f.id !== birthParent2Uid)
+                          .map((f) => (
+                            <option key={f.id} value={f.id}>
+                              {f.name} {f.familySurname ? `(${f.familySurname})` : ''} · {getGenderLabel(f.gender)}
+                            </option>
+                          ))}
                       </select>
                       <select
                         value={birthParent1Type}
@@ -5277,26 +5243,20 @@ export function MoreView({
                         className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)]"
                       >
                         <option value="">Apenas 1 responsável (não informar 2º)</option>
-                        <optgroup label="Cidadãos Registrados">
-                          {citizens
-                            .filter((c) => c.userId !== birthChildUid && c.userId !== birthParent1Uid)
-                            .map((c) => (
-                              <option key={c.userId} value={c.userId}>
-                                {c.politicalName} {c.familySurname ? `(${c.familySurname})` : ''} · {getGenderLabel(c.gender)}
-                              </option>
-                            ))}
-                        </optgroup>
-                        {fictionalPeopleList.filter((f) => f.id !== birthChildUid && f.id !== birthParent1Uid).length > 0 && (
-                          <optgroup label="Pessoas Fictícias / Registro">
-                            {fictionalPeopleList
-                              .filter((f) => f.id !== birthChildUid && f.id !== birthParent1Uid)
-                              .map((f) => (
-                                <option key={f.id} value={f.id}>
-                                  {f.name} {f.familySurname ? `(${f.familySurname})` : ''} · {getGenderLabel(f.gender)} (Fictício)
-                                </option>
-                              ))}
-                          </optgroup>
-                        )}
+                        {citizens
+                          .filter((c) => c.userId !== birthChildUid && c.userId !== birthParent1Uid)
+                          .map((c) => (
+                            <option key={c.userId} value={c.userId}>
+                              {c.politicalName} {c.familySurname ? `(${c.familySurname})` : ''} · {getGenderLabel(c.gender)}
+                            </option>
+                          ))}
+                        {fictionalPeopleList
+                          .filter((f) => f.id !== birthChildUid && f.id !== birthParent1Uid)
+                          .map((f) => (
+                            <option key={f.id} value={f.id}>
+                              {f.name} {f.familySurname ? `(${f.familySurname})` : ''} · {getGenderLabel(f.gender)}
+                            </option>
+                          ))}
                       </select>
                       {birthParent2Uid && (
                         <>
@@ -5671,24 +5631,18 @@ export function MoreView({
                         className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
                       >
                         <option value="">Selecionar familiar...</option>
-                        <optgroup label="Cidadãos Registrados">
-                          {citizens
-                            .filter((c) => c.userId !== me.userId)
-                            .map((c) => (
-                              <option key={c.userId} value={c.userId}>
-                                {c.politicalName}
-                              </option>
-                            ))}
-                        </optgroup>
-                        {fictionalPeopleList.length > 0 && (
-                          <optgroup label="Pessoas Fictícias / Registro">
-                            {fictionalPeopleList.map((f) => (
-                              <option key={f.id} value={f.id}>
-                                {f.name} {f.familySurname ? `(${f.familySurname})` : ''} (Fictício)
-                              </option>
-                            ))}
-                          </optgroup>
-                        )}
+                        {citizens
+                          .filter((c) => c.userId !== me.userId)
+                          .map((c) => (
+                            <option key={c.userId} value={c.userId}>
+                              {c.politicalName} {c.familySurname ? `(${c.familySurname})` : ''}
+                            </option>
+                          ))}
+                        {fictionalPeopleList.map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.name} {f.familySurname ? `(${f.familySurname})` : ''}
+                          </option>
+                        ))}
                       </select>
                       <div className="grid grid-cols-2 gap-2">
                         <select
@@ -5769,11 +5723,11 @@ export function MoreView({
                     </div>
                   </div>
                 </div>
-              </div>
-            )}
+                </>
+              )}
 
-            {notarySubTab === 'docs' && (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              {notaryCivilSection === 'atos' && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                 <form onSubmit={handleCreateNotary} className="lg:col-span-5 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 h-fit">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="font-display text-lg font-bold">Solicitar / Lavrar Documento</h3>
@@ -6064,6 +6018,8 @@ export function MoreView({
                 </div>
               </div>
             )}
+          </div>
+        )}
 
             {notarySubTab === 'gestao' && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs">
@@ -6234,92 +6190,6 @@ export function MoreView({
                       </button>
                     )}
                   </form>
-                </div>
-
-                {/* Cadastro & Exclusão de Pessoas Fictícias / Parentes de Registro */}
-                <div className="lg:col-span-12 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h3 className="font-display text-lg font-bold">
-                        Pessoas Fictícias / Parentes de Registro ({fictionalPeopleList.length})
-                      </h3>
-                      <p className="text-[var(--ink-soft)]">
-                        Pessoas fictícias cadastradas pela Administração ficam disponíveis para seleção como pai, mãe ou filho(a) em Certidões de Nascimento e Filiações.
-                      </p>
-                    </div>
-                  </div>
-
-                  {isRoyalAdmin && (
-                    <form onSubmit={handleCreateFictionalPersonCartorio} className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-                      <input
-                        type="text"
-                        required
-                        value={ficPersonName}
-                        onChange={(e) => setFicPersonName(e.target.value)}
-                        placeholder="Nome completo..."
-                        className="px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
-                      />
-                      <select
-                        value={ficPersonGender}
-                        onChange={(e) => setFicPersonGender(e.target.value as GenderType)}
-                        className="px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
-                      >
-                        {GENDER_OPTIONS.map((gOpt) => (
-                          <option key={gOpt.value} value={gOpt.value}>
-                            {gOpt.label}
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        type="text"
-                        value={ficPersonSurname}
-                        onChange={(e) => setFicPersonSurname(e.target.value)}
-                        placeholder="Sobrenome (opcional)"
-                        className="px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
-                      />
-                      <button
-                        type="submit"
-                        disabled={busy || !ficPersonName.trim()}
-                        className="px-4 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#E8C966] text-[#071124] font-bold disabled:opacity-50"
-                      >
-                        Cadastrar Pessoa Fictícia
-                      </button>
-                    </form>
-                  )}
-
-                  {fictionalPeopleList.length === 0 ? (
-                    <p className="text-[var(--ink-soft)]">Nenhuma pessoa fictícia cadastrada até o momento.</p>
-                  ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                      {fictionalPeopleList.map((fp) => (
-                        <div
-                          key={fp.id}
-                          className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex items-center justify-between gap-2"
-                        >
-                          <div className="min-w-0">
-                            <div className="font-bold text-white truncate">
-                              {fp.name}
-                              {fp.familySurname ? ` ${fp.familySurname}` : ''}
-                            </div>
-                            <div className="text-[11px] text-[var(--ink-soft)]">
-                              {getGenderLabel(fp.gender)} · Registro Civil
-                            </div>
-                          </div>
-                          {isRoyalAdmin && (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => handleDeleteFictionalPersonCartorio(fp.id)}
-                              className="px-2.5 py-1.5 rounded-lg bg-[#0B1C3D] border border-[#D4AF37]/30 hover:border-rose-400/60 text-rose-300 text-[10px] font-bold inline-flex items-center gap-1 shrink-0"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                              <span>Excluir</span>
-                            </button>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
                 </div>
               </div>
             )}
@@ -7153,7 +7023,8 @@ export function MoreView({
                     <button
                       type="button"
                       onClick={() => {
-                        setNotarySubTab('docs');
+                        setNotarySubTab('civil');
+                        setNotaryCivilSection('atos');
                         setSub('notary');
                       }}
                       className="px-3 py-1.5 rounded-lg bg-[#012169] text-white text-[11px] font-bold"
@@ -7353,6 +7224,8 @@ export function MoreView({
           firebaseReady={firebaseReady}
           sessionToken={sessionToken}
           recoveryCode={recoveryCode}
+          seasonalPreviewMode={seasonalPreviewMode}
+          onSeasonalPreviewChange={onSeasonalPreviewChange}
           onSnapshot={onSnapshot}
           onFirebaseConnected={onFirebaseConnected}
           onFirebaseDisconnected={onFirebaseDisconnected}

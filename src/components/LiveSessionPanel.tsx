@@ -19,6 +19,8 @@ import {
   Pencil,
   Check,
   X,
+  Wifi,
+  RefreshCw,
 } from 'lucide-react';
 import type {
   Citizen,
@@ -33,6 +35,62 @@ import { CitizenAvatar } from './UkSymbols';
 import { UK_MINISTRIES, REGIONAL_MINISTRIES, getNation, type DevolvedNationId } from '../data/ukData';
 import { getActiveBundleOrThrow } from '../services/firestoreSync';
 import { getCitizenOffices } from '../utils/citizenOffices';
+import { usePlenaryVoice } from '../hooks/usePlenaryVoice';
+
+interface RemoteAudioElementProps {
+  userId: string;
+  stream: MediaStream;
+  muted: boolean;
+  registerEl: (userId: string, el: HTMLAudioElement | null) => void;
+  onPlaybackBlocked: () => void;
+  onPlaybackStarted: () => void;
+}
+
+function RemoteAudioElement({
+  userId,
+  stream,
+  muted,
+  registerEl,
+  onPlaybackBlocked,
+  onPlaybackStarted,
+}: RemoteAudioElementProps) {
+  const elRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    const el = elRef.current;
+    registerEl(userId, el);
+    return () => {
+      registerEl(userId, null);
+    };
+  }, [userId, registerEl]);
+
+  useEffect(() => {
+    const el = elRef.current;
+    if (!el) return;
+    if (el.srcObject !== stream) {
+      el.srcObject = stream;
+    }
+    el.muted = muted;
+    el.volume = 1;
+    el.play()
+      .then(() => onPlaybackStarted())
+      .catch((err: unknown) => {
+        if ((err as { name?: string })?.name === 'NotAllowedError') {
+          onPlaybackBlocked();
+        }
+      });
+  }, [stream, muted, onPlaybackBlocked, onPlaybackStarted]);
+
+  return (
+    <audio
+      ref={elRef}
+      autoPlay
+      playsInline
+      muted={muted}
+      controls={false}
+    />
+  );
+}
 
 interface LiveSessionPanelProps {
   institutionId: PlenaryInstitutionId;
@@ -57,26 +115,6 @@ const DEFAULT_TOPICS: Record<PlenaryInstitutionId, string> = {
   supreme_court: 'Pauta de Julgamentos: Sustentações Orais e Controle de Constitucionalidade',
   electoral_commission: 'Sessão Plenária Eleitoral: Julgamento de Recursos e Registro de Pleitos',
 };
-
-const ICE_SERVERS: RTCConfiguration = {
-  iceServers: [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-  ],
-};
-
-interface RtcSignalEntry {
-  sdp: RTCSessionDescriptionInit;
-  from: string;
-  to: string;
-  sessionEpoch: number;
-  ts: number;
-}
-
-interface RtcSignalingDoc {
-  offers?: Record<string, RtcSignalEntry>;
-  answers?: Record<string, RtcSignalEntry>;
-}
 
 interface PlenaryRoleBadge {
   label: string;
@@ -314,24 +352,6 @@ function getShortDisplayName(fullName: string): string {
   return combined.length <= 16 ? combined : first;
 }
 
-function waitForIceGathering(pc: RTCPeerConnection, timeoutMs = 1200): Promise<void> {
-  if (pc.iceGatheringState === 'complete') return Promise.resolve();
-  return new Promise((resolve) => {
-    const timer = window.setTimeout(() => {
-      pc.removeEventListener('icegatheringstatechange', onStateChange);
-      resolve();
-    }, timeoutMs);
-    const onStateChange = () => {
-      if (pc.iceGatheringState === 'complete') {
-        window.clearTimeout(timer);
-        pc.removeEventListener('icegatheringstatechange', onStateChange);
-        resolve();
-      }
-    };
-    pc.addEventListener('icegatheringstatechange', onStateChange);
-  });
-}
-
 export function LiveSessionPanel({
   institutionId,
   institutionName,
@@ -373,29 +393,9 @@ export function LiveSessionPanel({
   const [showQueuePanel, setShowQueuePanel] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  // Audio / WebRTC state
-  const [speakerVolumeMap, setSpeakerVolumeMap] = useState<Record<string, boolean>>({});
+  // Audio / WebRTC UI state
   const [localMuted, setLocalMuted] = useState(false);
   const [audioOutputMuted, setAudioOutputMuted] = useState(false);
-  const [localStreamReady, setLocalStreamReady] = useState(false);
-
-  const localStreamRef = useRef<MediaStream | null>(null);
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const localAnalyserRef = useRef<AnalyserNode | null>(null);
-  const remoteAnalysersRef = useRef<Map<string, AnalyserNode>>(new Map());
-  const peersRef = useRef<
-    Map<
-      string,
-      {
-        pc: RTCPeerConnection;
-        audioEl: HTMLAudioElement;
-        epoch: number;
-        handledOfferTs?: number;
-        handledAnswerTs?: number;
-      }
-    >
-  >(new Map());
-  const rafIdRef = useRef<number | null>(null);
   const chatBottomRef = useRef<HTMLDivElement | null>(null);
 
   const mySpeakerSlot = useMemo(
@@ -412,6 +412,30 @@ export function LiveSessionPanel({
     () => resolvePlenaryRoleBadge(me.userId, institutionId, world, citizens, userRoleTitle),
     [me.userId, institutionId, world, citizens, userRoleTitle]
   );
+
+  const {
+    localStreamReady,
+    remoteStreams,
+    speakerVolumeMap,
+    connectionStatus,
+    connectedPeerCount,
+    audioBlocked,
+    roomListeners,
+    registerAudioElement,
+    handlePlaybackBlocked,
+    handlePlaybackStarted,
+    unlockRoomAudio,
+    acquireLocalMicrophone,
+    retryVoiceConnections,
+  } = usePlenaryVoice({
+    institutionId,
+    myUserId: me.userId,
+    speakers: session.speakers,
+    mySpeakerSlot,
+    localMuted,
+    audioOutputMuted,
+    onNotify,
+  });
 
   // Sync Plenary session document in Firestore (`extras/plenary_${institutionId}`)
   useEffect(() => {
@@ -499,353 +523,34 @@ export function LiveSessionPanel({
     [institutionId, institutionName]
   );
 
-  // Capture local microphone stream when user is promoted to one of the 4 speaker slots
+  // Reset local mute flag when leaving stage
   useEffect(() => {
     if (!mySpeakerSlot) {
-      if (localStreamRef.current) {
-        localStreamRef.current.getTracks().forEach((t) => t.stop());
-        localStreamRef.current = null;
-      }
-      localAnalyserRef.current = null;
-      setLocalStreamReady(false);
       setLocalMuted(false);
-      return;
     }
+  }, [mySpeakerSlot]);
 
-    let isCancelled = false;
-
-    async function initMic() {
-      try {
-        if (!navigator.mediaDevices?.getUserMedia) {
-          onNotify('Navegador sem suporte a captura de áudio direto.');
-          return;
-        }
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-          },
-          video: false,
-        });
-
-        if (isCancelled) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-
-        localStreamRef.current = stream;
-        if (!audioContextRef.current || audioContextRef.current.state === 'closed') {
-          const AudioCtx =
-            window.AudioContext ||
-            (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-          audioContextRef.current = new AudioCtx();
-        }
-        const source = audioContextRef.current.createMediaStreamSource(stream);
-        const analyser = audioContextRef.current.createAnalyser();
-        analyser.fftSize = 256;
-        source.connect(analyser);
-        localAnalyserRef.current = analyser;
-        setLocalStreamReady(true);
-      } catch {
-        onNotify('Permita acesso ao microfone para transmitir sua voz no Plenário.');
-      }
-    }
-
-    initMic();
-
-    return () => {
-      isCancelled = true;
-      if (localStreamRef.current) {
-        localStreamRef.current.getTracks().forEach((t) => t.stop());
-        localStreamRef.current = null;
-      }
-      localAnalyserRef.current = null;
-      setLocalStreamReady(false);
-    };
-  }, [mySpeakerSlot?.userId, mySpeakerSlot?.joinedAt, onNotify]);
-
-  // Monitor audio levels (local + remote speakers) for glowing border
-  useEffect(() => {
-    const dataArray = new Uint8Array(128);
-    let lastUpdate = 0;
-
-    const tick = (now: number) => {
-      if (now - lastUpdate > 120) {
-        lastUpdate = now;
-        const nextMap: Record<string, boolean> = {};
-
-        if (localAnalyserRef.current && mySpeakerSlot && !localMuted) {
-          localAnalyserRef.current.getByteFrequencyData(dataArray);
-          let sum = 0;
-          for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
-          nextMap[me.userId] = sum / dataArray.length > 16;
-        }
-
-        remoteAnalysersRef.current.forEach((analyser, uid) => {
-          analyser.getByteFrequencyData(dataArray);
-          let sum = 0;
-          for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
-          nextMap[uid] = sum / dataArray.length > 14;
-        });
-
-        setSpeakerVolumeMap(nextMap);
-      }
-      rafIdRef.current = requestAnimationFrame(tick);
-    };
-
-    rafIdRef.current = requestAnimationFrame(tick);
-    return () => {
-      if (rafIdRef.current) cancelAnimationFrame(rafIdRef.current);
-    };
-  }, [me.userId, mySpeakerSlot, localMuted]);
-
-  useEffect(() => {
-    peersRef.current.forEach(({ audioEl }) => {
-      audioEl.muted = audioOutputMuted;
-    });
-  }, [audioOutputMuted]);
-
-  // WebRTC Peer Connection management & Firestore signaling (`extras/plenary_rtc_${institutionId}`)
-  useEffect(() => {
-    const activeSpeakerIds = new Set(session.speakers.map((s) => s.userId));
-
-    peersRef.current.forEach((entry, remoteUid) => {
-      if (!activeSpeakerIds.has(remoteUid)) {
-        entry.pc.close();
-        entry.audioEl.srcObject = null;
-        entry.audioEl.remove();
-        peersRef.current.delete(remoteUid);
-        remoteAnalysersRef.current.delete(remoteUid);
-      }
-    });
-
-    if (session.speakers.length === 0) return;
-
-    let bundle: ReturnType<typeof getActiveBundleOrThrow> | null = null;
-    try {
-      bundle = getActiveBundleOrThrow();
-    } catch {
-      return;
-    }
-
-    const { firestoreMod, db } = bundle;
-    const rtcRef = firestoreMod.doc(db, 'extras', `plenary_rtc_${institutionId}`);
-    const amSpeaker = Boolean(mySpeakerSlot);
-
-    const getOrCreatePeer = (remoteUid: string, epoch: number) => {
-      const existing = peersRef.current.get(remoteUid);
-      if (existing && existing.epoch === epoch) {
-        return existing;
-      }
-      if (existing) {
-        existing.pc.close();
-        existing.audioEl.srcObject = null;
-        existing.audioEl.remove();
-      }
-
-      const pc = new RTCPeerConnection(ICE_SERVERS);
-      const audioEl = document.createElement('audio');
-      audioEl.autoplay = true;
-      audioEl.setAttribute('playsinline', 'true');
-      audioEl.muted = audioOutputMuted;
-
-      pc.ontrack = (ev) => {
-        const remoteStream = ev.streams[0];
-        if (!remoteStream) return;
-        audioEl.srcObject = remoteStream;
-        audioEl.play().catch(() => {});
-
-        try {
-          if (!audioContextRef.current || audioContextRef.current.state === 'closed') {
-            const AudioCtx =
-              window.AudioContext ||
-              (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-            audioContextRef.current = new AudioCtx();
-          }
-          const src = audioContextRef.current.createMediaStreamSource(remoteStream);
-          const analyser = audioContextRef.current.createAnalyser();
-          analyser.fftSize = 256;
-          src.connect(analyser);
-          remoteAnalysersRef.current.set(remoteUid, analyser);
-        } catch {
-          // ignore WebAudio restrictions
-        }
-      };
-
-      if (amSpeaker && localStreamRef.current) {
-        localStreamRef.current.getTracks().forEach((track) => {
-          pc.addTrack(track, localStreamRef.current!);
-        });
-      }
-
-      const entry: {
-        pc: RTCPeerConnection;
-        audioEl: HTMLAudioElement;
-        epoch: number;
-        handledOfferTs?: number;
-        handledAnswerTs?: number;
-      } = { pc, audioEl, epoch };
-      peersRef.current.set(remoteUid, entry);
-      return entry;
-    };
-
-    const initiateOffers = async () => {
-      if (amSpeaker && !localStreamReady) return;
-      for (const spk of session.speakers) {
-        if (spk.userId === me.userId) continue;
-        const shouldOffer = !amSpeaker || me.userId < spk.userId;
-        if (!shouldOffer) continue;
-
-        const peer = getOrCreatePeer(spk.userId, spk.joinedAt);
-        if (peer.pc.signalingState !== 'stable' || peer.pc.localDescription !== null) continue;
-
-        try {
-          if (!amSpeaker) {
-            peer.pc.addTransceiver('audio', { direction: 'recvonly' });
-          }
-          const offer = await peer.pc.createOffer();
-          await peer.pc.setLocalDescription(offer);
-          await waitForIceGathering(peer.pc);
-
-          const finalOffer = (peer.pc as RTCPeerConnection).localDescription || offer;
-          if (finalOffer) {
-            const pairKey = `${me.userId}__${spk.userId}`;
-            await firestoreMod.setDoc(
-              rtcRef,
-              {
-                offers: {
-                  [pairKey]: {
-                    sdp: {
-                      type: finalOffer.type,
-                      sdp: finalOffer.sdp,
-                    },
-                    from: me.userId,
-                    to: spk.userId,
-                    sessionEpoch: spk.joinedAt,
-                    ts: Date.now(),
-                  },
-                },
-                updatedAt: firestoreMod.serverTimestamp(),
-              },
-              { merge: true }
-            );
-          }
-        } catch (err) {
-          console.warn('[Plenary WebRTC] Offer error:', err);
-        }
-      }
-    };
-
-    initiateOffers();
-
-    const unsubRtc = firestoreMod.onSnapshot(
-      rtcRef,
-      async (snapDoc) => {
-        if (!snapDoc.exists()) return;
-        const data = snapDoc.data() as RtcSignalingDoc;
-        const offers = data.offers || {};
-        const answers = data.answers || {};
-
-        if (amSpeaker && localStreamReady) {
-          for (const [pairKey, offerEntry] of Object.entries(offers)) {
-            if (!offerEntry || offerEntry.to !== me.userId) continue;
-            if (Date.now() - offerEntry.ts > 120_000) continue;
-
-            const peer = getOrCreatePeer(offerEntry.from, offerEntry.sessionEpoch);
-            if (peer.handledOfferTs && peer.handledOfferTs >= offerEntry.ts) continue;
-            peer.handledOfferTs = offerEntry.ts;
-
-            try {
-              await peer.pc.setRemoteDescription(new RTCSessionDescription(offerEntry.sdp));
-              const answer = await peer.pc.createAnswer();
-              await peer.pc.setLocalDescription(answer);
-              await waitForIceGathering(peer.pc);
-
-              const finalAnswer = (peer.pc as RTCPeerConnection).localDescription || answer;
-              if (finalAnswer) {
-                await firestoreMod.setDoc(
-                  rtcRef,
-                  {
-                    answers: {
-                      [pairKey]: {
-                        sdp: {
-                          type: finalAnswer.type,
-                          sdp: finalAnswer.sdp,
-                        },
-                        from: me.userId,
-                        to: offerEntry.from,
-                        sessionEpoch: offerEntry.sessionEpoch,
-                        ts: Date.now(),
-                      },
-                    },
-                    updatedAt: firestoreMod.serverTimestamp(),
-                  },
-                  { merge: true }
-                );
-              }
-            } catch (err) {
-              console.warn('[Plenary WebRTC] Answer error:', err);
-            }
-          }
-        }
-
-        for (const [, answerEntry] of Object.entries(answers)) {
-          if (!answerEntry || answerEntry.to !== me.userId) continue;
-          if (Date.now() - answerEntry.ts > 120_000) continue;
-
-          const peer = peersRef.current.get(answerEntry.from);
-          if (!peer || (peer.handledAnswerTs && peer.handledAnswerTs >= answerEntry.ts)) continue;
-          if (peer.pc.signalingState !== 'have-local-offer') continue;
-          peer.handledAnswerTs = answerEntry.ts;
-
-          try {
-            await peer.pc.setRemoteDescription(new RTCSessionDescription(answerEntry.sdp));
-          } catch (err) {
-            console.warn('[Plenary WebRTC] Remote answer error:', err);
-          }
-        }
-      },
-      () => {}
-    );
-
-    return () => {
-      unsubRtc();
-    };
-  }, [
-    institutionId,
-    me.userId,
-    session.speakers,
-    mySpeakerSlot,
-    localStreamReady,
-    audioOutputMuted,
-  ]);
-
-  useEffect(() => {
-    return () => {
-      peersRef.current.forEach((entry) => {
-        entry.pc.close();
-        entry.audioEl.srcObject = null;
-        entry.audioEl.remove();
-      });
-      peersRef.current.clear();
-      remoteAnalysersRef.current.clear();
-      if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
-        audioContextRef.current.close().catch(() => {});
-      }
-    };
-  }, []);
-
-  // Toggle local mic mute
+  // Toggle local mic mute (also unlocks audio & acquires mic directly inside user click for Safari iOS)
   const handleToggleMute = async () => {
     if (!mySpeakerSlot) return;
+    unlockRoomAudio();
+
+    if (!localStreamReady) {
+      const stream = await acquireLocalMicrophone();
+      if (!stream) return;
+      setLocalMuted(false);
+      await persistSession((prev) => ({
+        ...prev,
+        speakers: prev.speakers.map((s) =>
+          s.userId === me.userId ? { ...s, isMuted: false } : s
+        ),
+      }));
+      onNotify('Microfone ativado no Palco de Voz!');
+      return;
+    }
+
     const nextMuted = !localMuted;
     setLocalMuted(nextMuted);
-    if (localStreamRef.current) {
-      localStreamRef.current.getAudioTracks().forEach((track) => {
-        track.enabled = !nextMuted;
-      });
-    }
     await persistSession((prev) => ({
       ...prev,
       speakers: prev.speakers.map((s) =>
@@ -853,6 +558,48 @@ export function LiveSessionPanel({
       ),
     }));
     onNotify(nextMuted ? 'Seu microfone foi mutado.' : 'Microfone ativado no Palco de Voz!');
+  };
+
+  // Take an open slot directly on stage (Mesa Diretora / Chair) — unlocks audio & mic inside click gesture
+  const handleTakeStage = async () => {
+    if (!canModerate || mySpeakerSlot) return;
+    unlockRoomAudio();
+    await acquireLocalMicrophone();
+
+    let assignedSlot = 0;
+    await persistSession((prev) => {
+      if (prev.speakers.some((s) => s.userId === me.userId)) return prev;
+      const usedSlots = new Set(prev.speakers.map((s) => s.slot));
+      for (let i = 1; i <= 4; i++) {
+        if (!usedSlots.has(i)) {
+          assignedSlot = i;
+          break;
+        }
+      }
+      if (!assignedSlot) return prev;
+      const newSpeaker: PlenarySpeaker = {
+        slot: assignedSlot,
+        userId: me.userId,
+        name: me.politicalName,
+        role: myCurrentBadge.label,
+        avatar: me.avatar,
+        avatarUrl: me.avatarUrl,
+        joinedAt: Date.now(),
+        isMuted: false,
+      };
+      return {
+        ...prev,
+        speakers: [...prev.speakers, newSpeaker],
+        queue: prev.queue.filter((q) => q.userId !== me.userId),
+      };
+    });
+
+    if (!assignedSlot) {
+      onNotify('Os 4 slots de voz já estão ocupados.');
+    } else {
+      setLocalMuted(false);
+      onNotify('Você subiu ao Palco de Voz! Microfone conectado.');
+    }
   };
 
   // Leave voice stage
@@ -1048,6 +795,21 @@ export function LiveSessionPanel({
 
   return (
     <div className="bg-slate-950/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl text-slate-100">
+      {/* Mounted real <audio autoPlay playsInline> elements for Safari iOS, Chrome & Brave */}
+      <div className="sr-only" aria-hidden="true">
+        {remoteStreams.map(({ userId, stream }) => (
+          <RemoteAudioElement
+            key={userId}
+            userId={userId}
+            stream={stream}
+            muted={audioOutputMuted}
+            registerEl={registerAudioElement}
+            onPlaybackBlocked={handlePlaybackBlocked}
+            onPlaybackStarted={handlePlaybackStarted}
+          />
+        ))}
+      </div>
+
       {/* TOP BAR (Intact structure: Title + Rename Pencil + Status + Audio + Session Controls) */}
       <div className="p-4 sm:p-5 pb-3.5 space-y-3 border-b border-slate-800/80">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1127,11 +889,30 @@ export function LiveSessionPanel({
             </div>
           </div>
 
-          {/* Leadership Moderation Controls (Intact) */}
+          {/* Leadership Moderation Controls (Intact) + Real WebRTC Audio Unlock */}
           <div className="flex flex-wrap items-center gap-2">
+            {audioBlocked && (
+              <button
+                type="button"
+                onClick={() => {
+                  unlockRoomAudio();
+                  if (audioOutputMuted) setAudioOutputMuted(false);
+                  onNotify('Áudio do Plenário liberado neste dispositivo!');
+                }}
+                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-400 hover:bg-amber-300 text-slate-950 border border-amber-300 flex items-center gap-1.5 animate-pulse transition-colors"
+                title="Toque para liberar o som bloqueado pelo navegador"
+              >
+                <Volume2 className="w-3.5 h-3.5" />
+                <span>Liberar Som</span>
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => setAudioOutputMuted((v) => !v)}
+              onClick={() => {
+                unlockRoomAudio();
+                setAudioOutputMuted((v) => !v);
+              }}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-colors ${
                 audioOutputMuted
                   ? 'bg-slate-800 text-slate-400 border-slate-700'
@@ -1211,7 +992,7 @@ export function LiveSessionPanel({
             </div>
           </div>
         ) : (
-          <div className="px-3 py-2 rounded-xl bg-slate-900/60 border border-slate-800/80 flex items-center justify-between gap-3">
+          <div className="px-3 py-2 rounded-xl bg-slate-900/60 border border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
               <div className="text-xs text-slate-300 truncate">
@@ -1219,9 +1000,39 @@ export function LiveSessionPanel({
                 {session.activeTopic || 'Debates livres do plenário.'}
               </div>
             </div>
-            <span className="text-[11px] font-mono-num text-slate-400 shrink-0">
-              {session.speakers.length}/4 voz
-            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              {connectionStatus === 'connected' && (
+                <span
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/35 text-[10px] font-bold text-emerald-300"
+                  title={`${connectedPeerCount} conexão(ões) de voz ativa(s)`}
+                >
+                  <Wifi className="w-3 h-3" />
+                  <span>Voz Conectada</span>
+                </span>
+              )}
+              {(connectionStatus === 'connecting' || connectionStatus === 'reconnecting') &&
+                (session.speakers.length > 0 || mySpeakerSlot) && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-400/35 text-[10px] font-bold text-sky-300">
+                    <RefreshCw className="w-2.5 h-2.5 animate-spin" />
+                    <span>{connectionStatus === 'reconnecting' ? 'Reconectando...' : 'Conectando Voz...'}</span>
+                  </span>
+                )}
+              {connectionStatus === 'error' && (
+                <button
+                  type="button"
+                  onClick={retryVoiceConnections}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/45 text-[10px] font-bold text-rose-200 transition-colors"
+                  title="Tentar reconectar áudio WebRTC"
+                >
+                  <RefreshCw className="w-2.5 h-2.5" />
+                  <span>Reconectar Voz</span>
+                </button>
+              )}
+              <span className="text-[11px] font-mono-num text-slate-400">
+                {session.speakers.length}/4 voz
+                {roomListeners.length > 0 ? ` · ${roomListeners.length} ouv.` : ''}
+              </span>
+            </div>
           </div>
         )}
       </div>
@@ -1341,13 +1152,19 @@ export function LiveSessionPanel({
                   type="button"
                   onClick={handleToggleMute}
                   className={`px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 transition-colors ${
-                    localMuted
+                    localMuted || !localStreamReady
                       ? 'bg-rose-600 hover:bg-rose-500 text-white'
                       : 'bg-emerald-600 hover:bg-emerald-500 text-white'
                   }`}
                 >
-                  {localMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-                  <span>{localMuted ? 'Desmutar Microfone' : 'Microfone Ativo'}</span>
+                  {localMuted || !localStreamReady ? (
+                    <MicOff className="w-3.5 h-3.5" />
+                  ) : (
+                    <Mic className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {localMuted || !localStreamReady ? 'Ativar Microfone' : 'Microfone Ativo'}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -1358,18 +1175,30 @@ export function LiveSessionPanel({
                 </button>
               </>
             ) : (
-              <button
-                type="button"
-                onClick={handleToggleQueue}
-                className={`px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 transition-colors ${
-                  amInQueue
-                    ? 'bg-rose-600/25 hover:bg-rose-600/35 text-rose-200 border border-rose-500/45'
-                    : 'bg-sky-600 hover:bg-sky-500 text-white shadow-xs'
-                }`}
-              >
-                <Hand className="w-3.5 h-3.5" />
-                <span>{amInQueue ? 'Cancelar Pedido de Fala' : effectiveQueueLabel}</span>
-              </button>
+              <>
+                {canModerate && session.speakers.length < 4 && (
+                  <button
+                    type="button"
+                    onClick={handleTakeStage}
+                    className="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-amber-400 hover:bg-amber-300 text-slate-950 flex items-center gap-1.5 transition-colors shadow-xs"
+                  >
+                    <Mic className="w-3.5 h-3.5" />
+                    <span>Subir ao Palco</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleToggleQueue}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 transition-colors ${
+                    amInQueue
+                      ? 'bg-rose-600/25 hover:bg-rose-600/35 text-rose-200 border border-rose-500/45'
+                      : 'bg-sky-600 hover:bg-sky-500 text-white shadow-xs'
+                  }`}
+                >
+                  <Hand className="w-3.5 h-3.5" />
+                  <span>{amInQueue ? 'Cancelar Pedido de Fala' : effectiveQueueLabel}</span>
+                </button>
+              </>
             )}
           </div>
 

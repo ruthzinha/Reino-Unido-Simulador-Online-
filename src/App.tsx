@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Bell, BookOpen, Eye, Home, Landmark, Lock, Menu, MessageSquare, Moon, Plus, ScrollText, Search, Sun, Vote, X } from 'lucide-react';
-import { SOCIAL_NETWORK_NAME, getUkSeasonMode, londonTimeNow } from './data/ukData';
+import { Bell, BookOpen, Eye, Home, Landmark, Lock, Menu, MessageSquare, Moon, Plus, ScrollText, Search, Sparkles, Sun, Vote, X } from 'lucide-react';
+import { SOCIAL_NETWORK_NAME, getEffectiveSeasonMode, getUkSeasonMode, londonTimeNow, type SeasonalPreviewMode } from './data/ukData';
 import type { Bill, Citizen, GameSnapshot } from './types/game';
 import {
   connectFirebaseWithConfig,
@@ -36,7 +36,16 @@ import { PublicProfileModal } from './components/PublicProfileModal';
 import { CreateActionModal, type CreateActionTarget } from './components/CreateActionModal';
 import { DirectoryModal } from './components/DirectoryModal';
 import { TutorialModal } from './components/TutorialModal';
-import { ChristmasLightsSvg, CrownSvg, NewYearLightsSvg, UnionJackSvg } from './components/UkSymbols';
+import {
+  ChristmasLightsSvg,
+  CrownSvg,
+  GoldenSparklesEffectOverlay,
+  HollyBranchSvg,
+  LondonNewYearHeaderFireworks,
+  NewYearLightsSvg,
+  SnowEffectOverlay,
+  UnionJackSvg,
+} from './components/UkSymbols';
 import { HomeView } from './components/views/HomeView';
 import { PowersView } from './components/views/PowersView';
 import { ElectionsView } from './components/views/ElectionsView';
@@ -84,6 +93,26 @@ function ReinoUnidoApp() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileModalCitizen, setProfileModalCitizen] = useState<Citizen | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [seasonalPreviewMode, setSeasonalPreviewMode] = useState<SeasonalPreviewMode>('auto');
+  const [seasonalEffectsPaused, setSeasonalEffectsPaused] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('uk_seasonal_paused') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleSeasonalEffects = useCallback(() => {
+    setSeasonalEffectsPaused((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('uk_seasonal_paused', String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
 
   const tokenRef = useRef<string | null>(null);
   tokenRef.current = sessionToken;
@@ -462,6 +491,7 @@ function ReinoUnidoApp() {
 
   const isRealRoyalOwner = Boolean(me?.isRoyalty);
   const isRoyalAdmin = isRealRoyalOwner && !citizenPreviewMode;
+  const effectiveSeason = getEffectiveSeasonMode(isRoyalAdmin ? seasonalPreviewMode : 'auto');
   const unreadNotifs = me
     ? notifications.filter((n) => !n.readBy?.includes(me.userId)).length
     : 0;
@@ -675,10 +705,30 @@ function ReinoUnidoApp() {
     : null;
 
   return (
-    <div className="min-h-screen bg-[var(--paper)] text-[var(--ink)] flex flex-col">
-      {/* Governa-style Deep Royal Navy Topbar with Gold Bottom Border & Christmas Fairy Lights */}
-      <header className="sticky top-0 z-30 bg-[#081736]/95 backdrop-blur-md border-b-[3px] border-[#E0AE49] shadow-md">
-        <div className="max-w-6xl mx-auto px-3 sm:px-6 h-15 flex items-center justify-between gap-2 sm:gap-4">
+    <div className="min-h-screen bg-[var(--paper)] text-[var(--ink)] flex flex-col relative">
+      {/* Seasonal Background Overlays (Snow / London New Year Sparkles) - strictly pointer-events-none */}
+      {!seasonalEffectsPaused && (
+        effectiveSeason === 'new_year' ? (
+          <GoldenSparklesEffectOverlay />
+        ) : effectiveSeason === 'christmas' ? (
+          <SnowEffectOverlay />
+        ) : null
+      )}
+
+      {/* Governa-style Deep Royal Navy Topbar with Gold Bottom Border & Seasonal Decorations */}
+      <header className="sticky top-0 z-30 bg-[#081736]/95 backdrop-blur-md border-b-[3px] border-[#E0AE49] shadow-md overflow-hidden">
+        {/* Christmas Holly branches in topbar corners */}
+        {effectiveSeason === 'christmas' && (
+          <>
+            <HollyBranchSvg className="absolute -top-1 left-2 w-10 h-7 pointer-events-none z-10 opacity-90 hidden sm:block" />
+            <HollyBranchSvg className="absolute -top-1 right-2 w-10 h-7 pointer-events-none z-10 opacity-90 hidden sm:block -scale-x-100" />
+          </>
+        )}
+
+        {/* London New Year fireworks in header */}
+        {effectiveSeason === 'new_year' && <LondonNewYearHeaderFireworks />}
+
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 h-15 flex items-center justify-between gap-2 sm:gap-4 relative z-20">
           {/* Zone 1: Round Seal + Wordmark + London Clock */}
           <button
             type="button"
@@ -797,6 +847,21 @@ function ReinoUnidoApp() {
               {darkMode ? <Sun className="w-4 h-4" strokeWidth={1.75} /> : <Moon className="w-4 h-4" strokeWidth={1.75} />}
             </button>
 
+            {/* Discreto botão para pausar/ativar os efeitos sazonais (neve / faíscas) */}
+            <button
+              type="button"
+              onClick={toggleSeasonalEffects}
+              aria-label={seasonalEffectsPaused ? 'Ativar animações sazonais' : 'Pausar animações sazonais'}
+              title={seasonalEffectsPaused ? 'Ativar animações de Natal / Ano Novo' : 'Pausar animações de Natal / Ano Novo'}
+              className={`w-8 h-8 rounded-full border flex items-center justify-center transition-colors ${
+                seasonalEffectsPaused
+                  ? 'bg-white/5 border-slate-600/40 text-slate-400 hover:text-white'
+                  : 'bg-white/10 border-[#D4AF37]/35 text-[#D4AF37] hover:bg-white/15'
+              }`}
+            >
+              <Sparkles className="w-4 h-4" strokeWidth={1.75} />
+            </button>
+
             {isRoyalAdmin ? (
               <button
                 type="button"
@@ -818,19 +883,18 @@ function ReinoUnidoApp() {
           </div>
         </div>
 
-        {/* Automatic UK Seasonal Lights (Christmas until Dec 25; New Year Dec 26 - Jan 6) */}
+        {/* Automatic UK Seasonal Lights (Christmas until Dec 25 20:59; London New Year from Dec 25 21:00 onwards) */}
         {(() => {
-          const season = getUkSeasonMode(world.christmasMode);
-          if (season === 'new_year') {
+          if (effectiveSeason === 'new_year') {
             return (
-              <div className="max-w-6xl mx-auto px-4">
+              <div className="max-w-6xl mx-auto px-4 relative z-10">
                 <NewYearLightsSvg />
               </div>
             );
           }
-          if (season === 'christmas') {
+          if (effectiveSeason === 'christmas') {
             return (
-              <div className="max-w-6xl mx-auto px-4">
+              <div className="max-w-6xl mx-auto px-4 relative z-10">
                 <ChristmasLightsSvg />
               </div>
             );
@@ -920,6 +984,7 @@ function ReinoUnidoApp() {
             companies={companies}
             isRoyalAdmin={isRoyalAdmin}
             sessionToken={sessionToken}
+            seasonalPreviewMode={isRoyalAdmin ? seasonalPreviewMode : 'auto'}
             onSnapshot={applySnapshot}
             onNavigate={navigateTo}
             onOpenProfile={(c) => setProfileModalCitizen(c)}
@@ -1030,6 +1095,8 @@ function ReinoUnidoApp() {
             firebaseReady={firebaseReady}
             sessionToken={sessionToken}
             recoveryCode={recoveryCode}
+            seasonalPreviewMode={seasonalPreviewMode}
+            onSeasonalPreviewChange={setSeasonalPreviewMode}
             onSnapshot={applySnapshot}
             onFirebaseConnected={() => setFirebaseReady(true)}
             onFirebaseDisconnected={() => setFirebaseReady(false)}

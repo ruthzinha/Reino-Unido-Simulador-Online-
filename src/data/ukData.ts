@@ -632,23 +632,74 @@ export const BAR_EXAM_QUESTIONS = [
   },
 ];
 
+export type SeasonalPreviewMode = 'auto' | 'christmas' | 'new_year';
 export type UkSeasonMode = 'christmas' | 'new_year' | 'regular';
 
+export function getEffectiveSeasonMode(previewMode: SeasonalPreviewMode = 'auto', now = new Date()): UkSeasonMode {
+  if (previewMode === 'christmas') return 'christmas';
+  if (previewMode === 'new_year') return 'new_year';
+
+  try {
+    const formatter = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Europe/London',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      hour12: false,
+    });
+    const parts = formatter.formatToParts(now);
+    const month = Number(parts.find((p) => p.type === 'month')?.value || 1);
+    const day = Number(parts.find((p) => p.type === 'day')?.value || 1);
+    const hour = Number(parts.find((p) => p.type === 'hour')?.value || 0);
+
+    // Phase 1: Christmas in London (until Dec 25 at 20:59)
+    if (month === 12 && (day < 25 || (day === 25 && hour < 21))) {
+      return 'christmas';
+    }
+    // Phase 2: New Year Prep & Celebration (Dec 25 at 21:00 until Jan 6)
+    if ((month === 12 && (day > 25 || (day === 25 && hour >= 21))) || (month === 1 && day <= 6)) {
+      return 'new_year';
+    }
+  } catch {}
+  return 'regular';
+}
+
 export function getUkSeasonMode(christmasMode?: boolean, now = new Date()): UkSeasonMode {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Europe/London',
-    month: 'numeric',
-    day: 'numeric',
-  }).formatToParts(now);
-  const month = Number(parts.find((p) => p.type === 'month')?.value || 1);
-  const day = Number(parts.find((p) => p.type === 'day')?.value || 1);
-  if ((month === 12 && day >= 26) || (month === 1 && day <= 6)) {
-    return 'new_year';
+  return getEffectiveSeasonMode('auto', now);
+}
+
+export function formatSeasonalDateString(date: Date = new Date(), previewMode: SeasonalPreviewMode = 'auto'): string {
+  const baseDate = formatRealAccessDate(date);
+  const mode = getEffectiveSeasonMode(previewMode, date);
+  if (mode === 'christmas') {
+    return `${baseDate} · Natal Real em Londres`;
   }
-  if (christmasMode !== false && month === 12 && day <= 25) {
-    return 'christmas';
+  if (mode === 'new_year') {
+    try {
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Europe/London',
+        month: 'numeric',
+        day: 'numeric',
+      }).formatToParts(date);
+      const m = Number(parts.find((p) => p.type === 'month')?.value || 1);
+      const d = Number(parts.find((p) => p.type === 'day')?.value || 1);
+      if (m === 1) {
+        return `${baseDate} · Feliz Ano Novo · Reino Unido`;
+      }
+      const targetYear = date.getUTCFullYear() + (date.getUTCMonth() === 11 && date.getUTCDate() >= 25 ? 1 : 0);
+      const jan1 = Date.UTC(targetYear, 0, 1, 0, 0, 0);
+      const diffMs = jan1 - date.getTime();
+      if (diffMs > 0) {
+        const hrs = Math.floor(diffMs / 3600000);
+        const mins = Math.floor((diffMs % 3600000) / 60000);
+        const secs = Math.floor((diffMs % 60000) / 1000);
+        return `${baseDate} · Preparação para o Ano Novo em Londres (${hrs}h ${mins}m ${secs}s)`;
+      }
+    } catch {}
+    return `${baseDate} · Feliz Ano Novo · Reino Unido`;
   }
-  return christmasMode ? 'christmas' : 'regular';
+  return baseDate;
 }
 
 export interface ChristmasGiftSpot {
