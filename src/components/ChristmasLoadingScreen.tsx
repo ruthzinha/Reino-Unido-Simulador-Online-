@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Info, Volume2, VolumeX } from 'lucide-react';
 import { UK_TRIVIA } from '../data/ukData';
 import {
-  buildWestminsterSchedule,
+  BIG_BEN_QUARTERS_TIMESTAMPS,
+  BIG_BEN_STRIKES_TIMESTAMPS,
   createBigBenAudioEngine,
   type BigBenEventKind,
 } from '../utils/bigBenAudio';
@@ -90,13 +91,13 @@ const PRIMARY_FACT =
   'Cada Poder do Reino Unido publica seus atos, convocações e atas oficiais na Gazeta Oficial do Reino Unido.';
 
 const SHELL_THEMES: { primary: string; secondary: string; style: ShellStyle }[] = [
-  { primary: '#FFD970', secondary: '#FFF6D6', style: 'willow' }, // Classic London golden weeping willow
-  { primary: '#D4AF37', secondary: '#FFE58F', style: 'chrysanthemum' }, // Royal gold chrysanthemum
-  { primary: '#60A5FA', secondary: '#E2E8F0', style: 'chrysanthemum' }, // British blue & silver
-  { primary: '#FFFFFF', secondary: '#FDE68A', style: 'strobe' }, // Diamond strobe crackle
-  { primary: '#F59E0B', secondary: '#FEF3C7', style: 'willow' }, // Warm amber brocade willow
-  { primary: '#3B82F6', secondary: '#93C5FD', style: 'peony' }, // Deep royal blue peony
-  { primary: '#E2E8F0', secondary: '#F87171', style: 'peony' }, // Silver & Union crimson accent
+  { primary: '#FFD970', secondary: '#FFF6D6', style: 'willow' },
+  { primary: '#D4AF37', secondary: '#FFE58F', style: 'chrysanthemum' },
+  { primary: '#60A5FA', secondary: '#E2E8F0', style: 'chrysanthemum' },
+  { primary: '#FFFFFF', secondary: '#FDE68A', style: 'strobe' },
+  { primary: '#F59E0B', secondary: '#FEF3C7', style: 'willow' },
+  { primary: '#3B82F6', secondary: '#93C5FD', style: 'peony' },
+  { primary: '#E2E8F0', secondary: '#F87171', style: 'peony' },
 ];
 
 function formatCountdownMMSS(msLeft: number): string {
@@ -121,11 +122,13 @@ export function ChristmasLoadingScreen({
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const audioRef = useRef<ReturnType<typeof createBigBenAudioEngine> | null>(null);
-  const timersRef = useRef<number[]>([]);
   const ringSeqRef = useRef(0);
+  const firedQuartersRef = useRef<Set<number>>(new Set());
+  const firedStrikesRef = useRef<Set<number>>(new Set());
+  const fireworksStartedRef = useRef(false);
   const barrageFnRef = useRef<(count?: number, grand?: boolean) => void>(() => {});
-  const sequenceStartedRef = useRef(false);
   const startTimeRef = useRef<number>(Date.now());
+  const rmTimersRef = useRef<number[]>([]);
 
   const isMinuteShow = durationMs >= 55000;
 
@@ -137,7 +140,7 @@ export function ChristmasLoadingScreen({
     'Reino Unido pronto para começar!',
   ];
 
-  // Smooth real progress synced accurately to the total duration (60s during NYE window, 15s normally)
+  // Smooth real progress synced accurately to total duration (60s during NYE window, 15s normally)
   useEffect(() => {
     startTimeRef.current = Date.now();
     const timer = window.setInterval(() => {
@@ -172,91 +175,98 @@ export function ChristmasLoadingScreen({
     const rmTimer = window.setTimeout(() => {
       setRings((prev) => prev.filter((r) => r.id !== nextId));
     }, strong ? 2400 : 1450);
-    timersRef.current.push(rmTimer);
+    rmTimersRef.current.push(rmTimer);
 
     if (strong) {
-      // Majestic grand London barrage synchronized with every Big Ben strike
+      // Intense synchronized fireworks barrage on every midnight Big Ben strike
       barrageFnRef.current(2 + (nextId % 2), true);
-    } else if (nextId % 5 === 0) {
-      barrageFnRef.current(1, false);
     }
   }, []);
 
-  const startChimeSequence = useCallback(() => {
-    if (sequenceStartedRef.current) return;
-    sequenceStartedRef.current = true;
-    const schedule = buildWestminsterSchedule(12);
-
-    const runCycle = () => {
-      schedule.forEach((ev) => {
-        const t = window.setTimeout(() => {
-          triggerVisualPulse(ev.kind);
-          audioRef.current?.playEvent(ev);
-        }, ev.delayMs);
-        timersRef.current.push(t);
-      });
-    };
-
-    runCycle();
-    const totalMs = (schedule[schedule.length - 1]?.delayMs || 58000) + 6000;
-    const loopTimer = window.setInterval(runCycle, totalMs);
-    timersRef.current.push(loopTimer as unknown as number);
-  }, [triggerVisualPulse]);
-
-  // Authentic Web Audio API Big Ben + Fireworks mixer + auto-unlock on Safari iOS, Chrome, Brave
+  // Initialize real-recording Web Audio engine + auto-unlock on first touch/click (Safari iOS, Chrome, Brave)
   useEffect(() => {
     const engine = createBigBenAudioEngine();
     audioRef.current = engine;
-    startChimeSequence();
+    engine.preload();
 
-    engine.unlock().then((ok) => {
+    // Opportunistic unlock if browser allows autoplay
+    engine.unlock(0).then((ok) => {
       if (ok) {
         setSoundEnabled(true);
         setSoundMuted(false);
+        firedQuartersRef.current.clear();
+        firedStrikesRef.current.clear();
       }
     });
 
     const handleFirstGesture = () => {
-      engine.unlock().then((ok) => {
-        if (ok) setSoundEnabled(true);
+      if (!audioRef.current) return;
+      audioRef.current.unlock(0).then((ok) => {
+        if (ok) {
+          setSoundEnabled(true);
+          firedQuartersRef.current.clear();
+          firedStrikesRef.current.clear();
+        }
       });
     };
 
     window.addEventListener('pointerdown', handleFirstGesture, { once: true, passive: true });
     window.addEventListener('touchstart', handleFirstGesture, { once: true, passive: true });
 
+    // Exact synchronization ticker matching bigben_full.mp3 timestamps
+    // Falls back to elapsed wall-clock time if audio is still locked/muted so visuals stay alive.
+    const syncTimer = window.setInterval(() => {
+      const audioPos = engine.getPlaybackTimeSec();
+      const t = audioPos !== null ? audioPos : (Date.now() - startTimeRef.current) / 1000;
+
+      // Westminster Quarters pulses
+      BIG_BEN_QUARTERS_TIMESTAMPS.forEach((ts, idx) => {
+        if (t >= ts && !firedQuartersRef.current.has(idx)) {
+          firedQuartersRef.current.add(idx);
+          triggerVisualPulse('chime');
+        }
+      });
+
+      // 12 Midnight Big Ben strikes
+      BIG_BEN_STRIKES_TIMESTAMPS.forEach((ts, idx) => {
+        if (t >= ts && !firedStrikesRef.current.has(idx)) {
+          firedStrikesRef.current.add(idx);
+          if (idx === 0 && !fireworksStartedRef.current) {
+            fireworksStartedRef.current = true;
+            // Start real fireworks ambient bed loop right on the 1st strike (19.5s)!
+            engine.startFireworksBed();
+          }
+          triggerVisualPulse('strike');
+        }
+      });
+    }, 50);
+
     return () => {
       window.removeEventListener('pointerdown', handleFirstGesture);
       window.removeEventListener('touchstart', handleFirstGesture);
-      timersRef.current.forEach((id) => {
-        window.clearTimeout(id);
-        window.clearInterval(id);
-      });
-      timersRef.current = [];
+      window.clearInterval(syncTimer);
+      rmTimersRef.current.forEach((id) => window.clearTimeout(id));
+      rmTimersRef.current = [];
       engine.dispose();
       audioRef.current = null;
     };
-  }, [startChimeSequence]);
+  }, [triggerVisualPulse]);
 
   const handleToggleSound = async (e: React.MouseEvent) => {
     e.stopPropagation();
     const engine = audioRef.current;
     if (!engine) return;
     if (!soundEnabled || !engine.isRunning()) {
-      const ok = await engine.unlock();
+      firedQuartersRef.current.clear();
+      firedStrikesRef.current.clear();
+      fireworksStartedRef.current = false;
+      const ok = await engine.unlock(0);
       engine.setMuted(false);
       setSoundEnabled(ok);
       setSoundMuted(false);
-      // Immediate authentic Great Bell strike preview on tap
-      triggerVisualPulse('strike');
-      engine.playEvent({
-        kind: 'strike',
-        index: 0,
-        freq: 200.26,
-        delayMs: 0,
-        durationSec: 6.5,
-        gain: 0.95,
-      });
+      if (!ok) {
+        engine.playSingleBong();
+      }
       return;
     }
     const nextMuted = !soundMuted;
@@ -264,7 +274,7 @@ export function ChristmasLoadingScreen({
     engine.setMuted(nextMuted);
   };
 
-  // Realistic London New Year's Eve HTML5 Canvas Fireworks (additive blending, weeping willows, chrysanthemums, smoke plumes & Thames reflections)
+  // Realistic London New Year's Eve HTML5 Canvas Fireworks driving stereo-panned real burst audio
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -308,7 +318,7 @@ export function ChristmasLoadingScreen({
       const x =
         preferredX !== undefined
           ? preferredX
-          : width * (0.26 + Math.random() * 0.5);
+          : width * (0.22 + Math.random() * 0.56);
       const targetY = height * (0.075 + Math.random() * 0.165);
       rockets.push({
         x,
@@ -322,8 +332,6 @@ export function ChristmasLoadingScreen({
         grand: grand || Math.random() > 0.48,
         trail: [],
       });
-      // Soft distant mortar launch audio (much quieter than Big Ben)
-      audioRef.current?.playFireworkLaunch();
     };
 
     const explode = (rk: Rocket) => {
@@ -336,7 +344,6 @@ export function ChristmasLoadingScreen({
           : grand ? 72 : 48;
 
       for (let i = 0; i < count; i++) {
-        // Spherical shell distribution (denser outer ring + inner core)
         const ringFactor = Math.random() > 0.2 ? 0.8 + Math.random() * 0.25 : 0.35 + Math.random() * 0.45;
         const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.18;
         const baseSpeed = style === 'willow' ? (grand ? 3.8 : 2.9) : (grand ? 4.4 : 3.2);
@@ -369,7 +376,6 @@ export function ChristmasLoadingScreen({
         });
       }
 
-      // White-hot incandescent ignition core flash
       for (let j = 0; j < (grand ? 16 : 10); j++) {
         const a = Math.random() * Math.PI * 2;
         const sp = Math.random() * 2.1;
@@ -392,7 +398,6 @@ export function ChristmasLoadingScreen({
         });
       }
 
-      // Soft illuminated smoke cloud glowing momentarily in the shell's color
       smokes.push({
         x,
         y,
@@ -404,7 +409,6 @@ export function ChristmasLoadingScreen({
         driftX: (Math.random() - 0.5) * 0.16,
       });
 
-      // Shimmering vertical reflection cast on the River Thames
       reflections.push({
         x,
         color,
@@ -413,36 +417,37 @@ export function ChristmasLoadingScreen({
         decay: 0.0038,
       });
 
-      // Authentic distant aerial boom + crackle stars (quiet beneath Big Ben)
-      audioRef.current?.playFireworkBurst(grand, style === 'strobe' || style === 'willow');
+      // Fire real firework_burst_1/2/3.mp3 with slight pitch variation (0.91–1.07) and stereo pan by canvas X
+      const normX = width > 0 ? x / width : 0.5;
+      audioRef.current?.playFireworkBurst(normX, grand);
     };
 
     barrageFnRef.current = (count = 2, grand = true) => {
       for (let i = 0; i < count; i++) {
         const slot =
           count === 1
-            ? width * (0.28 + Math.random() * 0.44)
-            : width * (0.26 + (i / Math.max(1, count - 1)) * 0.48 + (Math.random() - 0.5) * 0.06);
+            ? width * (0.26 + Math.random() * 0.48)
+            : width * (0.22 + (i / Math.max(1, count - 1)) * 0.56 + (Math.random() - 0.5) * 0.06);
         window.setTimeout(() => spawnRocket(slot, grand), i * 190);
       }
     };
-
-    // Welcoming London NYE opening volley
-    spawnRocket(width * 0.36, true);
-    window.setTimeout(() => spawnRocket(width * 0.62, true), 280);
-    window.setTimeout(() => spawnRocket(width * 0.49, false), 650);
 
     let lastAutoLaunch = performance.now();
 
     const frame = (now: number) => {
       ctx.clearRect(0, 0, width, height);
 
-      if (now - lastAutoLaunch > 1750 + Math.random() * 1150) {
+      // Gentle prelude bursts before midnight, intensified continuous show once the 1st strike hits (19.5s)
+      const interval = fireworksStartedRef.current
+        ? 1150 + Math.random() * 850
+        : 2900 + Math.random() * 1400;
+
+      if (now - lastAutoLaunch > interval) {
         lastAutoLaunch = now;
-        spawnRocket();
+        spawnRocket(undefined, fireworksStartedRef.current && Math.random() > 0.35);
       }
 
-      // 1. Soft illuminated smoke plumes in the sky
+      // 1. Illuminated smoke plumes
       for (let i = smokes.length - 1; i >= 0; i--) {
         const sm = smokes[i];
         sm.alpha -= sm.decay;
@@ -492,11 +497,10 @@ export function ChristmasLoadingScreen({
         ctx.restore();
       }
 
-      // Additive pyrotechnic glow for rockets & star bursts
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
 
-      // 3. Ascending mortar shells with golden ember trails
+      // 3. Ascending mortar shells with golden trails
       for (let i = rockets.length - 1; i >= 0; i--) {
         const rk = rockets[i];
         rk.trail.push({ x: rk.x, y: rk.y, alpha: 1 });
@@ -605,8 +609,8 @@ export function ChristmasLoadingScreen({
           <button
             type="button"
             onClick={handleToggleSound}
-            aria-label={soundEnabled && !soundMuted ? 'Silenciar badaladas do Big Ben' : 'Ativar som do Big Ben e fogos'}
-            title={soundEnabled && !soundMuted ? 'Silenciar Big Ben e fogos' : 'Ativar som do Big Ben e fogos'}
+            aria-label={soundEnabled && !soundMuted ? 'Silenciar Big Ben e fogos' : 'Ativar som real do Big Ben e fogos'}
+            title={soundEnabled && !soundMuted ? 'Silenciar Big Ben e fogos' : 'Ativar som real do Big Ben e fogos'}
             className="w-8 h-8 rounded-full bg-[#0B132B]/75 border border-[#D4AF37]/50 hover:border-[#D4AF37] text-[#F2C96B] flex items-center justify-center backdrop-blur-xs transition-colors shadow-lg"
           >
             {soundEnabled && !soundMuted ? (
@@ -731,7 +735,7 @@ export function ChristmasLoadingScreen({
             </React.Fragment>
           ))}
 
-          {/* Top & bottom seamless blend into #0B132B */}
+          {/* Seamless top, bottom & desktop lateral blend into #0B132B */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 top-0 h-[16%]"
@@ -747,7 +751,6 @@ export function ChristmasLoadingScreen({
                 'linear-gradient(180deg, rgba(11,19,43,0) 0%, rgba(11,19,43,0.72) 55%, #0B132B 100%)',
             }}
           />
-          {/* Subtle side feathering on wide desktop monitors */}
           <div
             aria-hidden="true"
             className="pointer-events-none hidden sm:block absolute inset-y-0 left-0 w-[10%]"
@@ -764,9 +767,8 @@ export function ChristmasLoadingScreen({
           />
         </div>
 
-        {/* Lower Half Content placed cleanly over the smooth #0B132B fade below the bridge & crown */}
+        {/* Lower Half Content over #0B132B */}
         <main className="relative z-20 flex-1 w-full max-w-md mx-auto px-5 -mt-36 sm:-mt-56 pb-[max(1.5rem,env(safe-area-inset-bottom))] flex flex-col items-center justify-end text-center space-y-5">
-          {/* Metallic Golden Serif Title */}
           <div className="space-y-1">
             <h1
               className="font-display font-bold tracking-[0.06em] text-5xl sm:text-6xl leading-none bg-clip-text text-transparent drop-shadow-[0_6px_22px_rgba(0,0,0,0.65)]"
@@ -785,7 +787,6 @@ export function ChristmasLoadingScreen({
             </div>
           </div>
 
-          {/* Progress Bar + Real Remaining Timer during 1-Minute NYE Window */}
           <div className="w-full space-y-2">
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="text-slate-100 font-medium text-left truncate">
@@ -811,7 +812,6 @@ export function ChristmasLoadingScreen({
             </div>
           </div>
 
-          {/* 5 Status Pills */}
           <ol className="w-full grid grid-cols-5 gap-1.5 text-[10px] sm:text-[11px]">
             {STEPS.map((st, idx) => {
               const done = idx < stepIndex || (ready && !isMinuteShow) || progress >= 100;
@@ -833,7 +833,6 @@ export function ChristmasLoadingScreen({
             })}
           </ol>
 
-          {/* Bottom Fact Card with Subtle Golden Border & Info Icon */}
           <div className="w-full p-3.5 rounded-xl bg-[#0F1B3B]/90 border border-[#D4AF37]/35 text-left flex items-start gap-3 shadow-xl backdrop-blur-xs">
             <div className="w-7 h-7 rounded-lg bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#E8C966] flex items-center justify-center shrink-0 mt-0.5">
               <Info className="w-4 h-4" strokeWidth={1.8} />
@@ -855,7 +854,7 @@ export function ChristmasLoadingScreen({
               className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#E8C966]/85 hover:text-[#FFF0B5] transition-colors"
             >
               <Volume2 className="w-3.5 h-3.5" />
-              <span>Toque na tela para ativar o som real do Big Ben e fogos</span>
+              <span>Toque na tela para ativar o áudio real do Big Ben e fogos</span>
             </button>
           )}
         </main>
