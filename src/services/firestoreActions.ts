@@ -2149,8 +2149,8 @@ export async function fsCreateAgoraPost(
     postAsLabel = journal.name;
     postAsBadge = 'Imprensa Oficial';
   } else if (postAsType === 'government') {
-    if (w.pmUserId !== me.userId) {
-      throw new Error('Apenas o(a) Chefe de Governo pode publicar pelo Perfil Oficial do Governo.');
+    if (w.pmUserId !== me.userId && w.deputyPmUserId !== me.userId) {
+      throw new Error('Apenas a Chefia do Governo (Primeiro-Ministro ou Vice) pode publicar pelo Perfil Oficial do Governo.');
     }
     postAsLabel = 'Governo do Reino Unido · 10 Downing Street';
     postAsBadge = 'Poder Executivo';
@@ -2173,6 +2173,7 @@ export async function fsCreateAgoraPost(
   } else if (postAsType === 'supreme_court') {
     const isJudge =
       w.supremeCourtPresidentId === me.userId ||
+      w.supremeCourtVicePresidentId === me.userId ||
       (w.supremeCourt || []).some((m) => m.userId === me.userId);
     if (!isJudge) {
       throw new Error('Apenas membros da Suprema Corte publicam pelo perfil oficial do Tribunal.');
@@ -2181,28 +2182,55 @@ export async function fsCreateAgoraPost(
     postAsBadge = 'Poder Judiciário';
     isOfficialInstitutionPost = true;
   } else if (postAsType === 'speaker_commons') {
-    if (w.speakerCommonsUserId !== me.userId) {
-      throw new Error('Apenas a Presidência da Câmara dos Comuns publica por este perfil.');
+    if (w.speakerCommonsUserId !== me.userId && w.viceSpeakerCommonsUserId !== me.userId) {
+      throw new Error('Apenas a Presidência ou Vice-Presidência da Câmara dos Comuns publica por este perfil.');
     }
-    postAsLabel = 'Câmara dos Comuns · Presidência';
+    postAsLabel = 'Câmara dos Comuns · Parlamento do Reino Unido';
     postAsBadge = 'Poder Legislativo';
     isOfficialInstitutionPost = true;
   } else if (postAsType === 'speaker_lords') {
-    if (w.lordSpeakerUserId !== me.userId) {
-      throw new Error('Apenas a Presidência da Câmara dos Lordes publica por este perfil.');
+    if (w.lordSpeakerUserId !== me.userId && w.viceLordSpeakerUserId !== me.userId) {
+      throw new Error('Apenas a Presidência ou Vice-Presidência da Câmara dos Lordes publica por este perfil.');
     }
-    postAsLabel = 'Câmara dos Lordes · Presidência';
+    postAsLabel = 'Câmara dos Lordes · Parlamento do Reino Unido';
     postAsBadge = 'Poder Legislativo';
     isOfficialInstitutionPost = true;
   } else if (postAsType === 'regional_gov') {
     const natEntry = Object.entries(w.nations || {}).find(
-      ([nid, n]) => nid === postAsId && n.firstMinisterId === me.userId
+      ([nid, n]) =>
+        nid === postAsId &&
+        (n.firstMinisterId === me.userId || n.deputyFirstMinisterId === me.userId)
     );
     if (!natEntry) {
-      throw new Error('Você não titulariza este Governo Regional.');
+      throw new Error('Você não integra a Chefia deste Governo Regional.');
     }
-    postAsLabel = `Governo Regional · ${getNation(natEntry[0]).name}`;
-    postAsBadge = 'Governo Regional';
+    postAsLabel = getNation(natEntry[0]).executiveName;
+    postAsBadge = 'Executivo Regional';
+    isOfficialInstitutionPost = true;
+  } else if (postAsType === 'regional_ministry') {
+    const [nid, minId] = postAsId.split(':');
+    const natPair = Object.entries(w.nations || {}).find(([k]) => k === nid);
+    const natRec = natPair?.[1];
+    const minEntry = natRec?.cabinet ? Object.entries(natRec.cabinet).find(([k]) => k === minId)?.[1] : undefined;
+    if (!natRec || !minEntry || minEntry.userId !== me.userId) {
+      throw new Error('Você não titulariza esta Secretaria Regional.');
+    }
+    const natMeta = getNation(nid);
+    const minMeta = REGIONAL_MINISTRIES.find((m) => m.id === minId);
+    postAsLabel = `${minMeta?.department || 'Secretaria Regional'} · ${natMeta.name}`;
+    postAsBadge = 'Secretaria Regional';
+    isOfficialInstitutionPost = true;
+  } else if (postAsType === 'regional_parliament') {
+    const natEntry = Object.entries(w.nations || {}).find(
+      ([nid, n]) =>
+        nid === postAsId &&
+        (n.presidingOfficerId === me.userId || n.vicePresidingOfficerId === me.userId)
+    );
+    if (!natEntry) {
+      throw new Error('Apenas a Presidência ou Vice-Presidência deste Parlamento Regional publica por este perfil.');
+    }
+    postAsLabel = getNation(natEntry[0]).legislatureName;
+    postAsBadge = 'Parlamento Regional';
     isOfficialInstitutionPost = true;
   } else if (postAsType === 'central_bank') {
     const isCb =
@@ -2211,36 +2239,69 @@ export async function fsCreateAgoraPost(
     if (!isCb) {
       throw new Error('Apenas membros do Banco Central publicam por este perfil oficial.');
     }
-    postAsLabel = 'Banco Central do Reino Unido';
+    postAsLabel = 'Banco da Inglaterra · Banco Central';
     postAsBadge = 'Comitê Monetário';
     isOfficialInstitutionPost = true;
   } else if (postAsType === 'cps') {
-    if (!(w.cps || []).some((m) => m.userId === me.userId)) {
+    const isCps =
+      w.cpsPresidentId === me.userId ||
+      w.cpsVicePresidentId === me.userId ||
+      (w.cps || []).some((m) => m.userId === me.userId);
+    if (!isCps) {
       throw new Error('Apenas membros da Promotoria da Coroa publicam por este perfil.');
     }
     postAsLabel = 'Promotoria da Coroa';
     postAsBadge = 'Ministério Público';
     isOfficialInstitutionPost = true;
   } else if (postAsType === 'scotland_yard') {
-    if (!(w.scotlandYard || []).some((m) => m.userId === me.userId)) {
+    const isSy =
+      w.scotlandYardPresidentId === me.userId ||
+      w.scotlandYardVicePresidentId === me.userId ||
+      (w.scotlandYard || []).some((m) => m.userId === me.userId);
+    if (!isSy) {
       throw new Error('Apenas membros da Polícia Metropolitana publicam por este perfil.');
     }
-    postAsLabel = 'Polícia Metropolitana';
+    postAsLabel = 'Polícia Metropolitana · Scotland Yard';
     postAsBadge = 'Segurança Pública';
     isOfficialInstitutionPost = true;
   } else if (postAsType === 'electoral_commission') {
-    if (!(w.electoralCommission || []).some((m) => m.userId === me.userId)) {
+    const isEc =
+      w.electoralCommissionPresidentId === me.userId ||
+      w.electoralCommissionVicePresidentId === me.userId ||
+      (w.electoralCommission || []).some((m) => m.userId === me.userId);
+    if (!isEc) {
       throw new Error('Apenas membros da Comissão Eleitoral publicam por este perfil.');
     }
     postAsLabel = 'Comissão Eleitoral do Reino Unido';
     postAsBadge = 'Autoridade Eleitoral';
     isOfficialInstitutionPost = true;
   } else if (postAsType === 'audit_office') {
-    if (!(w.auditOffice || []).some((m) => m.userId === me.userId)) {
+    const isAo =
+      w.auditOfficePresidentId === me.userId ||
+      w.auditOfficeVicePresidentId === me.userId ||
+      (w.auditOffice || []).some((m) => m.userId === me.userId);
+    if (!isAo) {
       throw new Error('Apenas membros do Tribunal de Contas Nacional publicam por este perfil.');
     }
     postAsLabel = 'Tribunal de Contas Nacional';
     postAsBadge = 'Controle & Orçamento';
+    isOfficialInstitutionPost = true;
+  } else if (postAsType === 'bar_association') {
+    if (w.barPresidentId !== me.userId && w.barVicePresidentId !== me.userId) {
+      throw new Error('Apenas a Presidência ou Vice-Presidência da Ordem dos Advogados publica por este perfil.');
+    }
+    postAsLabel = 'Ordem dos Advogados do Reino Unido';
+    postAsBadge = 'Ordem dos Advogados';
+    isOfficialInstitutionPost = true;
+  } else if (postAsType === 'notary') {
+    const isNotary =
+      w.notaryHeadId === me.userId ||
+      (w.notaryStaff || []).some((m) => m.userId === me.userId);
+    if (!isNotary) {
+      throw new Error('Apenas o responsável ou tabeliães do Cartório Público publicam por este perfil.');
+    }
+    postAsLabel = 'Cartório Público Civil & Família';
+    postAsBadge = 'Chancelaria da Coroa';
     isOfficialInstitutionPost = true;
   } else if (postAsType === 'party') {
     const pRec = w.parties?.[postAsId];

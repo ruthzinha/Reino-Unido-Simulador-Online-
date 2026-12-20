@@ -1007,11 +1007,15 @@ export type PostAuthorProfileType =
   | 'speaker_commons'
   | 'speaker_lords'
   | 'regional_gov'
+  | 'regional_ministry'
+  | 'regional_parliament'
   | 'central_bank'
   | 'cps'
   | 'scotland_yard'
   | 'electoral_commission'
   | 'audit_office'
+  | 'bar_association'
+  | 'notary'
   | 'party'
   | 'journal';
 

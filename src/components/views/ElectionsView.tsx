@@ -21,8 +21,6 @@ import {
   getNation,
   getParty,
   getPartyCodeOrLabel,
-  getSeasonalGifts,
-  getUkSeasonMode,
   isPeerageTitle,
   isUnaffiliatedParty,
   type NationId,
@@ -52,7 +50,7 @@ import {
 import { ElectionTallyPanel } from '../ElectionTallyPanel';
 import { InternalElectionsHub } from '../InternalElectionPanel';
 import { UkMap } from '../UkMap';
-import { CitizenAvatar, CrownSvg, GiftBoxSvg, UnionJackSvg } from '../UkSymbols';
+import { CitizenAvatar, CrownSvg, UnionJackSvg } from '../UkSymbols';
 
 interface ElectionsViewProps {
   world: WorldState;
@@ -202,12 +200,6 @@ export function ElectionsView({
     (a, b) => (b.votesCount || 0) - (a.votesCount || 0)
   );
   const commissionBulletin = gazette.filter((g) => g.type === 'electoral_commission');
-
-  const seasonMode = getUkSeasonMode(world.christmasMode);
-  const elecGift = getSeasonalGifts(seasonMode)[4] || getSeasonalGifts(seasonMode)[0];
-  const hasClaimedGift = claims.some(
-    (c) => c.day === world.day && c.giftKey === elecGift.key
-  );
 
   const hp =
     world.hungParliament && !world.hungParliament.resolved ? world.hungParliament : null;
@@ -483,39 +475,27 @@ export function ElectionsView({
 
   return (
     <div className="space-y-5">
-      {/* Cabeçalho Principal das Eleições */}
-      <div className="rounded-3xl bg-gradient-to-r from-[#07142E] via-[#0B2358] to-[#1D4ED8] text-white p-5 sm:p-6 shadow-sm flex flex-wrap items-center justify-between gap-4">
+      {/* Cabeçalho Institucional Limpo da Comissão Eleitoral */}
+      <div className="rounded-3xl bg-gradient-to-r from-[#07142E] via-[#0B2358] to-[#0F2F70] border border-white/10 text-white p-5 sm:p-6 shadow-sm flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
-            <Vote className="w-6 h-6 text-amber-300" />
+          <div className="w-11 h-11 rounded-2xl bg-white/12 border border-[#D4AF37]/30 flex items-center justify-center shrink-0">
+            <Vote className="w-5 h-5 text-[#F5D77A]" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <UnionJackSvg className="w-5 h-3.5" />
-              <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+              <UnionJackSvg className="w-4 h-2.5" />
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#F5D77A]">
                 Comissão Eleitoral do Reino Unido
               </span>
             </div>
-            <h2 className="font-display text-xl sm:text-2xl font-bold mt-0.5">
-              Urnas, Calendário & Eleições Multijogador
+            <h2 className="font-display text-xl sm:text-2xl font-bold leading-tight mt-0.5">
+              Eleições, Calendário & Apuração
             </h2>
-            <p className="text-xs text-blue-100/85">
-              Na União, o líder da maioria ou coalizão na Câmara dos Comuns é indicado e recebe o Convite Real da Monarca para assumir 10 Downing Street (ou negocia coalizão em até 48h). Partidos regionais disputam suas Casas Legislativas Regionais.
+            <p className="text-xs text-blue-100/80 mt-0.5">
+              Pleitos nacionais de Westminster e regionais com apuração oficial em tempo real.
             </p>
           </div>
         </div>
-        {seasonMode !== 'regular' && !hasClaimedGift && (
-          <button
-            type="button"
-            onClick={() => onClaimGift(elecGift.key, elecGift.label, elecGift.rewardGBP)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold shrink-0"
-          >
-            <GiftBoxSvg className="w-4 h-4" />
-            <span>
-              Bônus Ano Novo (+{formatGBP(elecGift.rewardGBP)})
-            </span>
-          </button>
-        )}
       </div>
 
       {/* Sub-abas: Eleições Gerais vs Eleições Internas */}
@@ -694,21 +674,61 @@ export function ElectionsView({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Esquerda: Lista de Pleitos + Abertura pela Comissão Eleitoral */}
         <div className="lg:col-span-4 space-y-4">
-          <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-4 space-y-2.5 shadow-xs">
-            <h3 className="font-display text-base font-bold">Pleitos ({elections.length})</h3>
+          <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-4 space-y-4 shadow-xs">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-base font-bold text-white">Pleitos Oficiais</h3>
+              <span className="text-[11px] font-mono-num text-[var(--ink-soft)]">
+                {elections.length} total
+              </span>
+            </div>
+
             {elections.length === 0 ? (
               <p className="text-xs text-[var(--ink-soft)]">Nenhuma eleição aberta ainda.</p>
             ) : (
-              <div className="space-y-2">
-                {elections.map((el) => {
-                  const statusColor =
+              (() => {
+                const groups: {
+                  key: string;
+                  label: string;
+                  accent: string;
+                  items: Election[];
+                }[] = [
+                  {
+                    key: 'ongoing',
+                    label: 'Em Andamento',
+                    accent: 'text-emerald-300',
+                    items: elections.filter((e) => e.status === 'voting' || e.status === 'campaign'),
+                  },
+                  {
+                    key: 'upcoming',
+                    label: 'Convocadas / Próximas',
+                    accent: 'text-sky-300',
+                    items: elections.filter((e) => e.status === 'candidacy'),
+                  },
+                  {
+                    key: 'finished',
+                    label: 'Encerradas',
+                    accent: 'text-slate-400',
+                    items: elections.filter((e) => e.status === 'finished'),
+                  },
+                ];
+
+                const renderElectionItem = (el: Election) => {
+                  const statusMeta =
                     el.status === 'voting'
-                      ? 'bg-emerald-600 text-white'
+                      ? { label: 'Votação Aberta', cls: 'bg-emerald-600 text-white' }
                       : el.status === 'campaign'
-                      ? 'bg-amber-400 text-slate-950'
+                      ? { label: 'Campanha', cls: 'bg-amber-400 text-slate-950' }
                       : el.status === 'candidacy'
-                      ? 'bg-blue-600 text-white'
-                      : 'bg-slate-600 text-white';
+                      ? { label: 'Candidaturas', cls: 'bg-sky-600 text-white' }
+                      : { label: 'Encerrada', cls: 'bg-slate-600 text-white' };
+                  const isNational = el.nationScope === 'uk';
+                  const sphereLabel = isNational
+                    ? 'Nacional / Westminster'
+                    : `Regional · ${getNation(el.nationScope).name}`;
+                  const sphereCls = isNational
+                    ? 'bg-indigo-500/20 text-indigo-200 border border-indigo-400/35'
+                    : 'bg-teal-500/20 text-teal-200 border border-teal-400/35';
+
                   return (
                     <button
                       key={el.id}
@@ -717,34 +737,50 @@ export function ElectionsView({
                         setSelectedElectionId(el.id);
                         setEditingCalendar(false);
                       }}
-                      className={`w-full text-left p-3 rounded-xl border transition-all ${
+                      className={`w-full text-left p-3 rounded-xl border transition-all space-y-1.5 ${
                         activeElection?.id === el.id
-                          ? 'border-amber-400/70 bg-blue-500/20 shadow-xs'
+                          ? 'border-[#D4AF37]/75 bg-blue-500/20 shadow-xs'
                           : 'border-[var(--line)] bg-[var(--paper-2)]/60 hover:bg-[var(--paper-2)]'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${statusColor}`}>
-                          {el.status === 'candidacy'
-                            ? '1. Candidaturas'
-                            : el.status === 'campaign'
-                            ? '2. Campanha'
-                            : el.status === 'voting'
-                            ? '3. Votação Aberta'
-                            : '4. Encerrada'}
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${statusMeta.cls}`}>
+                          {statusMeta.label}
                         </span>
-                        <span className="text-[10px] font-mono-num font-bold text-[var(--ink-soft)]">
-                          {el.seatsCount || 1} vaga(s)
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${sphereCls}`}>
+                          {sphereLabel}
                         </span>
                       </div>
-                      <div className="text-xs font-bold mt-1.5">{el.title}</div>
-                      <div className="text-[11px] text-[var(--ink-soft)]">
-                        {OFFICE_LABELS[el.office] || el.office}
+                      <div className="text-xs font-bold text-white leading-snug">{el.title}</div>
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--ink-soft)]">
+                        <span className="truncate">{OFFICE_LABELS[el.office] || el.office}</span>
+                        <span className="font-mono-num shrink-0">{el.seatsCount || 1} vaga(s)</span>
                       </div>
                     </button>
                   );
-                })}
-              </div>
+                };
+
+                return (
+                  <div className="space-y-4">
+                    {groups.map(
+                      (grp) =>
+                        grp.items.length > 0 && (
+                          <div key={grp.key} className="space-y-2">
+                            <div className="flex items-center justify-between border-b border-[var(--line)] pb-1">
+                              <span className={`text-[11px] font-bold uppercase tracking-wider ${grp.accent}`}>
+                                {grp.label}
+                              </span>
+                              <span className="text-[10px] font-mono-num text-[var(--ink-soft)]">
+                                {grp.items.length}
+                              </span>
+                            </div>
+                            <div className="space-y-2">{grp.items.map(renderElectionItem)}</div>
+                          </div>
+                        )
+                    )}
+                  </div>
+                );
+              })()
             )}
             {isRoyalAdmin && (
               <div className="pt-2 border-t border-[var(--line)] space-y-2">

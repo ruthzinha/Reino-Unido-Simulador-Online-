@@ -1,4 +1,4 @@
-import { UK_ASSETS, UK_MINISTRIES, getNation, getParty } from '../data/ukData';
+import { REGIONAL_MINISTRIES, UK_ASSETS, UK_MINISTRIES, getNation, getParty } from '../data/ukData';
 import type { PostAuthorProfileType } from '../types/game';
 
 export interface PostAuthorVisual {
@@ -18,11 +18,15 @@ export const OFFICIAL_POST_TYPES = new Set<PostAuthorProfileType>([
   'speaker_commons',
   'speaker_lords',
   'regional_gov',
+  'regional_ministry',
+  'regional_parliament',
   'central_bank',
   'cps',
   'scotland_yard',
   'electoral_commission',
   'audit_office',
+  'bar_association',
+  'notary',
   'party',
 ]);
 
@@ -135,6 +139,32 @@ export function resolvePostAuthorVisual(
     };
   }
 
+  if (postAsType === 'regional_ministry') {
+    const [nid, minId] = (postAsId || '').split(':');
+    const nat = getNation(nid);
+    const meta = REGIONAL_MINISTRIES.find((m) => m.id === minId);
+    return {
+      imageUrl: nat.executiveBanner,
+      title: postAsLabel || `${meta?.department || 'Secretaria Regional'} · ${nat.name}`,
+      subtitle: nat.executiveName,
+      badge: 'Selo Oficial · Secretaria Regional',
+      accentColor: meta?.color || nat.color,
+      isOfficial: true,
+    };
+  }
+
+  if (postAsType === 'regional_parliament') {
+    const nat = getNation(postAsId);
+    return {
+      imageUrl: nat.legislatureBanner,
+      title: postAsLabel || nat.legislatureName,
+      subtitle: nat.legislatureSeat,
+      badge: 'Selo Oficial · Parlamento Regional',
+      accentColor: nat.color,
+      isOfficial: true,
+    };
+  }
+
   if (postAsType === 'central_bank') {
     return {
       imageUrl: UK_ASSETS.bankEngland,
@@ -186,6 +216,28 @@ export function resolvePostAuthorVisual(
       subtitle: 'Fiscalização Orçamentária',
       badge: 'Selo Oficial · Contas',
       accentColor: '#B45309',
+      isOfficial: true,
+    };
+  }
+
+  if (postAsType === 'bar_association') {
+    return {
+      imageUrl: UK_ASSETS.barAssociation,
+      title: postAsLabel || 'Ordem dos Advogados do Reino Unido',
+      subtitle: 'Conselho Geral & Advocacia Britânica',
+      badge: 'Selo Oficial · Ordem dos Advogados',
+      accentColor: '#0F766E',
+      isOfficial: true,
+    };
+  }
+
+  if (postAsType === 'notary') {
+    return {
+      imageUrl: UK_ASSETS.royalCrest,
+      title: postAsLabel || 'Cartório Público Civil & Família',
+      subtitle: 'Chancelaria da Coroa · Registro Civil',
+      badge: 'Selo Oficial · Registro Civil',
+      accentColor: '#047857',
       isOfficial: true,
     };
   }

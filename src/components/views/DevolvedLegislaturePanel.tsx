@@ -437,30 +437,30 @@ export function DevolvedLegislaturePanel({
         }
       />
 
-      {/* KPI Row (Legislativo Regional — Tesouro Regional fica exclusivamente no Executivo Regional) */}
+      {/* KPI Row (exclusivamente Presidência, Vice-Presidência & Sede do Legislativo) */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
         <div className="p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--line)]">
-          <div className="text-[11px] text-[var(--ink-soft)]">Nação & Sede</div>
-          <div className="font-bold text-white mt-0.5 truncate">
-            {nat.name} · {nat.capital}
-          </div>
-        </div>
-        <div className="p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--line)]">
-          <div className="text-[11px] text-[var(--ink-soft)]">Primeiro-Ministro Regional</div>
-          <div className="font-bold text-amber-300 mt-0.5 truncate">
-            {natState.firstMinisterName || 'Vago (Aguardando Eleição)'}
-          </div>
-        </div>
-        <div className="p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--line)]">
           <div className="text-[11px] text-[var(--ink-soft)]">Presidência da Casa</div>
-          <div className="font-bold text-sky-300 mt-0.5 truncate">
+          <div className="font-bold text-amber-300 mt-0.5 truncate">
             {natState.presidingOfficerName || 'Vaga (Eleição Aberta)'}
+          </div>
+        </div>
+        <div className="p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--line)]">
+          <div className="text-[11px] text-[var(--ink-soft)]">Vice-Presidência da Casa</div>
+          <div className="font-bold text-sky-300 mt-0.5 truncate">
+            {natState.vicePresidingOfficerName || 'Cargo Vago'}
+          </div>
+        </div>
+        <div className="p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--line)]">
+          <div className="text-[11px] text-[var(--ink-soft)]">Bancada & Sede</div>
+          <div className="font-bold text-white mt-0.5 truncate">
+            {seats.length}/{DEVOLVED_SEATS_CAPACITY} cadeiras · {nat.capital}
           </div>
         </div>
       </div>
 
       <InstitutionInternalElectionBanner
-        institutionKeys={[`${nationId}_leadership`, `${nationId}_fm`]}
+        institutionKeys={[`${nationId}_leadership`]}
         world={world}
         me={me}
         citizens={citizens}
@@ -517,8 +517,6 @@ export function DevolvedLegislaturePanel({
               ? `Vice-Presidente · ${nat.legislatureName}`
               : isRegSeat
               ? 'Parlamentar Regional'
-              : isFm
-              ? 'Primeiro-Ministro Regional'
               : `Cidadão (${nat.name})`
           }
           queueButtonLabel="Pedir a Palavra"

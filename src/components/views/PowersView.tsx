@@ -1977,18 +1977,6 @@ export function PowersView({
             alt="10 Downing Street — Gabinete do Primeiro-Ministro"
             subtitle="Poder Executivo · Governo de Sua Majestade"
             title={`Primeiro-Ministro: ${world.pmName || 'Aguardando Eleição'}`}
-            badge={
-              seasonMode !== 'regular' && !todayClaimKeys.has(downingGift.key) ? (
-                <button
-                  type="button"
-                  onClick={() => onClaimGift(downingGift.key, downingGift.label, downingGift.rewardGBP)}
-                  className="px-3 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold flex items-center gap-1.5"
-                >
-                  <GiftBoxSvg className="w-4 h-4" />
-                  <span>Presente (+{formatGBP(downingGift.rewardGBP)})</span>
-                </button>
-              ) : undefined
-            }
           />
 
           <div className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-[#0D1D3A] border border-[#1E3560] overflow-x-auto no-scrollbar">
@@ -3671,18 +3659,6 @@ export function PowersView({
             alt="Palácio de Westminster — Câmara dos Comuns"
             subtitle="Casa Baixa · Parlamento da União (Westminster)"
             title="Câmara dos Comuns"
-            badge={
-              seasonMode !== 'regular' && !todayClaimKeys.has(westminsterGift.key) ? (
-                <button
-                  type="button"
-                  onClick={() => onClaimGift(westminsterGift.key, westminsterGift.label, westminsterGift.rewardGBP)}
-                  className="px-3 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold flex items-center gap-1.5"
-                >
-                  <GiftBoxSvg className="w-4 h-4" />
-                  <span>Presente (+{formatGBP(westminsterGift.rewardGBP)})</span>
-                </button>
-              ) : undefined
-            }
           />
 
           <div className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-[#0D1D3A] border border-[#1E3560] overflow-x-auto no-scrollbar">

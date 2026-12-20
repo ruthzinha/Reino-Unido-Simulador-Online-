@@ -1864,27 +1864,6 @@ export function MoreView({
             <ArrowLeft className="w-4 h-4" />
             <span>Voltar à Central Mais</span>
           </button>
-
-          {sub === 'bank' && seasonMode !== 'regular' && !todayClaimKeys.has(bankGift.key) && (
-            <button
-              type="button"
-              onClick={() => onClaimGift(bankGift.key, bankGift.label, bankGift.rewardGBP)}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold"
-            >
-              <GiftBoxSvg className="w-4 h-4" />
-              <span>Presente do Banco (+{formatGBP(bankGift.rewardGBP)})</span>
-            </button>
-          )}
-          {sub === 'companies' && seasonMode !== 'regular' && !todayClaimKeys.has(compGift.key) && (
-            <button
-              type="button"
-              onClick={() => onClaimGift(compGift.key, compGift.label, compGift.rewardGBP)}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold"
-            >
-              <GiftBoxSvg className="w-4 h-4" />
-              <span>{compGift.label} (+{formatGBP(compGift.rewardGBP)})</span>
-            </button>
-          )}
         </div>
       )}
 

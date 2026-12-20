@@ -12,7 +12,6 @@ import {
   Newspaper,
   Pin,
   Repeat2,
-  Search,
   Send,
   Trash2,
   User,
@@ -22,14 +21,12 @@ import {
 } from 'lucide-react';
 import {
   OFFICIAL_JOURNAL_POWERS,
+  REGIONAL_MINISTRIES,
   SOCIAL_NETWORK_NAME,
   UK_ASSETS,
-  formatGBP,
   getNation,
   getParty,
   getPartyCodeOrLabel,
-  getSeasonalGifts,
-  getUkSeasonMode,
   isUnaffiliatedParty,
 } from '../../data/ukData';
 import type {
@@ -59,7 +56,7 @@ import { getGenderedCitizenNoun } from '../../utils/gender';
 import { resizeImageToDataUrl } from '../../utils/imageUpload';
 import { isOfficialPostType, resolvePostAuthorVisual } from '../../utils/postAuthorIdentity';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
-import { CitizenAvatar, CrownSvg, GiftBoxSvg, RoyalCoatOfArmsSvg } from '../UkSymbols';
+import { CitizenAvatar, CrownSvg, RoyalCoatOfArmsSvg } from '../UkSymbols';
 
 interface CommsViewProps {
   initialSub?: string;
@@ -227,7 +224,7 @@ export function CommsView({
     myMediaCompanies.forEach((mc) => {
       pushVisualOpt(`journal:${mc.id}`, 'journal', mc.id, mc.name);
     });
-    if (world.pmUserId === me.userId) {
+    if (world.pmUserId === me.userId || world.deputyPmUserId === me.userId) {
       pushVisualOpt('government', 'government', 'uk_gov');
     }
     Object.entries(world.cabinet || {}).forEach(([minId, entry]) => {
@@ -238,19 +235,34 @@ export function CommsView({
     if (me.isRoyalty || me.isRoyalMember) {
       pushVisualOpt('crown', 'crown', 'crown');
     }
-    if (world.speakerCommonsUserId === me.userId) {
+    if (world.speakerCommonsUserId === me.userId || world.viceSpeakerCommonsUserId === me.userId) {
       pushVisualOpt('speaker_commons', 'speaker_commons', 'speaker_commons');
     }
-    if (world.lordSpeakerUserId === me.userId) {
+    if (world.lordSpeakerUserId === me.userId || world.viceLordSpeakerUserId === me.userId) {
       pushVisualOpt('speaker_lords', 'speaker_lords', 'speaker_lords');
     }
     Object.entries(world.nations || {}).forEach(([nid, natState]) => {
-      if (natState?.firstMinisterId === me.userId) {
+      if (natState?.firstMinisterId === me.userId || natState?.deputyFirstMinisterId === me.userId) {
         pushVisualOpt(`regional_gov:${nid}`, 'regional_gov', nid);
       }
+      if (natState?.presidingOfficerId === me.userId || natState?.vicePresidingOfficerId === me.userId) {
+        pushVisualOpt(`regional_parliament:${nid}`, 'regional_parliament', nid);
+      }
+      Object.entries(natState?.cabinet || {}).forEach(([minId, entry]) => {
+        if (entry?.userId === me.userId) {
+          const minMeta = REGIONAL_MINISTRIES.find((m) => m.id === minId);
+          pushVisualOpt(
+            `regional_ministry:${nid}:${minId}`,
+            'regional_ministry',
+            `${nid}:${minId}`,
+            `${minMeta?.department || 'Secretaria Regional'} · ${getNation(nid).name}`
+          );
+        }
+      });
     });
     if (
       world.supremeCourtPresidentId === me.userId ||
+      world.supremeCourtVicePresidentId === me.userId ||
       (world.supremeCourt || []).some((m) => m.userId === me.userId)
     ) {
       pushVisualOpt('supreme_court', 'supreme_court', 'supreme_court');
@@ -261,17 +273,42 @@ export function CommsView({
     ) {
       pushVisualOpt('central_bank', 'central_bank', 'central_bank');
     }
-    if ((world.cps || []).some((m) => m.userId === me.userId)) {
+    if (
+      world.cpsPresidentId === me.userId ||
+      world.cpsVicePresidentId === me.userId ||
+      (world.cps || []).some((m) => m.userId === me.userId)
+    ) {
       pushVisualOpt('cps', 'cps', 'cps');
     }
-    if ((world.scotlandYard || []).some((m) => m.userId === me.userId)) {
+    if (
+      world.scotlandYardPresidentId === me.userId ||
+      world.scotlandYardVicePresidentId === me.userId ||
+      (world.scotlandYard || []).some((m) => m.userId === me.userId)
+    ) {
       pushVisualOpt('scotland_yard', 'scotland_yard', 'scotland_yard');
     }
-    if ((world.electoralCommission || []).some((m) => m.userId === me.userId)) {
+    if (
+      world.electoralCommissionPresidentId === me.userId ||
+      world.electoralCommissionVicePresidentId === me.userId ||
+      (world.electoralCommission || []).some((m) => m.userId === me.userId)
+    ) {
       pushVisualOpt('electoral_commission', 'electoral_commission', 'electoral_commission');
     }
-    if ((world.auditOffice || []).some((m) => m.userId === me.userId)) {
+    if (
+      world.auditOfficePresidentId === me.userId ||
+      world.auditOfficeVicePresidentId === me.userId ||
+      (world.auditOffice || []).some((m) => m.userId === me.userId)
+    ) {
       pushVisualOpt('audit_office', 'audit_office', 'audit_office');
+    }
+    if (world.barPresidentId === me.userId || world.barVicePresidentId === me.userId) {
+      pushVisualOpt('bar_association', 'bar_association', 'bar_association');
+    }
+    if (
+      world.notaryHeadId === me.userId ||
+      (world.notaryStaff || []).some((m) => m.userId === me.userId)
+    ) {
+      pushVisualOpt('notary', 'notary', 'notary');
     }
     if (
       me.party !== 'IND' &&
@@ -290,19 +327,35 @@ export function CommsView({
     myParty.color,
     myParty.name,
     world.auditOffice,
+    world.auditOfficePresidentId,
+    world.auditOfficeVicePresidentId,
+    world.barPresidentId,
+    world.barVicePresidentId,
     world.cabinet,
     world.centralBankGovernorId,
     world.cps,
+    world.cpsPresidentId,
+    world.cpsVicePresidentId,
+    world.deputyPmUserId,
     world.electoralCommission,
+    world.electoralCommissionPresidentId,
+    world.electoralCommissionVicePresidentId,
     world.lordSpeakerUserId,
     world.monetaryCommittee,
     world.nations,
+    world.notaryHeadId,
+    world.notaryStaff,
     world.parties,
     world.pmUserId,
     world.scotlandYard,
+    world.scotlandYardPresidentId,
+    world.scotlandYardVicePresidentId,
     world.speakerCommonsUserId,
     world.supremeCourt,
     world.supremeCourtPresidentId,
+    world.supremeCourtVicePresidentId,
+    world.viceLordSpeakerUserId,
+    world.viceSpeakerCommonsUserId,
   ]);
 
   const selectedAuthor =
@@ -394,9 +447,6 @@ export function CommsView({
   ];
 
   const messages = chats[channelId] || [];
-  const seasonMode = getUkSeasonMode(world.christmasMode);
-  const gazGift = getSeasonalGifts(seasonMode)[5];
-  const hasClaimedGift = claims.some((c) => c.day === world.day && c.giftKey === gazGift.key);
 
   const now = Date.now();
   const visiblePosts = useMemo(() => {
@@ -650,32 +700,6 @@ export function CommsView({
             );
           })}
         </div>
-
-        <div className="flex items-center gap-2">
-          {sub === 'agora' && (
-            <button
-              type="button"
-              onClick={onOpenDirectory}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--card)] border border-[var(--line)] hover:border-amber-400/60 text-xs font-bold text-amber-200"
-            >
-              <Search className="w-3.5 h-3.5" />
-              <span>Buscar Perfis & Jornais</span>
-            </button>
-          )}
-
-          {sub === 'gazette' && seasonMode !== 'regular' && !hasClaimedGift && (
-            <button
-              type="button"
-              onClick={() => onClaimGift(gazGift.key, gazGift.label, gazGift.rewardGBP)}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold"
-            >
-              <GiftBoxSvg className="w-4 h-4" />
-              <span>
-                Bônus Ano Novo (+{formatGBP(gazGift.rewardGBP)})
-              </span>
-            </button>
-          )}
-        </div>
       </div>
 
       {/* REDE BRITÂNIA (FEED PRINCIPAL INTEGRADO) */}
@@ -789,7 +813,7 @@ export function CommsView({
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-0.5">
                     {authorProfileOptions.map((opt) => {
                       const isSelected = selectedAuthor.key === opt.key;
                       return (

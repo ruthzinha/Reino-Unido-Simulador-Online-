@@ -66,7 +66,8 @@ import { getSabatinaDiplomaRequirement, hasRequiredUniversityDiploma } from '../
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
 import { InstitutionInternalElectionBanner } from '../InternalElectionPanel';
 import { LiveSessionPanel } from '../LiveSessionPanel';
-import { CitizenAvatar, GiftBoxSvg, InstitutionBanner } from '../UkSymbols';
+import { BarLicenseCard } from '../BarLicenseCard';
+import { CitizenAvatar, InstitutionBanner } from '../UkSymbols';
 
 function renderCitAvatar(cit?: Citizen | null, size: 'sm' | 'md' = 'sm') {
   if (!cit) {
@@ -1248,18 +1249,6 @@ export function JudiciaryOrgansPanel({
             alt="Suprema Corte do Reino Unido"
             subtitle="Poder Judiciário · Corte Constitucional & Penal"
             title="Suprema Corte do Reino Unido"
-            badge={
-              seasonMode !== 'regular' && !todayClaimKeys.has(courtGift.key) ? (
-                <button
-                  type="button"
-                  onClick={() => onClaimGift(courtGift.key, courtGift.label, courtGift.rewardGBP)}
-                  className="px-3 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold flex items-center gap-1.5"
-                >
-                  <GiftBoxSvg className="w-4 h-4" />
-                  <span>Presente (+{formatGBP(courtGift.rewardGBP)})</span>
-                </button>
-              ) : undefined
-            }
           />
 
           {renderOrganHeaderAndSabatina(
@@ -3002,22 +2991,18 @@ export function JudiciaryOrgansPanel({
                     </div>
 
                     {me.approvedBar ? (
-                      <div className="p-4 rounded-xl bg-emerald-500/15 border border-emerald-400/35 space-y-3">
-                        <div className="flex items-center gap-3">
-                          renderCitAvatar(me, 'md')
-                          <div className="min-w-0">
-                            <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
-                              Advogado(a) Habilitado(a) · Registro Ativo
-                            </div>
-                            <div className="text-sm font-bold text-white truncate">
-                              {me.politicalName}
-                            </div>
-                            <div className="text-[11px] font-mono-num text-emerald-200">
-                              Carteira Ordem UK-{me.ukIdNumber || me.userId.slice(0, 6).toUpperCase()}
-                            </div>
-                          </div>
-                        </div>
-                        <p className="text-xs text-emerald-100 leading-relaxed">
+                      <div className="space-y-3">
+                        <BarLicenseCard
+                          citizen={me}
+                          roleTitle={
+                            world.barPresidentId === me.userId
+                              ? 'Presidente da Ordem dos Advogados'
+                              : world.barVicePresidentId === me.userId
+                              ? 'Vice-Presidente da Ordem dos Advogados'
+                              : 'Advogado(a) Habilitado(a)'
+                          }
+                        />
+                        <p className="text-xs text-emerald-100/90 leading-relaxed">
                           Seu registro na Ordem dos Advogados do Reino Unido está ativo. Você pode atuar como advogado(a) de acusação ou defesa na Suprema Corte e impetrar pedidos de Habeas Corpus.
                         </p>
                       </div>
@@ -3067,7 +3052,7 @@ export function JudiciaryOrgansPanel({
                         Nenhum(a) advogado(a) habilitado(a) ainda. Realize o Exame da Ordem ao lado para inaugurar o quadro.
                       </div>
                     ) : (
-                      <div className="space-y-2 max-h-[440px] overflow-y-auto pr-1">
+                      <div className="space-y-2.5 max-h-[460px] overflow-y-auto pr-1">
                         {licensedLawyers.map((law) => {
                           const roleLabel =
                             world.barPresidentId === law.userId
@@ -3076,28 +3061,12 @@ export function JudiciaryOrgansPanel({
                               ? 'Vice-Presidente da Ordem dos Advogados'
                               : 'Advogado(a) Habilitado(a)';
                           return (
-                            <div
+                            <BarLicenseCard
                               key={law.userId}
-                              className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex items-center justify-between gap-3"
-                            >
-                              <div className="flex items-center gap-3 min-w-0">
-                                renderCitAvatar(law, 'sm')
-                                <div className="min-w-0">
-                                  <div className="text-[10px] font-bold uppercase tracking-wide text-amber-300 truncate">
-                                    {roleLabel}
-                                  </div>
-                                  <div className="text-xs font-bold text-white truncate">
-                                    {law.politicalName}
-                                  </div>
-                                  <div className="text-[10px] text-[var(--ink-soft)] font-mono-num">
-                                    Registro UK-{law.ukIdNumber || law.userId.slice(0, 6).toUpperCase()} · {getNation(law.nation).name}
-                                  </div>
-                                </div>
-                              </div>
-                              <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px] font-bold shrink-0">
-                                Registro Ativo
-                              </span>
-                            </div>
+                              citizen={law}
+                              roleTitle={roleLabel}
+                              compact
+                            />
                           );
                         })}
                       </div>

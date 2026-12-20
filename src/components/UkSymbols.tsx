@@ -1056,20 +1056,6 @@ export function ArtDecoGoldFrame({ compact = false }: { compact?: boolean }) {
       <svg viewBox="0 0 32 32" className="absolute bottom-0 right-0 w-6 h-6 opacity-65 -scale-x-100 -scale-y-100">
         <path d="M2 16 L2 5 Q2 2 5 2 L16 2" fill="none" stroke="#D4AF37" strokeWidth="1.5" />
       </svg>
-
-      {/* Discreet miniature crown + "2027" corner seals tucked flush inside the corners */}
-      <div className={`absolute ${compact ? 'top-1.5 right-3' : 'top-1.5 right-3.5'} flex items-center gap-1 opacity-85`}>
-        <CrownSvg className="w-2.5 h-2.5" />
-        <span className="font-display text-[8px] font-bold tracking-[0.16em] text-[#F5D77A]">
-          2027
-        </span>
-      </div>
-      <div className={`absolute ${compact ? 'bottom-1.5 left-3' : 'bottom-1.5 left-3.5'} flex items-center gap-1 opacity-60`}>
-        <CrownSvg className="w-2 h-2" />
-        <span className="font-display text-[7px] font-bold tracking-[0.16em] text-[#E8C966]">
-          2027
-        </span>
-      </div>
     </div>
   );
 }

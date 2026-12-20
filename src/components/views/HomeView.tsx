@@ -3,7 +3,6 @@ import {
   BadgeCheck,
   BookOpen,
   Building2,
-  Calendar,
   ChevronRight,
   Coins,
   Compass,
@@ -11,16 +10,18 @@ import {
   Landmark,
   LineChart,
   Newspaper,
+  PartyPopper,
   Percent,
   ScrollText,
+  Sparkles,
   ThumbsUp,
   TrendingUp,
   Users,
   Vote,
+  Wine,
 } from 'lucide-react';
 import {
   formatGBP,
-  formatRealAccessDate,
   getNation,
   getNewYearCountdown,
   getParty,
@@ -41,7 +42,7 @@ import { resignOffice } from '../../services/worldService';
 import { getCitizenOffices, getResignableOffices } from '../../utils/citizenOffices';
 import { getGenderedCitizenNoun } from '../../utils/gender';
 import { hasPendingVoteInInternalElection } from '../../utils/internalElections';
-import { ArtDecoGoldFrame, CitizenAvatar, CrownSvg, UnionJackSvg } from '../UkSymbols';
+import { ArtDecoGoldFrame, CitizenAvatar, CrownSvg } from '../UkSymbols';
 
 interface HomeViewProps {
   world: WorldState;
@@ -330,54 +331,103 @@ export function HomeView({
   const approvePct = totalApprovals ? Math.round((approveCount / totalApprovals) * 100) : 0;
   const reprovePct = totalApprovals ? Math.round((reproveCount / totalApprovals) * 100) : 0;
 
+  const nyCountdown = getNewYearCountdown(currentTime, 2027);
+
   return (
     <div className="space-y-5">
+      {/* BANNER EXCLUSIVO DE ANO NOVO 2027 (SEM DATA REDUNDANTE) */}
+      <section className="relative overflow-hidden rounded-3xl border border-[#D4AF37]/45 bg-gradient-to-r from-[#071124] via-[#0F244F] to-[#071124] shadow-xl px-5 py-5 sm:px-7 sm:py-6 text-center">
+        <div
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(212,175,55,0.22),transparent_62%)]"
+          aria-hidden="true"
+        />
+        <div
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_bottom_right,rgba(245,215,122,0.12),transparent_55%)]"
+          aria-hidden="true"
+        />
+        <ArtDecoGoldFrame compact />
+
+        <div className="relative z-20 max-w-2xl mx-auto space-y-3">
+          <div className="flex items-center justify-center gap-3 text-[#F5D77A]">
+            <PartyPopper className="w-4 h-4 sm:w-5 sm:h-5 opacity-90 shrink-0" strokeWidth={1.75} />
+            <span className="text-[11px] sm:text-xs font-semibold tracking-[0.18em] uppercase text-[#F5D77A]">
+              Celebração de Réveillon · Reino Unido
+            </span>
+            <Wine className="w-4 h-4 sm:w-5 sm:h-5 opacity-90 shrink-0" strokeWidth={1.75} />
+          </div>
+
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight flex items-center justify-center gap-2.5 flex-wrap">
+            <Sparkles className="w-5 h-5 text-[#D4AF37] shrink-0" strokeWidth={1.75} />
+            <span className="bg-gradient-to-r from-[#FFF3C4] via-[#F5D77A] to-[#D4AF37] bg-clip-text text-transparent">
+              Feliz 2027
+            </span>
+            <span className="text-white/40 font-normal">•</span>
+            <span className="text-white">Contagem Regressiva para o Ano Novo</span>
+            <Sparkles className="w-5 h-5 text-[#D4AF37] shrink-0" strokeWidth={1.75} />
+          </h1>
+
+          {nyCountdown.isPast ? (
+            <div className="pt-1 font-display text-lg font-bold text-[#F5D77A]">
+              Um próspero e feliz 2027 a todo o Reino Unido!
+            </div>
+          ) : (
+            <div className="grid grid-cols-4 gap-2 sm:gap-3 max-w-md mx-auto pt-1">
+              {[
+                { label: 'Dias', value: String(nyCountdown.days) },
+                { label: 'Horas', value: String(nyCountdown.hours).padStart(2, '0') },
+                { label: 'Min', value: String(nyCountdown.minutes).padStart(2, '0') },
+                { label: 'Seg', value: String(nyCountdown.seconds).padStart(2, '0') },
+              ].map((unit) => (
+                <div
+                  key={unit.label}
+                  className="rounded-2xl bg-[#07132B]/80 border border-[#D4AF37]/35 px-2 py-2.5 sm:py-3 shadow-inner"
+                >
+                  <div className="font-mono-num tabular-nums text-xl sm:text-3xl font-bold text-[#F5D77A] leading-none">
+                    {unit.value}
+                  </div>
+                  <div className="text-[10px] sm:text-[11px] font-medium text-slate-300 mt-1">
+                    {unit.label}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* LEFT COLUMN: PLAYER IDENTITY HEADER + QUICK ACCESS APP GRID + SUA VEZ */}
         <div className="lg:col-span-6 space-y-5">
-          {/* 1. COMPACT IDENTITY & CARGOS HEADER — Big Ben & London Eye New Year 2027 Night + Art Déco Frame */}
-          <section className="relative rounded-3xl overflow-hidden bg-[#07132B] text-white shadow-xl border border-[#D4AF37]/45">
+          {/* 1. COMPACT IDENTITY & CARGOS HEADER */}
+          <section className="relative rounded-3xl overflow-hidden bg-[#07132B] text-white shadow-xl border border-[#D4AF37]/40">
             <img
               src="/assets/aistudio/image_57f72b53_6c79dedf.jpg"
               alt=""
               aria-hidden="true"
-              className="absolute inset-0 w-full h-full object-cover object-[center_36%] opacity-55 brightness-95 saturate-110"
+              className="absolute inset-0 w-full h-full object-cover object-[center_36%] opacity-50 brightness-95 saturate-110"
             />
             <div
-              className="absolute inset-0 bg-gradient-to-br from-[#071124]/70 via-[#0B1C3E]/55 to-[#071124]/90 pointer-events-none"
+              className="absolute inset-0 bg-gradient-to-br from-[#071124]/75 via-[#0B1C3E]/60 to-[#071124]/92 pointer-events-none"
               aria-hidden="true"
             />
             <div
-              className="absolute inset-0 bg-gradient-to-tr from-[#D4AF37]/15 via-transparent to-[#FBBF24]/15 pointer-events-none"
+              className="absolute inset-0 bg-gradient-to-tr from-[#D4AF37]/12 via-transparent to-[#FBBF24]/12 pointer-events-none"
               aria-hidden="true"
             />
-            <ArtDecoGoldFrame />
+            <ArtDecoGoldFrame compact />
 
             <div className="relative z-20 p-4 sm:p-5 space-y-3.5">
-              {/* Top Bar with Date & Compact Live New Year 2027 Countdown */}
+              {/* Top Action Row (sem data redundante) */}
               <div className="flex flex-wrap items-center justify-between gap-2">
-                {(() => {
-                  const cd = getNewYearCountdown(currentTime, 2027);
-                  const dateLabel = `${formatRealAccessDate(currentTime)} · Feliz 2027 · Reino Unido`;
-                  return (
-                    <div className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-3 py-1.5 rounded-full bg-black/50 backdrop-blur-xs border border-[#D4AF37]/40 text-[11px] font-semibold">
-                      <UnionJackSvg className="w-4 h-2.5 shrink-0" />
-                      <Calendar className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" strokeWidth={1.75} />
-                      <span className="text-slate-100">{dateLabel}</span>
-                      {!cd.isPast && (
-                        <span className="font-mono-num text-[10px] font-bold text-[#F5D77A] bg-[#D4AF37]/15 border border-[#D4AF37]/35 px-1.5 py-0.5 rounded-full whitespace-nowrap">
-                          {cd.days}d {String(cd.hours).padStart(2, '0')}h {String(cd.minutes).padStart(2, '0')}m {String(cd.seconds).padStart(2, '0')}s
-                        </span>
-                      )}
-                    </div>
-                  );
-                })()}
+                <div className="text-[11px] font-semibold text-[#F5D77A]/90 tracking-wide">
+                  {myNation.name} · {myNation.capital}
+                </div>
 
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={onOpenTutorial}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 border border-white/10 text-slate-200 text-[11px] font-semibold transition-colors"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-slate-100 text-[11px] font-semibold transition-colors"
                   >
                     <BookOpen className="w-3.5 h-3.5 text-[#D4AF37]" />
                     <span>Guia</span>

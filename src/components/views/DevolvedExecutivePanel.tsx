@@ -501,7 +501,7 @@ export function DevolvedExecutivePanel({
         heightClass="h-48 sm:h-56"
         badge={
           <span className="px-3 py-1.5 rounded-xl bg-black/65 border border-amber-300/40 text-amber-200 text-xs font-bold whitespace-nowrap">
-            Primeiro-Ministro Regional: {natState.firstMinisterName || 'Vago'}
+            Primeiro-Ministro {nat.id === 'scotland' ? 'da Escócia' : nat.id === 'wales' ? 'do País de Gales' : 'da Irlanda do Norte'}: {natState.firstMinisterName || 'Vago'}
           </span>
         }
       />
@@ -545,14 +545,8 @@ export function DevolvedExecutivePanel({
         })}
       </div>
 
-      {/* KPI Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-        <div className="p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--line)]">
-          <div className="text-[11px] text-[var(--ink-soft)]">Chefe do Executivo</div>
-          <div className="font-bold text-white mt-0.5 truncate">
-            {natState.firstMinisterName || 'Vago (Aguardando Eleição)'}
-          </div>
-        </div>
+      {/* KPI Row (sem card redundante "Chefe do Executivo") */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
         <div className="p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--line)]">
           <div className="text-[11px] text-[var(--ink-soft)]">Tesouro Regional</div>
           <div className="font-bold font-mono-num text-emerald-300 mt-0.5">
@@ -612,7 +606,7 @@ export function DevolvedExecutivePanel({
                 )}
                 <div className="min-w-0">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                    Primeiro-Ministro Regional ({nat.name})
+                    Primeiro-Ministro {nat.id === 'scotland' ? 'da Escócia' : nat.id === 'wales' ? 'do País de Gales' : 'da Irlanda do Norte'}
                   </div>
                   <div className="font-bold text-sm text-white truncate">
                     {natState.firstMinisterName || 'Vago (Aguardando Eleição)'}
@@ -653,7 +647,7 @@ export function DevolvedExecutivePanel({
                   )}
                   <div className="min-w-0 flex-1">
                     <div className="text-[10px] font-bold uppercase tracking-wider text-sky-300">
-                      Vice-Primeiro-Ministro Regional ({nat.name})
+                      Vice-Primeiro-Ministro {nat.id === 'scotland' ? 'da Escócia' : nat.id === 'wales' ? 'do País de Gales' : 'da Irlanda do Norte'}
                     </div>
                     <div className="font-bold text-sm text-white truncate">
                       {natState.deputyFirstMinisterName || 'Cargo Vago'}
