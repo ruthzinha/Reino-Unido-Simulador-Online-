@@ -19,6 +19,8 @@ const PLENARY_ICE_SERVERS: RTCConfiguration = {
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
     { urls: 'stun:stun2.l.google.com:19302' },
+    { urls: 'stun:stun3.l.google.com:19302' },
+    { urls: 'stun:stun4.l.google.com:19302' },
     {
       urls: 'turn:openrelay.metered.ca:80',
       username: 'openrelayproject',
@@ -42,8 +44,11 @@ const PLENARY_ICE_SERVERS: RTCConfiguration = {
 const SIGNAL_TTL_MS = 120_000;
 const PRESENCE_TTL_MS = 110_000;
 const PRESENCE_HEARTBEAT_MS = 45_000;
-const ICE_BATCH_FLUSH_MS = 140;
-const ICE_GATHER_WAIT_MS = 1800;
+const ICE_BATCH_FLUSH_MS = 120;
+const ICE_GATHER_WAIT_MS = 1600;
+const CONNECT_WATCHDOG_MS = 10_000;
+const DISCONNECTED_GRACE_MS = 1500;
+const MAX_ICE_RESTART_ATTEMPTS = 2;
 
 export type VoiceConnectionStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'error';
 export type MicErrorKind = 'permission' | 'unsupported' | 'device' | null;
@@ -90,6 +95,7 @@ interface RtcSignalingDoc {
   offers?: Record<string, RtcSignalEntry>;
   answers?: Record<string, RtcSignalEntry>;
   candidates?: Record<string, RtcCandidateBatch>;
+  reconnectRequests?: Record<string, number>;
   updatedAt?: unknown;
 }
 
@@ -101,11 +107,16 @@ interface PeerRecord {
   makingOffer: boolean;
   handledOfferTs: number;
   handledAnswerTs: number;
+  handledReconnectTs: number;
   pendingIceCandidates: RTCIceCandidateInit[];
   addedCandidateKeys: Set<string>;
   outgoingIceBuffer: RTCIceCandidateInit[];
   iceFlushTimer: number | null;
   iceGatherTimer: number | null;
+  disconnectTimer: number | null;
+  connectWatchdogTimer: number | null;
+  iceRestartAttempts: number;
+  forcedError: boolean;
   iceSeq: number;
   localTrackAttached: boolean;
   connectionState: RTCPeerConnectionState;
@@ -133,12 +144,12 @@ function getOrCreateGlobalAudioContext(): AudioContext | null {
   return globalAudioCtx;
 }
 
-function resumeGlobalAudioContext(): AudioContext | null {
+async function resumeGlobalAudioContext(): Promise<AudioContext | null> {
   try {
     const ctx = getOrCreateGlobalAudioContext();
     if (!ctx) return null;
     if (ctx.state === 'suspended') {
-      ctx.resume().catch(() => {});
+      await ctx.resume().catch(() => {});
     }
     if (!globalWarmupPlayed) {
       globalWarmupPlayed = true;
@@ -204,46 +215,8 @@ function preferOpusOnTransceiver(pc: RTCPeerConnection): void {
   }
 }
 
-function preferOpusInSdp(sdp: string | undefined): string | undefined {
-  if (!sdp) return sdp;
-  const lineEnding = sdp.includes('\r\n') ? '\r\n' : '\n';
-  const lines = sdp.split(lineEnding);
-  let mAudioIndex = -1;
-  for (let i = 0; i < lines.length; i++) {
-    if (lines[i].startsWith('m=audio ')) {
-      mAudioIndex = i;
-      break;
-    }
-  }
-  if (mAudioIndex === -1) return sdp;
-  const opusPayloadTypes: string[] = [];
-  for (const line of lines) {
-    const match = line.match(/^a=rtpmap:(\d+)\s+opus\/\d+/i);
-    if (match && match[1]) opusPayloadTypes.push(match[1]);
-  }
-  if (opusPayloadTypes.length === 0) return sdp;
-  const mParts = lines[mAudioIndex].split(' ');
-  if (mParts.length <= 3) return sdp;
-  const opusSet = new Set(opusPayloadTypes);
-  const payloads = mParts.slice(3);
-  lines[mAudioIndex] = [
-    ...mParts.slice(0, 3),
-    ...payloads.filter((pt) => opusSet.has(pt)),
-    ...payloads.filter((pt) => !opusSet.has(pt)),
-  ].join(' ');
-  for (let i = 0; i < lines.length; i++) {
-    for (const pt of opusPayloadTypes) {
-      const prefix = `a=fmtp:${pt} `;
-      if (lines[i].startsWith(prefix)) {
-        const params = lines[i].slice(prefix.length);
-        if (!/useinbandfec=/i.test(params)) {
-          lines[i] = `${prefix}${params};useinbandfec=1`;
-        }
-      }
-    }
-  }
-  return lines.join(lineEnding);
-}
+// Native WebRTC Opus negotiation is used directly (no manual SDP munging)
+// for full Safari (iOS/iPadOS), Chrome, and Brave compatibility.
 
 function safeDisconnectNode(node: AudioNode | null | undefined): void {
   if (!node) return;
@@ -254,67 +227,15 @@ function safeDisconnectNode(node: AudioNode | null | undefined): void {
   }
 }
 
-interface GlobalAudioElementProps {
-  userId: string;
-  stream: MediaStream;
-  muted: boolean;
-  registerEl: (userId: string, el: HTMLAudioElement | null) => void;
-  onPlaybackBlocked: () => void;
-  onPlaybackStarted: () => void;
-}
-
-function GlobalRemoteAudioElement({
-  userId,
-  stream,
-  muted,
-  registerEl,
-  onPlaybackBlocked,
-  onPlaybackStarted,
-}: GlobalAudioElementProps) {
-  const elRef = useRef<HTMLAudioElement | null>(null);
-
-  useEffect(() => {
-    const el = elRef.current;
-    if (el) {
-      el.setAttribute('playsinline', 'true');
-      el.setAttribute('webkit-playsinline', 'true');
-      el.setAttribute('x-webkit-airplay', 'allow');
-    }
-    registerEl(userId, el);
-    return () => {
-      registerEl(userId, null);
-    };
-  }, [userId, registerEl]);
-
-  useEffect(() => {
-    const el = elRef.current;
-    if (!el) return;
-    el.setAttribute('playsinline', 'true');
-    el.setAttribute('webkit-playsinline', 'true');
-    if (el.srcObject !== stream) {
-      el.srcObject = stream;
-    }
-    el.muted = muted;
-    el.volume = 1;
-    el.play()
-      .then(() => onPlaybackStarted())
-      .catch((err: unknown) => {
-        if ((err as { name?: string })?.name === 'NotAllowedError') {
-          onPlaybackBlocked();
-        }
-      });
-  }, [stream, muted, onPlaybackBlocked, onPlaybackStarted]);
-
-  return (
-    <audio
-      ref={elRef}
-      autoPlay
-      playsInline
-      preload="auto"
-      muted={muted}
-      controls={false}
-    />
-  );
+function getStablePairEpoch(
+  amSpeaker: boolean,
+  myJoinedAt: number | undefined,
+  remoteJoinedAt: number | undefined
+): number {
+  const base = amSpeaker
+    ? Math.max(myJoinedAt || 0, remoteJoinedAt || 0)
+    : remoteJoinedAt || 0;
+  return base > 0 ? base : 1;
 }
 
 export interface VoiceContextValue {
@@ -333,7 +254,7 @@ export interface VoiceContextValue {
   roomListeners: string[];
   setLocalMuted: (muted: boolean) => void;
   setAudioOutputMuted: (muted: boolean) => void;
-  unlockRoomAudio: (forceUnmute?: boolean) => void;
+  unlockRoomAudio: (forceUnmute?: boolean) => Promise<void>;
   acquireLocalMicrophone: () => Promise<MediaStream | null>;
   stopLocalMicrophone: () => void;
   retryVoiceConnections: () => void;
@@ -379,13 +300,14 @@ export function VoiceProvider({
   const [connectedPeerCount, setConnectedPeerCount] = useState(0);
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [roomListeners, setRoomListeners] = useState<string[]>([]);
-  const [speakerMicReadyMap, setSpeakerMicReadyMap] = useState<Record<string, number>>({});
+  const [reconnectTrigger, setReconnectTrigger] = useState(0);
 
   const localStreamRef = useRef<MediaStream | null>(null);
   const localSourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const localAnalyserRef = useRef<AnalyserNode | null>(null);
   const remoteSourceNodesRef = useRef<Map<string, MediaStreamAudioSourceNode>>(new Map());
   const remoteAnalysersRef = useRef<Map<string, AnalyserNode>>(new Map());
+  const audioHostRef = useRef<HTMLDivElement | null>(null);
   const audioElementsRef = useRef<Map<string, HTMLAudioElement>>(new Map());
   const peersRef = useRef<Map<string, PeerRecord>>(new Map());
   const remoteStreamsMapRef = useRef<Map<string, MediaStream>>(new Map());
@@ -398,9 +320,15 @@ export function VoiceProvider({
   activeSessionRef.current = activeSession;
   const micReadyAtRef = useRef(micReadyAt);
   micReadyAtRef.current = micReadyAt;
+  const localStreamReadyRef = useRef(localStreamReady);
+  localStreamReadyRef.current = localStreamReady;
+  const localMicErrorRef = useRef(localMicError);
+  localMicErrorRef.current = localMicError;
   const mountedInstRef = useRef(mountedInstitutionId);
   mountedInstRef.current = mountedInstitutionId;
   const prevAmSpeakerRef = useRef<boolean>(false);
+  const lastHandledReconnectRef = useRef<number>(0);
+  const micRequestInFlightRef = useRef<Promise<MediaStream | null> | null>(null);
 
   const onNotifyRef = useRef(onNotify);
   onNotifyRef.current = onNotify;
@@ -442,13 +370,26 @@ export function VoiceProvider({
 
   const recomputeConnectionStatus = useCallback(() => {
     const activePeers = Array.from(peersRef.current.values());
+    const curSession = activeSessionRef.current;
+    const amOnStage = Boolean(curSession?.mySpeakerSlot);
+    const otherSpeakersCount = curSession
+      ? curSession.speakers.filter((s) => s.userId !== myUserId).length
+      : 0;
+
     if (activePeers.length === 0) {
       setConnectedPeerCount(0);
-      setConnectionStatus(
-        localStreamRef.current && activeSessionRef.current?.mySpeakerSlot ? 'connecting' : 'idle'
-      );
+      if (amOnStage && localStreamRef.current) {
+        // Alone on stage with mic active -> show green "Voz Conectada"
+        // If another speaker is already on stage, stay 'connecting' until peer starts
+        setConnectionStatus(otherSpeakersCount === 0 ? 'connected' : 'connecting');
+      } else if (!amOnStage && curSession?.isOpen && otherSpeakersCount > 0) {
+        setConnectionStatus('connecting');
+      } else {
+        setConnectionStatus('idle');
+      }
       return;
     }
+
     let connected = 0;
     let connecting = 0;
     let reconnecting = 0;
@@ -456,18 +397,24 @@ export function VoiceProvider({
     for (const p of activePeers) {
       const s = p.pc.connectionState;
       const ice = p.pc.iceConnectionState;
-      if (s === 'connected' || ice === 'connected' || ice === 'completed') connected++;
-      else if (s === 'failed' || ice === 'failed') failed++;
-      else if (ice === 'disconnected') reconnecting++;
-      else connecting++;
+      if (s === 'connected' || ice === 'connected' || ice === 'completed') {
+        connected++;
+      } else if (p.forcedError || s === 'failed' || ice === 'failed') {
+        failed++;
+      } else if (ice === 'disconnected' || p.iceRestartAttempts > 0) {
+        reconnecting++;
+      } else {
+        connecting++;
+      }
     }
     setConnectedPeerCount(connected);
     if (connected > 0) setConnectionStatus('connected');
+    else if (failed > 0 && connecting === 0 && reconnecting === 0) setConnectionStatus('error');
     else if (reconnecting > 0) setConnectionStatus('reconnecting');
     else if (connecting > 0) setConnectionStatus('connecting');
     else if (failed > 0) setConnectionStatus('error');
     else setConnectionStatus('idle');
-  }, []);
+  }, [myUserId]);
 
   const stopLocalMicrophone = useCallback(() => {
     if (localStreamRef.current) {
@@ -491,12 +438,87 @@ export function VoiceProvider({
     setLocalMutedState(false);
   }, []);
 
+  const clearPeerTimers = useCallback((peer: PeerRecord) => {
+    if (peer.iceFlushTimer !== null) {
+      window.clearTimeout(peer.iceFlushTimer);
+      peer.iceFlushTimer = null;
+    }
+    if (peer.iceGatherTimer !== null) {
+      window.clearTimeout(peer.iceGatherTimer);
+      peer.iceGatherTimer = null;
+    }
+    if (peer.disconnectTimer !== null) {
+      window.clearTimeout(peer.disconnectTimer);
+      peer.disconnectTimer = null;
+    }
+    if (peer.connectWatchdogTimer !== null) {
+      window.clearTimeout(peer.connectWatchdogTimer);
+      peer.connectWatchdogTimer = null;
+    }
+  }, []);
+
+  const ensureImperativeAudioElement = useCallback(
+    (remoteUid: string, stream: MediaStream): HTMLAudioElement => {
+      let audioEl = audioElementsRef.current.get(remoteUid);
+      if (!audioEl) {
+        audioEl = document.createElement('audio');
+        audioEl.autoplay = true;
+        audioEl.controls = false;
+        audioEl.preload = 'auto';
+        audioEl.setAttribute('autoplay', 'true');
+        audioEl.setAttribute('playsinline', 'true');
+        audioEl.setAttribute('webkit-playsinline', 'true');
+        audioEl.setAttribute('x-webkit-airplay', 'allow');
+        audioEl.setAttribute('data-plenary-remote-uid', remoteUid);
+        if (audioHostRef.current) {
+          audioHostRef.current.appendChild(audioEl);
+        } else if (typeof document !== 'undefined' && document.body) {
+          audioEl.style.position = 'fixed';
+          audioEl.style.width = '1px';
+          audioEl.style.height = '1px';
+          audioEl.style.opacity = '0';
+          audioEl.style.pointerEvents = 'none';
+          document.body.appendChild(audioEl);
+        }
+        audioElementsRef.current.set(remoteUid, audioEl);
+      } else {
+        audioEl.autoplay = true;
+        audioEl.controls = false;
+        audioEl.setAttribute('autoplay', 'true');
+        audioEl.setAttribute('playsinline', 'true');
+        audioEl.setAttribute('webkit-playsinline', 'true');
+      }
+      if (audioEl.srcObject !== stream) {
+        audioEl.srcObject = stream;
+      }
+      audioEl.muted = audioOutputMutedRef.current;
+      audioEl.volume = 1;
+      try {
+        const playPromise = audioEl.play();
+        if (playPromise && typeof playPromise.then === 'function') {
+          playPromise
+            .then(() => setAudioBlocked(false))
+            .catch((err: unknown) => {
+              if ((err as { name?: string })?.name === 'NotAllowedError') {
+                setAudioBlocked(true);
+              }
+            });
+        }
+      } catch (err: unknown) {
+        if ((err as { name?: string })?.name === 'NotAllowedError') {
+          setAudioBlocked(true);
+        }
+      }
+      return audioEl;
+    },
+    []
+  );
+
   const closePeer = useCallback(
     (remoteUid: string) => {
       const existing = peersRef.current.get(remoteUid);
       if (existing) {
-        if (existing.iceFlushTimer !== null) window.clearTimeout(existing.iceFlushTimer);
-        if (existing.iceGatherTimer !== null) window.clearTimeout(existing.iceGatherTimer);
+        clearPeerTimers(existing);
         try {
           existing.pc.onicecandidate = null;
           existing.pc.onicegatheringstatechange = null;
@@ -518,9 +540,11 @@ export function VoiceProvider({
         try {
           audioEl.pause();
           audioEl.srcObject = null;
+          audioEl.remove();
         } catch {
           // ignore
         }
+        audioElementsRef.current.delete(remoteUid);
       }
       const remoteStream = remoteStreamsMapRef.current.get(remoteUid);
       if (remoteStream) {
@@ -536,11 +560,21 @@ export function VoiceProvider({
       }
       recomputeConnectionStatus();
     },
-    [syncRemoteStreamsState, recomputeConnectionStatus]
+    [clearPeerTimers, syncRemoteStreamsState, recomputeConnectionStatus]
   );
 
   const teardownAllConnections = useCallback(() => {
     Array.from(peersRef.current.keys()).forEach((uid) => closePeer(uid));
+    audioElementsRef.current.forEach((audioEl) => {
+      try {
+        audioEl.pause();
+        audioEl.srcObject = null;
+        audioEl.remove();
+      } catch {
+        // ignore
+      }
+    });
+    audioElementsRef.current.clear();
     remoteStreamsMapRef.current.forEach((stream) => {
       stream.getTracks().forEach((t) => {
         try {
@@ -553,36 +587,12 @@ export function VoiceProvider({
     remoteStreamsMapRef.current.clear();
     syncRemoteStreamsState();
     setRoomListeners([]);
-    setSpeakerMicReadyMap({});
     setConnectionStatus('idle');
     setConnectedPeerCount(0);
+    setAudioBlocked(false);
     stopLocalMicrophone();
     suspendGlobalAudioContext();
   }, [closePeer, syncRemoteStreamsState, stopLocalMicrophone]);
-
-  const registerAudioElement = useCallback((userId: string, el: HTMLAudioElement | null) => {
-    if (el) {
-      audioElementsRef.current.set(userId, el);
-      const stream = remoteStreamsMapRef.current.get(userId);
-      if (stream && el.srcObject !== stream) {
-        el.srcObject = stream;
-      }
-      el.muted = audioOutputMutedRef.current;
-      el.volume = 1;
-      el.play()
-        .then(() => setAudioBlocked(false))
-        .catch((err: unknown) => {
-          if ((err as { name?: string })?.name === 'NotAllowedError') {
-            setAudioBlocked(true);
-          }
-        });
-    } else {
-      audioElementsRef.current.delete(userId);
-    }
-  }, []);
-
-  const handlePlaybackBlocked = useCallback(() => setAudioBlocked(true), []);
-  const handlePlaybackStarted = useCallback(() => setAudioBlocked(false), []);
 
   const attachRemoteAnalyser = useCallback((remoteUid: string, stream: MediaStream) => {
     try {
@@ -618,8 +628,8 @@ export function VoiceProvider({
     }
   }, []);
 
-  const unlockRoomAudio = useCallback((forceUnmute = false) => {
-    resumeGlobalAudioContext();
+  const unlockRoomAudio = useCallback(async (forceUnmute = false): Promise<void> => {
+    await resumeGlobalAudioContext();
     if (forceUnmute) {
       audioOutputMutedRef.current = false;
       setAudioOutputMutedState(false);
@@ -631,24 +641,31 @@ export function VoiceProvider({
       if (stream && el.srcObject !== stream) {
         el.srcObject = stream;
       }
+      el.setAttribute('autoplay', 'true');
       el.setAttribute('playsinline', 'true');
       el.setAttribute('webkit-playsinline', 'true');
       el.muted = forceUnmute ? false : audioOutputMutedRef.current;
       el.volume = 1;
-      const p = el.play().catch((err: unknown) => {
+      try {
+        const p = el.play().catch((err: unknown) => {
+          if ((err as { name?: string })?.name === 'NotAllowedError') {
+            anyBlocked = true;
+            setAudioBlocked(true);
+          }
+        });
+        playPromises.push(p as Promise<void>);
+      } catch (err: unknown) {
         if ((err as { name?: string })?.name === 'NotAllowedError') {
           anyBlocked = true;
           setAudioBlocked(true);
         }
-      });
-      playPromises.push(p as Promise<void>);
+      }
     });
     if (playPromises.length === 0) {
       setAudioBlocked(false);
     } else {
-      Promise.all(playPromises).then(() => {
-        if (!anyBlocked) setAudioBlocked(false);
-      });
+      await Promise.all(playPromises);
+      if (!anyBlocked) setAudioBlocked(false);
     }
   }, []);
 
@@ -661,9 +678,17 @@ export function VoiceProvider({
         t.enabled = !localMutedRef.current;
       });
       setLocalStreamReady(true);
+      localStreamReadyRef.current = true;
       setLocalMicError(null);
+      localMicErrorRef.current = null;
       setLocalMicErrorKind(null);
+      recomputeConnectionStatus();
       return localStreamRef.current;
+    }
+
+    // Prevent parallel getUserMedia calls — Safari/WebKit locks audio hardware if called concurrently
+    if (micRequestInFlightRef.current) {
+      return micRequestInFlightRef.current;
     }
 
     if (typeof window === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
@@ -672,76 +697,111 @@ export function VoiceProvider({
           ? 'O microfone ao vivo exige conexão segura (HTTPS).'
           : 'Este navegador não suporta captura de microfone ao vivo.';
       setLocalMicError(msg);
+      localMicErrorRef.current = msg;
       setLocalMicErrorKind('unsupported');
       onNotifyRef.current(msg);
       return null;
     }
 
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-        video: false,
-      });
-      stream.getAudioTracks().forEach((t) => {
-        t.enabled = !localMutedRef.current;
-      });
-      localStreamRef.current = stream;
-      attachLocalAnalyser(stream);
-      setMicReadyAt(Date.now());
-      setLocalStreamReady(true);
-      setLocalMicError(null);
-      setLocalMicErrorKind(null);
-
-      const audioTrack = stream.getAudioTracks()[0];
-      if (audioTrack) {
-        peersRef.current.forEach((peer) => {
-          const senders = peer.pc.getSenders();
-          const audioSender = senders.find(
-            (s) =>
-              s.track?.kind === 'audio' ||
-              (!s.track && peer.pc.getTransceivers().some((t) => t.sender === s))
-          );
-          if (audioSender) {
-            audioSender.replaceTrack(audioTrack).catch(() => {});
-            peer.localTrackAttached = true;
+    const requestPromise = (async (): Promise<MediaStream | null> => {
+      try {
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            },
+            video: false,
+          });
+        } catch (constraintErr: unknown) {
+          const cName = (constraintErr as { name?: string })?.name;
+          if (cName === 'OverconstrainedError' || cName === 'TypeError') {
+            stream = await navigator.mediaDevices.getUserMedia({ audio: true });
           } else {
-            try {
-              peer.pc.addTrack(audioTrack, stream);
-              peer.localTrackAttached = true;
-            } catch {
-              // ignore if closed
-            }
+            throw constraintErr;
           }
-          preferOpusOnTransceiver(peer.pc);
+        }
+        stream.getAudioTracks().forEach((t) => {
+          t.enabled = !localMutedRef.current;
         });
+        localStreamRef.current = stream;
+        attachLocalAnalyser(stream);
+        setMicReadyAt(Date.now());
+        setLocalStreamReady(true);
+        localStreamReadyRef.current = true;
+        setLocalMicError(null);
+        localMicErrorRef.current = null;
+        setLocalMicErrorKind(null);
+
+        const audioTrack = stream.getAudioTracks()[0];
+        if (audioTrack) {
+          peersRef.current.forEach((peer) => {
+            const senders = peer.pc.getSenders();
+            const audioSender = senders.find(
+              (s) =>
+                s.track?.kind === 'audio' ||
+                (!s.track && peer.pc.getTransceivers().some((t) => t.sender === s))
+            );
+            if (audioSender) {
+              audioSender.replaceTrack(audioTrack).catch(() => {});
+              peer.localTrackAttached = true;
+            } else {
+              try {
+                peer.pc.addTrack(audioTrack, stream);
+                peer.localTrackAttached = true;
+              } catch {
+                // ignore if closed
+              }
+            }
+            preferOpusOnTransceiver(peer.pc);
+          });
+        }
+        recomputeConnectionStatus();
+        return stream;
+      } catch (err: unknown) {
+        const name = (err as { name?: string })?.name;
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+          setLocalMicErrorKind('permission');
+          const msg =
+            'Acesso ao microfone negado. No iPhone/iPad, libere em Ajustes > Safari > Microfone (ou no ícone de cadeado da barra de endereço) e tente novamente.';
+          setLocalMicError(msg);
+          localMicErrorRef.current = msg;
+          setLocalStreamReady(false);
+          localStreamReadyRef.current = false;
+          onNotifyRef.current(msg);
+        } else if (name === 'AbortError') {
+          setLocalMicErrorKind('device');
+          const msg =
+            'A captura do microfone foi interrompida pelo sistema (AbortError). Feche outros apps de áudio/ligação e tente novamente.';
+          setLocalMicError(msg);
+          localMicErrorRef.current = msg;
+          setLocalStreamReady(false);
+          localStreamReadyRef.current = false;
+          onNotifyRef.current(msg);
+        } else {
+          setLocalMicErrorKind('device');
+          const msg =
+            name === 'NotFoundError'
+              ? 'Nenhum microfone foi encontrado neste dispositivo.'
+              : 'Não foi possível acessar o microfone deste dispositivo.';
+          setLocalMicError(msg);
+          localMicErrorRef.current = msg;
+          setLocalStreamReady(false);
+          localStreamReadyRef.current = false;
+          onNotifyRef.current(msg);
+        }
+        recomputeConnectionStatus();
+        return null;
+      } finally {
+        micRequestInFlightRef.current = null;
       }
-      return stream;
-    } catch (err: unknown) {
-      const name = (err as { name?: string })?.name;
-      if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
-        setLocalMicErrorKind('permission');
-        const msg =
-          'Acesso ao microfone bloqueado pelo navegador. Libere no ícone de cadeado ou escudo na barra de endereço e tente novamente.';
-        setLocalMicError(msg);
-        setLocalStreamReady(false);
-        onNotifyRef.current(msg);
-      } else {
-        setLocalMicErrorKind('device');
-        const msg =
-          name === 'NotFoundError'
-            ? 'Nenhum microfone foi encontrado neste dispositivo.'
-            : 'Não foi possível acessar o microfone deste dispositivo.';
-        setLocalMicError(msg);
-        setLocalStreamReady(false);
-        onNotifyRef.current(msg);
-      }
-      return null;
-    }
-  }, [attachLocalAnalyser]);
+    })();
+
+    micRequestInFlightRef.current = requestPromise;
+    return requestPromise;
+  }, [attachLocalAnalyser, recomputeConnectionStatus]);
 
   const syncSessionRoom = useCallback(
     (params: {
@@ -776,13 +836,35 @@ export function VoiceProvider({
         return;
       }
 
-      // If user entered a new institution OR took a stage slot here, update activeSession
-      setActiveSession({
-        institutionId: params.institutionId,
-        institutionName: params.institutionName,
-        speakers: params.speakers,
-        mySpeakerSlot: params.mySpeakerSlot,
-        isOpen: params.isOpen,
+      // Update activeSession while avoiding redundant identical re-renders
+      setActiveSession((prevState) => {
+        const nextSpeakersSig = params.speakers
+          .map((s) => `${s.userId}:${s.joinedAt || 0}:${s.isMuted ? 1 : 0}`)
+          .join('|');
+        const prevSpeakersSig = prevState
+          ? prevState.speakers
+              .map((s) => `${s.userId}:${s.joinedAt || 0}:${s.isMuted ? 1 : 0}`)
+              .join('|')
+          : '';
+        if (
+          prevState &&
+          prevState.institutionId === params.institutionId &&
+          prevState.institutionName === params.institutionName &&
+          prevState.isOpen === params.isOpen &&
+          prevState.mySpeakerSlot?.userId === params.mySpeakerSlot?.userId &&
+          prevState.mySpeakerSlot?.joinedAt === params.mySpeakerSlot?.joinedAt &&
+          prevState.mySpeakerSlot?.isMuted === params.mySpeakerSlot?.isMuted &&
+          prevSpeakersSig === nextSpeakersSig
+        ) {
+          return prevState;
+        }
+        return {
+          institutionId: params.institutionId,
+          institutionName: params.institutionName,
+          speakers: params.speakers,
+          mySpeakerSlot: params.mySpeakerSlot,
+          isOpen: params.isOpen,
+        };
       });
     },
     [teardownAllConnections]
@@ -898,8 +980,22 @@ export function VoiceProvider({
   }, [activeSession?.isOpen, myUserId]);
 
   const activeInstitutionId = activeSession?.isOpen ? activeSession.institutionId : null;
-  const activeSpeakers = activeSession?.speakers || [];
   const activeMySpeakerSlot = activeSession?.mySpeakerSlot;
+  const activeMyUserId = activeMySpeakerSlot?.userId || '';
+  const activeMyJoinedAt = activeMySpeakerSlot?.joinedAt || 0;
+  const amSpeakerNow = Boolean(activeMySpeakerSlot);
+  const speakersKey = activeSession?.isOpen
+    ? activeSession.speakers
+        .map((s) => `${s.userId}:${s.joinedAt || 0}`)
+        .sort()
+        .join('|')
+    : '';
+
+  // Keep status accurate when solo speaker mic state or speakers list changes
+  useEffect(() => {
+    if (!activeInstitutionId) return;
+    recomputeConnectionStatus();
+  }, [activeInstitutionId, amSpeakerNow, speakersKey, localStreamReady, recomputeConnectionStatus]);
 
   // Presence heartbeat on Firestore — ONLY active when user is inside an open session or on stage!
   useEffect(() => {
@@ -915,7 +1011,7 @@ export function VoiceProvider({
     const { firestoreMod, db } = bundle;
     const rtcRef = firestoreMod.doc(db, 'extras', `plenary_rtc_${activeInstitutionId}`);
     const joinedAt = Date.now();
-    const isSpeaker = Boolean(activeMySpeakerSlot);
+    const isSpeaker = amSpeakerNow;
 
     const writePresence = () => {
       firestoreMod
@@ -927,7 +1023,7 @@ export function VoiceProvider({
                 userId: myUserId,
                 isSpeaker,
                 ...(micReadyAtRef.current ? { micReadyAt: micReadyAtRef.current } : {}),
-                joinedAt: activeMySpeakerSlot?.joinedAt || joinedAt,
+                joinedAt: activeMyJoinedAt || joinedAt,
                 lastSeen: Date.now(),
               },
             },
@@ -964,7 +1060,7 @@ export function VoiceProvider({
       window.removeEventListener('beforeunload', removePresence);
       removePresence();
     };
-  }, [activeInstitutionId, myUserId, Boolean(activeMySpeakerSlot), activeMySpeakerSlot?.joinedAt, micReadyAt]);
+  }, [activeInstitutionId, myUserId, amSpeakerNow, activeMyJoinedAt]);
 
   // Core WebRTC Signaling Engine — ONLY attached when user is in an active session!
   useEffect(() => {
@@ -979,8 +1075,10 @@ export function VoiceProvider({
 
     const { firestoreMod, db } = bundle;
     const rtcRef = firestoreMod.doc(db, 'extras', `plenary_rtc_${activeInstitutionId}`);
-    const amSpeaker = Boolean(activeMySpeakerSlot);
-    const activeSpeakerIds = new Set(activeSpeakers.map((s) => s.userId));
+    const amSpeaker = amSpeakerNow;
+    const currentSpeakers = activeSessionRef.current?.speakers || [];
+    const activeSpeakerIds = new Set(currentSpeakers.map((s) => s.userId));
+    let effectDisposed = false;
 
     if (prevAmSpeakerRef.current !== amSpeaker) {
       prevAmSpeakerRef.current = amSpeaker;
@@ -1081,10 +1179,151 @@ export function VoiceProvider({
       return true;
     };
 
-    const getOrCreatePeer = (remoteUid: string, epoch: number, role: 'offerer' | 'answerer'): PeerRecord => {
+    const isPeerConnected = (pc: RTCPeerConnection) =>
+      pc.connectionState === 'connected' ||
+      pc.iceConnectionState === 'connected' ||
+      pc.iceConnectionState === 'completed';
+
+    const requestOfferFromPeer = (remoteUid: string) => {
+      const pairKey = `${remoteUid}__${myUserId}`;
+      firestoreMod
+        .setDoc(
+          rtcRef,
+          {
+            reconnectRequests: {
+              [pairKey]: Date.now(),
+            },
+            updatedAt: firestoreMod.serverTimestamp(),
+          },
+          { merge: true }
+        )
+        .catch(() => {});
+    };
+
+    const sendOfferTo = async (
+      remoteUid: string,
+      epoch: number,
+      options?: { iceRestart?: boolean; forceRecreate?: boolean }
+    ) => {
+      if (effectDisposed) return;
+      if (options?.forceRecreate) {
+        closePeer(remoteUid);
+      }
+      const peer = getOrCreatePeer(remoteUid, epoch, 'offerer');
+      const isIceRestart = Boolean(options?.iceRestart);
+
+      if (peer.makingOffer) return;
+      if (!isIceRestart && (peer.pc.signalingState !== 'stable' || peer.pc.localDescription !== null)) {
+        return;
+      }
+      if (isIceRestart && peer.pc.signalingState === 'have-local-offer') {
+        try {
+          await peer.pc.setLocalDescription({ type: 'rollback' });
+        } catch {
+          // Fallback: ignore if browser doesn't support rollback
+        }
+      }
+
+      peer.makingOffer = true;
+      try {
+        if (amSpeaker && !peer.localTrackAttached) {
+          if (localStreamRef.current) {
+            attachLocalTracks(peer.pc, peer);
+          } else {
+            peer.pc.addTransceiver('audio', { direction: 'sendrecv' });
+          }
+        }
+        preferOpusOnTransceiver(peer.pc);
+        const offer = await peer.pc.createOffer({
+          offerToReceiveAudio: true,
+          iceRestart: isIceRestart,
+        });
+        if (effectDisposed || peersRef.current.get(remoteUid) !== peer) return;
+        await peer.pc.setLocalDescription(offer);
+        if (effectDisposed || peersRef.current.get(remoteUid) !== peer) return;
+        const pairKey = `${myUserId}__${remoteUid}`;
+        const localDesc = peer.pc.localDescription || offer;
+        await firestoreMod.setDoc(
+          rtcRef,
+          {
+            offers: {
+              [pairKey]: {
+                sdp: { type: localDesc.type, sdp: localDesc.sdp },
+                from: myUserId,
+                to: remoteUid,
+                epoch,
+                ts: Date.now(),
+              },
+            },
+            updatedAt: firestoreMod.serverTimestamp(),
+          },
+          { merge: true }
+        );
+        scheduleConnectWatchdog(peer);
+      } catch (err) {
+        console.warn('[Plenary WebRTC] Offer error:', err);
+      } finally {
+        peer.makingOffer = false;
+      }
+    };
+
+    const triggerIceRestart = (peer: PeerRecord) => {
+      if (effectDisposed || peersRef.current.get(peer.remoteUid) !== peer) return;
+      if (isPeerConnected(peer.pc)) return;
+
+      if (peer.iceRestartAttempts >= MAX_ICE_RESTART_ATTEMPTS) {
+        peer.forcedError = true;
+        clearPeerTimers(peer);
+        recomputeConnectionStatus();
+        return;
+      }
+
+      peer.iceRestartAttempts += 1;
+      peer.forcedError = false;
+      recomputeConnectionStatus();
+
+      try {
+        if (typeof peer.pc.restartIce === 'function') {
+          peer.pc.restartIce();
+        }
+      } catch {
+        // ignore
+      }
+
+      if (peer.role === 'offerer') {
+        void sendOfferTo(peer.remoteUid, peer.epoch, { iceRestart: true });
+      } else {
+        // Ask the deterministic offerer to send a fresh ICE-restart offer
+        requestOfferFromPeer(peer.remoteUid);
+        scheduleConnectWatchdog(peer);
+      }
+    };
+
+    const scheduleConnectWatchdog = (peer: PeerRecord) => {
+      if (peer.connectWatchdogTimer !== null) {
+        window.clearTimeout(peer.connectWatchdogTimer);
+      }
+      peer.connectWatchdogTimer = window.setTimeout(() => {
+        peer.connectWatchdogTimer = null;
+        if (effectDisposed || peersRef.current.get(peer.remoteUid) !== peer) return;
+        if (isPeerConnected(peer.pc)) return;
+        if (peer.iceRestartAttempts < 1) {
+          triggerIceRestart(peer);
+        } else {
+          peer.forcedError = true;
+          recomputeConnectionStatus();
+        }
+      }, CONNECT_WATCHDOG_MS);
+    };
+
+    const getOrCreatePeer = (
+      remoteUid: string,
+      epoch: number,
+      role: 'offerer' | 'answerer'
+    ): PeerRecord => {
       const existing = peersRef.current.get(remoteUid);
       if (existing && existing.epoch === epoch && existing.role === role) {
-        if (amSpeaker && localStreamReady && !existing.localTrackAttached) {
+        if (amSpeaker && localStreamRef.current && !existing.localTrackAttached) {
           attachLocalTracks(existing.pc, existing);
         }
         return existing;
@@ -1100,11 +1339,16 @@ export function VoiceProvider({
         makingOffer: false,
         handledOfferTs: 0,
         handledAnswerTs: 0,
+        handledReconnectTs: 0,
         pendingIceCandidates: [],
         addedCandidateKeys: new Set<string>(),
         outgoingIceBuffer: [],
         iceFlushTimer: null,
         iceGatherTimer: null,
+        disconnectTimer: null,
+        connectWatchdogTimer: null,
+        iceRestartAttempts: 0,
+        forcedError: false,
         iceSeq: 0,
         localTrackAttached: false,
         connectionState: pc.connectionState,
@@ -1151,49 +1395,60 @@ export function VoiceProvider({
         if (!remoteStream) return;
         remoteStreamsMapRef.current.set(remoteUid, remoteStream);
         syncRemoteStreamsState();
-
-        const audioEl = audioElementsRef.current.get(remoteUid);
-        if (audioEl) {
-          if (audioEl.srcObject !== remoteStream) audioEl.srcObject = remoteStream;
-          audioEl.setAttribute('playsinline', 'true');
-          audioEl.setAttribute('webkit-playsinline', 'true');
-          audioEl.muted = audioOutputMutedRef.current;
-          audioEl.volume = 1;
-          audioEl
-            .play()
-            .then(() => setAudioBlocked(false))
-            .catch((err: unknown) => {
-              if ((err as { name?: string })?.name === 'NotAllowedError') {
-                setAudioBlocked(true);
-              }
-            });
-        }
+        // Immediately bind and play on a real DOM <audio> element for iOS Safari / Chrome / Brave
+        ensureImperativeAudioElement(remoteUid, remoteStream);
         attachRemoteAnalyser(remoteUid, remoteStream);
         recomputeConnectionStatus();
       };
 
-      pc.onconnectionstatechange = () => {
+      const handleStateTransition = () => {
         peer.connectionState = pc.connectionState;
-        recomputeConnectionStatus();
-        if (pc.connectionState === 'failed' && peer.role === 'offerer') {
-          try {
-            pc.restartIce();
-          } catch {
-            // ignore
+        const conn = pc.connectionState;
+        const ice = pc.iceConnectionState;
+
+        if (conn === 'connected' || ice === 'connected' || ice === 'completed') {
+          peer.iceRestartAttempts = 0;
+          peer.forcedError = false;
+          if (peer.disconnectTimer !== null) {
+            window.clearTimeout(peer.disconnectTimer);
+            peer.disconnectTimer = null;
           }
+          if (peer.connectWatchdogTimer !== null) {
+            window.clearTimeout(peer.connectWatchdogTimer);
+            peer.connectWatchdogTimer = null;
+          }
+          recomputeConnectionStatus();
+          return;
         }
+
+        if (conn === 'failed' || ice === 'failed') {
+          if (peer.disconnectTimer !== null) {
+            window.clearTimeout(peer.disconnectTimer);
+            peer.disconnectTimer = null;
+          }
+          triggerIceRestart(peer);
+          return;
+        }
+
+        if (ice === 'disconnected' || conn === 'disconnected') {
+          recomputeConnectionStatus();
+          if (peer.disconnectTimer === null) {
+            peer.disconnectTimer = window.setTimeout(() => {
+              peer.disconnectTimer = null;
+              if (effectDisposed || peersRef.current.get(remoteUid) !== peer) return;
+              if (!isPeerConnected(peer.pc)) {
+                triggerIceRestart(peer);
+              }
+            }, DISCONNECTED_GRACE_MS);
+          }
+          return;
+        }
+
+        recomputeConnectionStatus();
       };
 
-      pc.oniceconnectionstatechange = () => {
-        recomputeConnectionStatus();
-        if (pc.iceConnectionState === 'failed' && peer.role === 'offerer') {
-          try {
-            pc.restartIce();
-          } catch {
-            // ignore
-          }
-        }
-      };
+      pc.onconnectionstatechange = handleStateTransition;
+      pc.oniceconnectionstatechange = handleStateTransition;
 
       if (amSpeaker && localStreamRef.current) {
         attachLocalTracks(pc, peer);
@@ -1202,89 +1457,53 @@ export function VoiceProvider({
       }
       preferOpusOnTransceiver(pc);
       peersRef.current.set(remoteUid, peer);
+      scheduleConnectWatchdog(peer);
       recomputeConnectionStatus();
       return peer;
     };
 
-    const sendOfferTo = async (remoteUid: string, epoch: number) => {
-      const peer = getOrCreatePeer(remoteUid, epoch, 'offerer');
-      if (peer.makingOffer || peer.pc.signalingState !== 'stable' || peer.pc.localDescription !== null) {
-        return;
-      }
-      peer.makingOffer = true;
-      try {
-        if (amSpeaker && !peer.localTrackAttached) {
-          if (localStreamRef.current) {
-            attachLocalTracks(peer.pc, peer);
-          } else {
-            peer.pc.addTransceiver('audio', { direction: 'sendrecv' });
-          }
-        }
-        preferOpusOnTransceiver(peer.pc);
-        const offer = await peer.pc.createOffer({ offerToReceiveAudio: true });
-        const opusOffer: RTCSessionDescriptionInit = {
-          type: offer.type,
-          sdp: preferOpusInSdp(offer.sdp),
-        };
-        try {
-          await peer.pc.setLocalDescription(opusOffer);
-        } catch {
-          await peer.pc.setLocalDescription(offer);
-        }
-        const pairKey = `${myUserId}__${remoteUid}`;
-        const localDesc = peer.pc.localDescription || opusOffer;
-        await firestoreMod.setDoc(
-          rtcRef,
-          {
-            offers: {
-              [pairKey]: {
-                sdp: { type: localDesc.type, sdp: localDesc.sdp },
-                from: myUserId,
-                to: remoteUid,
-                epoch,
-                ts: Date.now(),
-              },
-            },
-            updatedAt: firestoreMod.serverTimestamp(),
-          },
-          { merge: true }
-        );
-      } catch (err) {
-        console.warn('[Plenary WebRTC] Offer error:', err);
-      } finally {
-        peer.makingOffer = false;
-      }
-    };
-
-    const initiateOffers = async () => {
-      if (amSpeaker && !localStreamReady && !localMicError) return;
-      for (const spk of activeSpeakers) {
+    const initiateOffers = async (forceRecreate = false) => {
+      if (amSpeaker && !localStreamReadyRef.current && !localMicErrorRef.current) return;
+      const liveSpeakers = activeSessionRef.current?.speakers || [];
+      for (const spk of liveSpeakers) {
         if (spk.userId === myUserId) continue;
+        // Deterministic offerer rule:
+        // - Listener always offers to speaker (recvonly).
+        // - Between two speakers, ONLY the lexicographically smaller userId creates the Offer.
         const shouldOffer = !amSpeaker || myUserId < spk.userId;
         if (!shouldOffer) continue;
-        const pairEpoch = amSpeaker
-          ? Math.max(
-              activeMySpeakerSlot?.joinedAt || 0,
-              spk.joinedAt || 0,
-              micReadyAtRef.current || 0,
-              speakerMicReadyMap[spk.userId] || 0
-            )
-          : Math.max(spk.joinedAt || 0, speakerMicReadyMap[spk.userId] || 0);
-        await sendOfferTo(spk.userId, pairEpoch || 1);
+        const pairEpoch = getStablePairEpoch(amSpeaker, activeMyJoinedAt, spk.joinedAt);
+        await sendOfferTo(spk.userId, pairEpoch, { forceRecreate });
       }
     };
 
-    initiateOffers();
+    const isManualRetry = reconnectTrigger > lastHandledReconnectRef.current;
+    if (isManualRetry) {
+      lastHandledReconnectRef.current = reconnectTrigger;
+      const liveSpeakers = activeSessionRef.current?.speakers || [];
+      for (const spk of liveSpeakers) {
+        if (spk.userId === myUserId) continue;
+        const shouldOffer = !amSpeaker || myUserId < spk.userId;
+        if (!shouldOffer) {
+          requestOfferFromPeer(spk.userId);
+        }
+      }
+    }
+
+    void initiateOffers(isManualRetry);
 
     const unsubRtc = firestoreMod.onSnapshot(
       rtcRef,
       async (snapDoc) => {
-        if (!snapDoc.exists()) return;
+        if (effectDisposed || !snapDoc.exists()) return;
         const data = snapDoc.data() as RtcSignalingDoc;
         const now = Date.now();
         const presence = data.presence || {};
+        const offers = data.offers || {};
+        const answers = data.answers || {};
+        const candidates = data.candidates || {};
+        const reconnectRequests = data.reconnectRequests || {};
         const activeListeners: string[] = [];
-        const nextSpeakerMicReady: Record<string, number> = {};
         const stalePresenceCleanup: Record<string, unknown> = {};
 
         for (const [uid, entry] of Object.entries(presence)) {
@@ -1294,40 +1513,43 @@ export function VoiceProvider({
             stalePresenceCleanup[uid] = firestoreMod.deleteField();
             continue;
           }
-          if (uid !== myUserId) {
-            if (entry.isSpeaker) {
-              if (entry.micReadyAt) nextSpeakerMicReady[uid] = entry.micReadyAt;
-            } else {
-              activeListeners.push(uid);
-            }
+          if (uid !== myUserId && !entry.isSpeaker) {
+            activeListeners.push(uid);
           }
         }
         setRoomListeners(activeListeners);
-        setSpeakerMicReadyMap((prev) => {
-          const prevKeys = Object.keys(prev);
-          const nextKeys = Object.keys(nextSpeakerMicReady);
-          if (prevKeys.length !== nextKeys.length) return nextSpeakerMicReady;
-          for (const k of nextKeys) {
-            if (prev[k] !== nextSpeakerMicReady[k]) return nextSpeakerMicReady;
+
+        const liveSpeakersList = activeSessionRef.current?.speakers || [];
+        const liveSpeakerIds = new Set(liveSpeakersList.map((s) => s.userId));
+        const freshOfferSenders = new Set<string>();
+        for (const offerEntry of Object.values(offers)) {
+          if (offerEntry && offerEntry.to === myUserId && now - offerEntry.ts <= SIGNAL_TTL_MS) {
+            freshOfferSenders.add(offerEntry.from);
           }
-          return prev;
-        });
+        }
 
         if (amSpeaker) {
-          const validRemoteIds = new Set([...activeSpeakerIds, ...activeListeners]);
+          const validRemoteIds = new Set([
+            ...liveSpeakerIds,
+            ...activeListeners,
+            ...freshOfferSenders,
+          ]);
           peersRef.current.forEach((_, remoteUid) => {
             if (!validRemoteIds.has(remoteUid)) closePeer(remoteUid);
           });
         }
 
-        const offers = data.offers || {};
-        const answers = data.answers || {};
-        const candidates = data.candidates || {};
-
+        // Answer incoming Offers strictly respecting the deterministic Offerer rule
         if (amSpeaker) {
           for (const [pairKey, offerEntry] of Object.entries(offers)) {
             if (!offerEntry || offerEntry.to !== myUserId) continue;
+            if (offerEntry.from === myUserId) continue;
             if (now - offerEntry.ts > SIGNAL_TTL_MS) continue;
+
+            // If sender is also a speaker, only accept offers from the lexicographically smaller UID
+            const senderIsSpeaker = liveSpeakerIds.has(offerEntry.from);
+            if (senderIsSpeaker && myUserId < offerEntry.from) continue;
+
             const existingPeer = peersRef.current.get(offerEntry.from);
             if (
               existingPeer &&
@@ -1338,6 +1560,7 @@ export function VoiceProvider({
             }
             const peer = getOrCreatePeer(offerEntry.from, offerEntry.epoch, 'answerer');
             peer.handledOfferTs = offerEntry.ts;
+            peer.forcedError = false;
             try {
               if (peer.pc.signalingState !== 'stable') {
                 await peer.pc.setLocalDescription({ type: 'rollback' }).catch(() => {});
@@ -1347,16 +1570,9 @@ export function VoiceProvider({
               preferOpusOnTransceiver(peer.pc);
               await drainPendingCandidates(peer);
               const answer = await peer.pc.createAnswer();
-              const opusAnswer: RTCSessionDescriptionInit = {
-                type: answer.type,
-                sdp: preferOpusInSdp(answer.sdp),
-              };
-              try {
-                await peer.pc.setLocalDescription(opusAnswer);
-              } catch {
-                await peer.pc.setLocalDescription(answer);
-              }
-              const localDesc = peer.pc.localDescription || opusAnswer;
+              if (effectDisposed || peersRef.current.get(offerEntry.from) !== peer) continue;
+              await peer.pc.setLocalDescription(answer);
+              const localDesc = peer.pc.localDescription || answer;
               await firestoreMod.setDoc(
                 rtcRef,
                 {
@@ -1373,12 +1589,30 @@ export function VoiceProvider({
                 },
                 { merge: true }
               );
+              scheduleConnectWatchdog(peer);
             } catch (err) {
               console.warn('[Plenary WebRTC] Answer error:', err);
             }
           }
         }
 
+        // Handle reconnect requests directed at us as the deterministic offerer
+        for (const spk of liveSpeakersList) {
+          if (spk.userId === myUserId) continue;
+          const shouldOffer = !amSpeaker || myUserId < spk.userId;
+          if (!shouldOffer) continue;
+          const reqKey = `${myUserId}__${spk.userId}`;
+          const reqTs = reconnectRequests[reqKey];
+          if (!reqTs || now - reqTs > SIGNAL_TTL_MS) continue;
+          const existingPeer = peersRef.current.get(spk.userId);
+          if (existingPeer && existingPeer.handledReconnectTs >= reqTs) continue;
+          const pairEpoch = getStablePairEpoch(amSpeaker, activeMyJoinedAt, spk.joinedAt);
+          await sendOfferTo(spk.userId, pairEpoch, { iceRestart: true });
+          const updatedPeer = peersRef.current.get(spk.userId);
+          if (updatedPeer) updatedPeer.handledReconnectTs = reqTs;
+        }
+
+        // Handle Answers for our Offers
         for (const [, answerEntry] of Object.entries(answers)) {
           if (!answerEntry || answerEntry.to !== myUserId) continue;
           if (now - answerEntry.ts > SIGNAL_TTL_MS) continue;
@@ -1395,6 +1629,7 @@ export function VoiceProvider({
           }
         }
 
+        // Handle incoming ICE candidates (queued until setRemoteDescription completes)
         for (const [, candBatch] of Object.entries(candidates)) {
           if (!candBatch || candBatch.to !== myUserId) continue;
           if (now - candBatch.ts > SIGNAL_TTL_MS) continue;
@@ -1402,6 +1637,8 @@ export function VoiceProvider({
           let peer = peersRef.current.get(candBatch.from);
           if (!peer) {
             if (amSpeaker) {
+              const senderIsSpeaker = liveSpeakerIds.has(candBatch.from);
+              if (senderIsSpeaker && myUserId < candBatch.from) continue;
               peer = getOrCreatePeer(candBatch.from, candBatch.epoch, 'answerer');
             } else {
               continue;
@@ -1427,19 +1664,21 @@ export function VoiceProvider({
     );
 
     return () => {
+      effectDisposed = true;
       unsubRtc();
     };
   }, [
     activeInstitutionId,
     myUserId,
-    activeSpeakers,
-    activeMySpeakerSlot?.userId,
-    activeMySpeakerSlot?.joinedAt,
+    amSpeakerNow,
+    activeMyUserId,
+    activeMyJoinedAt,
+    speakersKey,
     localStreamReady,
-    localMicError,
-    micReadyAt,
-    speakerMicReadyMap,
+    reconnectTrigger,
     closePeer,
+    clearPeerTimers,
+    ensureImperativeAudioElement,
     syncRemoteStreamsState,
     recomputeConnectionStatus,
     attachRemoteAnalyser,
@@ -1470,12 +1709,13 @@ export function VoiceProvider({
   }, [activeMySpeakerSlot, localStreamReady, micReadyAt]);
 
   const retryVoiceConnections = useCallback(() => {
-    unlockRoomAudio();
+    void unlockRoomAudio();
     Array.from(peersRef.current.keys()).forEach((uid) => closePeer(uid));
     if (activeSessionRef.current?.mySpeakerSlot) {
       void acquireLocalMicrophone();
     }
-    setMicReadyAt(Date.now());
+    setConnectionStatus('reconnecting');
+    setReconnectTrigger((n) => n + 1);
   }, [unlockRoomAudio, closePeer, acquireLocalMicrophone]);
 
   const leaveStageAndEndSession = useCallback(async () => {
@@ -1515,7 +1755,7 @@ export function VoiceProvider({
   const toggleMuteFromFloatingBar = useCallback(async () => {
     const cur = activeSessionRef.current;
     if (!cur?.mySpeakerSlot) return;
-    unlockRoomAudio();
+    await unlockRoomAudio();
 
     let nextMuted = !localMutedRef.current;
     if (!localStreamRef.current) {
@@ -1613,30 +1853,19 @@ export function VoiceProvider({
 
   return (
     <VoiceContext.Provider value={value}>
-      {/* Global persistent <audio> elements — kept alive across ALL tab changes! */}
+      {/* Global persistent <audio> host — kept alive across ALL tab changes! */}
       <div
+        ref={audioHostRef}
         className="fixed w-px h-px opacity-0 pointer-events-none overflow-hidden"
         aria-hidden="true"
-      >
-        {remoteStreams.map(({ userId, stream }) => (
-          <GlobalRemoteAudioElement
-            key={userId}
-            userId={userId}
-            stream={stream}
-            muted={audioOutputMuted}
-            registerEl={registerAudioElement}
-            onPlaybackBlocked={handlePlaybackBlocked}
-            onPlaybackStarted={handlePlaybackStarted}
-          />
-        ))}
-      </div>
+      />
 
       {/* Global autoplay unlock button for iOS Safari / Brave Android */}
       {audioBlocked && activeSession?.isOpen && (
         <button
           type="button"
-          onClick={() => {
-            unlockRoomAudio(true);
+          onClick={async () => {
+            await unlockRoomAudio(true);
             onNotifyRef.current('Som do Plenário ativado neste dispositivo!');
           }}
           className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-full bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 font-bold text-sm shadow-[0_10px_35px_rgba(245,158,11,0.55)] border-2 border-amber-200 flex items-center gap-2.5 transition-all whitespace-nowrap"

@@ -502,7 +502,7 @@ export function LiveSessionPanel({
   // Toggle local mic mute (also unlocks audio & acquires mic directly inside user click for Safari iOS)
   const handleToggleMute = async () => {
     if (!mySpeakerSlot || !session.isOpen) return;
-    unlockRoomAudio();
+    await unlockRoomAudio();
 
     if (!effectiveLocalStreamReady) {
       const stream = await acquireLocalMicrophone();
@@ -532,7 +532,7 @@ export function LiveSessionPanel({
   // Take an open slot directly on stage (Mesa Diretora / Chair) — unlocks audio & mic inside click gesture
   const handleTakeStage = async () => {
     if (!canModerate || mySpeakerSlot) return;
-    unlockRoomAudio();
+    await unlockRoomAudio();
     await acquireLocalMicrophone();
 
     let assignedSlot = 0;
@@ -863,10 +863,10 @@ export function LiveSessionPanel({
             {session.isOpen && (
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   const nextMuted = !audioOutputMuted;
+                  await unlockRoomAudio(!nextMuted);
                   setAudioOutputMuted(nextMuted);
-                  unlockRoomAudio(!nextMuted);
                 }}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-colors ${
                   audioOutputMuted
@@ -1222,7 +1222,7 @@ export function LiveSessionPanel({
             <button
               type="button"
               onClick={async () => {
-                unlockRoomAudio();
+                await unlockRoomAudio();
                 await acquireLocalMicrophone();
               }}
               className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-bold shrink-0 transition-colors"
