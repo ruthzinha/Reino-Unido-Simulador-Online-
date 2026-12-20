@@ -125,8 +125,14 @@ export function ElectionsView({
   onNotify,
 }: ElectionsViewProps) {
   const mapSectionRef = useRef<HTMLDivElement | null>(null);
-  const [elecTab, setElecTab] = useState<'general' | 'internal'>(() =>
-    initialSub?.startsWith('internal') ? 'internal' : 'general'
+  const [elecTab, setElecTab] = useState<'general' | 'internal' | 'calendar' | 'tally_map'>(() =>
+    initialSub?.startsWith('internal')
+      ? 'internal'
+      : initialSub === 'map'
+      ? 'tally_map'
+      : initialSub === 'calendar'
+      ? 'calendar'
+      : 'general'
   );
   const initialInternalId = initialSub?.startsWith('internal:')
     ? initialSub.slice('internal:'.length)
@@ -498,43 +504,63 @@ export function ElectionsView({
         </div>
       </div>
 
-      {/* Sub-abas: Eleições Gerais vs Eleições Internas */}
-      <div className="flex flex-wrap items-center gap-2 p-2 rounded-2xl bg-[var(--card)] border border-[var(--line)]">
+      {/* 4 Sub-abas limpas logo abaixo do cabeçalho */}
+      <div className="flex flex-wrap items-center gap-2 p-2 rounded-2xl bg-[#071124] border border-[#D4AF37]/30">
         <button
           type="button"
           onClick={() => setElecTab('general')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
+          className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap ${
             elecTab === 'general'
-              ? 'bg-gradient-to-r from-[#012169] to-[#1E3A8A] text-white shadow-xs'
-              : 'text-[var(--ink-soft)] hover:text-white hover:bg-[var(--paper-2)]'
+              ? 'bg-[#D4AF37] text-[#071124] shadow-xs'
+              : 'text-slate-300 hover:text-white hover:bg-white/5'
           }`}
         >
-          <Vote className="w-4 h-4" />
+          <Vote className="w-3.5 h-3.5" />
           <span>Eleições Gerais</span>
-          <span className="px-1.5 py-0.5 rounded-full bg-white/15 text-[10px] font-mono-num">
+          <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num ${elecTab === 'general' ? 'bg-[#071124]/20 text-[#071124]' : 'bg-white/10 text-slate-200'}`}>
             {elections.filter((e) => e.status !== 'finished').length}
           </span>
         </button>
         <button
           type="button"
           onClick={() => setElecTab('internal')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
+          className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap ${
             elecTab === 'internal'
-              ? 'bg-gradient-to-r from-amber-500 to-amber-400 text-slate-950 shadow-xs'
-              : 'text-[var(--ink-soft)] hover:text-white hover:bg-[var(--paper-2)]'
+              ? 'bg-[#D4AF37] text-[#071124] shadow-xs'
+              : 'text-slate-300 hover:text-white hover:bg-white/5'
           }`}
         >
-          <Users className="w-4 h-4" />
+          <Users className="w-3.5 h-3.5" />
           <span>Eleições Internas</span>
-          <span
-            className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num ${
-              elecTab === 'internal'
-                ? 'bg-slate-950/20 text-slate-950'
-                : 'bg-amber-500/20 text-amber-300'
-            }`}
-          >
+          <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num ${elecTab === 'internal' ? 'bg-[#071124]/20 text-[#071124]' : 'bg-white/10 text-slate-200'}`}>
             {internalElections.filter((e) => e.phase !== 'finished').length}
           </span>
+        </button>
+        {canManageElections && (
+          <button
+            type="button"
+            onClick={() => setElecTab('calendar')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap ${
+              elecTab === 'calendar'
+                ? 'bg-[#D4AF37] text-[#071124] shadow-xs'
+                : 'text-slate-300 hover:text-white hover:bg-white/5'
+            }`}
+          >
+            <CalendarClock className="w-3.5 h-3.5" />
+            <span>Novo Pleito &amp; Calendário</span>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => setElecTab('tally_map')}
+          className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap ${
+            elecTab === 'tally_map'
+              ? 'bg-[#D4AF37] text-[#071124] shadow-xs'
+              : 'text-slate-300 hover:text-white hover:bg-white/5'
+          }`}
+        >
+          <FileText className="w-3.5 h-3.5" />
+          <span>Apuração &amp; Mapa</span>
         </button>
       </div>
 
@@ -800,7 +826,7 @@ export function ElectionsView({
             )}
           </div>
 
-          {canManageElections && (
+          {false && canManageElections && (
             <form
               onSubmit={handleOpenElection}
               className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-4 space-y-3 shadow-xs"
@@ -1364,29 +1390,16 @@ export function ElectionsView({
         </div>
       </div>
 
-      {/* Painel Animado de Apuração ao Vivo ("Estilo TV") */}
-      {activeElection && (
-        <ElectionTallyPanel
-          election={activeElection}
-          citizens={citizens}
-          onJumpToMap={() =>
-            mapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-          }
-        />
-      )}
-
-      {/* Mapa Eleitoral Oficial (União & Regional por Cores Partidárias) */}
-      <div id="election-map-section" ref={mapSectionRef}>
-        <UkMap
-          world={world}
-          citizens={citizens}
-          election={activeElection}
-          initialNation={
-            activeElection && activeElection.nationScope !== 'uk'
-              ? activeElection.nationScope
-              : me.nation
-          }
-        />
+      {/* Aba dedicada: Apuração & Mapa (fora da lista geral) */}
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={() => setElecTab('tally_map')}
+          className="px-3.5 py-2 rounded-xl bg-[#0D1D3A] hover:bg-[#17305F] border border-[#D4AF37]/40 text-xs font-bold text-[#F5D77A] flex items-center gap-1.5"
+        >
+          <FileText className="w-3.5 h-3.5" />
+          <span>Ver Apuração ao Vivo &amp; Mapa Eleitoral</span>
+        </button>
       </div>
 
       {/* Mural Público: Comissão Eleitoral — Decisões e Boletim Oficial */}
@@ -1515,6 +1528,145 @@ export function ElectionsView({
         </div>
       )}
         </>
+      )}
+
+      {/* SUB-ABA: NOVO PLEITO & CALENDÁRIO (Comissão Eleitoral / Coroa) */}
+      {elecTab === 'calendar' && canManageElections && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <form
+            onSubmit={handleOpenElection}
+            className="lg:col-span-7 bg-[#071124] border border-[#D4AF37]/35 rounded-2xl p-5 space-y-4 shadow-md"
+          >
+            <div className="flex items-center gap-2 border-b border-white/10 pb-3">
+              <CalendarClock className="w-5 h-5 text-[#F5D77A]" />
+              <div>
+                <h3 className="font-display text-lg font-bold text-white">Convocar Novo Pleito &amp; Calendário</h3>
+                <p className="text-[11px] text-slate-400">Defina cargo, abrangência e cronograma oficial das fases eleitorais.</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <label className="sm:col-span-2 space-y-1">
+                <span className="text-slate-300 font-semibold">Título do Pleito</span>
+                <input
+                  type="text"
+                  required
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#0D1D3A] text-white"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-300 font-semibold">Cargo / Casa</span>
+                <select
+                  value={newOffice}
+                  onChange={(e) => setNewOffice(e.target.value as ElectionOffice)}
+                  className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#0D1D3A] text-white"
+                >
+                  {SELECTABLE_OFFICES.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-300 font-semibold">Abrangência</span>
+                <select
+                  value={newScope}
+                  onChange={(e) => setNewScope(e.target.value as 'uk' | NationId)}
+                  className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#0D1D3A] text-white"
+                >
+                  <option value="uk">Reino Unido (União / Westminster)</option>
+                  {UK_NATIONS.map((n) => (
+                    <option key={n.id} value={n.id}>
+                      {n.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+              <input type="text" value={candidacyStart} onChange={(e) => setCandidacyStart(e.target.value)} placeholder="Início candidaturas (dia/hora)" className="px-3 py-2 rounded-xl border border-white/15 bg-[#0D1D3A] text-white" />
+              <input type="text" value={candidacyEnd} onChange={(e) => setCandidacyEnd(e.target.value)} placeholder="Fim candidaturas" className="px-3 py-2 rounded-xl border border-white/15 bg-[#0D1D3A] text-white" />
+              <input type="text" value={campaignStart} onChange={(e) => setCampaignStart(e.target.value)} placeholder="Início campanha (dia/hora)" className="px-3 py-2 rounded-xl border border-white/15 bg-[#0D1D3A] text-white" />
+              <input type="text" value={campaignEnd} onChange={(e) => setCampaignEnd(e.target.value)} placeholder="Fim campanha" className="px-3 py-2 rounded-xl border border-white/15 bg-[#0D1D3A] text-white" />
+              <input type="text" value={votingStart} onChange={(e) => setVotingStart(e.target.value)} placeholder="Abertura urna (dia/hora)" className="px-3 py-2 rounded-xl border border-white/15 bg-[#0D1D3A] text-white" />
+              <input type="text" value={votingEnd} onChange={(e) => setVotingEnd(e.target.value)} placeholder="Fechamento urna" className="px-3 py-2 rounded-xl border border-white/15 bg-[#0D1D3A] text-white" />
+            </div>
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full py-2.5 px-4 rounded-xl bg-[#D4AF37] hover:bg-[#E8C966] text-[#071124] text-xs font-bold transition-colors"
+            >
+              Publicar Calendário &amp; Abrir Candidaturas
+            </button>
+          </form>
+
+          <div className="lg:col-span-5 bg-[#071124] border border-white/10 rounded-2xl p-5 space-y-3 h-fit">
+            <h4 className="font-display text-base font-bold text-[#F5D77A]">Atalhos da Coroa &amp; Comissão</h4>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Use o formulário ao lado para abrir pleitos nacionais ou regionais com datas definidas. Todos os eleitores habilitados receberão visualização imediata na aba <strong>Eleições Gerais</strong>.
+            </p>
+            {isRoyalAdmin && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleRoyalQuickOpenElection}
+                className="w-full py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-[#D4AF37]/40 text-[#F5D77A] text-xs font-bold"
+              >
+                Abertura Rápida de Pleito Geral (Coroa)
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* SUB-ABA: APURAÇÃO & MAPA */}
+      {elecTab === 'tally_map' && (
+        <div className="space-y-5">
+          {elections.length > 0 && (
+            <div className="bg-[#071124] border border-[#D4AF37]/30 rounded-2xl p-3.5 flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold text-[#F5D77A] mr-1">Pleito em exibição:</span>
+              <select
+                value={activeElection?.id || ''}
+                onChange={(e) => setSelectedElectionId(e.target.value)}
+                className="px-3 py-1.5 rounded-xl bg-[#0D1D3A] border border-white/15 text-xs text-white font-semibold"
+              >
+                {elections.map((el) => (
+                  <option key={el.id} value={el.id}>
+                    {el.title} ({el.nationScope === 'uk' ? 'Nacional' : getNation(el.nationScope).name})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {activeElection && (
+            <ElectionTallyPanel
+              election={activeElection}
+              citizens={citizens}
+              onJumpToMap={() =>
+                mapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              }
+            />
+          )}
+
+          <div id="election-map-section" ref={mapSectionRef}>
+            <UkMap
+              world={world}
+              citizens={citizens}
+              election={activeElection}
+              initialNation={
+                activeElection && activeElection.nationScope !== 'uk'
+                  ? activeElection.nationScope
+                  : me.nation
+              }
+            />
+          </div>
+        </div>
       )}
     </div>
   );

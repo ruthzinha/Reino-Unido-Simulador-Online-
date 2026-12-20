@@ -114,6 +114,7 @@ interface PowersViewProps {
   courtCases: CourtCase[];
   claims: ChristmasClaim[];
   companies?: Company[];
+  barExams?: import('../../types/game').BarExam[];
   isRoyalAdmin: boolean;
   sessionToken: string | null;
   onSnapshot: (snap: GameSnapshot) => void;
@@ -196,6 +197,7 @@ export function PowersView({
   courtCases,
   claims,
   companies = [],
+  barExams = [],
   isRoyalAdmin,
   sessionToken,
   onSnapshot,
@@ -4590,6 +4592,7 @@ export function PowersView({
           internalElections={internalElections}
           gazette={gazette}
           courtCases={courtCases}
+          barExams={barExams}
           isRoyalAdmin={isRoyalAdmin}
           sessionToken={sessionToken}
           seasonMode={seasonMode}

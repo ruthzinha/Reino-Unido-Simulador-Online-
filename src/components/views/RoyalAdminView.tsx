@@ -824,14 +824,6 @@ export function RoyalAdminView({
             >
               {world.parliamentDissolved ? 'Convocar Parlamento' : 'Dissolver Parlamento'}
             </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={handleToggleChristmas}
-              className="px-3.5 py-2 rounded-xl bg-[#0B1C3D] border border-white/15 hover:border-[#D4AF37]/40 text-slate-300 text-xs font-semibold transition-colors"
-            >
-              Modo Sazonal: {world.christmasMode ? 'Ativo' : 'Desligado'}
-            </button>
           </div>
         }
       />
@@ -1540,36 +1532,6 @@ export function RoyalAdminView({
               Conceder £
             </button>
           </div>
-        </div>
-      </div>
-
-      {/* Pré-visualizar Tema Sazonal */}
-      <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 shadow-xs text-xs">
-        <div className="flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-[#D4AF37]" />
-          <h3 className="font-display text-lg font-bold">Pré-visualizar Tema Sazonal (Admin)</h3>
-        </div>
-        <p className="text-[11px] text-[var(--ink-soft)]">
-          Selecione o tema sazonal aplicado imediatamente na sua sessão para testes e inspeção visual. Os demais jogadores visualizam automaticamente conforme a data e o relógio de Londres.
-        </p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {[
-            { id: 'auto', label: 'Automático (Ano Novo 2027)' },
-            { id: 'new_year', label: 'Visualizar Ano Novo 2027' },
-          ].map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => onSeasonalPreviewChange?.(opt.id as SeasonalPreviewMode)}
-              className={`p-3 rounded-xl border text-left font-bold transition-colors ${
-                (seasonalPreviewMode || 'auto') === opt.id
-                  ? 'bg-[#D4AF37] text-[#071124] border-[#E8C966]'
-                  : 'bg-[var(--paper)] text-slate-300 border-[var(--line)] hover:border-[#D4AF37]/50'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
         </div>
       </div>
 

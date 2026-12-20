@@ -67,6 +67,7 @@ import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
 import { InstitutionInternalElectionBanner } from '../InternalElectionPanel';
 import { LiveSessionPanel } from '../LiveSessionPanel';
 import { BarLicenseCard } from '../BarLicenseCard';
+import { BarExamPanel } from '../BarExamPanel';
 import { CitizenAvatar, InstitutionBanner } from '../UkSymbols';
 
 function renderCitAvatar(cit?: Citizen | null, size: 'sm' | 'md' = 'sm') {
@@ -107,6 +108,7 @@ interface JudiciaryOrgansPanelProps {
   internalElections?: InternalElection[];
   gazette: GazetteEntry[];
   courtCases: CourtCase[];
+  barExams?: import('../../types/game').BarExam[];
   isRoyalAdmin: boolean;
   sessionToken: string | null;
   seasonMode: 'christmas' | 'new_year' | 'regular';
@@ -169,6 +171,7 @@ export function JudiciaryOrgansPanel({
   internalElections = [],
   gazette,
   courtCases,
+  barExams = [],
   isRoyalAdmin,
   sessionToken,
   seasonMode,
@@ -2979,66 +2982,17 @@ export function JudiciaryOrgansPanel({
 
                 {/* Exam / Professional Registration + Active Roster */}
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                  <form
-                    onSubmit={handleBarSubmit}
-                    className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4 h-fit"
-                  >
-                    <div className="flex items-center gap-2">
-                      <Award className="w-5 h-5 text-amber-300" />
-                      <h3 className="font-display text-lg font-bold">
-                        Exame da Ordem & Registro Profissional
-                      </h3>
-                    </div>
-
-                    {me.approvedBar ? (
-                      <div className="space-y-3">
-                        <BarLicenseCard
-                          citizen={me}
-                          roleTitle={
-                            world.barPresidentId === me.userId
-                              ? 'Presidente da Ordem dos Advogados'
-                              : world.barVicePresidentId === me.userId
-                              ? 'Vice-Presidente da Ordem dos Advogados'
-                              : 'Advogado(a) Habilitado(a)'
-                          }
-                        />
-                        <p className="text-xs text-emerald-100/90 leading-relaxed">
-                          Seu registro na Ordem dos Advogados do Reino Unido está ativo. Você pode atuar como advogado(a) de acusação ou defesa na Suprema Corte e impetrar pedidos de Habeas Corpus.
-                        </p>
-                      </div>
-                    ) : (
-                      <>
-                        <p className="text-xs text-[var(--ink-soft)]">
-                          Responda corretamente às questões constitucionais abaixo para obter sua carteira profissional na Ordem dos Advogados do Reino Unido.
-                        </p>
-                        {BAR_EXAM_QUESTIONS.map((q, qIdx) => (
-                          <div key={qIdx} className="space-y-1.5 text-xs p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)]">
-                            <div className="font-bold text-white">
-                              {qIdx + 1}. {q.q}
-                            </div>
-                            {q.options.map((opt, oIdx) => (
-                              <label key={oIdx} className="flex items-center gap-2 cursor-pointer text-[var(--ink-soft)] hover:text-white">
-                                <input
-                                  type="radio"
-                                  name={`bar_judiciary_${qIdx}`}
-                                  checked={barAnswers[qIdx] === oIdx}
-                                  onChange={() => setBarAnswers((p) => ({ ...p, [qIdx]: oIdx }))}
-                                />
-                                <span>{opt}</span>
-                              </label>
-                            ))}
-                          </div>
-                        ))}
-                        <button
-                          type="submit"
-                          disabled={busy}
-                          className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold disabled:opacity-50"
-                        >
-                          Enviar Exame da Ordem dos Advogados
-                        </button>
-                      </>
-                    )}
-                  </form>
+                  <div className="lg:col-span-6 h-fit">
+                    <BarExamPanel
+                      world={world}
+                      me={me}
+                      barExams={barExams}
+                      isRoyalAdmin={isRoyalAdmin}
+                      sessionToken={sessionToken}
+                      onSnapshot={onSnapshot}
+                      onNotify={onNotify}
+                    />
+                  </div>
 
                   <div className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
                     <h3 className="font-display text-lg font-bold">

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Bell, BookOpen, Eye, Home, Landmark, Lock, Menu, MessageSquare, Moon, Plus, ScrollText, Search, Sparkles, Sun, Vote, X } from 'lucide-react';
+import { Bell, BookOpen, Eye, Home, Landmark, Lock, Mail, Menu, MessageSquare, Moon, Plus, ScrollText, Search, Sun, Vote, X } from 'lucide-react';
 import { SOCIAL_NETWORK_NAME, getLoadingDurationMs, londonTimeNow, type SeasonalPreviewMode } from './data/ukData';
 import type { Bill, Citizen, GameSnapshot } from './types/game';
 import {
@@ -33,6 +33,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { ChristmasLoadingScreen } from './components/ChristmasLoadingScreen';
 import { AuthOnboarding } from './components/AuthOnboarding';
 import { PublicProfileModal } from './components/PublicProfileModal';
+import { DirectMessageModal } from './components/DirectMessageModal';
 import { CreateActionModal, type CreateActionTarget } from './components/CreateActionModal';
 import { DirectoryModal } from './components/DirectoryModal';
 import { TutorialModal } from './components/TutorialModal';
@@ -88,27 +89,10 @@ function ReinoUnidoApp() {
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileModalCitizen, setProfileModalCitizen] = useState<Citizen | null>(null);
+  const [dmOpen, setDmOpen] = useState(false);
+  const [dmPeer, setDmPeer] = useState<Citizen | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [seasonalPreviewMode, setSeasonalPreviewMode] = useState<SeasonalPreviewMode>('auto');
-  const [seasonalEffectsPaused, setSeasonalEffectsPaused] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('uk_seasonal_paused') === 'true';
-    } catch {
-      return false;
-    }
-  });
-
-  const toggleSeasonalEffects = useCallback(() => {
-    setSeasonalEffectsPaused((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem('uk_seasonal_paused', String(next));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
-  }, []);
 
   const tokenRef = useRef<string | null>(null);
   tokenRef.current = sessionToken;
@@ -699,8 +683,8 @@ function ReinoUnidoApp() {
 
   return (
     <div className="min-h-screen bg-[var(--paper)] text-[var(--ink)] flex flex-col relative">
-      {/* Lateral New Year 2027 streamers, champagne sparkles & fine confetti - strictly pointer-events-none */}
-      {!seasonalEffectsPaused && <NewYear2027SideMarginsOverlay />}
+      {/* Lateral New Year 2027 decoration ONLY on general app shell/social screens (never inside State Institutions) */}
+      {tab !== 'powers' && <NewYear2027SideMarginsOverlay />}
 
       {/* Governa-style Deep Royal Navy Topbar with Gold Bottom Border */}
       <header className="sticky top-0 z-30 bg-[#081736]/95 backdrop-blur-md border-b-[3px] border-[#E0AE49] shadow-md overflow-hidden">
@@ -801,6 +785,19 @@ function ReinoUnidoApp() {
 
             <button
               type="button"
+              onClick={() => {
+                setDmPeer(null);
+                setDmOpen(true);
+              }}
+              aria-label="Mensagens Diretas"
+              title="Mensagens Diretas (DM)"
+              className="w-8 h-8 rounded-full bg-white/10 border border-[#D4AF37]/25 text-slate-300 hover:text-[#D4AF37] hover:bg-white/15 flex items-center justify-center transition-colors"
+            >
+              <Mail className="w-4 h-4" strokeWidth={1.75} />
+            </button>
+
+            <button
+              type="button"
               onClick={handleOpenNotifications}
               aria-label="Notificações"
               title="Notificações"
@@ -822,21 +819,6 @@ function ReinoUnidoApp() {
               className="w-8 h-8 rounded-full bg-white/10 border border-[#D4AF37]/25 text-slate-300 hover:text-[#D4AF37] hover:bg-white/15 flex items-center justify-center transition-colors"
             >
               {darkMode ? <Sun className="w-4 h-4" strokeWidth={1.75} /> : <Moon className="w-4 h-4" strokeWidth={1.75} />}
-            </button>
-
-            {/* Discreto botão para pausar/ativar a decoração lateral de Ano Novo 2027 */}
-            <button
-              type="button"
-              onClick={toggleSeasonalEffects}
-              aria-label={seasonalEffectsPaused ? 'Ativar decoração de Ano Novo 2027' : 'Pausar decoração de Ano Novo 2027'}
-              title={seasonalEffectsPaused ? 'Ativar decoração de Ano Novo 2027' : 'Pausar decoração de Ano Novo 2027'}
-              className={`w-8 h-8 rounded-full border flex items-center justify-center transition-colors ${
-                seasonalEffectsPaused
-                  ? 'bg-white/5 border-slate-600/40 text-slate-400 hover:text-white'
-                  : 'bg-white/10 border-[#D4AF37]/35 text-[#D4AF37] hover:bg-white/15'
-              }`}
-            >
-              <Sparkles className="w-4 h-4" strokeWidth={1.75} />
             </button>
 
             {isRoyalAdmin ? (
@@ -967,6 +949,7 @@ function ReinoUnidoApp() {
             courtCases={courtCases}
             claims={claims}
             companies={companies}
+            barExams={snapshot?.barExams || []}
             isRoyalAdmin={isRoyalAdmin}
             sessionToken={sessionToken}
             onSnapshot={applySnapshot}
@@ -1191,19 +1174,41 @@ function ReinoUnidoApp() {
         </div>
       )}
 
-      {/* Global Public Profile Modal */}
+      {/* Global Public Profile Modal (Perfil Completo estilo X/Twitter) */}
       <PublicProfileModal
         citizen={liveModalCitizen}
         me={me}
         citizens={citizens}
         world={world}
         bills={bills}
+        posts={posts}
         companies={companies}
         notaryDocs={notaryDocs}
         incorporationCertificates={snapshot?.incorporationCertificates || []}
+        sessionToken={sessionToken}
         onClose={() => setProfileModalCitizen(null)}
         onToggleFollow={handleToggleFollow}
         onEditProfile={() => navigateTo('more', 'profile_edit')}
+        onOpenDirectMessage={(target) => {
+          setDmPeer(target);
+          setDmOpen(true);
+        }}
+        onSnapshot={applySnapshot}
+        onNotify={showToast}
+      />
+
+      {/* Direct Messages (DM) Inbox & 1-on-1 Chat */}
+      <DirectMessageModal
+        open={dmOpen}
+        initialPeer={dmPeer}
+        me={me}
+        citizens={citizens}
+        chats={chats}
+        sessionToken={sessionToken}
+        onClose={() => setDmOpen(false)}
+        onSnapshot={applySnapshot}
+        onOpenProfile={(c) => setProfileModalCitizen(c)}
+        onNotify={showToast}
       />
 
       {/* Toast Notification */}

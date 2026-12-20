@@ -765,6 +765,7 @@ export async function fsUpdateMyProfile(patch: {
   bio: string;
   avatar: string;
   avatarUrl?: string;
+  coverUrl?: string;
 }): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
   const { firestoreMod, db } = getActiveBundleOrThrow();
@@ -782,6 +783,7 @@ export async function fsUpdateMyProfile(patch: {
     bio: patch.bio.trim().slice(0, 400),
     avatar: patch.avatar || me.avatar,
     avatarUrl: patch.avatarUrl !== undefined ? patch.avatarUrl : me.avatarUrl,
+    coverUrl: patch.coverUrl !== undefined ? patch.coverUrl : me.coverUrl,
     updatedAt: Date.now(),
   };
 
@@ -10454,6 +10456,203 @@ export async function fsAdminDeleteLegacyCourse(
     citizens: nextCitizens,
     currentUser: nextMe,
   });
+}
+
+export async function fsUpdateCitizenCover(coverUrl: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const cleanUrl = coverUrl.trim();
+  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
+    coverUrl: cleanUrl,
+    updatedAtMs: Date.now(),
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+  const nextMe: Citizen = { ...me, coverUrl: cleanUrl, updatedAt: Date.now() };
+  const nextCitizens = (snap.citizens || []).map((c) => (c.userId === me.userId ? nextMe : c));
+  return buildUpdatedSnapshot({ currentUser: nextMe, citizens: nextCitizens });
+}
+
+export async function fsUpdateCompanyMedia(
+  compId: string,
+  patch: { logoUrl?: string; coverUrl?: string }
+): Promise<GameSnapshot> {
+  return fsUpdateCompanyRecord(compId, (comp, _snap, me) => {
+    const isOwner = comp.ownerId === me.userId || comp.presidentId === me.userId;
+    const isEmployeeEditor = (comp.employees || []).some(
+      (emp) => emp.userId === me.userId
+    );
+    if (!me.isRoyalty && !isOwner && !isEmployeeEditor) {
+      throw new Error('Apenas o proprietário, presidente ou equipe autorizada pode atualizar a identidade visual.');
+    }
+    return {
+      comp: {
+        ...comp,
+        ...(patch.logoUrl !== undefined ? { logoUrl: patch.logoUrl } : {}),
+        ...(patch.coverUrl !== undefined ? { coverUrl: patch.coverUrl } : {}),
+      },
+    };
+  });
+}
+
+export async function fsCreateBarExam(payload: {
+  title: string;
+  description?: string;
+  minScorePct: number;
+  deadlineAt?: number | null;
+  questions: import('../types/game').BarExamQuestion[];
+}): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const isBarPresident = snap.world.barPresidentId === me.userId;
+  if (!me.isRoyalty && !isBarPresident) {
+    throw new Error('Apenas o Presidente da Ordem dos Advogados ou a Coroa pode publicar um Exame da Ordem.');
+  }
+  const title = payload.title.trim().slice(0, 120);
+  if (!title) throw new Error('Informe o título oficial do Exame da Ordem.');
+  if (!Array.isArray(payload.questions) || payload.questions.length === 0) {
+    throw new Error('Adicione pelo menos uma questão ao exame.');
+  }
+  const sanitizedQuestions = payload.questions.map((q, idx) => {
+    const prompt = q.prompt.trim().slice(0, 500);
+    const options = q.options.map((o) => o.trim().slice(0, 240)).filter(Boolean);
+    if (!prompt) throw new Error(`A questão ${idx + 1} precisa de um enunciado.`);
+    if (options.length < 2) throw new Error(`A questão ${idx + 1} precisa de pelo menos 2 alternativas.`);
+    const correctIndex = Math.max(0, Math.min(options.length - 1, q.correctIndex));
+    return { id: q.id || genId('q'), prompt, options, correctIndex };
+  });
+  const minScorePct = Math.max(1, Math.min(100, Math.round(Number(payload.minScorePct) || 70)));
+
+  const currentList = await getExtrasArray<import('../types/game').BarExam>('bar_exams');
+  // Encerra exames anteriores abertos para manter apenas 1 convocação vigente
+  const closedPrev = currentList.map((ex) =>
+    ex.status === 'open' ? { ...ex, status: 'closed' as const, closedAt: Date.now() } : ex
+  );
+  const newExam: import('../types/game').BarExam = {
+    id: genId('bar'),
+    title,
+    description: (payload.description || '').trim().slice(0, 400),
+    minScorePct,
+    deadlineAt: payload.deadlineAt || null,
+    status: 'open',
+    questions: sanitizedQuestions,
+    attempts: [],
+    createdBy: me.userId,
+    createdByName: me.politicalName,
+    createdAt: Date.now(),
+    closedAt: null,
+  };
+  const nextList = [newExam, ...closedPrev];
+  await setExtrasArray('bar_exams', nextList);
+
+  const gazEntry: GazetteEntry = {
+    id: genId('gaz'),
+    type: 'supreme_court',
+    title: `Edital do Exame da Ordem: ${title}`,
+    body: `A Presidência da Ordem dos Advogados do Reino Unido convocou novo exame oficial (${sanitizedQuestions.length} questões, nota mínima ${minScorePct}%${
+      newExam.deadlineAt ? `, prazo até ${new Date(newExam.deadlineAt).toLocaleString('pt-BR')}` : ''
+    }).`,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: Date.now(),
+  };
+  await pushGazetteDoc(gazEntry);
+
+  return buildUpdatedSnapshot({
+    barExams: nextList,
+    gazette: [gazEntry, ...(snap.gazette || [])],
+  });
+}
+
+export async function fsCloseBarExam(examId: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const isBarPresident = snap.world.barPresidentId === me.userId;
+  if (!me.isRoyalty && !isBarPresident) {
+    throw new Error('Apenas o Presidente da Ordem dos Advogados ou a Coroa pode encerrar o Exame da Ordem.');
+  }
+  const currentList = await getExtrasArray<import('../types/game').BarExam>('bar_exams');
+  const idx = currentList.findIndex((e) => e.id === examId);
+  if (idx === -1) throw new Error('Exame não encontrado.');
+  const nextList = [...currentList];
+  nextList[idx] = { ...nextList[idx], status: 'closed', closedAt: Date.now() };
+  await setExtrasArray('bar_exams', nextList);
+  return buildUpdatedSnapshot({ barExams: nextList });
+}
+
+export async function fsSubmitBarExamAttempt(
+  examId: string,
+  answers: number[]
+): Promise<{ snapshot: GameSnapshot; passed: boolean; scorePct: number; correctCount: number; totalQuestions: number }> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const currentList = await getExtrasArray<import('../types/game').BarExam>('bar_exams');
+  const idx = currentList.findIndex((e) => e.id === examId);
+  if (idx === -1) throw new Error('Exame da Ordem não encontrado.');
+  const exam = currentList[idx];
+  if (exam.status !== 'open') throw new Error('Este Exame da Ordem já foi encerrado.');
+  if (exam.deadlineAt && Date.now() > exam.deadlineAt) {
+    throw new Error('O prazo deste Exame da Ordem já encerrou.');
+  }
+  if ((exam.attempts || []).some((a) => a.userId === me.userId)) {
+    throw new Error('Você já enviou sua prova para este Exame da Ordem.');
+  }
+  const totalQuestions = exam.questions.length;
+  let correctCount = 0;
+  const normalizedAnswers = exam.questions.map((q, qIdx) => {
+    const choice = Number(answers[qIdx]);
+    if (choice === q.correctIndex) correctCount += 1;
+    return Number.isFinite(choice) ? choice : -1;
+  });
+  const scorePct = totalQuestions > 0 ? Math.round((correctCount / totalQuestions) * 100) : 0;
+  const passed = scorePct >= exam.minScorePct;
+
+  const attempt: import('../types/game').BarExamAttempt = {
+    userId: me.userId,
+    politicalName: me.politicalName,
+    answers: normalizedAnswers,
+    correctCount,
+    totalQuestions,
+    scorePct,
+    passed,
+    submittedAt: Date.now(),
+  };
+
+  const nextList = [...currentList];
+  nextList[idx] = { ...exam, attempts: [attempt, ...(exam.attempts || [])] };
+  await setExtrasArray('bar_exams', nextList);
+
+  let nextMe = me;
+  let nextCitizens = snap.citizens || [];
+  let nextGazette = snap.gazette || [];
+
+  if (passed) {
+    const { firestoreMod, db } = getActiveBundleOrThrow();
+    nextMe = { ...me, approvedBar: true, updatedAt: Date.now() };
+    await firestoreMod.setDoc(
+      firestoreMod.doc(db, 'jogadores', me.userId),
+      citizenToFirestoreDoc(nextMe, firestoreMod.serverTimestamp()),
+      { merge: true }
+    );
+    nextCitizens = nextCitizens.map((c) => (c.userId === me.userId ? nextMe : c));
+
+    const gazEntry: GazetteEntry = {
+      id: genId('gaz'),
+      type: 'supreme_court',
+      title: `Aprovação na Ordem dos Advogados: ${me.politicalName}`,
+      body: `Certifica-se que ${me.politicalName} foi aprovado(a) no "${exam.title}" com aproveitamento de ${scorePct}% (${correctCount}/${totalQuestions}), recebendo habilitação profissional e Carteira Oficial da Ordem dos Advogados do Reino Unido.`,
+      authorId: me.userId,
+      authorName: 'Ordem dos Advogados do Reino Unido',
+      createdAt: Date.now(),
+    };
+    await pushGazetteDoc(gazEntry);
+    nextGazette = [gazEntry, ...nextGazette];
+  }
+
+  const nextSnap = buildUpdatedSnapshot({
+    barExams: nextList,
+    currentUser: nextMe,
+    citizens: nextCitizens,
+    gazette: nextGazette,
+  });
+  return { snapshot: nextSnap, passed, scorePct, correctCount, totalQuestions };
 }
 
 

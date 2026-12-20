@@ -5,6 +5,7 @@ import type {
   ApprovalRating,
   BankAccount,
   BankTransaction,
+  BarExam,
   Bill,
   ChatMessage,
   ChristmasClaim,
@@ -124,6 +125,7 @@ export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen 
     constituency: typeof raw.constituency === 'string' ? raw.constituency : 'Westminster & Londres',
     avatar: typeof raw.avatar === 'string' ? raw.avatar : 'user',
     avatarUrl: typeof raw.avatarUrl === 'string' ? raw.avatarUrl : '',
+    coverUrl: typeof raw.coverUrl === 'string' ? raw.coverUrl : '',
     slogan: typeof raw.slogan === 'string' ? raw.slogan : '',
     bio: typeof raw.bio === 'string' ? raw.bio : '',
     royalTitle: typeof raw.royalTitle === 'string' ? raw.royalTitle : '',
@@ -215,6 +217,7 @@ export function citizenToFirestoreDoc(c: Citizen, serverTimestampVal: unknown): 
     constituency: c.constituency || 'Westminster & Londres',
     avatar: c.avatar || 'user',
     avatarUrl: c.avatarUrl || '',
+    coverUrl: c.coverUrl || '',
     slogan: c.slogan || '',
     bio: c.bio || '',
     royalTitle: c.royalTitle || '',
@@ -993,6 +996,7 @@ function assembleSnapshotFromSlices(
     notifications: currentUser
       ? allNotifs.filter((n) => n.toUserId === 'all' || n.toUserId === currentUser.userId)
       : [],
+    barExams: getExtra<BarExam>('bar_exams'),
   };
 }
 

@@ -96,8 +96,8 @@ const REGION_GEO: Record<
   northern_ireland: {
     nationalPath:
       'M56,162 L92,156 L112,174 L106,204 L84,218 L52,208 L44,186 Z',
-    capitalCoord: { x: 100, y: 188 },
-    labelCoord: { x: 78, y: 186 },
+    capitalCoord: { x: 102, y: 202 },
+    labelCoord: { x: 74, y: 170 },
     zoomViewBox: '32 142 96 90',
     districts: [
       { name: 'Belfast Sul', x: 100, y: 188, isCapital: true },
@@ -439,13 +439,13 @@ export function UkMap({
                           {badgeText} {sum.totalVotes > 0 ? `(${sum.totalVotes})` : ''}
                         </text>
                         <text
-                          x={geo.capitalCoord.x}
-                          y={geo.capitalCoord.y - 7}
-                          textAnchor="middle"
+                          x={n.id === 'northern_ireland' ? geo.capitalCoord.x + 6 : geo.capitalCoord.x}
+                          y={n.id === 'northern_ireland' ? geo.capitalCoord.y + 13 : geo.capitalCoord.y - 7}
+                          textAnchor={n.id === 'northern_ireland' ? 'start' : 'middle'}
                           fill="#FDE68A"
                           fontSize="7.4"
                           fontWeight="700"
-                          style={{ textShadow: '0 1px 3px rgba(0,0,0,0.9)' }}
+                          style={{ textShadow: '0 1px 3px rgba(0,0,0,0.95)' }}
                         >
                           {n.capital} (Capital)
                         </text>

@@ -49,7 +49,7 @@ import {
   pinAgoraPost,
   publishGazette,
   repostAgoraPost,
-  sendChatMessage,
+  updateCompanyMedia,
 } from '../../services/worldService';
 import { formatRelativeTime, getCitizenOffices } from '../../utils/citizenOffices';
 import { getGenderedCitizenNoun } from '../../utils/gender';
@@ -77,8 +77,8 @@ interface CommsViewProps {
   onNotify: (msg: string) => void;
 }
 
-type CommSub = 'agora' | 'gazette' | 'chat';
-type FeedFilter = 'all' | 'following' | 'oficiais' | 'photos' | 'jornais' | 'perfil';
+type CommSub = 'rede' | 'jornais' | 'instituicoes';
+type FeedFilter = 'all' | 'following' | 'photos' | 'perfil';
 
 function InstitutionThumb({
   imageUrl,
@@ -137,18 +137,19 @@ export function CommsView({
   onNotify,
 }: CommsViewProps) {
   const initialComm: CommSub =
-    initialSub === 'gazette' || initialSub === 'chat' ? initialSub : 'agora';
-  const initialFeedFilter: FeedFilter =
-    initialSub === 'oficial'
-      ? 'oficiais'
-      : initialSub === 'jornais'
+    initialSub === 'jornais'
       ? 'jornais'
-      : initialSub === 'perfil'
-      ? 'perfil'
-      : 'all';
+      : initialSub === 'oficial' || initialSub === 'instituicoes'
+      ? 'instituicoes'
+      : 'rede';
+  const initialFeedFilter: FeedFilter = initialSub === 'perfil' ? 'perfil' : 'all';
 
   const [sub, setSub] = useState<CommSub>(initialComm);
   const [feedFilter, setFeedFilter] = useState<FeedFilter>(initialFeedFilter);
+  const [selectedJournalId, setSelectedJournalId] = useState<string | null>(null);
+  const [journalArticleText, setJournalArticleText] = useState('');
+  const [journalArticleImg, setJournalArticleImg] = useState('');
+  const [journalUploading, setJournalUploading] = useState(false);
 
   // Composer state
   const [postContent, setPostContent] = useState('');
@@ -173,15 +174,37 @@ export function CommsView({
   const myOffices = getCitizenOffices(me, world);
   const isImprisoned = Boolean(me.imprisoned && !me.isRoyalty);
 
+  const allMediaCompanies = useMemo(
+    () => companies.filter((c) => c.sector === 'media' && c.authorized),
+    [companies]
+  );
+
   const myMediaCompanies = useMemo(
     () =>
-      companies.filter(
+      allMediaCompanies.filter(
         (c) =>
-          c.sector === 'media' &&
-          c.authorized &&
-          (c.ownerId === me.userId || (c.employees || []).some((e) => e.userId === me.userId))
+          isRoyalAdmin ||
+          c.ownerId === me.userId ||
+          c.presidentId === me.userId ||
+          (c.employees || []).some((e) => e.userId === me.userId)
       ),
-    [companies, me.userId]
+    [allMediaCompanies, me.userId, isRoyalAdmin]
+  );
+
+  const activeJournal = useMemo(
+    () =>
+      selectedJournalId
+        ? allMediaCompanies.find((c) => c.id === selectedJournalId) || null
+        : null,
+    [allMediaCompanies, selectedJournalId]
+  );
+
+  const canManageActiveJournal = Boolean(
+    activeJournal &&
+      (isRoyalAdmin ||
+        activeJournal.ownerId === me.userId ||
+        activeJournal.presidentId === me.userId ||
+        (activeJournal.employees || []).some((e) => e.userId === me.userId))
   );
 
   const authorProfileOptions = useMemo(() => {
@@ -450,34 +473,49 @@ export function CommsView({
 
   const now = Date.now();
   const visiblePosts = useMemo(() => {
+    if (sub === 'instituicoes') {
+      return posts.filter((p) => isOfficialPostType(p.postAsType));
+    }
+    if (sub === 'jornais') {
+      const onlyJournals = posts.filter(
+        (p) => Boolean(p.journalName) || p.postAsType === 'journal' || p.tag === 'imprensa'
+      );
+      if (!activeJournal) return onlyJournals;
+      return onlyJournals.filter(
+        (p) =>
+          p.postAsId === activeJournal.id ||
+          (p.journalName && p.journalName.toLowerCase() === activeJournal.name.toLowerCase())
+      );
+    }
+    // sub === 'rede': general feed (citizen & politician posts, clean without institutional/journal flood)
+    const generalPosts = posts.filter(
+      (p) => !isOfficialPostType(p.postAsType) && p.postAsType !== 'journal'
+    );
     if (feedFilter === 'following') {
-      return posts.filter(
+      return generalPosts.filter(
         (p) =>
           p.authorId === me.userId ||
           followingSet.has(p.authorId) ||
           (p.boostedUntil && p.boostedUntil > now)
       );
     }
-    if (feedFilter === 'oficiais') {
-      return posts.filter((p) => isOfficialPostType(p.postAsType));
-    }
     if (feedFilter === 'photos') {
-      return posts.filter((p) => Boolean(p.imageUrl));
-    }
-    if (feedFilter === 'jornais') {
-      return posts.filter(
-        (p) => Boolean(p.journalName) || p.postAsType === 'journal' || p.tag === 'imprensa'
-      );
+      return generalPosts.filter((p) => Boolean(p.imageUrl));
     }
     if (feedFilter === 'perfil') {
-      const mine = posts.filter((p) => p.authorId === me.userId);
+      const mine = generalPosts.filter((p) => p.authorId === me.userId);
       if (!me.pinnedPostId) return mine;
       const pinned = mine.filter((p) => p.id === me.pinnedPostId);
       const others = mine.filter((p) => p.id !== me.pinnedPostId);
       return [...pinned, ...others];
     }
-    return posts;
-  }, [feedFilter, followingSet, me.pinnedPostId, me.userId, now, posts]);
+    return generalPosts;
+  }, [sub, activeJournal, feedFilter, followingSet, me.pinnedPostId, me.userId, now, posts]);
+
+  const officialAuthorOptions = useMemo(
+    () => authorProfileOptions.filter((opt) => opt.isOfficial),
+    [authorProfileOptions]
+  );
 
   async function handlePickPostImage(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -522,11 +560,11 @@ export function CommsView({
       setPostDocUrl('');
       setPostPdfName('');
       setPostPdfDataUrl('');
-      if (selectedAuthor.isOfficial && feedFilter !== 'all' && feedFilter !== 'oficiais') {
-        setFeedFilter('all');
+      if (selectedAuthor.isOfficial && sub !== 'instituicoes') {
+        setSub('instituicoes');
       }
-      if (selectedAuthor.type === 'journal' && feedFilter !== 'all' && feedFilter !== 'jornais') {
-        setFeedFilter('all');
+      if (selectedAuthor.type === 'journal' && sub !== 'jornais') {
+        setSub('jornais');
       }
       if (selectedAuthor.isOfficial) {
         onNotify(
@@ -658,40 +696,79 @@ export function CommsView({
     }
   }
 
-  async function handleSendChat(e: React.FormEvent) {
+  async function handlePublishJournalArticle(e: React.FormEvent) {
     e.preventDefault();
-    if (!chatText.trim()) return;
+    if (!activeJournal || !canManageActiveJournal) return;
+    if (!journalArticleText.trim() && !journalArticleImg) return;
     setBusy(true);
     try {
-      const next = await sendChatMessage(channelId, chatText, sessionToken);
+      const next = await createAgoraPost(
+        journalArticleText,
+        'imprensa',
+        sessionToken,
+        journalArticleImg || undefined,
+        activeJournal.id,
+        { postAsType: 'journal', postAsId: activeJournal.id }
+      );
       onSnapshot(next);
-      setChatText('');
+      setJournalArticleText('');
+      setJournalArticleImg('');
+      onNotify(`Matéria publicada como ${activeJournal.name}!`);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao enviar mensagem.');
+      onNotify(err instanceof Error ? err.message : 'Erro ao publicar matéria.');
     } finally {
       setBusy(false);
     }
   }
 
+  async function handleJournalMediaUpload(
+    compId: string,
+    field: 'logoUrl' | 'coverUrl',
+    e: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setJournalUploading(true);
+    try {
+      const maxDim = field === 'logoUrl' ? 320 : 960;
+      const dataUrl = await resizeImageToDataUrl(file, maxDim, field === 'logoUrl', 0.8);
+      const next = await updateCompanyMedia(compId, { [field]: dataUrl }, sessionToken);
+      onSnapshot(next);
+      onNotify(field === 'logoUrl' ? 'Logo do jornal atualizada!' : 'Capa do jornal atualizada!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao atualizar imagem do jornal.');
+    } finally {
+      setJournalUploading(false);
+    }
+  }
+
   return (
     <div className="space-y-5">
-      {/* Top Sub Navigation + Search Directory Button */}
+      {/* 3 Sub-abas principais: Rede Britânia | Jornais | Instituições (sem Bate-papo ao Vivo) */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex flex-wrap gap-1.5 p-1.5 rounded-2xl bg-[var(--card)] border border-[var(--line)] shadow-xs">
+        <div className="inline-flex flex-wrap gap-1.5 p-1.5 rounded-2xl bg-[#071124] border border-[#D4AF37]/30 shadow-md">
           {[
-            { id: 'agora', label: SOCIAL_NETWORK_NAME, icon: Megaphone },
-            { id: 'chat', label: 'Bate-papo ao Vivo', icon: MessageSquare },
+            { id: 'rede' as const, label: SOCIAL_NETWORK_NAME, icon: Megaphone },
+            { id: 'jornais' as const, label: 'Jornais', icon: Newspaper },
+            { id: 'instituicoes' as const, label: 'Instituições', icon: Landmark },
           ].map((t) => {
             const Icon = t.icon;
+            const active = sub === t.id;
             return (
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setSub(t.id as CommSub)}
-                className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap flex items-center gap-1.5 ${
-                  sub === t.id
-                    ? 'bg-gradient-to-r from-[#C8102E] to-[#9E0B24] text-white shadow-xs'
-                    : 'text-[var(--ink-soft)] hover:text-white'
+                onClick={() => {
+                  setSub(t.id);
+                  if (t.id === 'instituicoes' && officialAuthorOptions.length > 0 && !selectedAuthor.isOfficial) {
+                    setPostAsKey(officialAuthorOptions[0].key);
+                  }
+                }}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1.5 ${
+                  active
+                    ? 'bg-gradient-to-r from-[#D4AF37] to-[#B89225] text-[#071124] shadow-xs'
+                    : 'text-slate-300 hover:text-white hover:bg-white/5'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -702,12 +779,215 @@ export function CommsView({
         </div>
       </div>
 
-      {/* REDE BRITÂNIA (FEED PRINCIPAL INTEGRADO) */}
-      {sub === 'agora' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* LEFT: Nova Publicação & Profile Card */}
+      {/* ABA JORNAIS: Carrossel horizontal de logos circulares com borda dourada */}
+      {sub === 'jornais' && (
+        <div className="space-y-4">
+          <div className="bg-[#071124] border border-[#D4AF37]/30 rounded-2xl p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#F5D77A] flex items-center gap-1.5">
+                <Newspaper className="w-3.5 h-3.5" />
+                <span>Jornais &amp; Empresas de Mídia Registradas</span>
+              </span>
+              {activeJournal && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedJournalId(null)}
+                  className="text-[11px] font-semibold text-slate-300 hover:text-[#F5D77A]"
+                >
+                  Ver todos os jornais
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-start gap-4 overflow-x-auto pb-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setSelectedJournalId(null)}
+                className="flex flex-col items-center gap-1.5 shrink-0 w-20 group"
+              >
+                <div
+                  className={`w-14 h-14 rounded-full flex items-center justify-center border-2 transition-all ${
+                    selectedJournalId === null
+                      ? 'border-[#F5D77A] bg-[#D4AF37]/20 shadow-[0_0_16px_rgba(212,175,55,0.35)]'
+                      : 'border-[#D4AF37]/40 bg-[#0D1D3A] group-hover:border-[#F5D77A]'
+                  }`}
+                >
+                  <Newspaper className="w-6 h-6 text-[#F5D77A]" />
+                </div>
+                <span className="text-[11px] font-semibold text-center leading-tight text-slate-200 line-clamp-2">
+                  Todos
+                </span>
+              </button>
+
+              {allMediaCompanies.map((comp) => {
+                const isSelected = selectedJournalId === comp.id;
+                return (
+                  <button
+                    key={comp.id}
+                    type="button"
+                    onClick={() => setSelectedJournalId(comp.id)}
+                    className="flex flex-col items-center gap-1.5 shrink-0 w-20 group"
+                  >
+                    <div
+                      className={`w-14 h-14 rounded-full overflow-hidden flex items-center justify-center border-2 bg-[#0D1D3A] transition-all ${
+                        isSelected
+                          ? 'border-[#F5D77A] ring-2 ring-[#D4AF37]/40 shadow-[0_0_16px_rgba(212,175,55,0.4)]'
+                          : 'border-[#D4AF37]/45 group-hover:border-[#F5D77A]'
+                      }`}
+                    >
+                      {comp.logoUrl ? (
+                        <img
+                          src={comp.logoUrl}
+                          alt={comp.name}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <span className="font-display text-lg font-bold text-[#F5D77A]">
+                          {comp.name.slice(0, 2).toUpperCase()}
+                        </span>
+                      )}
+                    </div>
+                    <span
+                      className={`text-[11px] font-semibold text-center leading-tight line-clamp-2 ${
+                        isSelected ? 'text-[#F5D77A]' : 'text-slate-200'
+                      }`}
+                    >
+                      {comp.name}
+                    </span>
+                  </button>
+                );
+              })}
+
+              {allMediaCompanies.length === 0 && (
+                <div className="text-xs text-slate-400 self-center pl-2">
+                  Nenhuma empresa de mídia autorizada ainda (registre em Mais → Empresas).
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Cabeçalho & capa do jornal selecionado + formulário MATÉRIA para dono/editor */}
+          {activeJournal && (
+            <div className="rounded-2xl overflow-hidden bg-[#071124] border border-[#D4AF37]/40 shadow-lg">
+              <div className="relative h-28 sm:h-36 bg-gradient-to-r from-[#0B2358] via-[#0D1D3A] to-[#2B0F22]">
+                {activeJournal.coverUrl && (
+                  <img
+                    src={activeJournal.coverUrl}
+                    alt={`Capa de ${activeJournal.name}`}
+                    className="w-full h-full object-cover"
+                  />
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-[#071124] via-transparent to-black/30" />
+                {canManageActiveJournal && (
+                  <div className="absolute top-3 right-3 flex items-center gap-2">
+                    <label className="cursor-pointer px-3 py-1.5 rounded-full bg-black/60 hover:bg-black/80 border border-[#D4AF37]/45 text-[11px] font-bold text-[#F5D77A] backdrop-blur-xs">
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={journalUploading}
+                        onChange={(e) => handleJournalMediaUpload(activeJournal.id, 'coverUrl', e)}
+                        className="hidden"
+                      />
+                      Alterar Capa
+                    </label>
+                    <label className="cursor-pointer px-3 py-1.5 rounded-full bg-black/60 hover:bg-black/80 border border-[#D4AF37]/45 text-[11px] font-bold text-[#F5D77A] backdrop-blur-xs">
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={journalUploading}
+                        onChange={(e) => handleJournalMediaUpload(activeJournal.id, 'logoUrl', e)}
+                        className="hidden"
+                      />
+                      Alterar Logo
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              <div className="px-4 sm:px-5 pb-4 -mt-8 relative z-10 flex flex-wrap items-end justify-between gap-3">
+                <div className="flex items-end gap-3">
+                  <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-[#F5D77A] bg-[#0D1D3A] flex items-center justify-center shadow-lg">
+                    {activeJournal.logoUrl ? (
+                      <img src={activeJournal.logoUrl} alt={activeJournal.name} className="w-full h-full object-cover" />
+                    ) : (
+                      <span className="font-display text-xl font-bold text-[#F5D77A]">
+                        {activeJournal.name.slice(0, 2).toUpperCase()}
+                      </span>
+                    )}
+                  </div>
+                  <div className="pb-1">
+                    <h3 className="font-display text-lg font-bold text-white leading-tight">
+                      {activeJournal.name}
+                    </h3>
+                    <div className="text-[11px] text-[#F5D77A]/85">
+                      Imprensa Registrada · {activeJournal.companyNumber}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {canManageActiveJournal && (
+                <form
+                  onSubmit={handlePublishJournalArticle}
+                  className="px-4 sm:px-5 pb-4 pt-2 border-t border-white/10 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-white">
+                      Publicar matéria como <span className="text-[#F5D77A]">{activeJournal.name}</span>
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-[#D4AF37] text-[#071124] text-[10px] font-black tracking-wider">
+                      MATÉRIA
+                    </span>
+                  </div>
+                  <textarea
+                    rows={3}
+                    value={journalArticleText}
+                    onChange={(e) => setJournalArticleText(e.target.value)}
+                    placeholder={`Escreva a manchete e o texto da matéria de ${activeJournal.name}...`}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#0D1D3A] border border-white/15 focus:border-[#D4AF37]/60 text-xs text-white outline-none"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs text-slate-200">
+                      <ImagePlus className="w-3.5 h-3.5 text-[#F5D77A]" />
+                      <span>{journalArticleImg ? 'Imagem anexada' : 'Anexar foto'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!f) return;
+                          try {
+                            setJournalArticleImg(await resizeImageToDataUrl(f, 820, false, 0.8));
+                          } catch (err) {
+                            onNotify(err instanceof Error ? err.message : 'Erro ao anexar foto.');
+                          }
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                    <button
+                      type="submit"
+                      disabled={busy || (!journalArticleText.trim() && !journalArticleImg)}
+                      className="px-4 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#E8C966] disabled:opacity-45 text-[#071124] text-xs font-bold flex items-center gap-1.5"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>Publicar MATÉRIA</span>
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* FEED INTEGRADO: REDE BRITÂNIA | JORNAIS | INSTITUIÇÕES */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* LEFT: Composer (Rede Britânia ou Instituições) */}
+        {(sub === 'rede' || (sub === 'instituicoes' && officialAuthorOptions.length > 0)) && (
           <div className="lg:col-span-4 space-y-4">
-            {feedFilter === 'perfil' ? (
+            {sub === 'rede' && feedFilter === 'perfil' ? (
               <div className="bg-gradient-to-br from-[#0F2859] via-[#193A7A] to-[#561126] border border-amber-300/30 rounded-2xl p-5 space-y-4 text-white">
                 <div className="flex items-center gap-3">
                   <CitizenAvatar
@@ -957,52 +1237,47 @@ export function CommsView({
                 </div>
               </form>
             </div>
+          )}
 
-            {/* RIGHT: Unified Rede Britânia Feed */}
-            <div className="lg:col-span-8 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {[
-                    { id: 'all', label: 'Todos', icon: Compass },
-                    { id: 'following', label: 'Seguindo', icon: Users },
-                    { id: 'oficiais', label: 'Órgãos & Secretarias', icon: BadgeCheck },
-                    { id: 'photos', label: 'Com Fotos', icon: ImagePlus },
-                    { id: 'jornais', label: 'Jornais', icon: Newspaper },
-                    { id: 'perfil', label: 'Meu Perfil', icon: User },
-                  ].map((f) => {
-                    const Icon = f.icon;
-                    return (
-                      <button
-                        key={f.id}
-                        type="button"
-                        onClick={() => setFeedFilter(f.id as FeedFilter)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
-                          feedFilter === f.id
-                            ? 'bg-amber-400 text-slate-950 border-amber-300'
-                            : 'bg-[var(--card)] border-[var(--line)] text-[var(--ink-soft)] hover:text-white'
-                        }`}
-                      >
-                        <Icon className="w-3.5 h-3.5" />
-                        <span>{f.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-                {followingCount === 0 && (
-                  <button
-                    type="button"
-                    onClick={onOpenDirectory}
-                    className="px-3 py-1.5 rounded-lg bg-[#012169] border border-sky-400/35 text-white text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0"
-                  >
-                    <UserPlus className="w-3.5 h-3.5" />
-                    <span>Encontrar Perfis</span>
-                  </button>
-                )}
-              </div>
-
-              {feedFilter === 'jornais' && myMediaCompanies.length === 0 && (
-                <div className="p-3.5 rounded-2xl bg-amber-500/15 border border-amber-400/30 text-xs text-amber-100">
-                  <strong>Imprensa dos Jogadores:</strong> donos e jornalistas contratados de empresas de Mídia autorizadas (em <em>Mais → Empresas</em>) selecionam o card do seu jornal em <strong>PUBLICAR COMO</strong> para publicar matérias aqui.
+            {/* RIGHT: Feed for active sub-tab */}
+            <div className={sub === 'jornais' || (sub === 'instituicoes' && officialAuthorOptions.length === 0) ? 'lg:col-span-12 space-y-3' : 'lg:col-span-8 space-y-3'}>
+              {sub === 'rede' && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { id: 'all', label: 'Todos', icon: Compass },
+                      { id: 'following', label: 'Seguindo', icon: Users },
+                      { id: 'photos', label: 'Com Fotos', icon: ImagePlus },
+                      { id: 'perfil', label: 'Meu Perfil', icon: User },
+                    ].map((f) => {
+                      const Icon = f.icon;
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setFeedFilter(f.id as FeedFilter)}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
+                            feedFilter === f.id
+                              ? 'bg-[#D4AF37] text-[#071124] border-[#E8C966]'
+                              : 'bg-[var(--card)] border-[var(--line)] text-[var(--ink-soft)] hover:text-white'
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5" />
+                          <span>{f.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {followingCount === 0 && (
+                    <button
+                      type="button"
+                      onClick={onOpenDirectory}
+                      className="px-3 py-1.5 rounded-lg bg-[#012169] border border-sky-400/35 text-white text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>Encontrar Perfis</span>
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -1100,8 +1375,8 @@ export function CommsView({
                                     </span>
                                   )}
                                   {isJournal && (
-                                    <span className="text-[11px] font-semibold text-amber-300">
-                                      · Imprensa Independente
+                                    <span className="px-1.5 py-0.5 rounded bg-[#D4AF37] text-[#071124] text-[9px] font-black tracking-wider">
+                                      MATÉRIA
                                     </span>
                                   )}
                                 </div>
@@ -1365,10 +1640,9 @@ export function CommsView({
               </div>
             </div>
         </div>
-      )}
 
-      {/* GAZETA OFICIAL DO REINO UNIDO */}
-      {sub === 'gazette' && (
+      {/* GAZETA OFICIAL LEGADA (desativada — aba própria no menu) */}
+      {false && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div className="lg:col-span-4 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 h-fit shadow-xs">
             <h3 className="font-display text-lg font-bold">Publicar na Gazeta Oficial</h3>
@@ -1509,80 +1783,9 @@ export function CommsView({
                     </article>
                   );
                 })}
+              </div>
             </div>
           </div>
-        </div>
-      )}
-
-      {/* REAL-TIME MULTIPLAYER CHATS */}
-      {sub === 'chat' && (
-        <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl overflow-hidden grid grid-cols-1 md:grid-cols-12 min-h-[440px] shadow-xs">
-          <div className="md:col-span-4 border-b md:border-b-0 md:border-r border-[var(--line)] p-4 space-y-2 bg-[var(--paper-2)]">
-            <h3 className="font-display text-base font-bold mb-2">Canais ao Vivo</h3>
-            {chatChannels.map((ch) => (
-              <button
-                key={ch.id}
-                type="button"
-                onClick={() => setChannelId(ch.id)}
-                className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors ${
-                  channelId === ch.id
-                    ? 'bg-gradient-to-r from-[#C8102E] to-[#9E0B24] text-white'
-                    : 'hover:bg-[var(--card)] text-[var(--ink)]'
-                }`}
-              >
-                {ch.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="md:col-span-8 flex flex-col justify-between p-4">
-            <div className="space-y-3 max-h-[340px] overflow-y-auto pr-1">
-              {messages.length === 0 ? (
-                <p className="text-xs text-[var(--ink-soft)] py-8 text-center">
-                  Nenhuma mensagem neste canal ainda. Inicie o debate!
-                </p>
-              ) : (
-                messages.map((m) => (
-                  <div
-                    key={m.id}
-                    className={`p-3 rounded-2xl text-xs max-w-[85%] ${
-                      m.authorId === me.userId
-                        ? 'ml-auto bg-gradient-to-r from-[#1D4ED8] to-[#1E3A8A] text-white'
-                        : 'bg-[var(--paper-2)] border border-[var(--line)]'
-                    }`}
-                  >
-                    <div
-                      className={`text-[11px] font-bold mb-0.5 ${
-                        m.authorId === me.userId ? 'text-amber-300' : 'text-[var(--ink-soft)]'
-                      }`}
-                    >
-                      {m.authorName} ({getPartyCodeOrLabel(m.authorParty)}) {m.authorTitle ? `· ${m.authorTitle}` : ''}
-                    </div>
-                    <div>{m.text}</div>
-                  </div>
-                ))
-              )}
-            </div>
-
-            <form onSubmit={handleSendChat} className="mt-4 pt-3 border-t border-[var(--line)] flex gap-2">
-              <input
-                type="text"
-                maxLength={400}
-                value={chatText}
-                onChange={(e) => setChatText(e.target.value)}
-                placeholder="Escrever mensagem ao vivo..."
-                className="flex-1 px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper-2)] text-xs text-white"
-              />
-              <button
-                type="submit"
-                disabled={busy || !chatText.trim()}
-                className="px-4 py-2 rounded-xl bg-amber-400 text-slate-950 text-xs font-bold disabled:opacity-50"
-              >
-                Enviar
-              </button>
-            </form>
-          </div>
-        </div>
       )}
 
       {/* Repost / Quote Modal */}

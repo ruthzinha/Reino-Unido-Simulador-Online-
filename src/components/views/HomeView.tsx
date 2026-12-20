@@ -335,61 +335,47 @@ export function HomeView({
 
   return (
     <div className="space-y-5">
-      {/* BANNER EXCLUSIVO DE ANO NOVO 2027 (SEM DATA REDUNDANTE) */}
-      <section className="relative overflow-hidden rounded-3xl border border-[#D4AF37]/45 bg-gradient-to-r from-[#071124] via-[#0F244F] to-[#071124] shadow-xl px-5 py-5 sm:px-7 sm:py-6 text-center">
+      {/* BANNER COMPACTO DE ANO NOVO 2027 (1-2 LINHAS HORIZONTAIS) */}
+      <section className="relative overflow-hidden rounded-2xl border border-[#D4AF37]/45 bg-gradient-to-r from-[#071124] via-[#0F244F] to-[#071124] shadow-md px-4 py-2.5">
         <div
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(212,175,55,0.22),transparent_62%)]"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(212,175,55,0.16),transparent_70%)]"
           aria-hidden="true"
         />
-        <div
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_bottom_right,rgba(245,215,122,0.12),transparent_55%)]"
-          aria-hidden="true"
-        />
-        <ArtDecoGoldFrame compact />
-
-        <div className="relative z-20 max-w-2xl mx-auto space-y-3">
-          <div className="flex items-center justify-center gap-3 text-[#F5D77A]">
-            <PartyPopper className="w-4 h-4 sm:w-5 sm:h-5 opacity-90 shrink-0" strokeWidth={1.75} />
-            <span className="text-[11px] sm:text-xs font-semibold tracking-[0.18em] uppercase text-[#F5D77A]">
-              Celebração de Réveillon · Reino Unido
-            </span>
-            <Wine className="w-4 h-4 sm:w-5 sm:h-5 opacity-90 shrink-0" strokeWidth={1.75} />
-          </div>
-
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight flex items-center justify-center gap-2.5 flex-wrap">
-            <Sparkles className="w-5 h-5 text-[#D4AF37] shrink-0" strokeWidth={1.75} />
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 text-xs sm:text-sm font-bold whitespace-nowrap">
+            <Sparkles className="w-4 h-4 text-[#D4AF37] shrink-0" strokeWidth={1.85} />
             <span className="bg-gradient-to-r from-[#FFF3C4] via-[#F5D77A] to-[#D4AF37] bg-clip-text text-transparent">
               Feliz 2027
             </span>
-            <span className="text-white/40 font-normal">•</span>
-            <span className="text-white">Contagem Regressiva para o Ano Novo</span>
-            <Sparkles className="w-5 h-5 text-[#D4AF37] shrink-0" strokeWidth={1.75} />
-          </h1>
+            <span className="text-white/35 font-normal">•</span>
+            <span className="text-slate-100 font-semibold">Contagem Regressiva:</span>
+          </div>
 
           {nyCountdown.isPast ? (
-            <div className="pt-1 font-display text-lg font-bold text-[#F5D77A]">
-              Um próspero e feliz 2027 a todo o Reino Unido!
-            </div>
+            <span className="text-xs sm:text-sm font-bold text-[#F5D77A]">
+              Um próspero 2027 ao Reino Unido!
+            </span>
           ) : (
-            <div className="grid grid-cols-4 gap-2 sm:gap-3 max-w-md mx-auto pt-1">
-              {[
-                { label: 'Dias', value: String(nyCountdown.days) },
-                { label: 'Horas', value: String(nyCountdown.hours).padStart(2, '0') },
-                { label: 'Min', value: String(nyCountdown.minutes).padStart(2, '0') },
-                { label: 'Seg', value: String(nyCountdown.seconds).padStart(2, '0') },
-              ].map((unit) => (
-                <div
-                  key={unit.label}
-                  className="rounded-2xl bg-[#07132B]/80 border border-[#D4AF37]/35 px-2 py-2.5 sm:py-3 shadow-inner"
-                >
-                  <div className="font-mono-num tabular-nums text-xl sm:text-3xl font-bold text-[#F5D77A] leading-none">
-                    {unit.value}
-                  </div>
-                  <div className="text-[10px] sm:text-[11px] font-medium text-slate-300 mt-1">
-                    {unit.label}
-                  </div>
-                </div>
-              ))}
+            <div className="inline-flex items-center gap-1.5 sm:gap-2 font-mono-num tabular-nums text-xs sm:text-sm font-bold">
+              <span className="px-2 py-1 rounded-lg bg-[#07132B]/85 border border-[#D4AF37]/35 text-[#F5D77A]">
+                {nyCountdown.days}
+                <span className="text-[10px] font-sans font-medium text-slate-300 ml-0.5">d</span>
+              </span>
+              <span className="text-[#D4AF37]/60">:</span>
+              <span className="px-2 py-1 rounded-lg bg-[#07132B]/85 border border-[#D4AF37]/35 text-[#F5D77A]">
+                {String(nyCountdown.hours).padStart(2, '0')}
+                <span className="text-[10px] font-sans font-medium text-slate-300 ml-0.5">h</span>
+              </span>
+              <span className="text-[#D4AF37]/60">:</span>
+              <span className="px-2 py-1 rounded-lg bg-[#07132B]/85 border border-[#D4AF37]/35 text-[#F5D77A]">
+                {String(nyCountdown.minutes).padStart(2, '0')}
+                <span className="text-[10px] font-sans font-medium text-slate-300 ml-0.5">m</span>
+              </span>
+              <span className="text-[#D4AF37]/60">:</span>
+              <span className="px-2 py-1 rounded-lg bg-[#07132B]/85 border border-[#D4AF37]/35 text-[#F5D77A]">
+                {String(nyCountdown.seconds).padStart(2, '0')}
+                <span className="text-[10px] font-sans font-medium text-slate-300 ml-0.5">s</span>
+              </span>
             </div>
           )}
         </div>

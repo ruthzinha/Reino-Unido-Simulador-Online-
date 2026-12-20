@@ -786,6 +786,7 @@ export interface Citizen {
   constituency?: string;
   avatar?: string;
   avatarUrl?: string;
+  coverUrl?: string;
   slogan?: string;
   bio?: string;
   royalTitle?: string;
@@ -1165,6 +1166,7 @@ export interface Company {
   isStateOwned?: boolean;
   isPublicUniversity?: boolean;
   logoUrl?: string;
+  coverUrl?: string;
   presidentId?: string | null;
   presidentName?: string | null;
   authorized: boolean;
@@ -1401,8 +1403,42 @@ export interface GameSnapshot {
   lotteryTickets?: LotteryTicket[];
   claims?: ChristmasClaim[];
   notifications?: AppNotification[];
+  barExams?: BarExam[];
   sessionToken?: string;
   recoveryCode?: string;
+}
+
+export interface BarExamQuestion {
+  id: string;
+  prompt: string;
+  options: string[];
+  correctIndex: number;
+}
+
+export interface BarExamAttempt {
+  userId: string;
+  politicalName: string;
+  answers: number[];
+  correctCount: number;
+  totalQuestions: number;
+  scorePct: number;
+  passed: boolean;
+  submittedAt: number;
+}
+
+export interface BarExam {
+  id: string;
+  title: string;
+  description?: string;
+  minScorePct: number;
+  deadlineAt?: number | null;
+  status: 'open' | 'closed';
+  questions: BarExamQuestion[];
+  attempts: BarExamAttempt[];
+  createdBy: string;
+  createdByName: string;
+  createdAt: number;
+  closedAt?: number | null;
 }
 
 export type PlenaryInstitutionId =

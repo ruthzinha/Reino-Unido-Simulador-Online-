@@ -182,6 +182,11 @@ import {
   fsAdminDeleteSessionMinute,
   fsAdminDeleteDiploma,
   fsAdminDeleteLegacyCourse,
+  fsUpdateCitizenCover,
+  fsUpdateCompanyMedia,
+  fsCreateBarExam,
+  fsCloseBarExam,
+  fsSubmitBarExamAttempt,
 } from './firestoreActions';
 import {
   fetchFirestoreSnapshotOnce,
@@ -299,6 +304,7 @@ export function updateMyProfile(
     bio: string;
     avatar: string;
     avatarUrl?: string;
+    coverUrl?: string;
   },
   token?: string | null
 ): Promise<GameSnapshot> {
@@ -1982,4 +1988,46 @@ export function adminDeleteLegacyCourse(
 ): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsAdminDeleteLegacyCourse(targetUserId, courseTitle);
   return apiRequest<GameSnapshot>(`/api/admin/legacy-courses/${targetUserId}`, 'DELETE', token);
+}
+
+export function updateCitizenCover(coverUrl: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsUpdateCitizenCover(coverUrl);
+  return apiRequest<GameSnapshot>('/api/profile/cover', 'POST', token, { coverUrl });
+}
+
+export function updateCompanyMedia(
+  compId: string,
+  patch: { logoUrl?: string; coverUrl?: string },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsUpdateCompanyMedia(compId, patch);
+  return apiRequest<GameSnapshot>(`/api/companies/${compId}/media`, 'POST', token, patch);
+}
+
+export function createBarExam(
+  payload: {
+    title: string;
+    description?: string;
+    minScorePct: number;
+    deadlineAt?: number | null;
+    questions: import('../types/game').BarExamQuestion[];
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCreateBarExam(payload);
+  return apiRequest<GameSnapshot>('/api/bar-exams', 'POST', token, payload);
+}
+
+export function closeBarExam(examId: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCloseBarExam(examId);
+  return apiRequest<GameSnapshot>(`/api/bar-exams/${examId}/close`, 'POST', token, {});
+}
+
+export function submitBarExamAttempt(
+  examId: string,
+  answers: number[],
+  token?: string | null
+): Promise<{ snapshot: GameSnapshot; passed: boolean; scorePct: number; correctCount: number; totalQuestions: number }> {
+  if (isFirebaseConnected()) return fsSubmitBarExamAttempt(examId, answers);
+  return apiRequest('/api/bar-exams/submit', 'POST', token, { examId, answers });
 }
