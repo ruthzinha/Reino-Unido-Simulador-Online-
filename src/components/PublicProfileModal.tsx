@@ -1,13 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Award,
   BadgeCheck,
   Calendar,
   Camera,
   Edit3,
   FileCheck2,
-  Heart,
-  Info,
   Lock,
   Mail,
   MapPin,
@@ -15,7 +12,6 @@ import {
   ScrollText,
   UserCheck,
   UserPlus,
-  Users,
   X,
 } from 'lucide-react';
 import { getNation, getParty, isUnaffiliatedParty } from '../data/ukData';
@@ -31,16 +27,12 @@ import type {
 } from '../types/game';
 import { updateCitizenCover } from '../services/worldService';
 import { formatRelativeTime, getCitizenOffices, getCitizenPresence } from '../utils/citizenOffices';
-import {
-  getGenderedCitizenNoun,
-  getGenderedMaritalStatus,
-  resolveFamilyRoleLabel,
-} from '../utils/gender';
+import { getGenderedCitizenNoun } from '../utils/gender';
 import { resizeImageToDataUrl } from '../utils/imageUpload';
 import { ProfileDocumentsSection, type ProfileCredentialsTab } from './ProfileDocumentsSection';
 import { CitizenAvatar, CrownSvg } from './UkSymbols';
 
-type ProfileSectionTab = 'posts' | 'trajectory' | 'laws_docs' | 'about';
+type ProfileSectionTab = 'posts' | 'laws_docs';
 
 interface PublicProfileModalProps {
   citizen: Citizen | null;
@@ -116,11 +108,6 @@ export function PublicProfileModal({
   const isMe = me?.userId === citizen.userId;
   const isFollowing = Boolean(me?.followingIds?.includes(citizen.userId));
   const followersCount = citizens.filter((c) => c.followingIds?.includes(citizen.userId)).length;
-  const familyLinks = citizen.familyLinks || [];
-
-  const liveSpouseName = citizen.spouseId
-    ? citizens.find((c) => c.userId === citizen.spouseId)?.politicalName || citizen.spouseName
-    : citizen.spouseName;
 
   const presence = getCitizenPresence(citizen);
   const joinedLabel = citizen.createdAt
@@ -343,20 +330,16 @@ export function PublicProfileModal({
               </span>
             </div>
 
-            {/* Public Counters: Publicações, Seguidores, Leis/Atos (Patrimônio é SEMPRE privado) */}
-            <div className="flex flex-wrap items-center gap-5 pt-1 text-xs">
-              <span>
-                <strong className="font-mono-num text-white">{userPosts.length}</strong>{' '}
-                <span className="text-slate-400">Publicações</span>
-              </span>
-              <span>
-                <strong className="font-mono-num text-white">{followersCount}</strong>{' '}
-                <span className="text-slate-400">Seguidores</span>
-              </span>
-              <span>
-                <strong className="font-mono-num text-white">{authoredBillsList.length}</strong>{' '}
-                <span className="text-slate-400">Leis/Atos</span>
-              </span>
+            {/* Social Counters: Publicações & Seguidores (Patrimônio sempre privado) */}
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <div className="px-3 py-1.5 rounded-xl bg-[#0D1D3A]/85 border border-[#D4AF37]/25 text-xs flex items-center gap-1.5">
+                <strong className="font-mono-num text-[#F5D77A]">{userPosts.length}</strong>
+                <span className="text-slate-300">Publicações</span>
+              </div>
+              <div className="px-3 py-1.5 rounded-xl bg-[#0D1D3A]/85 border border-[#D4AF37]/25 text-xs flex items-center gap-1.5">
+                <strong className="font-mono-num text-[#F5D77A]">{followersCount}</strong>
+                <span className="text-slate-300">Seguidores</span>
+              </div>
             </div>
           </div>
 
@@ -374,17 +357,15 @@ export function PublicProfileModal({
             </div>
           )}
 
-          {/* 4 X/Twitter Style Tabs */}
+          {/* 2 Authentic Social Profile Tabs: Publicações & Atos & Leis */}
           <div
-            className="grid grid-cols-4 border-b border-white/10"
+            className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#0D1D3A]/85 border border-white/10"
             role="tablist"
-            aria-label="Seções do Perfil Completo"
+            aria-label="Seções do Perfil Social"
           >
             {[
               { id: 'posts' as const, label: 'Publicações', icon: MessageSquare },
-              { id: 'trajectory' as const, label: 'Trajetória', icon: Award },
-              { id: 'laws_docs' as const, label: 'Leis e Atos', icon: ScrollText },
-              { id: 'about' as const, label: 'Sobre', icon: Info },
+              { id: 'laws_docs' as const, label: 'Atos & Leis', icon: ScrollText },
             ].map((t) => {
               const Icon = t.icon;
               const active = sectionTab === t.id;
@@ -395,13 +376,13 @@ export function PublicProfileModal({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setSectionTab(t.id)}
-                  className={`py-2.5 px-1 text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 border-b-2 transition-colors ${
+                  className={`py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
                     active
-                      ? 'border-[#D4AF37] text-[#F5D77A]'
-                      : 'border-transparent text-slate-400 hover:text-white'
+                      ? 'bg-[#D4AF37] text-[#071124] shadow-xs'
+                      : 'text-slate-300 hover:text-white hover:bg-white/5'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">{t.label}</span>
                 </button>
               );
@@ -445,72 +426,7 @@ export function PublicProfileModal({
             </div>
           )}
 
-          {/* TAB 2: TRAJETÓRIA */}
-          {sectionTab === 'trajectory' && (
-            <div className="space-y-3.5">
-              <div className="p-4 rounded-2xl bg-[#0D1D3A]/75 border border-white/10 space-y-2.5">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[#F5D77A] flex items-center gap-1.5">
-                  <Award className="w-3.5 h-3.5" />
-                  <span>Cargos &amp; Títulos Atuais</span>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {offices.length > 0 ? (
-                    offices.map((off) => (
-                      <span
-                        key={off}
-                        className="px-2.5 py-1 rounded-lg bg-white/10 border border-[#D4AF37]/30 text-[11px] font-semibold text-white"
-                      >
-                        {off}
-                      </span>
-                    ))
-                  ) : (
-                    <span className="px-2.5 py-1 rounded-lg bg-white/5 text-[11px] text-slate-300">
-                      {getGenderedCitizenNoun(citizen.gender)} do Reino Unido
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <div className="p-4 rounded-2xl bg-[#0D1D3A]/75 border border-white/10 space-y-2.5 text-xs">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[#F5D77A] flex items-center gap-1.5">
-                  <Users className="w-3.5 h-3.5" />
-                  <span>Vínculos Familiares</span>
-                </div>
-                {familyLinks.length === 0 ? (
-                  <p className="text-slate-400 text-[11px]">
-                    Nenhum vínculo familiar averbado no Cartório Real.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {familyLinks.map((fl) => {
-                      const roleLabel = resolveFamilyRoleLabel(
-                        fl,
-                        citizen,
-                        citizens,
-                        world.fictionalPeople || [],
-                        notaryDocs
-                      );
-                      return (
-                        <div
-                          key={fl.id}
-                          className="px-3 py-2 rounded-xl bg-black/25 border border-white/10 flex flex-wrap items-center justify-between gap-2"
-                        >
-                          <div className="font-semibold text-white">
-                            {roleLabel}: <span className="text-[#F5D77A]">{fl.targetName}</span>
-                          </div>
-                          <span className="text-[10px] text-slate-400 uppercase tracking-wide">
-                            Vínculo {fl.type}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* TAB 3: LEIS E ATOS */}
+          {/* TAB 2: ATOS & LEIS */}
           {sectionTab === 'laws_docs' && (
             <div className="space-y-4">
               <div className="p-4 rounded-2xl bg-[#0D1D3A]/75 border border-white/10 space-y-2.5">
@@ -551,38 +467,6 @@ export function PublicProfileModal({
                   onTabChange={setActiveCredTab}
                   variant="modal"
                 />
-              </div>
-            </div>
-          )}
-
-          {/* TAB 4: SOBRE */}
-          {sectionTab === 'about' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="p-3.5 rounded-2xl bg-[#0D1D3A]/75 border border-white/10 space-y-1">
-                <span className="text-[10px] uppercase tracking-wider text-slate-400">Registro Civil</span>
-                <div className="font-mono-num font-bold text-white">
-                  {citizen.ukIdNumber || 'Em emissão'}
-                </div>
-              </div>
-              <div className="p-3.5 rounded-2xl bg-[#0D1D3A]/75 border border-white/10 space-y-1">
-                <span className="text-[10px] uppercase tracking-wider text-slate-400 flex items-center gap-1">
-                  <Heart className="w-3 h-3 text-rose-300" /> Estado Civil
-                </span>
-                <div className="font-semibold text-white">
-                  {getGenderedMaritalStatus(citizen.maritalStatus, citizen.gender, liveSpouseName)}
-                </div>
-              </div>
-              <div className="p-3.5 rounded-2xl bg-[#0D1D3A]/75 border border-white/10 space-y-1">
-                <span className="text-[10px] uppercase tracking-wider text-slate-400">Nação &amp; Distrito</span>
-                <div className="font-semibold text-white">
-                  {nation.name} · {citizen.constituency || nation.capital}
-                </div>
-              </div>
-              <div className="p-3.5 rounded-2xl bg-[#0D1D3A]/75 border border-white/10 space-y-1">
-                <span className="text-[10px] uppercase tracking-wider text-slate-400">Habilitação na Ordem</span>
-                <div className="font-semibold text-white">
-                  {citizen.approvedBar ? 'Advogado(a) Habilitado(a)' : 'Sem registro na Ordem'}
-                </div>
               </div>
             </div>
           )}

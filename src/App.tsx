@@ -29,6 +29,7 @@ import { auth, ensureAuthPersistence } from './firebase';
 import { getRedirectResult, onAuthStateChanged, signInAnonymously } from 'firebase/auth';
 import { recoverAndDeduplicatePlayer } from './services/playerRecovery';
 import { formatRelativeTime } from './utils/citizenOffices';
+import { listDmThreadsForUser } from './utils/dmChannel';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ChristmasLoadingScreen } from './components/ChristmasLoadingScreen';
 import { AuthOnboarding } from './components/AuthOnboarding';
@@ -91,6 +92,13 @@ function ReinoUnidoApp() {
   const [profileModalCitizen, setProfileModalCitizen] = useState<Citizen | null>(null);
   const [dmOpen, setDmOpen] = useState(false);
   const [dmPeer, setDmPeer] = useState<Citizen | null>(null);
+  const [seenDmAt, setSeenDmAt] = useState<number>(() => {
+    try {
+      return Number(window.localStorage.getItem('uk_seen_dm_at') || 0) || 0;
+    } catch {
+      return 0;
+    }
+  });
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [seasonalPreviewMode, setSeasonalPreviewMode] = useState<SeasonalPreviewMode>('auto');
 
@@ -475,6 +483,14 @@ function ReinoUnidoApp() {
   const unreadNotifs = me
     ? notifications.filter((n) => !n.readBy?.includes(me.userId)).length
     : 0;
+  const dmThreads = me ? listDmThreadsForUser(chats, me.userId, citizens) : [];
+  const incomingDmThreads = me
+    ? dmThreads.filter((t) => t.lastMessage.authorId !== me.userId && t.peer)
+    : [];
+  const unreadDmCount = incomingDmThreads.filter(
+    (t) => (t.lastMessage.createdAt || 0) > seenDmAt
+  ).length;
+  const totalBellUnread = unreadNotifs + unreadDmCount;
   const myMediaCompanies = me
     ? companies.filter(
         (c) =>
@@ -572,6 +588,19 @@ function ReinoUnidoApp() {
         // ignore read error
       }
     }
+  }
+
+  function handleOpenDmFromNotification(peer: Citizen, messageTs: number) {
+    const nextSeen = Math.max(seenDmAt, messageTs || Date.now());
+    setSeenDmAt(nextSeen);
+    try {
+      window.localStorage.setItem('uk_seen_dm_at', String(nextSeen));
+    } catch {
+      // ignore storage error
+    }
+    setNotificationsOpen(false);
+    setDmPeer(peer);
+    setDmOpen(true);
   }
 
   if (!bootDone || (firebaseReady && !snapshot)) {
@@ -785,28 +814,15 @@ function ReinoUnidoApp() {
 
             <button
               type="button"
-              onClick={() => {
-                setDmPeer(null);
-                setDmOpen(true);
-              }}
-              aria-label="Mensagens Diretas"
-              title="Mensagens Diretas (DM)"
-              className="w-8 h-8 rounded-full bg-white/10 border border-[#D4AF37]/25 text-slate-300 hover:text-[#D4AF37] hover:bg-white/15 flex items-center justify-center transition-colors"
-            >
-              <Mail className="w-4 h-4" strokeWidth={1.75} />
-            </button>
-
-            <button
-              type="button"
               onClick={handleOpenNotifications}
               aria-label="Notificações"
               title="Notificações"
               className="relative w-8 h-8 rounded-full bg-white/10 border border-[#D4AF37]/25 text-slate-300 hover:text-[#D4AF37] hover:bg-white/15 flex items-center justify-center transition-colors"
             >
               <Bell className="w-4 h-4" strokeWidth={1.75} />
-              {unreadNotifs > 0 && (
+              {totalBellUnread > 0 && (
                 <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#D4AF37] text-[#071124] text-[10px] font-bold font-mono-num flex items-center justify-center">
-                  {unreadNotifs > 9 ? '9+' : unreadNotifs}
+                  {totalBellUnread > 9 ? '9+' : totalBellUnread}
                 </span>
               )}
             </button>
@@ -1152,7 +1168,49 @@ function ReinoUnidoApp() {
               </button>
             </div>
             <div className="p-4 overflow-y-auto divide-y divide-[var(--line)]">
-              {notifications.length === 0 ? (
+              {incomingDmThreads.length > 0 && (
+                <div className="pb-3 space-y-2">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#F5D77A] flex items-center gap-1.5">
+                    <Mail className="w-3.5 h-3.5" />
+                    <span>Mensagens Diretas (DM)</span>
+                  </div>
+                  {incomingDmThreads.map((t) => {
+                    const isUnread = (t.lastMessage.createdAt || 0) > seenDmAt;
+                    return (
+                      <button
+                        key={t.channelId}
+                        type="button"
+                        onClick={() =>
+                          t.peer &&
+                          handleOpenDmFromNotification(t.peer, t.lastMessage.createdAt || Date.now())
+                        }
+                        className={`w-full text-left p-2.5 rounded-xl border transition-colors flex items-start justify-between gap-2 ${
+                          isUnread
+                            ? 'bg-[#D4AF37]/15 border-[#D4AF37]/50 hover:bg-[#D4AF37]/25'
+                            : 'bg-[#0D1D3A]/60 border-white/10 hover:bg-white/10'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                            <span className="truncate">Nova mensagem de {t.peer?.politicalName || 'Cidadão'}</span>
+                            {isUnread && (
+                              <span className="w-2 h-2 rounded-full bg-[#D4AF37] shrink-0" />
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-300 truncate mt-0.5">
+                            {t.lastMessage.text}
+                          </p>
+                        </div>
+                        <span className="text-[10px] text-slate-400 shrink-0">
+                          {formatRelativeTime(t.lastMessage.createdAt)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {notifications.length === 0 && incomingDmThreads.length === 0 ? (
                 <p className="text-center text-xs text-[var(--ink-soft)] py-8">
                   Nenhuma notificação recente no Reino Unido.
                 </p>

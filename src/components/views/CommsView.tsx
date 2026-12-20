@@ -533,11 +533,29 @@ export function CommsView({
     if (!postContent.trim() && !postImageUrl && !postDocUrl.trim() && !postPdfDataUrl) return;
     setBusy(true);
     try {
-      const journalId = selectedAuthor.type === 'journal' ? selectedAuthor.id : undefined;
+      const effectiveAuthor =
+        sub === 'rede'
+          ? { type: 'personal' as PostAuthorProfileType, id: me.userId, title: me.politicalName, isOfficial: false }
+          : sub === 'jornais'
+          ? activeJournal && canManageActiveJournal
+            ? { type: 'journal' as PostAuthorProfileType, id: activeJournal.id, title: activeJournal.name, isOfficial: false }
+            : null
+          : officialAuthorOptions.find((o) => o.key === postAsKey) || officialAuthorOptions[0] || null;
+
+      if (!effectiveAuthor) {
+        onNotify(
+          sub === 'jornais'
+            ? 'Selecione um jornal que você possui ou edita para publicar.'
+            : 'Você não possui cargo de liderança em nenhuma instituição para publicar aqui.'
+        );
+        return;
+      }
+
+      const journalId = effectiveAuthor.type === 'journal' ? effectiveAuthor.id : undefined;
       const effectiveTag =
-        selectedAuthor.type === 'journal'
+        effectiveAuthor.type === 'journal'
           ? 'imprensa'
-          : selectedAuthor.type === 'crown'
+          : effectiveAuthor.type === 'crown'
           ? 'coroa'
           : postTag;
       const next = await createAgoraPost(
@@ -547,8 +565,8 @@ export function CommsView({
         postImageUrl || undefined,
         journalId,
         {
-          postAsType: selectedAuthor.type,
-          postAsId: selectedAuthor.id,
+          postAsType: effectiveAuthor.type,
+          postAsId: effectiveAuthor.id,
           docUrl: postDocUrl.trim() || undefined,
           pdfName: postPdfName || undefined,
           pdfDataUrl: postPdfDataUrl || undefined,
@@ -560,20 +578,14 @@ export function CommsView({
       setPostDocUrl('');
       setPostPdfName('');
       setPostPdfDataUrl('');
-      if (selectedAuthor.isOfficial && sub !== 'instituicoes') {
-        setSub('instituicoes');
-      }
-      if (selectedAuthor.type === 'journal' && sub !== 'jornais') {
-        setSub('jornais');
-      }
-      if (selectedAuthor.isOfficial) {
+      if (effectiveAuthor.isOfficial) {
         onNotify(
-          `Nota oficial de ${selectedAuthor.title} publicada com selo verificado na ${SOCIAL_NETWORK_NAME}!`
+          `Nota oficial de ${effectiveAuthor.title} publicada com selo verificado na ${SOCIAL_NETWORK_NAME}!`
         );
       } else {
         onNotify(
           journalId
-            ? `Matéria de ${selectedAuthor.title} publicada na ${SOCIAL_NETWORK_NAME}!`
+            ? `Matéria de ${effectiveAuthor.title} publicada na ${SOCIAL_NETWORK_NAME}!`
             : `Publicação enviada na ${SOCIAL_NETWORK_NAME}!`
         );
       }
@@ -761,8 +773,14 @@ export function CommsView({
                 type="button"
                 onClick={() => {
                   setSub(t.id);
-                  if (t.id === 'instituicoes' && officialAuthorOptions.length > 0 && !selectedAuthor.isOfficial) {
-                    setPostAsKey(officialAuthorOptions[0].key);
+                  if (t.id === 'rede') {
+                    setPostAsKey('personal');
+                  } else if (t.id === 'jornais' && myMediaCompanies.length > 0) {
+                    const currentOwned = myMediaCompanies.find((c) => c.id === selectedJournalId);
+                    if (!currentOwned) setSelectedJournalId(myMediaCompanies[0].id);
+                  } else if (t.id === 'instituicoes' && officialAuthorOptions.length > 0) {
+                    const exists = officialAuthorOptions.some((o) => o.key === postAsKey);
+                    if (!exists) setPostAsKey(officialAuthorOptions[0].key);
                   }
                 }}
                 className={`px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1.5 ${
@@ -777,6 +795,18 @@ export function CommsView({
             );
           })}
         </div>
+
+        {/* Atalho discreto Meu Perfil Social (exclusivo da aba Rede Britânia) */}
+        {sub === 'rede' && (
+          <button
+            type="button"
+            onClick={() => onOpenProfile(me)}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#071124] hover:bg-[#0D1D3A] border border-[#D4AF37]/35 text-xs font-semibold text-[#F5D77A] transition-colors shrink-0"
+          >
+            <User className="w-3.5 h-3.5" />
+            <span>Meu Perfil Social</span>
+          </button>
+        )}
       </div>
 
       {/* ABA JORNAIS: Carrossel horizontal de logos circulares com borda dourada */}
@@ -926,19 +956,60 @@ export function CommsView({
                 </div>
               </div>
 
-              {canManageActiveJournal && (
+              {canManageActiveJournal && myMediaCompanies.length > 0 && (
                 <form
                   onSubmit={handlePublishJournalArticle}
-                  className="px-4 sm:px-5 pb-4 pt-2 border-t border-white/10 space-y-2.5"
+                  className="px-4 sm:px-5 pb-4 pt-3 border-t border-white/10 space-y-3"
                 >
+                  {/* Seletor de jornais (apenas se o jogador possuir/editar mais de 1 jornal) */}
+                  {myMediaCompanies.length > 1 && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#F5D77A]">
+                        Trocar Jornal:
+                      </span>
+                      {myMediaCompanies.map((jc) => (
+                        <button
+                          key={jc.id}
+                          type="button"
+                          onClick={() => setSelectedJournalId(jc.id)}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold transition-colors ${
+                            activeJournal.id === jc.id
+                              ? 'bg-[#D4AF37] text-[#071124] border-[#E8C966]'
+                              : 'bg-[#0D1D3A] text-slate-200 border-white/15 hover:border-[#D4AF37]/50'
+                          }`}
+                        >
+                          {jc.logoUrl ? (
+                            <img src={jc.logoUrl} alt="" className="w-4 h-4 rounded-full object-cover" />
+                          ) : (
+                            <Newspaper className="w-3.5 h-3.5" />
+                          )}
+                          <span>{jc.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Cabeçalho exibe EXCLUSIVAMENTE logo e nome do jornal (nunca foto pessoal) */}
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-white">
-                      Publicar matéria como <span className="text-[#F5D77A]">{activeJournal.name}</span>
-                    </span>
-                    <span className="px-2 py-0.5 rounded bg-[#D4AF37] text-[#071124] text-[10px] font-black tracking-wider">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-full overflow-hidden border border-[#F5D77A] bg-[#0D1D3A] flex items-center justify-center shrink-0">
+                        {activeJournal.logoUrl ? (
+                          <img src={activeJournal.logoUrl} alt={activeJournal.name} className="w-full h-full object-cover" />
+                        ) : (
+                          <span className="font-display text-xs font-bold text-[#F5D77A]">
+                            {activeJournal.name.slice(0, 2).toUpperCase()}
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-xs font-bold text-white truncate">
+                        Publicar matéria como <span className="text-[#F5D77A]">{activeJournal.name}</span>
+                      </span>
+                    </div>
+                    <span className="px-2 py-0.5 rounded bg-[#D4AF37] text-[#071124] text-[10px] font-black tracking-wider shrink-0">
                       MATÉRIA
                     </span>
                   </div>
+
                   <textarea
                     rows={3}
                     value={journalArticleText}
@@ -977,6 +1048,32 @@ export function CommsView({
                   </div>
                 </form>
               )}
+            </div>
+          )}
+
+          {/* Quando nenhum jornal específico está filtrado mas o usuário é dono/editor, oferece atalho rápido para selecionar um dos seus jornais */}
+          {!activeJournal && myMediaCompanies.length > 0 && (
+            <div className="bg-[#071124] border border-[#D4AF37]/30 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-slate-200">
+                <strong className="text-[#F5D77A]">Redação:</strong> selecione um dos seus jornais para publicar uma matéria oficial.
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {myMediaCompanies.map((jc) => (
+                  <button
+                    key={jc.id}
+                    type="button"
+                    onClick={() => setSelectedJournalId(jc.id)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#D4AF37] hover:bg-[#E8C966] text-[#071124] text-xs font-bold transition-colors"
+                  >
+                    {jc.logoUrl ? (
+                      <img src={jc.logoUrl} alt="" className="w-4 h-4 rounded-full object-cover" />
+                    ) : (
+                      <Newspaper className="w-3.5 h-3.5" />
+                    )}
+                    <span>Publicar como {jc.name}</span>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
         </div>
@@ -1048,8 +1145,9 @@ export function CommsView({
                 onSubmit={handlePublishPost}
                 className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3.5 h-fit shadow-sm"
               >
-                <div className="flex items-center gap-3">
-                  {selectedAuthor.type === 'personal' ? (
+                {sub === 'rede' ? (
+                  /* REDE BRITÂNIA: Publicação exclusivamente com perfil pessoal padrão (sem seletor PUBLICAR COMO) */
+                  <div className="flex items-center gap-3">
                     <CitizenAvatar
                       avatarUrl={me.avatarUrl}
                       avatar={me.avatar}
@@ -1057,104 +1155,108 @@ export function CommsView({
                       partyColor={myParty.color}
                       sizeClass="w-11 h-11"
                       textClass="text-lg"
-                      roundedClass="rounded-xl"
+                      roundedClass="rounded-full"
                     />
-                  ) : (
-                    <InstitutionThumb
-                      imageUrl={selectedAuthor.imageUrl}
-                      alt={selectedAuthor.title}
-                      accentColor={selectedAuthor.accentColor}
-                      sizeClass="w-11 h-11"
-                      roundedClass="rounded-xl"
-                    />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <h3 className="font-display text-base font-bold leading-tight text-white truncate">
-                        Nova Publicação
-                      </h3>
-                      {selectedAuthor.isOfficial && (
-                        <BadgeCheck className="w-4 h-4 text-sky-400 shrink-0" />
-                      )}
-                    </div>
-                    <div className="text-[11px] text-[var(--ink-soft)] truncate">
-                      Publicando como <strong className="text-amber-200">{selectedAuthor.title}</strong>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <h3 className="font-display text-base font-bold leading-tight text-white truncate">
+                          Nova Publicação
+                        </h3>
+                        {me.verified && <BadgeCheck className="w-4 h-4 text-sky-400 shrink-0" />}
+                      </div>
+                      <div className="text-[11px] text-[var(--ink-soft)] truncate">
+                        Publicando como <strong className="text-amber-200">{me.politicalName}</strong>
+                      </div>
                     </div>
                   </div>
-                </div>
-
-                {/* Cards visuais clicáveis lado a lado: PUBLICAR COMO */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-[11px] font-bold text-amber-300 tracking-wide">
-                    <span>PUBLICAR COMO</span>
-                    <span className="text-[10px] font-normal text-[var(--ink-soft)]">
-                      {authorProfileOptions.length}{' '}
-                      {authorProfileOptions.length === 1 ? 'identidade' : 'identidades'}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-0.5">
-                    {authorProfileOptions.map((opt) => {
-                      const isSelected = selectedAuthor.key === opt.key;
-                      return (
-                        <button
-                          key={opt.key}
-                          type="button"
-                          onClick={() => setPostAsKey(opt.key)}
-                          className={`group flex items-center gap-2.5 p-2 rounded-xl border text-left transition-all ${
-                            isSelected
-                              ? opt.isOfficial
-                                ? 'border-sky-400 bg-sky-500/15 ring-1 ring-sky-400/50 shadow-xs'
-                                : 'border-amber-400 bg-amber-400/15 ring-1 ring-amber-400/50 shadow-xs'
-                              : 'border-[var(--line)] bg-[var(--paper-2)] hover:border-white/30'
-                          }`}
-                        >
-                          {opt.type === 'personal' ? (
-                            <CitizenAvatar
-                              avatarUrl={me.avatarUrl}
-                              avatar={me.avatar}
-                              name={me.politicalName}
-                              partyColor={myParty.color}
-                              sizeClass="w-10 h-10"
-                              textClass="text-base"
-                              roundedClass="rounded-lg"
-                            />
-                          ) : (
-                            <InstitutionThumb
-                              imageUrl={opt.imageUrl}
-                              alt={opt.title}
-                              accentColor={opt.accentColor}
-                              sizeClass="w-10 h-10"
-                              roundedClass="rounded-lg"
-                            />
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1">
-                              <span className="text-[11px] font-bold text-white leading-tight line-clamp-2">
-                                {opt.title}
-                              </span>
-                              {opt.isOfficial && (
-                                <BadgeCheck className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                              )}
-                            </div>
-                            <div className="text-[10px] text-[var(--ink-soft)] truncate mt-0.5">
-                              {opt.subtitle}
-                            </div>
+                ) : (() => {
+                  /* INSTITUIÇÕES: Exibe EXCLUSIVAMENTE brasão/emblema e nome oficial da instituição selecionada (nunca foto pessoal) */
+                  const activeInst =
+                    officialAuthorOptions.find((o) => o.key === postAsKey) || officialAuthorOptions[0];
+                  return (
+                    <>
+                      <div className="flex items-center gap-3">
+                        {activeInst.type === 'crown' ? (
+                          <div className="w-11 h-11 rounded-xl bg-[#081530] border-2 border-amber-400 flex items-center justify-center shrink-0 p-1 shadow-xs">
+                            <RoyalCoatOfArmsSvg className="w-9 h-9" />
                           </div>
-                        </button>
-                      );
-                    })}
-                  </div>
+                        ) : (
+                          <InstitutionThumb
+                            imageUrl={activeInst.imageUrl}
+                            alt={activeInst.title}
+                            accentColor={activeInst.accentColor}
+                            sizeClass="w-11 h-11"
+                            roundedClass="rounded-xl"
+                          />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <h3 className="font-display text-base font-bold leading-tight text-white truncate">
+                              {activeInst.title}
+                            </h3>
+                            <BadgeCheck className="w-4 h-4 text-sky-400 shrink-0" />
+                          </div>
+                          <div className="text-[11px] text-sky-300 truncate">
+                            Comunicado Oficial Verificado
+                          </div>
+                        </div>
+                      </div>
 
-                  {selectedAuthor.isOfficial && (
-                    <div className="text-[10px] inline-flex items-center gap-1.5 text-sky-300 font-semibold">
-                      <BadgeCheck className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                      <span>
-                        Publicado na {SOCIAL_NETWORK_NAME} com foto, nome e selo oficial de {selectedAuthor.title}.
-                      </span>
-                    </div>
-                  )}
-                </div>
+                      {officialAuthorOptions.length > 1 && (
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between text-[11px] font-bold text-[#F5D77A] tracking-wide">
+                            <span>ESCOLHER INSTITUIÇÃO</span>
+                            <span className="text-[10px] font-normal text-[var(--ink-soft)]">
+                              {officialAuthorOptions.length} órgãos
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2 max-h-60 overflow-y-auto pr-0.5">
+                            {officialAuthorOptions.map((opt) => {
+                              const isSelected = activeInst.key === opt.key;
+                              return (
+                                <button
+                                  key={opt.key}
+                                  type="button"
+                                  onClick={() => setPostAsKey(opt.key)}
+                                  className={`group flex items-center gap-2.5 p-2 rounded-xl border text-left transition-all ${
+                                    isSelected
+                                      ? 'border-sky-400 bg-sky-500/15 ring-1 ring-sky-400/50 shadow-xs'
+                                      : 'border-[var(--line)] bg-[var(--paper-2)] hover:border-white/30'
+                                  }`}
+                                >
+                                  {opt.type === 'crown' ? (
+                                    <div className="w-9 h-9 rounded-lg bg-[#081530] border border-amber-400 flex items-center justify-center shrink-0 p-1">
+                                      <RoyalCoatOfArmsSvg className="w-7 h-7" />
+                                    </div>
+                                  ) : (
+                                    <InstitutionThumb
+                                      imageUrl={opt.imageUrl}
+                                      alt={opt.title}
+                                      accentColor={opt.accentColor}
+                                      sizeClass="w-9 h-9"
+                                      roundedClass="rounded-lg"
+                                    />
+                                  )}
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-1">
+                                      <span className="text-[11px] font-bold text-white leading-tight line-clamp-2">
+                                        {opt.title}
+                                      </span>
+                                      <BadgeCheck className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                                    </div>
+                                    <div className="text-[10px] text-[var(--ink-soft)] truncate mt-0.5">
+                                      {opt.subtitle}
+                                    </div>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
 
                 <div className="space-y-1">
                   <textarea
@@ -1201,11 +1303,13 @@ export function CommsView({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <select
-                      disabled={selectedAuthor.type === 'journal' || selectedAuthor.type === 'crown'}
+                      disabled={
+                        sub === 'instituicoes' &&
+                        (officialAuthorOptions.find((o) => o.key === postAsKey) || officialAuthorOptions[0])?.type === 'crown'
+                      }
                       value={
-                        selectedAuthor.type === 'journal'
-                          ? 'imprensa'
-                          : selectedAuthor.type === 'crown'
+                        sub === 'instituicoes' &&
+                        (officialAuthorOptions.find((o) => o.key === postAsKey) || officialAuthorOptions[0])?.type === 'crown'
                           ? 'coroa'
                           : postTag
                       }
