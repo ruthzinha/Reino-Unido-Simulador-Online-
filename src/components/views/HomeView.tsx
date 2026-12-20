@@ -4,6 +4,7 @@ import {
   BookOpen,
   Building2,
   ChevronRight,
+  Clock,
   Coins,
   Compass,
   Gavel,
@@ -12,6 +13,7 @@ import {
   Newspaper,
   PartyPopper,
   Percent,
+  Radio,
   ScrollText,
   Sparkles,
   ThumbsUp,
@@ -35,10 +37,12 @@ import type {
   Election,
   GameSnapshot,
   InternalElection,
+  LivePlenarySession,
   OpinionPoll,
+  PlenaryInstitutionId,
   WorldState,
 } from '../../types/game';
-import { resignOffice } from '../../services/worldService';
+import { claimDailyIncome, resignOffice } from '../../services/worldService';
 import { getCitizenOffices, getResignableOffices } from '../../utils/citizenOffices';
 import { getGenderedCitizenNoun } from '../../utils/gender';
 import { hasPendingVoteInInternalElection } from '../../utils/internalElections';
@@ -54,6 +58,7 @@ interface HomeViewProps {
   polls: OpinionPoll[];
   approvals?: ApprovalRating[];
   companies: Company[];
+  livePlenarySessions?: Partial<Record<PlenaryInstitutionId, LivePlenarySession>>;
   isRoyalAdmin: boolean;
   sessionToken: string | null;
   seasonalPreviewMode?: SeasonalPreviewMode;
@@ -78,6 +83,7 @@ export function HomeView({
   polls,
   approvals = [],
   companies,
+  livePlenarySessions,
   isRoyalAdmin,
   sessionToken,
   seasonalPreviewMode = 'auto',
@@ -90,6 +96,7 @@ export function HomeView({
 }: HomeViewProps) {
   const [confirmResignHome, setConfirmResignHome] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [claimingDaily, setClaimingDaily] = useState(false);
   const [currentTime, setCurrentTime] = useState(() => new Date());
 
   useEffect(() => {
@@ -116,6 +123,45 @@ export function HomeView({
       setBusy(false);
     }
   }
+
+  async function handleClaimDailyIncome() {
+    setClaimingDaily(true);
+    try {
+      const next = await claimDailyIncome(sessionToken);
+      onSnapshot(next);
+      onNotify('Renda diária de £500 creditada na sua conta!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Não foi possível resgatar a renda diária.');
+    } finally {
+      setClaimingDaily(false);
+    }
+  }
+
+  const PLENARY_CATALOG: { id: PlenaryInstitutionId; name: string; navSub: string }[] = [
+    { id: 'commons', name: 'Câmara dos Comuns', navSub: 'commons' },
+    { id: 'lords', name: 'Câmara dos Lordes', navSub: 'lords' },
+    { id: 'scotland', name: 'Parlamento da Escócia (Holyrood)', navSub: 'devolved:scotland' },
+    { id: 'wales', name: 'Parlamento de Gales (Senedd)', navSub: 'devolved:wales' },
+    { id: 'northern_ireland', name: 'Assembleia da Irlanda do Norte', navSub: 'devolved:northern_ireland' },
+    { id: 'supreme_court', name: 'Suprema Corte do Reino Unido', navSub: 'judiciary:supreme_court' },
+    { id: 'electoral_commission', name: 'Comissão Eleitoral', navSub: 'judiciary:electoral_commission' },
+  ];
+
+  const openPlenarySessions = PLENARY_CATALOG.filter((item) =>
+    Boolean(livePlenarySessions?.[item.id]?.isOpen)
+  ).map((item) => ({
+    ...item,
+    session: livePlenarySessions![item.id]!,
+  }));
+
+  const DAILY_COOLDOWN_MS = 86_400_000;
+  const lastDailyAt = Number(me.lastDailyIncomeAt || 0);
+  const dailyElapsedMs = lastDailyAt > 0 ? currentTime.getTime() - lastDailyAt : DAILY_COOLDOWN_MS;
+  const dailyRemainingMs = Math.max(0, DAILY_COOLDOWN_MS - dailyElapsedMs);
+  const dailyHoursLeft = Math.floor(dailyRemainingMs / 3_600_000);
+  const dailyMinutesLeft = Math.ceil((dailyRemainingMs % 3_600_000) / 60_000);
+  const isBalanceBelowLimit = me.balanceGBP < 10_000;
+  const canClaimDailyNow = isBalanceBelowLimit && dailyRemainingMs <= 0;
 
   const activeBills = bills.filter(
     (b) => b.status === 'commons_debate' || b.status === 'lords_review'
@@ -600,6 +646,117 @@ export function HomeView({
                 );
               })}
             </div>
+          </section>
+
+          {/* 2B. SESSÕES AO VIVO (Card dinâmico lido do snapshot sem leituras extras no Firebase) */}
+          <section className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-4 space-y-3 shadow-sm">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="relative flex h-2.5 w-2.5 shrink-0">
+                  {openPlenarySessions.length > 0 && (
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
+                  )}
+                  <span
+                    className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
+                      openPlenarySessions.length > 0 ? 'bg-rose-500' : 'bg-slate-600'
+                    }`}
+                  />
+                </span>
+                <h2 className="font-display text-base font-bold text-white">Sessões ao Vivo</h2>
+              </div>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                  openPlenarySessions.length > 0
+                    ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                    : 'bg-slate-800 text-slate-400 border-slate-700'
+                }`}
+              >
+                {openPlenarySessions.length > 0
+                  ? `${openPlenarySessions.length} aberta(s)`
+                  : 'Em Recesso'}
+              </span>
+            </div>
+
+            {openPlenarySessions.length === 0 ? (
+              <div className="p-3.5 rounded-xl bg-[var(--paper-2)] border border-[var(--line)] flex items-center gap-2.5 text-xs text-[var(--ink-soft)]">
+                <Radio className="w-4 h-4 text-slate-500 shrink-0" />
+                <span>Nenhuma sessão ao vivo no momento</span>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {openPlenarySessions.map(({ id, name, navSub, session }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => onNavigate('powers', navSub)}
+                    className="w-full text-left p-3 rounded-xl bg-gradient-to-r from-rose-950/45 via-[var(--paper-2)] to-[var(--paper-2)] hover:from-rose-900/50 border border-rose-500/35 hover:border-rose-400/60 transition-all flex items-center justify-between gap-2.5 group"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0" />
+                        <span className="text-xs font-bold text-white group-hover:text-amber-200 truncate">
+                          {name}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-[var(--ink-soft)] truncate">
+                        {session.activeTopic || 'Sessão plenária em andamento'}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-200 text-[10px] font-mono-num font-bold">
+                        {session.speakers.length}/4 voz
+                      </span>
+                      <ChevronRight className="w-3.5 h-3.5 text-rose-300" />
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* 2C. RENDA DIÁRIA (£500 apenas para contas com saldo < £10.000) */}
+          <section className="bg-[var(--card)] border border-emerald-500/30 rounded-2xl p-4 space-y-2.5 shadow-sm">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-400/35 flex items-center justify-center text-emerald-300 shrink-0">
+                  <Coins className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="font-display text-sm sm:text-base font-bold text-white leading-tight">
+                    Renda Diária (£500)
+                  </h2>
+                  <p className="text-[11px] text-[var(--ink-soft)] truncate">
+                    Exclusiva para contas com saldo menor que £10.000
+                  </p>
+                </div>
+              </div>
+
+              {canClaimDailyNow ? (
+                <button
+                  type="button"
+                  disabled={claimingDaily}
+                  onClick={handleClaimDailyIncome}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold whitespace-nowrap shrink-0 transition-colors shadow-xs"
+                >
+                  {claimingDaily ? 'Creditando...' : 'Resgatar £500'}
+                </button>
+              ) : isBalanceBelowLimit ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-300 text-[11px] font-mono-num font-bold whitespace-nowrap shrink-0">
+                  <Clock className="w-3 h-3 text-amber-300" />
+                  <span>{dailyHoursLeft}h {dailyMinutesLeft}m</span>
+                </span>
+              ) : (
+                <span className="px-2.5 py-1.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-amber-200 text-[10px] font-bold whitespace-nowrap shrink-0">
+                  Bloqueado
+                </span>
+              )}
+            </div>
+
+            {!isBalanceBelowLimit && (
+              <div className="text-[11px] text-amber-200/90 bg-amber-500/10 border border-amber-400/25 rounded-xl px-3 py-2">
+                Seu saldo atual ({formatGBP(me.balanceGBP)}) é igual ou superior a £10.000. A renda diária é restrita a contas abaixo de £10.000.
+              </div>
+            )}
           </section>
 
           {/* 3. "SUA VEZ" IMMEDIATE TASKS */}

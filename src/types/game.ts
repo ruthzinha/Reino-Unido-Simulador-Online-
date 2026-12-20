@@ -816,6 +816,7 @@ export interface Citizen {
   residencePropertyId?: string;
   residencePropertyName?: string;
   lastRentDay?: number;
+  lastDailyIncomeAt?: number;
   suspended: boolean;
   familySurname?: string;
   maritalStatus?: 'solteiro' | 'casado' | 'divorciado';
@@ -1370,8 +1371,8 @@ export interface PropertyRentalListing {
   rentIntervalDays?: number;
   tenantId?: string | null;
   tenantName?: string | null;
-  rentedAt?: number;
-  lastRentChargedAt?: number;
+  rentedAt?: number | null;
+  lastRentChargedAt?: number | null;
   forSale?: boolean;
   salePriceGBP?: number;
   updatedAt: number;
@@ -1404,6 +1405,7 @@ export interface GameSnapshot {
   claims?: ChristmasClaim[];
   notifications?: AppNotification[];
   barExams?: BarExam[];
+  livePlenarySessions?: Partial<Record<PlenaryInstitutionId, LivePlenarySession>>;
   sessionToken?: string;
   recoveryCode?: string;
 }

@@ -299,11 +299,28 @@ async function getExtrasArray<T>(key: string): Promise<T[]> {
   }
 }
 
+function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
 async function setExtrasArray<T>(key: string, items: T[]): Promise<void> {
   const { firestoreMod, db } = getActiveBundleOrThrow();
   try {
+    const cleanItems = stripUndefinedDeep(items);
     await firestoreMod.setDoc(firestoreMod.doc(db, 'extras', key), {
-      items,
+      items: cleanItems,
       updatedAt: firestoreMod.serverTimestamp(),
     });
   } catch (err) {
@@ -4004,23 +4021,128 @@ export async function fsCompleteCourseOrBar(kind: 'course' | 'bar', courseId?: s
 }
 
 export async function fsBuyProperty(propertyId: string): Promise<GameSnapshot> {
-  const { me } = requireSnapshotAndMe();
+  const { snap, me } = requireSnapshotAndMe();
   const prop = UK_PROPERTIES_CATALOG.find((p) => p.id === propertyId);
   if (!prop) throw new Error('Imóvel não encontrado.');
-  if (me.ownedProperties.includes(propertyId)) throw new Error('Você já possui este imóvel.');
+  if ((me.ownedProperties || []).includes(propertyId)) throw new Error('Você já possui este imóvel.');
   if (me.balanceGBP < prop.priceGBP) throw new Error('Saldo insuficiente.');
   const { firestoreMod, db } = getActiveBundleOrThrow();
+  const now = Date.now();
   const updated: Citizen = {
     ...me,
     balanceGBP: me.balanceGBP - prop.priceGBP,
-    ownedProperties: [...me.ownedProperties, propertyId],
+    ownedProperties: [...(me.ownedProperties || []), propertyId],
+    updatedAt: now,
   };
   await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
     balanceGBP: updated.balanceGBP,
     ownedProperties: updated.ownedProperties,
     updatedAt: firestoreMod.serverTimestamp(),
   });
-  return buildUpdatedSnapshot({ currentUser: updated });
+
+  // Garante que o registro do imóvel já nasça salvo com o ownerId correto do comprador
+  const rentals = await getExtrasArray<PropertyRentalListing>('propertyRentals');
+  const listingId = `${me.userId}__${propertyId}`;
+  const existing = rentals.find((r) => r.id === listingId);
+  const ownershipRecord: PropertyRentalListing = {
+    id: listingId,
+    propertyId: prop.id,
+    propertyName: prop.name,
+    location: prop.location,
+    nation: prop.nation,
+    tier: prop.tier,
+    ownerId: me.userId,
+    ownerName: me.politicalName,
+    forRent: Boolean(existing?.forRent),
+    rentPriceGBP: existing?.rentPriceGBP ?? Math.max(50, Math.round(prop.priceGBP * 0.05)),
+    rentIntervalDays: existing?.rentIntervalDays ?? 20,
+    tenantId: existing?.tenantId ?? null,
+    tenantName: existing?.tenantName ?? null,
+    rentedAt: existing?.rentedAt ?? null,
+    lastRentChargedAt: existing?.lastRentChargedAt ?? null,
+    forSale: Boolean(existing?.forSale),
+    salePriceGBP: existing?.salePriceGBP ?? prop.priceGBP,
+    updatedAt: now,
+  };
+  const nextRentals = existing
+    ? rentals.map((r) => (r.id === listingId ? ownershipRecord : r))
+    : [ownershipRecord, ...rentals];
+  await setExtrasArray('propertyRentals', nextRentals);
+
+  return buildUpdatedSnapshot({
+    currentUser: updated,
+    citizens: (snap.citizens || []).map((c) => (c.userId === me.userId ? updated : c)),
+    propertyRentals: nextRentals,
+  });
+}
+
+export async function fsClaimDailyIncome(): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const userRef = firestoreMod.doc(db, 'jogadores', me.userId);
+  const freshSnap = await firestoreMod.getDoc(userRef);
+  const freshMe = freshSnap.exists()
+    ? docToCitizen(freshSnap.id, freshSnap.data() as Record<string, unknown>)
+    : me;
+
+  const DAILY_INCOME_GBP = 500;
+  const MAX_BALANCE_GBP = 10_000;
+  const COOLDOWN_MS = 86_400_000; // 24 horas
+
+  if (freshMe.balanceGBP >= MAX_BALANCE_GBP) {
+    throw new Error(
+      'Renda diária disponível apenas para contas com saldo inferior a £10.000.'
+    );
+  }
+
+  const now = Date.now();
+  const lastClaim = Number(freshMe.lastDailyIncomeAt || 0);
+  if (lastClaim > 0 && now - lastClaim < COOLDOWN_MS) {
+    const remainingMs = COOLDOWN_MS - (now - lastClaim);
+    const hours = Math.floor(remainingMs / 3_600_000);
+    const minutes = Math.ceil((remainingMs % 3_600_000) / 60_000);
+    throw new Error(
+      `Você já resgatou sua renda diária hoje. Próximo resgate em ${hours}h ${minutes}m.`
+    );
+  }
+
+  const nextBalance = freshMe.balanceGBP + DAILY_INCOME_GBP;
+  const updatedMe: Citizen = {
+    ...freshMe,
+    balanceGBP: nextBalance,
+    lastDailyIncomeAt: now,
+    updatedAt: now,
+  };
+
+  await firestoreMod.updateDoc(userRef, {
+    balanceGBP: nextBalance,
+    lastDailyIncomeAt: now,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+
+  const txList = await getExtrasArray<BankTransaction>('transactions');
+  const tx: BankTransaction = {
+    id: genId('tx'),
+    fromId: 'tesouro_uk',
+    fromName: 'Tesouro do Reino Unido',
+    toId: freshMe.userId,
+    toName: freshMe.politicalName,
+    amountGBP: DAILY_INCOME_GBP,
+    category: 'royal_grant',
+    description: 'Renda Diária de Auxílio (£500 para contas abaixo de £10.000)',
+    claimed: true,
+    createdAt: now,
+  };
+  const nextTx = [tx, ...txList].slice(0, 200);
+  await setExtrasArray('transactions', nextTx);
+
+  return buildUpdatedSnapshot({
+    currentUser: updatedMe,
+    citizens: (snap.citizens || []).map((c) => (c.userId === freshMe.userId ? updatedMe : c)),
+    transactions: nextTx.filter(
+      (t) => freshMe.isRoyalty || t.fromId === freshMe.userId || t.toId === freshMe.userId
+    ),
+  });
 }
 
 export async function fsCollectPropertyRent(): Promise<GameSnapshot> {
@@ -4078,29 +4200,28 @@ export async function fsManagePropertyRental(
   const { me } = requireSnapshotAndMe();
   const prop = UK_PROPERTIES_CATALOG.find((p) => p.id === propertyId);
   if (!prop) throw new Error('Imóvel não encontrado.');
-  if (!(me.ownedProperties || []).includes(propertyId)) {
+
+  const rentals = await getExtrasArray<PropertyRentalListing>('propertyRentals');
+  const listingId = `${me.userId}__${propertyId}`;
+  const existing = rentals.find(
+    (r) => r.id === listingId || (r.propertyId === propertyId && r.ownerId === me.userId)
+  );
+  const ownsInProfile = (me.ownedProperties || []).includes(propertyId);
+  const ownsInListing = Boolean(existing && existing.ownerId === me.userId);
+  if (!ownsInProfile && !ownsInListing) {
     throw new Error('Você não é o proprietário deste imóvel.');
   }
-  const rentPriceGBP = Math.round(Number(payload.rentPriceGBP) || 0);
+
+  const rentPriceGBP = Math.round(Number(payload.rentPriceGBP) || existing?.rentPriceGBP || 50);
   if (rentPriceGBP < 10 || rentPriceGBP > 1_000_000) {
     throw new Error('Defina um valor de aluguel válido entre £10 e £1.000.000.');
   }
   const rentIntervalDays = Math.max(
     1,
-    Math.min(365, Math.round(Number(payload.rentIntervalDays) || 20))
+    Math.min(365, Math.round(Number(payload.rentIntervalDays) || existing?.rentIntervalDays || 20))
   );
-  if (payload.forRent) {
-    const primaryAcc = getCitizenPrimaryBankAccount(me);
-    if (!primaryAcc) {
-      throw new Error(
-        'Configure e defina uma Conta Bancária Principal na aba Banco antes de colocar sua casa para alugar.'
-      );
-    }
-  }
 
-  const rentals = await getExtrasArray<PropertyRentalListing>('propertyRentals');
-  const listingId = `${me.userId}__${propertyId}`;
-  const existing = rentals.find((r) => r.id === listingId);
+  const isForRent = Boolean(payload.forRent);
   const nextListing: PropertyRentalListing = {
     id: listingId,
     propertyId: prop.id,
@@ -4110,20 +4231,20 @@ export async function fsManagePropertyRental(
     tier: prop.tier,
     ownerId: me.userId,
     ownerName: me.politicalName,
-    forRent: Boolean(payload.forRent),
+    forRent: isForRent,
     rentPriceGBP,
     rentIntervalDays,
-    tenantId: payload.forRent ? existing?.tenantId || null : null,
-    tenantName: payload.forRent ? existing?.tenantName || null : null,
-    rentedAt: payload.forRent ? existing?.rentedAt : undefined,
-    lastRentChargedAt: payload.forRent ? existing?.lastRentChargedAt : undefined,
+    tenantId: isForRent ? (existing?.tenantId ?? null) : null,
+    tenantName: isForRent ? (existing?.tenantName ?? null) : null,
+    rentedAt: isForRent ? (existing?.rentedAt ?? null) : null,
+    lastRentChargedAt: isForRent ? (existing?.lastRentChargedAt ?? null) : null,
     forSale: Boolean(existing?.forSale),
     salePriceGBP: existing?.salePriceGBP ?? prop.priceGBP,
     updatedAt: Date.now(),
   };
 
   const nextRentals = existing
-    ? rentals.map((r) => (r.id === listingId ? nextListing : r))
+    ? rentals.map((r) => (r.id === existing.id ? nextListing : r))
     : [nextListing, ...rentals];
   await setExtrasArray('propertyRentals', nextRentals);
   return buildUpdatedSnapshot({ propertyRentals: nextRentals });
@@ -4156,11 +4277,9 @@ export async function fsRentListedProperty(listingId: string): Promise<GameSnaps
     throw new Error('Proprietário do imóvel não localizado.');
   }
   const ownerPrimaryAcc = getCitizenPrimaryBankAccount(owner);
-  if (!ownerPrimaryAcc) {
-    throw new Error(
-      'O proprietário ainda não possui uma Conta Bancária Principal definida para receber o aluguel.'
-    );
-  }
+  const ownerAccLabel = ownerPrimaryAcc
+    ? `${ownerPrimaryAcc.bankName} · ${ownerPrimaryAcc.accountNumber}`
+    : 'Conta Corrente';
 
   const now = Date.now();
   const natObj = getNation(listing.nation);
@@ -4215,10 +4334,10 @@ export async function fsRentListedProperty(listingId: string): Promise<GameSnaps
     fromId: me.userId,
     fromName: me.politicalName,
     toId: owner.userId,
-    toName: `${owner.politicalName} · ${ownerPrimaryAcc.bankName}`,
+    toName: `${owner.politicalName} · ${ownerPrimaryAcc?.bankName || 'Conta Corrente'}`,
     amountGBP: listing.rentPriceGBP,
     category: 'property',
-    description: `Aluguel de entrada (${listing.propertyName}) creditado na Conta Principal ${ownerPrimaryAcc.bankName} (${ownerPrimaryAcc.accountNumber})`,
+    description: `Aluguel de entrada (${listing.propertyName}) creditado na conta (${ownerAccLabel})`,
     claimed: true,
     createdAt: now,
   };
@@ -4227,8 +4346,8 @@ export async function fsRentListedProperty(listingId: string): Promise<GameSnaps
 
   await pushNotificationDoc(
     owner.userId,
-    'Aluguel Recebido na Conta Principal',
-    `${me.politicalName} alugou "${listing.propertyName}" por £${listing.rentPriceGBP} (ciclo de ${updatedListing.rentIntervalDays} dias). O valor foi creditado na sua conta principal (${ownerPrimaryAcc.bankName} · ${ownerPrimaryAcc.accountNumber}).`,
+    'Aluguel Recebido',
+    `${me.politicalName} alugou "${listing.propertyName}" por £${listing.rentPriceGBP} (ciclo de ${updatedListing.rentIntervalDays} dias). O valor foi creditado na sua conta (${ownerAccLabel}).`,
     'more'
   );
 
@@ -4382,8 +4501,8 @@ export async function fsManagePropertySale(
     rentIntervalDays: existing?.rentIntervalDays ?? 20,
     tenantId: existing?.tenantId ?? null,
     tenantName: existing?.tenantName ?? null,
-    rentedAt: existing?.rentedAt,
-    lastRentChargedAt: existing?.lastRentChargedAt,
+    rentedAt: existing?.rentedAt ?? null,
+    lastRentChargedAt: existing?.lastRentChargedAt ?? null,
     forSale: Boolean(payload.forSale),
     salePriceGBP,
     updatedAt: Date.now(),
@@ -4539,8 +4658,8 @@ export async function fsLeaveRentedProperty(listingId: string): Promise<GameSnap
           ...r,
           tenantId: null,
           tenantName: null,
-          rentedAt: undefined,
-          lastRentChargedAt: undefined,
+          rentedAt: null,
+          lastRentChargedAt: null,
           updatedAt: Date.now(),
         }
       : r

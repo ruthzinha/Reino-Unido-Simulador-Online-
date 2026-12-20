@@ -46,6 +46,7 @@ import {
   fsBoostAgoraPost,
   fsBuyListedProperty,
   fsBuyProperty,
+  fsClaimDailyIncome,
   fsCastElectionBallot,
   fsChargePropertyRent,
   fsCheckPlayerApproval,
@@ -1182,6 +1183,11 @@ export function investInCompany(
 export function buyProperty(propertyId: string, token?: string | null): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsBuyProperty(propertyId);
   return apiRequest<GameSnapshot>('/api/properties/buy', 'POST', token, { propertyId });
+}
+
+export function claimDailyIncome(token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsClaimDailyIncome();
+  return apiRequest<GameSnapshot>('/api/economy/daily-income', 'POST', token, {});
 }
 
 export function moveIntoProperty(

@@ -932,8 +932,8 @@ interface GameDatabase {
     rentIntervalDays?: number;
     tenantId?: string | null;
     tenantName?: string | null;
-    rentedAt?: number;
-    lastRentChargedAt?: number;
+    rentedAt?: number | null;
+    lastRentChargedAt?: number | null;
     forSale?: boolean;
     salePriceGBP?: number;
     updatedAt: number;
@@ -6639,10 +6639,6 @@ async function startServer() {
       1,
       Math.min(365, Math.round(Number(req.body?.rentIntervalDays) || 20))
     );
-    if (forRent && getServerBankAccounts(me).length === 0) {
-      res.status(400).json({ error: 'Configure uma Conta Bancária Principal antes de colocar a casa para alugar.' });
-      return;
-    }
     dbState.propertyRentals = dbState.propertyRentals || [];
     const listingId = `${me.userId}__${propertyId}`;
     const existing = dbState.propertyRentals.find((r) => r.id === listingId);
@@ -6660,8 +6656,8 @@ async function startServer() {
       rentIntervalDays,
       tenantId: forRent ? existing?.tenantId || null : null,
       tenantName: forRent ? existing?.tenantName || null : null,
-      rentedAt: forRent ? existing?.rentedAt : undefined,
-      lastRentChargedAt: forRent ? existing?.lastRentChargedAt : undefined,
+      rentedAt: forRent ? existing?.rentedAt ?? null : null,
+      lastRentChargedAt: forRent ? existing?.lastRentChargedAt ?? null : null,
       forSale: Boolean(existing?.forSale),
       salePriceGBP: existing?.salePriceGBP ?? prop.priceGBP,
       updatedAt: Date.now(),
@@ -6671,6 +6667,45 @@ async function startServer() {
     } else {
       dbState.propertyRentals.unshift(nextItem);
     }
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
+  app.post('/api/economy/daily-income', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    if (me.balanceGBP >= 10_000) {
+      res.status(400).json({
+        error: 'Renda diária disponível apenas para contas com saldo inferior a £10.000.',
+      });
+      return;
+    }
+    const now = Date.now();
+    const COOLDOWN_MS = 86_400_000;
+    const lastClaim = Number((me as unknown as { lastDailyIncomeAt?: number }).lastDailyIncomeAt || 0);
+    if (lastClaim > 0 && now - lastClaim < COOLDOWN_MS) {
+      const remainingMs = COOLDOWN_MS - (now - lastClaim);
+      const hours = Math.floor(remainingMs / 3_600_000);
+      const minutes = Math.ceil((remainingMs % 3_600_000) / 60_000);
+      res.status(400).json({
+        error: `Você já resgatou sua renda diária hoje. Próximo resgate em ${hours}h ${minutes}m.`,
+      });
+      return;
+    }
+    me.balanceGBP += 500;
+    (me as unknown as { lastDailyIncomeAt?: number }).lastDailyIncomeAt = now;
+    dbState.transactions.unshift({
+      id: newId('tx'),
+      fromId: 'tesouro_uk',
+      fromName: 'Tesouro do Reino Unido',
+      toId: me.userId,
+      toName: me.politicalName,
+      amountGBP: 500,
+      category: 'royal_grant',
+      description: 'Renda Diária de Auxílio (£500 para contas abaixo de £10.000)',
+      claimed: true,
+      createdAt: now,
+    });
     commitAndBroadcast();
     res.json(buildUserSnapshot(me));
   });

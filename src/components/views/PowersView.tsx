@@ -131,6 +131,7 @@ function normalizeSub(raw?: string): PowerSub {
   if (raw === 'parliament') return 'commons';
   if (raw === 'legislation') return 'crown';
   if (raw && raw.startsWith('judiciary:')) return 'judiciary';
+  if (raw && raw.startsWith('devolved:')) return 'devolved';
   if (
     raw === 'crown' ||
     raw === 'executive' ||
@@ -142,6 +143,15 @@ function normalizeSub(raw?: string): PowerSub {
     return raw;
   }
   return 'commons';
+}
+
+function extractDevolvedNation(raw?: string): NationId | undefined {
+  if (!raw || !raw.startsWith('devolved:')) return undefined;
+  const candidate = raw.slice('devolved:'.length);
+  if (candidate === 'scotland' || candidate === 'wales' || candidate === 'northern_ireland') {
+    return candidate;
+  }
+  return undefined;
 }
 
 function extractOrganTab(raw?: string): OrganSubTab | undefined {
@@ -244,16 +254,22 @@ export function PowersView({
   const lockedDevolvedRegion: NationId | null =
     !isRoyalAdmin && me.nation !== 'england' ? me.nation : null;
 
+  const initialDevolvedNation = extractDevolvedNation(initialSub);
   const [devolvedHousePick, setDevolvedHousePick] = useState<NationId>(() =>
-    me.nation !== 'england' ? me.nation : 'scotland'
+    initialDevolvedNation || (me.nation !== 'england' ? me.nation : 'scotland')
   );
   const [devolvedBranchTab, setDevolvedBranchTab] = useState<'legislative' | 'executive'>('legislative');
 
   useEffect(() => {
+    if (initialDevolvedNation) {
+      setDevolvedHousePick(initialDevolvedNation);
+      setDevolvedBranchTab('legislative');
+      return;
+    }
     if (!isRoyalAdmin && me.nation !== 'england') {
       setDevolvedHousePick(me.nation);
     }
-  }, [isRoyalAdmin, me.nation]);
+  }, [initialDevolvedNation, isRoyalAdmin, me.nation]);
 
   // CPI state
   const [cpiTitle, setCpiTitle] = useState('');

@@ -36,70 +36,7 @@ import { CitizenAvatar } from './UkSymbols';
 import { UK_MINISTRIES, REGIONAL_MINISTRIES, getNation, type DevolvedNationId } from '../data/ukData';
 import { getActiveBundleOrThrow } from '../services/firestoreSync';
 import { getCitizenOffices } from '../utils/citizenOffices';
-import { usePlenaryVoice } from '../hooks/usePlenaryVoice';
-
-interface RemoteAudioElementProps {
-  userId: string;
-  stream: MediaStream;
-  muted: boolean;
-  registerEl: (userId: string, el: HTMLAudioElement | null) => void;
-  onPlaybackBlocked: () => void;
-  onPlaybackStarted: () => void;
-}
-
-function RemoteAudioElement({
-  userId,
-  stream,
-  muted,
-  registerEl,
-  onPlaybackBlocked,
-  onPlaybackStarted,
-}: RemoteAudioElementProps) {
-  const elRef = useRef<HTMLAudioElement | null>(null);
-
-  useEffect(() => {
-    const el = elRef.current;
-    if (el) {
-      el.setAttribute('playsinline', 'true');
-      el.setAttribute('webkit-playsinline', 'true');
-      el.setAttribute('x-webkit-airplay', 'allow');
-    }
-    registerEl(userId, el);
-    return () => {
-      registerEl(userId, null);
-    };
-  }, [userId, registerEl]);
-
-  useEffect(() => {
-    const el = elRef.current;
-    if (!el) return;
-    el.setAttribute('playsinline', 'true');
-    el.setAttribute('webkit-playsinline', 'true');
-    if (el.srcObject !== stream) {
-      el.srcObject = stream;
-    }
-    el.muted = muted;
-    el.volume = 1;
-    el.play()
-      .then(() => onPlaybackStarted())
-      .catch((err: unknown) => {
-        if ((err as { name?: string })?.name === 'NotAllowedError') {
-          onPlaybackBlocked();
-        }
-      });
-  }, [stream, muted, onPlaybackBlocked, onPlaybackStarted]);
-
-  return (
-    <audio
-      ref={elRef}
-      autoPlay
-      playsInline
-      preload="auto"
-      muted={muted}
-      controls={false}
-    />
-  );
-}
+import { useVoice } from '../contexts/VoiceContext';
 
 interface LiveSessionPanelProps {
   institutionId: PlenaryInstitutionId;
@@ -384,7 +321,7 @@ export function LiveSessionPanel({
     institutionId,
     title: `Plenário & Sessão ao Vivo · ${institutionName}`,
     customName: '',
-    isOpen: true,
+    isOpen: false,
     activeTopic: DEFAULT_TOPICS[institutionId],
     speakers: [],
     queue: [],
@@ -402,9 +339,6 @@ export function LiveSessionPanel({
   const [showQueuePanel, setShowQueuePanel] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  // Audio / WebRTC UI state
-  const [localMuted, setLocalMuted] = useState(false);
-  const [audioOutputMuted, setAudioOutputMuted] = useState(false);
   const chatBottomRef = useRef<HTMLDivElement | null>(null);
 
   const mySpeakerSlot = useMemo(
@@ -423,31 +357,54 @@ export function LiveSessionPanel({
   );
 
   const {
+    activeSession: voiceActiveSession,
+    localMuted,
+    audioOutputMuted,
     localStreamReady,
     localMicError,
     localMicErrorKind,
-    remoteStreams,
     speakerVolumeMap,
     connectionStatus,
     connectedPeerCount,
-    audioBlocked,
     roomListeners,
-    registerAudioElement,
-    handlePlaybackBlocked,
-    handlePlaybackStarted,
+    setLocalMuted,
+    setAudioOutputMuted,
     unlockRoomAudio,
     acquireLocalMicrophone,
     stopLocalMicrophone,
     retryVoiceConnections,
-  } = usePlenaryVoice({
-    institutionId,
-    myUserId: me.userId,
-    speakers: session.speakers,
-    mySpeakerSlot,
-    localMuted,
-    audioOutputMuted,
-    onNotify,
-  });
+    syncSessionRoom,
+    detachPanelView,
+    leaveStageAndEndSession,
+  } = useVoice();
+
+  const isThisRoomVoiceActive = voiceActiveSession?.institutionId === institutionId;
+  const effectiveVolumeMap = isThisRoomVoiceActive ? speakerVolumeMap : {};
+  const effectiveConnectionStatus = isThisRoomVoiceActive ? connectionStatus : 'idle';
+  const effectiveConnectedPeerCount = isThisRoomVoiceActive ? connectedPeerCount : 0;
+  const effectiveRoomListeners = isThisRoomVoiceActive ? roomListeners : [];
+  const effectiveLocalStreamReady = isThisRoomVoiceActive ? localStreamReady : false;
+  const effectiveLocalMicError = isThisRoomVoiceActive ? localMicError : null;
+  const effectiveLocalMicErrorKind = isThisRoomVoiceActive ? localMicErrorKind : null;
+  const effectiveLocalMuted = isThisRoomVoiceActive ? localMuted : false;
+
+  // Keep global VoiceContext synchronized with this plenary without restarting mic/connections on return
+  useEffect(() => {
+    syncSessionRoom({
+      institutionId,
+      institutionName,
+      speakers: session.speakers,
+      mySpeakerSlot,
+      isOpen: Boolean(session.isOpen),
+    });
+  }, [institutionId, institutionName, session.speakers, mySpeakerSlot, session.isOpen, syncSessionRoom]);
+
+  // Detach panel view on unmount: keeps mic & single listener alive if user is on stage!
+  useEffect(() => {
+    return () => {
+      detachPanelView(institutionId);
+    };
+  }, [institutionId, detachPanelView]);
 
   // Sync Plenary session document in Firestore (`extras/plenary_${institutionId}`)
   useEffect(() => {
@@ -537,17 +494,17 @@ export function LiveSessionPanel({
 
   // Reset local mute flag when leaving stage
   useEffect(() => {
-    if (!mySpeakerSlot) {
+    if (!mySpeakerSlot && isThisRoomVoiceActive) {
       setLocalMuted(false);
     }
-  }, [mySpeakerSlot]);
+  }, [mySpeakerSlot, isThisRoomVoiceActive, setLocalMuted]);
 
   // Toggle local mic mute (also unlocks audio & acquires mic directly inside user click for Safari iOS)
   const handleToggleMute = async () => {
-    if (!mySpeakerSlot) return;
+    if (!mySpeakerSlot || !session.isOpen) return;
     unlockRoomAudio();
 
-    if (!localStreamReady) {
+    if (!effectiveLocalStreamReady) {
       const stream = await acquireLocalMicrophone();
       if (!stream) return;
       setLocalMuted(false);
@@ -561,7 +518,7 @@ export function LiveSessionPanel({
       return;
     }
 
-    const nextMuted = !localMuted;
+    const nextMuted = !effectiveLocalMuted;
     setLocalMuted(nextMuted);
     await persistSession((prev) => ({
       ...prev,
@@ -614,8 +571,16 @@ export function LiveSessionPanel({
     }
   };
 
-  // Leave voice stage: stop local tracks & disconnect audio nodes immediately
+  // Leave voice stage: stop local tracks, close peers & remove speaker slot via VoiceContext
   const handleLeaveStage = async () => {
+    if (isThisRoomVoiceActive) {
+      await leaveStageAndEndSession();
+      setSession((prev) => ({
+        ...prev,
+        speakers: prev.speakers.filter((s) => s.userId !== me.userId),
+      }));
+      return;
+    }
     stopLocalMicrophone();
     await persistSession((prev) => ({
       ...prev,
@@ -725,9 +690,14 @@ export function LiveSessionPanel({
   const handleToggleSessionStatus = async () => {
     if (!canModerate) return;
     const nextOpen = !session.isOpen;
+    if (!nextOpen && isThisRoomVoiceActive) {
+      stopLocalMicrophone();
+    }
     await persistSession((prev) => ({
       ...prev,
       isOpen: nextOpen,
+      speakers: nextOpen ? prev.speakers : [],
+      queue: nextOpen ? prev.queue : [],
     }));
     onNotify(nextOpen ? 'Sessão Plenária aberta oficialmente!' : 'Sessão Plenária suspensa em recesso.');
   };
@@ -808,40 +778,6 @@ export function LiveSessionPanel({
 
   return (
     <div className="bg-slate-950/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl text-slate-100">
-      {/* Mounted real <audio autoPlay playsInline> elements kept alive in DOM for Safari iOS, Chrome & Brave */}
-      <div
-        className="fixed w-px h-px opacity-0 pointer-events-none overflow-hidden"
-        aria-hidden="true"
-      >
-        {remoteStreams.map(({ userId, stream }) => (
-          <RemoteAudioElement
-            key={userId}
-            userId={userId}
-            stream={stream}
-            muted={audioOutputMuted}
-            registerEl={registerAudioElement}
-            onPlaybackBlocked={handlePlaybackBlocked}
-            onPlaybackStarted={handlePlaybackStarted}
-          />
-        ))}
-      </div>
-
-      {/* Prominent floating button shown immediately if Safari/Brave blocks remote audio autoplay */}
-      {audioBlocked && (
-        <button
-          type="button"
-          onClick={() => {
-            if (audioOutputMuted) setAudioOutputMuted(false);
-            unlockRoomAudio(true);
-            onNotify('Som do Plenário ativado neste dispositivo!');
-          }}
-          className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-full bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 font-bold text-sm shadow-[0_10px_35px_rgba(245,158,11,0.55)] border-2 border-amber-200 flex items-center gap-2.5 transition-all whitespace-nowrap"
-          title="Toque para ativar o áudio do Plenário"
-        >
-          <Volume2 className="w-5 h-5 shrink-0" />
-          <span>Ativar Som do Plenário</span>
-        </button>
-      )}
 
       {/* TOP BAR (Intact structure: Title + Rename Pencil + Status + Audio + Session Controls) */}
       <div className="p-4 sm:p-5 pb-3.5 space-y-3 border-b border-slate-800/80">
@@ -922,29 +858,31 @@ export function LiveSessionPanel({
             </div>
           </div>
 
-          {/* Leadership Moderation Controls (Intact) + Real WebRTC Audio Unlock */}
+          {/* Leadership Moderation Controls + Real WebRTC Audio Unlock (only when live) */}
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                const nextMuted = !audioOutputMuted;
-                setAudioOutputMuted(nextMuted);
-                unlockRoomAudio(!nextMuted);
-              }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-colors ${
-                audioOutputMuted
-                  ? 'bg-slate-800 text-slate-400 border-slate-700'
-                  : 'bg-sky-500/15 text-sky-300 border-sky-400/40 hover:bg-sky-500/25'
-              }`}
-              title={audioOutputMuted ? 'Ativar áudio do Plenário' : 'Silenciar áudio recebido'}
-            >
-              {audioOutputMuted ? (
-                <VolumeX className="w-3.5 h-3.5" />
-              ) : (
-                <Volume2 className="w-3.5 h-3.5" />
-              )}
-              <span>{audioOutputMuted ? 'Som Mutado' : 'Ouvindo Plenário'}</span>
-            </button>
+            {session.isOpen && (
+              <button
+                type="button"
+                onClick={() => {
+                  const nextMuted = !audioOutputMuted;
+                  setAudioOutputMuted(nextMuted);
+                  unlockRoomAudio(!nextMuted);
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-colors ${
+                  audioOutputMuted
+                    ? 'bg-slate-800 text-slate-400 border-slate-700'
+                    : 'bg-sky-500/15 text-sky-300 border-sky-400/40 hover:bg-sky-500/25'
+                }`}
+                title={audioOutputMuted ? 'Ativar áudio do Plenário' : 'Silenciar áudio recebido'}
+              >
+                {audioOutputMuted ? (
+                  <VolumeX className="w-3.5 h-3.5" />
+                ) : (
+                  <Volume2 className="w-3.5 h-3.5" />
+                )}
+                <span>{audioOutputMuted ? 'Som Mutado' : 'Ouvindo Plenário'}</span>
+              </button>
+            )}
 
             {canModerate && (
               <>
@@ -1018,51 +956,78 @@ export function LiveSessionPanel({
                 {session.activeTopic || 'Debates livres do plenário.'}
               </div>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
-              {connectionStatus === 'connected' && (
-                <span
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/35 text-[10px] font-bold text-emerald-300"
-                  title={`${connectedPeerCount} conexão(ões) de voz ativa(s)`}
-                >
-                  <Wifi className="w-3 h-3" />
-                  <span>Voz Conectada</span>
-                </span>
-              )}
-              {(connectionStatus === 'connecting' || connectionStatus === 'reconnecting') &&
-                (session.speakers.length > 0 || mySpeakerSlot) && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-400/35 text-[10px] font-bold text-sky-300">
-                    <RefreshCw className="w-2.5 h-2.5 animate-spin" />
-                    <span>{connectionStatus === 'reconnecting' ? 'Reconectando...' : 'Conectando Voz...'}</span>
+            {session.isOpen && (
+              <div className="flex items-center gap-2 shrink-0">
+                {effectiveConnectionStatus === 'connected' && (
+                  <span
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/35 text-[10px] font-bold text-emerald-300"
+                    title={`${effectiveConnectedPeerCount} conexão(ões) de voz ativa(s)`}
+                  >
+                    <Wifi className="w-3 h-3" />
+                    <span>Voz Conectada</span>
                   </span>
                 )}
-              {connectionStatus === 'error' && (
-                <button
-                  type="button"
-                  onClick={retryVoiceConnections}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/45 text-[10px] font-bold text-rose-200 transition-colors"
-                  title="Tentar reconectar áudio WebRTC"
-                >
-                  <RefreshCw className="w-2.5 h-2.5" />
-                  <span>Reconectar Voz</span>
-                </button>
-              )}
-              <span className="text-[11px] font-mono-num text-slate-400">
-                {session.speakers.length}/4 voz
-                {roomListeners.length > 0 ? ` · ${roomListeners.length} ouv.` : ''}
-              </span>
-            </div>
+                {(effectiveConnectionStatus === 'connecting' || effectiveConnectionStatus === 'reconnecting') &&
+                  (session.speakers.length > 0 || mySpeakerSlot) && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-400/35 text-[10px] font-bold text-sky-300">
+                      <RefreshCw className="w-2.5 h-2.5 animate-spin" />
+                      <span>{effectiveConnectionStatus === 'reconnecting' ? 'Reconectando...' : 'Conectando Voz...'}</span>
+                    </span>
+                  )}
+                {effectiveConnectionStatus === 'error' && (
+                  <button
+                    type="button"
+                    onClick={retryVoiceConnections}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/45 text-[10px] font-bold text-rose-200 transition-colors"
+                    title="Tentar reconectar áudio WebRTC"
+                  >
+                    <RefreshCw className="w-2.5 h-2.5" />
+                    <span>Reconectar Voz</span>
+                  </button>
+                )}
+                <span className="text-[11px] font-mono-num text-slate-400">
+                  {session.speakers.length}/4 voz
+                  {effectiveRoomListeners.length > 0 ? ` · ${effectiveRoomListeners.length} ouv.` : ''}
+                </span>
+              </div>
+            )}
           </div>
         )}
       </div>
 
-      {/* 1. PALCO DE VOZ COMPACTO LADO A LADO (ESTILO AMINO — grid-cols-4) */}
+      {/* 1. PALCO DE VOZ — SOMENTE VISÍVEL QUANDO A SESSÃO ESTIVER ABERTA/AO VIVO */}
+      {!session.isOpen ? (
+        <div className="bg-slate-900/75 border-b border-slate-800 px-4 sm:px-6 py-6 flex flex-col items-center justify-center text-center gap-3">
+          <div className="w-11 h-11 rounded-2xl bg-slate-800/90 border border-slate-700 flex items-center justify-center text-slate-400">
+            <MicOff className="w-5 h-5" />
+          </div>
+          <div className="space-y-1 max-w-md">
+            <h4 className="font-display text-sm sm:text-base font-bold text-slate-200">
+              Sessão Suspensa / Em Recesso
+            </h4>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Os microfones e a fila de fala ficam ocultos e indisponíveis enquanto o plenário não estiver em sessão aberta.
+            </p>
+          </div>
+          {canModerate && (
+            <button
+              type="button"
+              onClick={handleToggleSessionStatus}
+              className="mt-1 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-sm flex items-center gap-2 transition-colors"
+            >
+              <Radio className="w-3.5 h-3.5" />
+              <span>Abrir Sessão Plenária</span>
+            </button>
+          )}
+        </div>
+      ) : (
       <div className="bg-slate-900/80 border-b border-slate-800 px-3 sm:px-5 py-3 space-y-2.5">
         <div className="grid grid-cols-4 gap-2 sm:gap-3">
           {[1, 2, 3, 4].map((slotNumber) => {
             const spk = slotsMap[slotNumber];
             const isMe = spk?.userId === me.userId;
             const isActivelySpeaking =
-              Boolean(spk) && !spk?.isMuted && Boolean(speakerVolumeMap[spk!.userId]);
+              Boolean(spk) && !spk?.isMuted && Boolean(effectiveVolumeMap[spk!.userId]);
 
             if (!spk) {
               return (
@@ -1111,7 +1076,7 @@ export function LiveSessionPanel({
                   onClick={isMe ? handleToggleMute : undefined}
                   title={
                     isMe
-                      ? localMuted
+                      ? effectiveLocalMuted
                         ? 'Clique para desmutar microfone'
                         : 'Clique para mutar microfone'
                       : spk.name
@@ -1170,18 +1135,18 @@ export function LiveSessionPanel({
                   type="button"
                   onClick={handleToggleMute}
                   className={`px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 transition-colors ${
-                    localMuted || !localStreamReady
+                    effectiveLocalMuted || !effectiveLocalStreamReady
                       ? 'bg-rose-600 hover:bg-rose-500 text-white'
                       : 'bg-emerald-600 hover:bg-emerald-500 text-white'
                   }`}
                 >
-                  {localMuted || !localStreamReady ? (
+                  {effectiveLocalMuted || !effectiveLocalStreamReady ? (
                     <MicOff className="w-3.5 h-3.5" />
                   ) : (
                     <Mic className="w-3.5 h-3.5" />
                   )}
                   <span>
-                    {localMuted || !localStreamReady ? 'Ativar Microfone' : 'Microfone Ativo'}
+                    {effectiveLocalMuted || !effectiveLocalStreamReady ? 'Ativar Microfone' : 'Microfone Ativo'}
                   </span>
                 </button>
                 <button
@@ -1235,22 +1200,22 @@ export function LiveSessionPanel({
         </div>
 
         {/* Resilient Microphone Permission Prompt / Brave & Safari Address-Bar Guide */}
-        {localMicError && (
+        {effectiveLocalMicError && (
           <div className="p-2.5 sm:p-3 rounded-xl bg-amber-500/10 border border-amber-400/40 flex flex-wrap items-start justify-between gap-2.5 text-xs">
             <div className="flex items-start gap-2 min-w-0 flex-1">
               <ShieldAlert className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
               <div className="space-y-0.5 min-w-0">
                 <p className="font-bold text-amber-200">
-                  {localMicErrorKind === 'permission'
+                  {effectiveLocalMicErrorKind === 'permission'
                     ? 'Microfone bloqueado pelo navegador'
-                    : localMicErrorKind === 'unsupported'
+                    : effectiveLocalMicErrorKind === 'unsupported'
                       ? 'Microfone indisponível neste ambiente'
                       : 'Falha ao acessar o microfone'}
                 </p>
                 <p className="text-[11px] text-slate-200/90 leading-snug">
-                  {localMicErrorKind === 'permission'
+                  {effectiveLocalMicErrorKind === 'permission'
                     ? 'Toque no ícone de cadeado ou escudo na barra de endereço (Safari, Chrome ou Brave) → Permissões → Microfone → Permitir.'
-                    : localMicError}
+                    : effectiveLocalMicError}
                 </p>
               </div>
             </div>
@@ -1268,7 +1233,7 @@ export function LiveSessionPanel({
         )}
 
         {/* Prompt for speaker promoted from queue by the Chair so mic is requested on explicit click */}
-        {mySpeakerSlot && !localStreamReady && !localMicError && (
+        {mySpeakerSlot && !effectiveLocalStreamReady && !effectiveLocalMicError && (
           <div className="p-2.5 rounded-xl bg-sky-500/10 border border-sky-400/35 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 text-sky-200 min-w-0">
               <Mic className="w-4 h-4 shrink-0" />
@@ -1360,6 +1325,7 @@ export function LiveSessionPanel({
           </div>
         )}
       </div>
+      )}
 
       {/* 3. CHAT DE TEXTO CONECTADO LOGO ABAIXO (ESTILO AMINO COM TAGS DE CARGO) */}
       <div className="flex flex-col bg-slate-950/60">

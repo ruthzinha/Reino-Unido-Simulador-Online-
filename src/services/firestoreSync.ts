@@ -19,11 +19,13 @@ import type {
   IncorporationCertificate,
   InternalElection,
   LegislativeSession,
+  LivePlenarySession,
   LotteryTicket,
   MinisterialMinuta,
   NotaryDocument,
   OpinionPoll,
   ParliamentaryCPI,
+  PlenaryInstitutionId,
   PropertyRentalListing,
   SessionMinutes,
   WorldState,
@@ -181,6 +183,10 @@ export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen 
     residencePropertyId: typeof raw.residencePropertyId === 'string' && raw.residencePropertyId ? raw.residencePropertyId : undefined,
     residencePropertyName: typeof raw.residencePropertyName === 'string' && raw.residencePropertyName ? raw.residencePropertyName : undefined,
     lastRentDay: typeof raw.lastRentDay === 'number' ? raw.lastRentDay : 0,
+    lastDailyIncomeAt:
+      typeof raw.lastDailyIncomeAt === 'number' && !Number.isNaN(raw.lastDailyIncomeAt)
+        ? raw.lastDailyIncomeAt
+        : 0,
     suspended: Boolean(raw.suspended),
     familySurname: typeof raw.familySurname === 'string' ? raw.familySurname : '',
     maritalStatus: (raw.maritalStatus as Citizen['maritalStatus']) || 'solteiro',
@@ -248,6 +254,7 @@ export function citizenToFirestoreDoc(c: Citizen, serverTimestampVal: unknown): 
     residencePropertyId: c.residencePropertyId || '',
     residencePropertyName: c.residencePropertyName || '',
     lastRentDay: c.lastRentDay || 0,
+    lastDailyIncomeAt: c.lastDailyIncomeAt || 0,
     suspended: Boolean(c.suspended),
     familySurname: c.familySurname || '',
     maritalStatus: c.maritalStatus || 'solteiro',
@@ -966,6 +973,33 @@ function assembleSnapshotFromSlices(
   }));
   const companies = ensurePublicUniversitiesInList(rawCompanies);
 
+  const plenaryIds: PlenaryInstitutionId[] = [
+    'commons',
+    'lords',
+    'scotland',
+    'wales',
+    'northern_ireland',
+    'supreme_court',
+    'electoral_commission',
+  ];
+  const livePlenarySessions: Partial<Record<PlenaryInstitutionId, LivePlenarySession>> = {};
+  for (const pid of plenaryIds) {
+    const rawPlenary = slices.extras.get(`plenary_${pid}`) as Partial<LivePlenarySession> | undefined;
+    if (rawPlenary && typeof rawPlenary === 'object') {
+      livePlenarySessions[pid] = {
+        institutionId: pid,
+        title: typeof rawPlenary.title === 'string' ? rawPlenary.title : '',
+        customName: typeof rawPlenary.customName === 'string' ? rawPlenary.customName : '',
+        isOpen: Boolean(rawPlenary.isOpen),
+        activeTopic: typeof rawPlenary.activeTopic === 'string' ? rawPlenary.activeTopic : '',
+        speakers: Array.isArray(rawPlenary.speakers) ? rawPlenary.speakers : [],
+        queue: Array.isArray(rawPlenary.queue) ? rawPlenary.queue : [],
+        messages: Array.isArray(rawPlenary.messages) ? rawPlenary.messages : [],
+        updatedAt: tsToMillis(rawPlenary.updatedAt),
+      };
+    }
+  }
+
   return {
     adminClaimed: adminExists,
     currentUser,
@@ -997,6 +1031,7 @@ function assembleSnapshotFromSlices(
       ? allNotifs.filter((n) => n.toUserId === 'all' || n.toUserId === currentUser.userId)
       : [],
     barExams: getExtra<BarExam>('bar_exams'),
+    livePlenarySessions,
   };
 }
 

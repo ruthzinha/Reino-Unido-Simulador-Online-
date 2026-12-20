@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, BookOpen, Eye, Home, Landmark, Lock, Mail, Menu, MessageSquare, Moon, Plus, ScrollText, Search, Sun, Vote, X } from 'lucide-react';
 import { SOCIAL_NETWORK_NAME, getLoadingDurationMs, londonTimeNow, type SeasonalPreviewMode } from './data/ukData';
-import type { Bill, Citizen, GameSnapshot } from './types/game';
+import type { Bill, Citizen, GameSnapshot, PlenaryInstitutionId } from './types/game';
 import {
   connectFirebaseWithConfig,
   disconnectFirebase,
@@ -38,6 +38,7 @@ import { DirectMessageModal } from './components/DirectMessageModal';
 import { CreateActionModal, type CreateActionTarget } from './components/CreateActionModal';
 import { DirectoryModal } from './components/DirectoryModal';
 import { TutorialModal } from './components/TutorialModal';
+import { FloatingVoiceBar, VoiceProvider } from './contexts/VoiceContext';
 import {
   CrownSvg,
   NewYear2027SideMarginsOverlay,
@@ -512,6 +513,16 @@ function ReinoUnidoApp() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
+  function handleReturnToPlenary(instId: PlenaryInstitutionId) {
+    if (instId === 'commons' || instId === 'lords') {
+      navigateTo('powers', instId);
+    } else if (instId === 'supreme_court' || instId === 'electoral_commission') {
+      navigateTo('powers', `judiciary:${instId}`);
+    } else {
+      navigateTo('powers', `devolved:${instId}`);
+    }
+  }
+
   async function handleAuthenticated(next: GameSnapshot) {
     applySnapshot(next);
     if (next.currentUser?.isRoyalty) {
@@ -711,6 +722,11 @@ function ReinoUnidoApp() {
     : null;
 
   return (
+    <VoiceProvider
+      myUserId={me.userId}
+      livePlenarySessions={snapshot?.livePlenarySessions}
+      onNotify={showToast}
+    >
     <div className="min-h-screen bg-[var(--paper)] text-[var(--ink)] flex flex-col relative">
       {/* Lateral New Year 2027 decoration ONLY on general app shell/social screens (never inside State Institutions) */}
       {tab !== 'powers' && <NewYear2027SideMarginsOverlay />}
@@ -859,6 +875,9 @@ function ReinoUnidoApp() {
         </div>
       </header>
 
+      {/* Global Floating Voice Indicator (shown only when mic is active outside the plenary tab) */}
+      <FloatingVoiceBar onReturnToPlenary={handleReturnToPlenary} />
+
       {/* Prison Status Notice */}
       {me.imprisoned && !me.isRoyalty && (
         <div className="bg-rose-600/25 border-b border-rose-400/45 px-4 py-2.5 text-xs text-rose-100">
@@ -938,6 +957,7 @@ function ReinoUnidoApp() {
             polls={polls}
             approvals={approvals}
             companies={companies}
+            livePlenarySessions={snapshot?.livePlenarySessions}
             isRoyalAdmin={isRoyalAdmin}
             sessionToken={sessionToken}
             seasonalPreviewMode={isRoyalAdmin ? seasonalPreviewMode : 'auto'}
@@ -1276,6 +1296,7 @@ function ReinoUnidoApp() {
         </div>
       )}
     </div>
+    </VoiceProvider>
   );
 }
 
