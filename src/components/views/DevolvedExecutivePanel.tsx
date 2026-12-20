@@ -121,6 +121,7 @@ export function DevolvedExecutivePanel({
     (c) => !c.isRoyalty && c.approvalStatus === 'approved' && !c.suspended && c.nation === nationId
   );
 
+  const [execTab, setExecTab] = useState<'gabinete' | 'tesouro' | 'decretos'>('gabinete');
   const [busy, setBusy] = useState(false);
 
   // Cabinet appointment drafts per ministry
@@ -517,6 +518,33 @@ export function DevolvedExecutivePanel({
         onNotify={onNotify}
       />
 
+      {/* Sub-abas horizontais padronizadas do Executivo Regional */}
+      <div className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-[#0D1D3A] border border-[#1E3560] overflow-x-auto no-scrollbar">
+        {[
+          { id: 'gabinete' as const, label: 'Gabinete Regional', icon: Briefcase },
+          { id: 'tesouro' as const, label: 'Tesouro Regional', icon: Wallet },
+          { id: 'decretos' as const, label: `Decretos & Atos (${regionalDecrees.length + regionalBillsForExecutive.length})`, icon: ScrollText },
+        ].map((item) => {
+          const Icon = item.icon;
+          const active = execTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setExecTab(item.id)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 border ${
+                active
+                  ? 'bg-[#122952] text-[#D4AF37] border-[#D4AF37]/50 shadow-xs'
+                  : 'border-transparent text-slate-400 hover:text-white hover:bg-[#102447]'
+              }`}
+            >
+              <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#D4AF37]' : 'text-slate-400'}`} />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
       {/* KPI Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
         <div className="p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--line)]">
@@ -541,6 +569,9 @@ export function DevolvedExecutivePanel({
         </div>
       </div>
 
+      {/* ABA 1: Gabinete Regional */}
+      {execTab === 'gabinete' && (
+        <div className="space-y-5">
       {/* Chefia do Executivo Regional em destaque (Primeiro-Ministro & Vice-Primeiro-Ministro Regional) */}
       {(() => {
         const fmCit = natState.firstMinisterId
@@ -1076,6 +1107,35 @@ export function DevolvedExecutivePanel({
           </div>
         </div>
       </div>
+        </div>
+      )}
+
+      {/* ABA 2: Tesouro Regional (exclusivo do Executivo Regional) */}
+      {execTab === 'tesouro' && (
+        <div className="space-y-5">
+          <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-[#071D1E] via-[#0B2A30] to-[#0D1D3A] border border-emerald-400/35 flex flex-wrap items-center justify-between gap-4 text-xs">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300 shrink-0">
+                <Wallet className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                  Tesouro Regional · Gestão Exclusiva do Executivo ({nat.name})
+                </div>
+                <div className="font-mono-num text-2xl font-bold text-white">
+                  {formatGBP(natState.treasuryBalance)}
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-3 py-1.5 rounded-xl bg-black/30 border border-amber-400/30 text-amber-300 font-mono-num font-bold">
+                Alíquota: {natState.taxRate ?? 20}%
+              </span>
+              <span className="px-3 py-1.5 rounded-xl bg-black/30 border border-sky-400/30 text-sky-300 font-mono-num font-bold">
+                {regionalBudgets.length} orçamento(s)
+              </span>
+            </div>
+          </div>
 
       {/* 3. Orçamento Regional, Folha Salarial & Contratos / Licitações */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs">
@@ -1425,7 +1485,12 @@ export function DevolvedExecutivePanel({
           )}
         </div>
       </div>
+        </div>
+      )}
 
+      {/* ABA 3: Decretos & Atos */}
+      {execTab === 'decretos' && (
+        <div className="space-y-5">
       {/* 4. Sanção ou Veto de Leis Regionais, Decretos & Comunicados Oficiais */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs">
         {/* Sanção / Veto de Leis Regionais */}
@@ -1659,6 +1724,8 @@ export function DevolvedExecutivePanel({
           )}
         </div>
       </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -512,8 +512,7 @@ export function ElectionsView({
           >
             <GiftBoxSvg className="w-4 h-4" />
             <span>
-              {seasonMode === 'new_year' ? 'Bônus Ano Novo' : 'Presente Eleitoral'} (
-              +{formatGBP(elecGift.rewardGBP)})
+              Bônus Ano Novo (+{formatGBP(elecGift.rewardGBP)})
             </span>
           </button>
         )}

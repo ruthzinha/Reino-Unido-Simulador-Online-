@@ -671,43 +671,40 @@ export const BAR_EXAM_QUESTIONS = [
 export type SeasonalPreviewMode = 'auto' | 'christmas' | 'new_year';
 export type UkSeasonMode = 'christmas' | 'new_year' | 'regular';
 
-export function getEffectiveSeasonMode(previewMode: SeasonalPreviewMode = 'auto', now = new Date()): UkSeasonMode {
-  if (previewMode === 'christmas') return 'christmas';
-  if (previewMode === 'new_year') return 'new_year';
+export const DEFAULT_LOADING_DURATION_MS = 25000;
+export const NEW_YEAR_EVE_LOADING_DURATION_MS = 80000;
 
+/**
+ * Returns 25,000ms (25s) by default, expanding automatically to 80,000ms (full Big Ben NYE show)
+ * only on December 31 (Europe/London game clock).
+ */
+export function getLoadingDurationMs(now = new Date()): number {
   try {
     const formatter = new Intl.DateTimeFormat('en-GB', {
       timeZone: 'Europe/London',
-      year: 'numeric',
       month: 'numeric',
       day: 'numeric',
-      hour: 'numeric',
-      hour12: false,
     });
     const parts = formatter.formatToParts(now);
     const month = Number(parts.find((p) => p.type === 'month')?.value || 1);
     const day = Number(parts.find((p) => p.type === 'day')?.value || 1);
-    const hour = Number(parts.find((p) => p.type === 'hour')?.value || 0);
-
-    // Phase 1: Christmas in London (until Dec 25 at 20:59)
-    if (month === 12 && (day < 25 || (day === 25 && hour < 21))) {
-      return 'christmas';
-    }
-    // Phase 2: New Year Prep & Celebration (Dec 25 at 21:00 until Jan 6)
-    if ((month === 12 && (day > 25 || (day === 25 && hour >= 21))) || (month === 1 && day <= 6)) {
-      return 'new_year';
+    if (month === 12 && day === 31) {
+      return NEW_YEAR_EVE_LOADING_DURATION_MS;
     }
   } catch {}
-  return 'regular';
+  return DEFAULT_LOADING_DURATION_MS;
 }
 
-export function getUkSeasonMode(christmasMode?: boolean, now = new Date()): UkSeasonMode {
-  return getEffectiveSeasonMode('auto', now);
+export function getEffectiveSeasonMode(_previewMode: SeasonalPreviewMode = 'auto', _now = new Date()): UkSeasonMode {
+  return 'new_year';
+}
+
+export function getUkSeasonMode(_christmasMode?: boolean, _now = new Date()): UkSeasonMode {
+  return 'new_year';
 }
 
 /**
- * Returns true between Dec 25 at 21:00 and Jan 1 at 00:01 (Europe/London game clock).
- * During this celebratory window, the loading screen plays the full 1-minute Big Ben & NYE show.
+ * Returns true on Dec 31 (Europe/London game clock).
  */
 export function isNewYearMinuteLoadingWindow(now = new Date()): boolean {
   try {
@@ -715,60 +712,41 @@ export function isNewYearMinuteLoadingWindow(now = new Date()): boolean {
       timeZone: 'Europe/London',
       month: 'numeric',
       day: 'numeric',
-      hour: 'numeric',
-      minute: 'numeric',
-      hour12: false,
     });
     const parts = formatter.formatToParts(now);
     const month = Number(parts.find((p) => p.type === 'month')?.value || 1);
     const day = Number(parts.find((p) => p.type === 'day')?.value || 1);
-    const rawHour = Number(parts.find((p) => p.type === 'hour')?.value || 0);
-    const hour = rawHour === 24 ? 0 : rawHour;
-    const minute = Number(parts.find((p) => p.type === 'minute')?.value || 0);
-
-    // Dec 25 21:00 through Dec 31 23:59
-    if (month === 12 && (day > 25 || (day === 25 && hour >= 21))) {
-      return true;
-    }
-    // Jan 1 up to and including 00:01
-    if (month === 1 && day === 1 && hour === 0 && minute <= 1) {
-      return true;
-    }
+    return month === 12 && day === 31;
   } catch {}
   return false;
 }
 
-export function formatSeasonalDateString(date: Date = new Date(), previewMode: SeasonalPreviewMode = 'auto'): string {
+export interface NewYearCountdown {
+  days: number;
+  hours: number;
+  minutes: number;
+  seconds: number;
+  isPast: boolean;
+}
+
+export function getNewYearCountdown(now: Date = new Date(), targetYear = 2027): NewYearCountdown {
+  // UK (Europe/London) is GMT (UTC+0) on Jan 1
+  const targetUtcMs = Date.UTC(targetYear, 0, 1, 0, 0, 0);
+  const diffMs = targetUtcMs - now.getTime();
+  if (diffMs <= 0) {
+    return { days: 0, hours: 0, minutes: 0, seconds: 0, isPast: true };
+  }
+  const totalSeconds = Math.floor(diffMs / 1000);
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return { days, hours, minutes, seconds, isPast: false };
+}
+
+export function formatSeasonalDateString(date: Date = new Date(), _previewMode: SeasonalPreviewMode = 'auto'): string {
   const baseDate = formatRealAccessDate(date);
-  const mode = getEffectiveSeasonMode(previewMode, date);
-  if (mode === 'christmas') {
-    return `${baseDate} · Natal Real em Londres`;
-  }
-  if (mode === 'new_year') {
-    try {
-      const parts = new Intl.DateTimeFormat('en-GB', {
-        timeZone: 'Europe/London',
-        month: 'numeric',
-        day: 'numeric',
-      }).formatToParts(date);
-      const m = Number(parts.find((p) => p.type === 'month')?.value || 1);
-      const d = Number(parts.find((p) => p.type === 'day')?.value || 1);
-      if (m === 1) {
-        return `${baseDate} · Feliz Ano Novo · Reino Unido`;
-      }
-      const targetYear = date.getUTCFullYear() + (date.getUTCMonth() === 11 && date.getUTCDate() >= 25 ? 1 : 0);
-      const jan1 = Date.UTC(targetYear, 0, 1, 0, 0, 0);
-      const diffMs = jan1 - date.getTime();
-      if (diffMs > 0) {
-        const hrs = Math.floor(diffMs / 3600000);
-        const mins = Math.floor((diffMs % 3600000) / 60000);
-        const secs = Math.floor((diffMs % 60000) / 1000);
-        return `${baseDate} · Preparação para o Ano Novo em Londres (${hrs}h ${mins}m ${secs}s)`;
-      }
-    } catch {}
-    return `${baseDate} · Feliz Ano Novo · Reino Unido`;
-  }
-  return baseDate;
+  return `${baseDate} · Feliz 2027 · Reino Unido`;
 }
 
 export interface ChristmasGiftSpot {
@@ -791,7 +769,7 @@ export const CHRISTMAS_GIFTS_UK: ChristmasGiftSpot[] = [
 ];
 
 export const NEW_YEAR_GIFTS_UK: ChristmasGiftSpot[] = [
-  { key: 'london_eye', label: 'Fogos no Rio Tâmisa (Londres)', tabTarget: 'elections', subTarget: 'map', rewardGBP: 400 },
+  { key: 'london_eye', label: 'Noite de Ano Novo no Tâmisa (Londres)', tabTarget: 'elections', subTarget: 'map', rewardGBP: 400 },
   { key: 'big_ben_midnight', label: 'Badaladas da Meia-Noite no Parlamento', tabTarget: 'powers', subTarget: 'commons', rewardGBP: 350 },
   { key: 'buckingham_ny', label: 'Brinde Real em Buckingham', tabTarget: 'powers', subTarget: 'crown', rewardGBP: 350 },
   { key: 'downing10_ny', label: 'Mensagem de Ano Novo do Governo', tabTarget: 'powers', subTarget: 'executive', rewardGBP: 250 },
@@ -801,8 +779,8 @@ export const NEW_YEAR_GIFTS_UK: ChristmasGiftSpot[] = [
   { key: 'universities_ny', label: 'Bolsas de Ano Novo · Universidades', tabTarget: 'more', subTarget: 'education', rewardGBP: 250 },
 ];
 
-export function getSeasonalGifts(seasonMode: UkSeasonMode): ChristmasGiftSpot[] {
-  return seasonMode === 'new_year' ? NEW_YEAR_GIFTS_UK : CHRISTMAS_GIFTS_UK;
+export function getSeasonalGifts(_seasonMode: UkSeasonMode): ChristmasGiftSpot[] {
+  return NEW_YEAR_GIFTS_UK;
 }
 
 export const OFFICIAL_JOURNAL_POWERS = [

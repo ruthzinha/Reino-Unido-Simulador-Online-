@@ -12,7 +12,7 @@ interface ChristmasLoadingScreenProps {
   stepIndex: number; // 0..4
   ready: boolean;
   christmasMode?: boolean;
-  durationMs?: number; // 60000 during Dec 25 21:00 -> Jan 1 00:01 (London time), 15000 otherwise
+  durationMs?: number; // 80000 on Dec 31 (London time), 25000 otherwise
 }
 
 type ShellStyle = 'willow' | 'chrysanthemum' | 'peony' | 'strobe';
@@ -110,7 +110,7 @@ function formatCountdownMMSS(msLeft: number): string {
 export function ChristmasLoadingScreen({
   stepIndex,
   ready,
-  durationMs = 15000,
+  durationMs = 25000,
 }: ChristmasLoadingScreenProps) {
   const [progress, setProgress] = useState(1);
   const [remainingMs, setRemainingMs] = useState(durationMs);

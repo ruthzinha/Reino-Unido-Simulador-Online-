@@ -859,6 +859,221 @@ export function GoldenSparklesEffectOverlay() {
   );
 }
 
+/**
+ * Lateral-only New Year 2027 festive overlay (strictly left & right screen margins).
+ * Renders subtle metallic gold/silver serpentine ribbons, champagne sparkles, and fine confetti
+ * without any fireworks or vertical space consumed.
+ */
+export function NewYear2027SideMarginsOverlay() {
+  const confetti = [
+    // Left rail
+    { id: 'l1', left: '12%', size: 4, color: '#F5D77A', shape: 'rect', dur: '7.5s', delay: '0s', op: 0.65 },
+    { id: 'l2', left: '42%', size: 3, color: '#E2E8F0', shape: 'dot', dur: '9s', delay: '1.2s', op: 0.55 },
+    { id: 'l3', left: '68%', size: 4, color: '#D4AF37', shape: 'rect', dur: '8.2s', delay: '2.4s', op: 0.6 },
+    { id: 'l4', left: '26%', size: 3, color: '#FFF3C4', shape: 'dot', dur: '10s', delay: '3.6s', op: 0.5 },
+    { id: 'l5', left: '54%', size: 5, color: '#C0C8D4', shape: 'diamond', dur: '8.8s', delay: '0.7s', op: 0.55 },
+    { id: 'l6', left: '80%', size: 3, color: '#FBBF24', shape: 'dot', dur: '9.6s', delay: '4.1s', op: 0.55 },
+    { id: 'l7', left: '20%', size: 4, color: '#FDE68A', shape: 'rect', dur: '11s', delay: '2.0s', op: 0.45 },
+    { id: 'l8', left: '60%', size: 3, color: '#E5E7EB', shape: 'dot', dur: '8.4s', delay: '5.0s', op: 0.5 },
+  ];
+
+  const sparkles = [
+    { id: 's1', left: '18%', top: '14%', size: 11, color: '#FDE68A', delay: '0s' },
+    { id: 's2', left: '64%', top: '28%', size: 8, color: '#E2E8F0', delay: '1.1s' },
+    { id: 's3', left: '34%', top: '52%', size: 10, color: '#F5D77A', delay: '2.2s' },
+    { id: 's4', left: '72%', top: '68%', size: 9, color: '#FFF8DC', delay: '0.6s' },
+    { id: 's5', left: '24%', top: '84%', size: 8, color: '#D4AF37', delay: '1.7s' },
+  ];
+
+  const renderRail = (side: 'left' | 'right') => (
+    <div
+      className={`fixed inset-y-0 ${side === 'left' ? 'left-0' : 'right-0'} w-8 sm:w-14 lg:w-24 pointer-events-none z-20 overflow-hidden select-none`}
+      aria-hidden="true"
+    >
+      {/* Subtle vertical metallic gold & silver serpentine ribbons hugging the outer margin */}
+      <svg
+        viewBox="0 0 80 600"
+        preserveAspectRatio="none"
+        className={`absolute inset-y-0 ${side === 'left' ? 'left-0' : 'right-0 -scale-x-100'} w-10 sm:w-14 lg:w-20 h-full opacity-55`}
+      >
+        <defs>
+          <linearGradient id={`nyGoldRibbon_${side}`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#FFF3C4" stopOpacity="0.9" />
+            <stop offset="35%" stopColor="#D4AF37" stopOpacity="0.7" />
+            <stop offset="70%" stopColor="#F5D77A" stopOpacity="0.45" />
+            <stop offset="100%" stopColor="#D4AF37" stopOpacity="0" />
+          </linearGradient>
+          <linearGradient id={`nySilverRibbon_${side}`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#F8FAFC" stopOpacity="0.75" />
+            <stop offset="45%" stopColor="#CBD5E1" stopOpacity="0.45" />
+            <stop offset="85%" stopColor="#94A3B8" stopOpacity="0.18" />
+            <stop offset="100%" stopColor="#CBD5E1" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M14,0 C28,55 4,110 18,165 C32,220 6,280 20,340 C32,400 8,465 16,530 C20,565 12,585 10,600"
+          fill="none"
+          stroke={`url(#nyGoldRibbon_${side})`}
+          strokeWidth="2.4"
+          strokeLinecap="round"
+          className="animate-ny-sway"
+        />
+        <path
+          d="M34,0 C20,65 44,125 28,185 C14,245 40,305 26,370 C14,430 36,485 24,545 L20,600"
+          fill="none"
+          stroke={`url(#nySilverRibbon_${side})`}
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeDasharray="6 3"
+          className="animate-ny-sway-slow"
+        />
+        <path
+          d="M4,0 C16,75 2,145 12,215 C22,285 2,355 10,430 L6,520"
+          fill="none"
+          stroke={`url(#nyGoldRibbon_${side})`}
+          strokeWidth="1.2"
+          strokeLinecap="round"
+          opacity="0.7"
+        />
+      </svg>
+
+      {/* Champagne sparkles shimmering along the side margins */}
+      {sparkles.map((sp) => (
+        <svg
+          key={`${side}_${sp.id}`}
+          viewBox="0 0 24 24"
+          className="absolute animate-ny-twinkle"
+          style={{
+            left: sp.left,
+            top: sp.top,
+            width: sp.size,
+            height: sp.size,
+            animationDelay: sp.delay,
+          }}
+        >
+          <path
+            d="M12 0 L14.2 9.8 L24 12 L14.2 14.2 L12 24 L9.8 14.2 L0 12 L9.8 9.8 Z"
+            fill={sp.color}
+          />
+        </svg>
+      ))}
+
+      {/* Fine metallic gold & silver confetti falling softly down the edges */}
+      {confetti.map((c, idx) => (
+        <span
+          key={`${side}_${c.id}`}
+          className={`absolute animate-ny-confetti ${
+            c.shape === 'dot' ? 'rounded-full' : c.shape === 'diamond' ? 'rotate-45 rounded-[1px]' : 'rounded-[1px]'
+          }`}
+          style={{
+            left: c.left,
+            top: '-14px',
+            width: c.shape === 'rect' ? `${c.size + 3}px` : `${c.size}px`,
+            height: `${c.size}px`,
+            backgroundColor: c.color,
+            boxShadow: `0 0 6px ${c.color}66`,
+            opacity: c.op,
+            animationDuration: c.dur,
+            animationDelay: side === 'right' ? `${(idx * 0.55 + 0.9).toFixed(2)}s` : c.delay,
+          }}
+        />
+      ))}
+    </div>
+  );
+
+  return (
+    <>
+      {renderRail('left')}
+      {renderRail('right')}
+      <style>{`
+        @keyframes nyConfettiFall {
+          0% { transform: translateY(-16px) translateX(0px) rotate(0deg); opacity: 0; }
+          10% { opacity: 0.7; }
+          50% { transform: translateY(50vh) translateX(6px) rotate(180deg); opacity: 0.65; }
+          90% { opacity: 0.5; }
+          100% { transform: translateY(105vh) translateX(-4px) rotate(360deg); opacity: 0; }
+        }
+        @keyframes nySway {
+          0%, 100% { transform: translateX(0px); }
+          50% { transform: translateX(2.5px); }
+        }
+        @keyframes nyTwinkle {
+          0%, 100% { transform: scale(0.55); opacity: 0.25; }
+          50% { transform: scale(1.1); opacity: 0.85; }
+        }
+        .animate-ny-confetti {
+          animation-name: nyConfettiFall;
+          animation-iteration-count: infinite;
+          animation-timing-function: linear;
+        }
+        .animate-ny-sway {
+          animation: nySway 7s ease-in-out infinite;
+          transform-origin: top center;
+        }
+        .animate-ny-sway-slow {
+          animation: nySway 10s ease-in-out infinite reverse;
+          transform-origin: top center;
+        }
+        .animate-ny-twinkle {
+          animation: nyTwinkle 3.8s ease-in-out infinite;
+        }
+      `}</style>
+    </>
+  );
+}
+
+/**
+ * British Art Déco gold side frame overlay with tiny crown ornaments and discreet "2027" corner seals.
+ * Pure pointer-events-none overlay so zero vertical space is added to existing cards.
+ */
+export function ArtDecoGoldFrame({ compact = false }: { compact?: boolean }) {
+  return (
+    <div className="pointer-events-none absolute inset-0 rounded-[inherit] z-10 overflow-hidden select-none" aria-hidden="true">
+      {/* Left & Right stepped Art Déco gold vertical borders */}
+      <div className="absolute inset-y-4 left-[3px] w-[2px] bg-gradient-to-b from-[#F5D77A]/80 via-[#D4AF37]/30 to-[#F5D77A]/70 rounded-full" />
+      <div className="absolute inset-y-7 left-[7px] w-px bg-gradient-to-b from-[#F5D77A]/45 via-transparent to-[#F5D77A]/45" />
+      <div className="absolute inset-y-4 right-[3px] w-[2px] bg-gradient-to-b from-[#F5D77A]/80 via-[#D4AF37]/30 to-[#F5D77A]/70 rounded-full" />
+      <div className="absolute inset-y-7 right-[7px] w-px bg-gradient-to-b from-[#F5D77A]/45 via-transparent to-[#F5D77A]/45" />
+
+      {/* Top-Left Art Déco stepped bracket */}
+      <svg viewBox="0 0 44 44" className={`absolute top-0 left-0 ${compact ? 'w-7 h-7' : 'w-9 h-9'} opacity-85`}>
+        <path d="M2 22 L2 6 Q2 2 6 2 L24 2" fill="none" stroke="#F5D77A" strokeWidth="1.8" />
+        <path d="M6 16 L6 8 Q6 6 8 6 L18 6" fill="none" stroke="#D4AF37" strokeWidth="1" opacity="0.75" />
+        <circle cx="10" cy="10" r="1.4" fill="#FFF3C4" />
+      </svg>
+
+      {/* Top-Right Art Déco stepped bracket */}
+      <svg viewBox="0 0 44 44" className={`absolute top-0 right-0 ${compact ? 'w-7 h-7' : 'w-9 h-9'} opacity-85 -scale-x-100`}>
+        <path d="M2 22 L2 6 Q2 2 6 2 L24 2" fill="none" stroke="#F5D77A" strokeWidth="1.8" />
+        <path d="M6 16 L6 8 Q6 6 8 6 L18 6" fill="none" stroke="#D4AF37" strokeWidth="1" opacity="0.75" />
+        <circle cx="10" cy="10" r="1.4" fill="#FFF3C4" />
+      </svg>
+
+      {/* Bottom-Left & Bottom-Right subtle gold brackets */}
+      <svg viewBox="0 0 32 32" className="absolute bottom-0 left-0 w-6 h-6 opacity-65 -scale-y-100">
+        <path d="M2 16 L2 5 Q2 2 5 2 L16 2" fill="none" stroke="#D4AF37" strokeWidth="1.5" />
+      </svg>
+      <svg viewBox="0 0 32 32" className="absolute bottom-0 right-0 w-6 h-6 opacity-65 -scale-x-100 -scale-y-100">
+        <path d="M2 16 L2 5 Q2 2 5 2 L16 2" fill="none" stroke="#D4AF37" strokeWidth="1.5" />
+      </svg>
+
+      {/* Discreet miniature crown + "2027" corner seals tucked flush inside the corners */}
+      <div className={`absolute ${compact ? 'top-1.5 right-3' : 'top-1.5 right-3.5'} flex items-center gap-1 opacity-85`}>
+        <CrownSvg className="w-2.5 h-2.5" />
+        <span className="font-display text-[8px] font-bold tracking-[0.16em] text-[#F5D77A]">
+          2027
+        </span>
+      </div>
+      <div className={`absolute ${compact ? 'bottom-1.5 left-3' : 'bottom-1.5 left-3.5'} flex items-center gap-1 opacity-60`}>
+        <CrownSvg className="w-2 h-2" />
+        <span className="font-display text-[7px] font-bold tracking-[0.16em] text-[#E8C966]">
+          2027
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export function QueenOfficialSignature({
   monarchName = 'Elizabeth II, Regina',
   label = 'Assinatura Oficial da Monarca & Selo Real',

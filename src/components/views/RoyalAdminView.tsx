@@ -436,9 +436,9 @@ export function RoyalAdminView({
     try {
       const next = await royalUpdateWorld({ christmasMode: !world.christmasMode }, sessionToken);
       onSnapshot(next);
-      onNotify(!world.christmasMode ? 'Natal Real ativado!' : 'Natal Real pausado.');
+      onNotify(!world.christmasMode ? 'Decoração de Ano Novo 2027 ativada!' : 'Decoração de Ano Novo 2027 pausada.');
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao alternar modo natalino.');
+      onNotify(err instanceof Error ? err.message : 'Erro ao alternar modo sazonal.');
     } finally {
       setBusy(false);
     }
@@ -1552,11 +1552,10 @@ export function RoyalAdminView({
         <p className="text-[11px] text-[var(--ink-soft)]">
           Selecione o tema sazonal aplicado imediatamente na sua sessão para testes e inspeção visual. Os demais jogadores visualizam automaticamente conforme a data e o relógio de Londres.
         </p>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {[
-            { id: 'auto', label: 'Automático (Data/Hora Real)' },
-            { id: 'christmas', label: 'Testar Natal Real' },
-            { id: 'new_year', label: 'Testar Ano Novo em Londres' },
+            { id: 'auto', label: 'Automático (Ano Novo 2027)' },
+            { id: 'new_year', label: 'Visualizar Ano Novo 2027' },
           ].map((opt) => (
             <button
               key={opt.id}

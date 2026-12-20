@@ -1,10 +1,14 @@
 import React, { useState } from 'react';
 import {
+  Archive,
   CheckCircle2,
   ClipboardList,
   FilePlus2,
   Gavel,
+  Landmark,
   MessageSquareWarning,
+  Radio,
+  ScrollText,
   ShieldAlert,
   Users,
   Vote,
@@ -14,7 +18,6 @@ import {
   DEVOLVED_SEATS_CAPACITY,
   REGIONAL_BILL_CATEGORIES,
   REGIONAL_MINISTRIES,
-  formatGBP,
   getNation,
   getPartyCodeOrLabel,
   type DevolvedNationId,
@@ -124,7 +127,14 @@ export function DevolvedLegislaturePanel({
 
   const regionalBills = bills.filter((b) => b.nationScope === nationId);
   const activeDebateBills = regionalBills.filter((b) => b.status === 'commons_debate');
+  const openRegionalBills = regionalBills.filter(
+    (b) => b.status === 'commons_debate' || b.status === 'lords_review' || b.status === 'awaiting_royal_assent'
+  );
+  const archivedRegionalBills = regionalBills.filter(
+    (b) => b.status === 'royal_assent_granted' || b.status === 'vetoed_by_crown' || b.status === 'rejected'
+  );
 
+  const [legTab, setLegTab] = useState<'plenario' | 'pauta' | 'bancadas' | 'atas'>('plenario');
   const [busy, setBusy] = useState(false);
 
   // Bill proposal state
@@ -427,8 +437,8 @@ export function DevolvedLegislaturePanel({
         }
       />
 
-      {/* KPI Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+      {/* KPI Row (Legislativo Regional — Tesouro Regional fica exclusivamente no Executivo Regional) */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
         <div className="p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--line)]">
           <div className="text-[11px] text-[var(--ink-soft)]">Nação & Sede</div>
           <div className="font-bold text-white mt-0.5 truncate">
@@ -447,12 +457,6 @@ export function DevolvedLegislaturePanel({
             {natState.presidingOfficerName || 'Vaga (Eleição Aberta)'}
           </div>
         </div>
-        <div className="p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--line)]">
-          <div className="text-[11px] text-[var(--ink-soft)]">Tesouro Regional</div>
-          <div className="font-bold font-mono-num text-emerald-300 mt-0.5">
-            {formatGBP(natState.treasuryBalance)}
-          </div>
-        </div>
       </div>
 
       <InstitutionInternalElectionBanner
@@ -467,55 +471,88 @@ export function DevolvedLegislaturePanel({
         onNotify={onNotify}
       />
 
-      <HemicycleBar
-        title={`Bancada · ${nat.legislatureName}`}
-        subtitle={`Presidência: ${natState.presidingOfficerName || 'Vaga'} · Vice-Presidência: ${natState.vicePresidingOfficerName || 'Vaga'} · Competências devolvidas (sem Saúde, Transporte ou Judiciário)`}
-        capacity={DEVOLVED_SEATS_CAPACITY}
-        seats={seats}
-        citizens={citizens}
-        seatRoleLabel="Deputado(a) Regional"
-        president={{
-          userId: natState.presidingOfficerId,
-          nome: natState.presidingOfficerName,
-          titleLabel: `Presidente · ${nat.legislatureName}`,
-          emptyLabel: 'Vago (Eleição Aberta)',
-        }}
-        vicePresident={{
-          userId: natState.vicePresidingOfficerId,
-          nome: natState.vicePresidingOfficerName,
-          titleLabel: `Vice-Presidente · ${nat.legislatureName}`,
-          emptyLabel: 'Cargo Vago',
-        }}
-        canClaimLeadership={!isRoyalAdmin && (isRegSeat || isFm)}
-        onClaimPresident={() => handleSpeakerAction('claim')}
-        onClaimVice={handleClaimViceSpeaker}
-        accentColor={nat.color}
-      />
+      {/* Sub-abas horizontais padronizadas (mesma estrutura limpa da União) */}
+      <div className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-[#0D1D3A] border border-[#1E3560] overflow-x-auto no-scrollbar">
+        {[
+          { id: 'plenario' as const, label: 'Plenário ao Vivo', icon: Radio },
+          { id: 'pauta' as const, label: `Pauta & Leis (${openRegionalBills.length})`, icon: ScrollText },
+          { id: 'bancadas' as const, label: 'Bancadas & Mesa', icon: Landmark },
+          { id: 'atas' as const, label: `Atas/Arquivo (${archivedRegionalBills.length})`, icon: Archive },
+        ].map((item) => {
+          const Icon = item.icon;
+          const active = legTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setLegTab(item.id)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 border ${
+                active
+                  ? 'bg-[#122952] text-[#D4AF37] border-[#D4AF37]/50 shadow-xs'
+                  : 'border-transparent text-slate-400 hover:text-white hover:bg-[#102447]'
+              }`}
+            >
+              <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#D4AF37]' : 'text-slate-400'}`} />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </div>
 
-      {/* Plenário & Sessão ao Vivo (Voz + Texto) — Legislativo Regional */}
-      <LiveSessionPanel
-        institutionId={nat.id as 'scotland' | 'wales' | 'northern_ireland'}
-        institutionName={nat.legislatureName}
-        me={me}
-        world={world}
-        citizens={citizens}
-        isRoyalAdmin={isRoyalAdmin}
-        isPresident={natState.presidingOfficerId === me.userId}
-        isVicePresident={natState.vicePresidingOfficerId === me.userId}
-        userRoleTitle={
-          natState.presidingOfficerId === me.userId
-            ? `Presidente · ${nat.legislatureName}`
-            : natState.vicePresidingOfficerId === me.userId
-            ? `Vice-Presidente · ${nat.legislatureName}`
-            : isRegSeat
-            ? 'Parlamentar Regional'
-            : isFm
-            ? 'Primeiro-Ministro Regional'
-            : `Cidadão (${nat.name})`
-        }
-        queueButtonLabel="Pedir a Palavra"
-        onNotify={onNotify}
-      />
+      {/* ABA 1: Plenário ao Vivo */}
+      {legTab === 'plenario' && (
+        <LiveSessionPanel
+          institutionId={nat.id as 'scotland' | 'wales' | 'northern_ireland'}
+          institutionName={nat.legislatureName}
+          me={me}
+          world={world}
+          citizens={citizens}
+          isRoyalAdmin={isRoyalAdmin}
+          isPresident={natState.presidingOfficerId === me.userId}
+          isVicePresident={natState.vicePresidingOfficerId === me.userId}
+          userRoleTitle={
+            natState.presidingOfficerId === me.userId
+              ? `Presidente · ${nat.legislatureName}`
+              : natState.vicePresidingOfficerId === me.userId
+              ? `Vice-Presidente · ${nat.legislatureName}`
+              : isRegSeat
+              ? 'Parlamentar Regional'
+              : isFm
+              ? 'Primeiro-Ministro Regional'
+              : `Cidadão (${nat.name})`
+          }
+          queueButtonLabel="Pedir a Palavra"
+          onNotify={onNotify}
+        />
+      )}
+
+      {/* ABA 3: Bancadas & Mesa */}
+      {legTab === 'bancadas' && (
+        <div className="space-y-5">
+          <HemicycleBar
+            title={`Bancada · ${nat.legislatureName}`}
+            subtitle={`Presidência: ${natState.presidingOfficerName || 'Vaga'} · Vice-Presidência: ${natState.vicePresidingOfficerName || 'Vaga'} · Competências devolvidas (sem Saúde, Transporte ou Judiciário)`}
+            capacity={DEVOLVED_SEATS_CAPACITY}
+            seats={seats}
+            citizens={citizens}
+            seatRoleLabel="Deputado(a) Regional"
+            president={{
+              userId: natState.presidingOfficerId,
+              nome: natState.presidingOfficerName,
+              titleLabel: `Presidente · ${nat.legislatureName}`,
+              emptyLabel: 'Vago (Eleição Aberta)',
+            }}
+            vicePresident={{
+              userId: natState.vicePresidingOfficerId,
+              nome: natState.vicePresidingOfficerName,
+              titleLabel: `Vice-Presidente · ${nat.legislatureName}`,
+              emptyLabel: 'Cargo Vago',
+            }}
+            canClaimLeadership={!isRoyalAdmin && (isRegSeat || isFm)}
+            onClaimPresident={() => handleSpeakerAction('claim')}
+            onClaimVice={handleClaimViceSpeaker}
+            accentColor={nat.color}
+          />
 
       {/* Eleição do Presidente da Casa Regional */}
       <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
@@ -642,8 +679,13 @@ export function DevolvedLegislaturePanel({
             )}
           </div>
         )}
-      </div>
+          </div>
+        </div>
+      )}
 
+      {/* ABA 2: Pauta & Leis (Projetos de Lei em Tramitação + Fiscalização Parlamentar) */}
+      {legTab === 'pauta' && (
+        <div className="space-y-5">
       {/* Projetos de Lei Regionais + Emendas + Votação Nominal */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <form
@@ -723,19 +765,29 @@ export function DevolvedLegislaturePanel({
         </form>
 
         <div className="lg:col-span-7 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-display text-lg font-bold text-white">
-              Projetos de Lei, Emendas & Votação Nominal ({regionalBills.length})
+              Projetos em Pauta, Emendas & Votação Nominal ({openRegionalBills.length})
             </h3>
+            {archivedRegionalBills.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setLegTab('atas')}
+                className="text-[11px] font-bold text-amber-300 hover:underline whitespace-nowrap"
+              >
+                Ver {archivedRegionalBills.length} no arquivo →
+              </button>
+            )}
           </div>
 
-          {regionalBills.length === 0 ? (
+          {openRegionalBills.length === 0 ? (
             <p className="text-xs text-[var(--ink-soft)]">
-              Nenhum projeto de lei protocolado em {nat.legislatureName} até o momento.
+              Nenhum projeto em tramitação em {nat.legislatureName} no momento.
+              {archivedRegionalBills.length > 0 ? ' Consulte as leis concluídas na aba Atas/Arquivo.' : ''}
             </p>
           ) : (
             <div className="space-y-3.5 max-h-[680px] overflow-y-auto pr-1">
-              {regionalBills.map((bill) => {
+              {openRegionalBills.map((bill) => {
                 const hasVoted = bill.votedBy?.includes(me.userId);
                 const canAdvance =
                   bill.status === 'commons_debate' &&
@@ -950,16 +1002,7 @@ export function DevolvedLegislaturePanel({
         </div>
       </div>
 
-      {/* Sessões Legislativas, Quórum & Atas */}
-      {renderSessionPanel(
-        nationId as NationId,
-        nat.legislatureName,
-        activeDebateBills,
-        !isRoyalAdmin && (isPresiding || isFm || isRegSeat),
-        isRegMember || me.nation === nationId
-      )}
-
-      {/* Fiscalização: Convocações, Comissões Regionais & Moções de Desconfiança */}
+      {/* Controle Parlamentar fica dentro de Pauta & Leis */}
       <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -1379,6 +1422,81 @@ export function DevolvedLegislaturePanel({
           </div>
         )}
       </div>
+        </div>
+      )}
+
+      {/* ABA 4: Atas/Arquivo (Sessões Legislativas, Quórum, Atas & Leis Concluídas) */}
+      {legTab === 'atas' && (
+        <div className="space-y-5">
+          {renderSessionPanel(
+            nationId as NationId,
+            nat.legislatureName,
+            activeDebateBills,
+            !isRoyalAdmin && (isPresiding || isFm || isRegSeat),
+            isRegMember || me.nation === nationId
+          )}
+
+          <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Archive className="w-5 h-5 text-amber-300 shrink-0" />
+                <div>
+                  <h3 className="font-display text-lg font-bold text-white">
+                    Arquivo de Leis Regionais · {nat.legislatureName}
+                  </h3>
+                  <p className="text-xs text-[var(--ink-soft)]">
+                    Registro histórico das matérias sancionadas, vetadas ou rejeitadas em {nat.name}.
+                  </p>
+                </div>
+              </div>
+              <span className="px-2.5 py-1 rounded-full bg-[var(--paper)] border border-[var(--line)] text-[11px] font-mono-num text-amber-300">
+                {archivedRegionalBills.length} registro(s)
+              </span>
+            </div>
+
+            {archivedRegionalBills.length === 0 ? (
+              <p className="text-xs text-[var(--ink-soft)]">
+                Nenhuma lei regional arquivada em {nat.legislatureName} até o momento.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {archivedRegionalBills.map((bill) => {
+                  const st = STATUS_LABELS[bill.status] || STATUS_LABELS.rejected;
+                  return (
+                    <div
+                      key={bill.id}
+                      className="p-4 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2.5 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-[11px] text-[var(--ink-soft)]">
+                          <strong className="text-amber-300">{bill.number}</strong> · {bill.authorName} (
+                          {getPartyCodeOrLabel(bill.authorParty)})
+                        </div>
+                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${st.cls}`}>
+                          {st.label}
+                        </span>
+                      </div>
+                      <h4 className="font-semibold text-sm text-white">{bill.title}</h4>
+                      <p className="text-[var(--ink-soft)] leading-relaxed">{bill.summary}</p>
+                      <div className="font-mono-num text-[11px] text-[var(--ink-soft)]">
+                        Resultado final: Sim {bill.yesVotes} · Não {bill.noVotes} · Abst. {bill.abstainVotes}
+                      </div>
+                      <AttachmentBadges docUrl={bill.docUrl} pdfName={bill.pdfName} pdfDataUrl={bill.pdfDataUrl} />
+                      <LegalDocumentView
+                        articles={bill.articles}
+                        formattedText={bill.formattedText}
+                        electronicSignature={bill.electronicSignature}
+                        royalSeal={bill.royalSeal}
+                        compact
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -671,7 +671,7 @@ export function CommsView({
             >
               <GiftBoxSvg className="w-4 h-4" />
               <span>
-                {seasonMode === 'new_year' ? 'Bônus Ano Novo' : 'Presente Oficial'} (+{formatGBP(gazGift.rewardGBP)})
+                Bônus Ano Novo (+{formatGBP(gazGift.rewardGBP)})
               </span>
             </button>
           )}

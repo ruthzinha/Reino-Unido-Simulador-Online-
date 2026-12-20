@@ -19,10 +19,10 @@ import {
   Vote,
 } from 'lucide-react';
 import {
-  UK_ASSETS,
   formatGBP,
-  formatSeasonalDateString,
+  formatRealAccessDate,
   getNation,
+  getNewYearCountdown,
   getParty,
   type SeasonalPreviewMode,
 } from '../../data/ukData';
@@ -41,7 +41,7 @@ import { resignOffice } from '../../services/worldService';
 import { getCitizenOffices, getResignableOffices } from '../../utils/citizenOffices';
 import { getGenderedCitizenNoun } from '../../utils/gender';
 import { hasPendingVoteInInternalElection } from '../../utils/internalElections';
-import { CitizenAvatar, CrownSvg, UnionJackSvg } from '../UkSymbols';
+import { ArtDecoGoldFrame, CitizenAvatar, CrownSvg, UnionJackSvg } from '../UkSymbols';
 
 interface HomeViewProps {
   world: WorldState;
@@ -335,23 +335,43 @@ export function HomeView({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* LEFT COLUMN: PLAYER IDENTITY HEADER + QUICK ACCESS APP GRID + SUA VEZ */}
         <div className="lg:col-span-6 space-y-5">
-          {/* 1. COMPACT IDENTITY & CARGOS HEADER */}
-          <section className="relative rounded-3xl overflow-hidden bg-gradient-to-br from-[#0B1C3E] via-[#102652] to-[#07132B] text-white shadow-lg border border-[#D4AF37]/30">
+          {/* 1. COMPACT IDENTITY & CARGOS HEADER — Big Ben & London Eye New Year 2027 Night + Art Déco Frame */}
+          <section className="relative rounded-3xl overflow-hidden bg-[#07132B] text-white shadow-xl border border-[#D4AF37]/45">
             <img
-              src={UK_ASSETS.buckingham}
+              src="/assets/aistudio/image_57f72b53_6c79dedf.jpg"
               alt=""
               aria-hidden="true"
-              referrerPolicy="no-referrer"
-              className="absolute inset-0 w-full h-full object-cover opacity-12 mix-blend-luminosity"
+              className="absolute inset-0 w-full h-full object-cover object-[center_36%] opacity-55 brightness-95 saturate-110"
             />
-            <div className="relative p-4 sm:p-5 space-y-3.5">
-              {/* Top Bar */}
+            <div
+              className="absolute inset-0 bg-gradient-to-br from-[#071124]/70 via-[#0B1C3E]/55 to-[#071124]/90 pointer-events-none"
+              aria-hidden="true"
+            />
+            <div
+              className="absolute inset-0 bg-gradient-to-tr from-[#D4AF37]/15 via-transparent to-[#FBBF24]/15 pointer-events-none"
+              aria-hidden="true"
+            />
+            <ArtDecoGoldFrame />
+
+            <div className="relative z-20 p-4 sm:p-5 space-y-3.5">
+              {/* Top Bar with Date & Compact Live New Year 2027 Countdown */}
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/35 border border-[#D4AF37]/30 text-[11px] font-semibold">
-                  <UnionJackSvg className="w-4 h-2.5 shrink-0" />
-                  <Calendar className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" strokeWidth={1.75} />
-                  <span>{formatSeasonalDateString(currentTime, isRoyalAdmin ? seasonalPreviewMode : 'auto')}</span>
-                </div>
+                {(() => {
+                  const cd = getNewYearCountdown(currentTime, 2027);
+                  const dateLabel = `${formatRealAccessDate(currentTime)} · Feliz 2027 · Reino Unido`;
+                  return (
+                    <div className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 px-3 py-1.5 rounded-full bg-black/50 backdrop-blur-xs border border-[#D4AF37]/40 text-[11px] font-semibold">
+                      <UnionJackSvg className="w-4 h-2.5 shrink-0" />
+                      <Calendar className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" strokeWidth={1.75} />
+                      <span className="text-slate-100">{dateLabel}</span>
+                      {!cd.isPast && (
+                        <span className="font-mono-num text-[10px] font-bold text-[#F5D77A] bg-[#D4AF37]/15 border border-[#D4AF37]/35 px-1.5 py-0.5 rounded-full whitespace-nowrap">
+                          {cd.days}d {String(cd.hours).padStart(2, '0')}h {String(cd.minutes).padStart(2, '0')}m {String(cd.seconds).padStart(2, '0')}s
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 <div className="flex items-center gap-1.5">
                   <button
@@ -515,13 +535,14 @@ export function HomeView({
             </div>
           </section>
 
-          {/* 2. APP-STYLE QUICK ACCESS ICON GRID (NOBLE NAVY + ROYAL GOLD) */}
-          <section className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-4 space-y-3 shadow-sm">
-            <div className="flex items-center justify-between">
+          {/* 2. APP-STYLE QUICK ACCESS ICON GRID (NOBLE NAVY + ROYAL GOLD ART DÉCO 2027) */}
+          <section className="relative overflow-hidden bg-[var(--card)] border border-[#D4AF37]/35 rounded-2xl p-4 space-y-3 shadow-sm">
+            <ArtDecoGoldFrame compact />
+            <div className="relative z-20 flex items-center justify-between">
               <h2 className="font-display text-base font-bold text-white">Acesso Rápido</h2>
               <span className="text-[11px] text-slate-400">Serviços do Reino Unido</span>
             </div>
-            <div className="grid grid-cols-4 gap-2.5">
+            <div className="relative z-20 grid grid-cols-4 gap-2.5">
               {quickIcons.map((act) => {
                 const Icon = act.icon;
                 return (
