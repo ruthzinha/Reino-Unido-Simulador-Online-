@@ -187,6 +187,10 @@ export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen 
       typeof raw.lastDailyIncomeAt === 'number' && !Number.isNaN(raw.lastDailyIncomeAt)
         ? raw.lastDailyIncomeAt
         : 0,
+    ultimoAcesso:
+      raw.ultimoAcesso !== undefined && raw.ultimoAcesso !== null && raw.ultimoAcesso !== 0
+        ? tsToMillis(raw.ultimoAcesso, 0) || undefined
+        : undefined,
     suspended: Boolean(raw.suspended),
     familySurname: typeof raw.familySurname === 'string' ? raw.familySurname : '',
     maritalStatus: (raw.maritalStatus as Citizen['maritalStatus']) || 'solteiro',
@@ -255,6 +259,7 @@ export function citizenToFirestoreDoc(c: Citizen, serverTimestampVal: unknown): 
     residencePropertyName: c.residencePropertyName || '',
     lastRentDay: c.lastRentDay || 0,
     lastDailyIncomeAt: c.lastDailyIncomeAt || 0,
+    ...(typeof c.ultimoAcesso === 'number' && c.ultimoAcesso > 0 ? { ultimoAcesso: c.ultimoAcesso } : {}),
     suspended: Boolean(c.suspended),
     familySurname: c.familySurname || '',
     maritalStatus: c.maritalStatus || 'solteiro',
@@ -1439,3 +1444,60 @@ export function buildMundoDocFromWorld(world: WorldState, existingMeta?: Record<
   });
   return mundoDoc;
 }
+
+const LAST_ACCESS_HEARTBEAT_INTERVAL_MS = 3 * 60 * 1000;
+const lastAccessMemoryCache = new Map<string, number>();
+
+function getLastAccessStorageKey(userId: string): string {
+  return `uk_last_access_hb_${userId}`;
+}
+
+function readLastAccessWriteAt(userId: string): number {
+  const mem = lastAccessMemoryCache.get(userId) || 0;
+  try {
+    const raw = window.localStorage.getItem(getLastAccessStorageKey(userId));
+    const stored = raw ? Number(raw) : 0;
+    return Math.max(mem, Number.isFinite(stored) ? stored : 0);
+  } catch {
+    return mem;
+  }
+}
+
+function writeLastAccessCache(userId: string, ts: number): void {
+  lastAccessMemoryCache.set(userId, ts);
+  try {
+    window.localStorage.setItem(getLastAccessStorageKey(userId), String(ts));
+  } catch {
+    // ignore storage quota / privacy mode errors
+  }
+}
+
+/**
+ * Updates `jogadores/{userId}.ultimoAcesso` at most once every 3 minutes per user
+ * using memory + localStorage throttling to keep Firestore write costs minimal.
+ */
+export function recordUserLastAccess(userId: string): void {
+  if (!userId) return;
+  const bundle = getFirebaseBundle();
+  if (!bundle) return;
+
+  const now = Date.now();
+  const prevWriteAt = readLastAccessWriteAt(userId);
+  if (now - prevWriteAt < LAST_ACCESS_HEARTBEAT_INTERVAL_MS) return;
+
+  // Reserve slot immediately to avoid duplicate writes from simultaneous events
+  writeLastAccessCache(userId, now);
+
+  const { firestoreMod, db } = bundle;
+  const userRef = firestoreMod.doc(db, 'jogadores', userId);
+  firestoreMod
+    .updateDoc(userRef, {
+      ultimoAcesso: now,
+      updatedAt: firestoreMod.serverTimestamp(),
+    })
+    .catch(() => {
+      // Revert throttle window so the next navigation/resume can retry
+      writeLastAccessCache(userId, prevWriteAt);
+    });
+}
+

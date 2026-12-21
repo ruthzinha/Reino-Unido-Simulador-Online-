@@ -817,6 +817,7 @@ export interface Citizen {
   residencePropertyName?: string;
   lastRentDay?: number;
   lastDailyIncomeAt?: number;
+  ultimoAcesso?: number;
   suspended: boolean;
   familySurname?: string;
   maritalStatus?: 'solteiro' | 'casado' | 'divorciado';

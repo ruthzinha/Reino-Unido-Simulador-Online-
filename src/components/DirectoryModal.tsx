@@ -1,9 +1,58 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { BadgeCheck, Newspaper, Search, UserCheck, UserPlus, X } from 'lucide-react';
 import { getNation, getParty, getPartyCodeOrLabel, isUnaffiliatedParty } from '../data/ukData';
 import type { Citizen, Company, WorldState } from '../types/game';
 import { getCitizenOffices } from '../utils/citizenOffices';
 import { CitizenAvatar, CrownSvg } from './UkSymbols';
+
+const ONLINE_THRESHOLD_MS = 5 * 60 * 1000;
+const INACTIVE_THRESHOLD_MS = 7 * 24 * 60 * 60 * 1000;
+
+type ActivityStatus = {
+  key: 'online' | 'offline' | 'inactive';
+  rank: 0 | 1 | 2;
+  label: string;
+  dotClass: string;
+  badgeClass: string;
+};
+
+function getActivityStatus(ultimoAcesso: number | undefined, nowMs: number): ActivityStatus {
+  if (!ultimoAcesso || ultimoAcesso <= 0) {
+    return {
+      key: 'inactive',
+      rank: 2,
+      label: 'Inativo',
+      dotClass: 'bg-rose-500',
+      badgeClass: 'bg-rose-500/12 border-rose-400/25 text-rose-300/90',
+    };
+  }
+  const elapsed = Math.max(0, nowMs - ultimoAcesso);
+  if (elapsed < ONLINE_THRESHOLD_MS) {
+    return {
+      key: 'online',
+      rank: 0,
+      label: 'Online',
+      dotClass: 'bg-emerald-400',
+      badgeClass: 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300',
+    };
+  }
+  if (elapsed < INACTIVE_THRESHOLD_MS) {
+    return {
+      key: 'offline',
+      rank: 1,
+      label: 'Offline',
+      dotClass: 'bg-slate-400',
+      badgeClass: 'bg-slate-500/15 border-slate-400/25 text-slate-300/85',
+    };
+  }
+  return {
+    key: 'inactive',
+    rank: 2,
+    label: 'Inativo',
+    dotClass: 'bg-rose-500',
+    badgeClass: 'bg-rose-500/12 border-rose-400/25 text-rose-300/90',
+  };
+}
 
 interface DirectoryModalProps {
   open: boolean;
@@ -30,12 +79,22 @@ export function DirectoryModal({
 }: DirectoryModalProps) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<'citizens' | 'media'>('citizens');
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!open) return;
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [open]);
 
   const followingSet = useMemo(() => new Set(me.followingIds || []), [me.followingIds]);
 
   const filteredCitizens = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return citizens.filter((c) => {
+    const list = citizens.filter((c) => {
       if (!q) return true;
       const party = isUnaffiliatedParty(c.party) ? 'sem partido' : getParty(c.party).shortName.toLowerCase();
       const nation = getNation(c.nation).name.toLowerCase();
@@ -48,7 +107,15 @@ export function DirectoryModal({
         (c.royalTitle || '').toLowerCase().includes(q)
       );
     });
-  }, [citizens, query]);
+    return [...list].sort((a, b) => {
+      const aTs = a.userId === me.userId ? Math.max(a.ultimoAcesso || 0, nowMs) : a.ultimoAcesso || 0;
+      const bTs = b.userId === me.userId ? Math.max(b.ultimoAcesso || 0, nowMs) : b.ultimoAcesso || 0;
+      const rankDiff = getActivityStatus(aTs, nowMs).rank - getActivityStatus(bTs, nowMs).rank;
+      if (rankDiff !== 0) return rankDiff;
+      if (bTs !== aTs) return bTs - aTs;
+      return a.politicalName.localeCompare(b.politicalName, 'pt-BR');
+    });
+  }, [citizens, query, me.userId, nowMs]);
 
   const mediaCompanies = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -137,6 +204,10 @@ export function DirectoryModal({
                 const primaryOffice = offices[0] || 'Cidadão Eleitor';
                 const isMe = c.userId === me.userId;
                 const isFollowing = followingSet.has(c.userId);
+                const effectiveLastAccess = isMe
+                  ? Math.max(c.ultimoAcesso || 0, nowMs)
+                  : c.ultimoAcesso;
+                const activity = getActivityStatus(effectiveLastAccess, nowMs);
                 return (
                   <div
                     key={c.userId}
@@ -160,7 +231,7 @@ export function DirectoryModal({
                         roundedClass="rounded-full"
                       />
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 min-w-0">
                           <span className="font-bold text-xs text-white truncate">
                             {c.politicalName}
                           </span>
@@ -171,8 +242,16 @@ export function DirectoryModal({
                             <CrownSvg className="w-3.5 h-3.5 shrink-0" />
                           )}
                         </div>
-                        <div className="text-[11px] text-amber-200/80 truncate">
-                          @{c.handle || c.userId.slice(0, 8)} · {getPartyCodeOrLabel(c.party)}
+                        <div className="flex items-center gap-1.5 text-[11px] text-amber-200/80 min-w-0 mt-0.5">
+                          <span className="truncate">
+                            @{c.handle || c.userId.slice(0, 8)} · {getPartyCodeOrLabel(c.party)}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded-full border text-[9px] font-semibold leading-tight shrink-0 ${activity.badgeClass}`}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activity.dotClass}`} />
+                            {activity.label}
+                          </span>
                         </div>
                         <div className="text-[11px] text-[var(--ink-soft)] truncate">
                           {primaryOffice} · {getNation(c.nation).name}

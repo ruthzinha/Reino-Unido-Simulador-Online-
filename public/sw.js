@@ -1,12 +1,13 @@
-const CACHE_NAME = 'reino-unido-pwa-v3';
+const CACHE_NAME = 'reino-unido-pwa-v4';
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',
   '/manifest.webmanifest',
+  '/favicon.ico',
+  '/favicon-32x32.png',
+  '/apple-touch-icon.png',
   '/icon-192.png',
-  '/icon-512.png',
-  '/icon-192.svg',
-  '/icon-512.svg'
+  '/icon-512.png'
 ];
 
 self.addEventListener('install', (event) => {

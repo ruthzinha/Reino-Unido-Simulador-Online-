@@ -12,6 +12,7 @@ import {
 import {
   fetchFirestoreSnapshotOnce,
   readStoredPlayerUid,
+  recordUserLastAccess,
   subscribeToFirestoreWorld,
   writeStoredPlayerUid,
 } from './services/firestoreSync';
@@ -350,6 +351,7 @@ function ReinoUnidoApp() {
       if (document.visibilityState === 'visible' && isFirebaseConnected()) {
         const uid = readStoredPlayerUid();
         if (uid) {
+          recordUserLastAccess(uid);
           fetchFirestoreSnapshotOnce(() => uid)
             .then((snap) => {
               if (snap) setSnapshot(snap);
@@ -366,6 +368,13 @@ function ReinoUnidoApp() {
       window.removeEventListener('pageshow', handleResume);
     };
   }, []);
+
+  // Heartbeat econômico de atividade ao abrir o aplicativo (máx. 1 gravação a cada 3 min)
+  const activeCitizenId = snapshot?.currentUser?.userId;
+  useEffect(() => {
+    if (!firebaseReady || !activeCitizenId) return;
+    recordUserLastAccess(activeCitizenId);
+  }, [firebaseReady, activeCitizenId]);
 
   // Real-time Firestore multiplayer subscription when Firebase is configured
   const prevApprovalRef = useRef<string | null>(null);
@@ -502,6 +511,9 @@ function ReinoUnidoApp() {
     : [];
 
   function navigateTo(nextTab: MainTab, sub?: string) {
+    if (firebaseReady && snapshotRef.current?.currentUser?.userId) {
+      recordUserLastAccess(snapshotRef.current.currentUser.userId);
+    }
     if (nextTab === 'comms' && sub === 'gazette') {
       setSubTarget(undefined);
       setTab('gazette');
