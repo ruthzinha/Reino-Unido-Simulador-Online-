@@ -1768,7 +1768,20 @@ function buildUserSnapshot(me: StoredCitizen | null) {
     cpis: dbState.cpis,
     elections: dbState.elections.map((e) => ({
       ...e,
-      seatsCount: e.office === 'commons_mps' || e.office === 'lords_peers' ? 7 : e.seatsCount,
+      title: String(e.title || '')
+        .replace(/Câmara dos Lordes\s*\(\s*Casa Alta\s*\)/gi, 'Casa dos Lordes')
+        .replace(/Casa dos Lordes\s*\(\s*Casa Alta\s*\)/gi, 'Casa dos Lordes')
+        .replace(/Câmara dos Lordes/gi, 'Casa dos Lordes')
+        .replace(/\(\s*(?:11|9)\s*(?:Assentos?|Cadeiras?)\s*\)/gi, '')
+        .replace(/\s{2,}/g, ' ')
+        .trim(),
+      seatsCount:
+        e.office === 'commons_mps' ||
+        e.office === 'lords_peers' ||
+        e.seatsCount === 11 ||
+        e.seatsCount === 9
+          ? 7
+          : e.seatsCount,
       ballots: undefined,
       hasVoted: Boolean(e.ballots[me.userId]),
     })),
@@ -3815,7 +3828,7 @@ async function startServer() {
     }
     if (el.office !== 'lords_peers' && (isLordsMember(me.userId) || (me.lordsMandateCycle && me.lordsMandateCycle >= dbState.world.cycle))) {
       res.status(403).json({
-        error: 'Membros da Casa dos Lordes (Casa Alta) ou detentores de título nobiliárquico não podem se candidatar nesta eleição durante o mandato vigente.',
+        error: 'Membros da Casa dos Lordes ou detentores de título nobiliárquico não podem se candidatar nesta eleição durante o mandato vigente.',
       });
       return;
     }

@@ -131,7 +131,7 @@ const SABATINA_ORGAN_LABELS: Record<SabatinaEntry['organ'], string> = {
 
 const SELECTABLE_OFFICES: Array<{ value: ElectionOffice; label: string }> = [
   { value: 'commons_mps', label: 'Câmara dos Comuns (Casa Baixa)' },
-  { value: 'lords_peers', label: 'Casa dos Lordes (Casa Alta)' },
+  { value: 'lords_peers', label: 'Casa dos Lordes' },
   { value: 'pm_commons', label: 'Primeiro-Ministro (10 Downing Street)' },
   { value: 'fm_scotland', label: 'Parlamento da Escócia (Edimburgo)' },
   { value: 'fm_wales', label: 'Parlamento do País de Gales (Cardiff)' },
@@ -140,7 +140,7 @@ const SELECTABLE_OFFICES: Array<{ value: ElectionOffice; label: string }> = [
 
 const OFFICE_LABELS: Partial<Record<ElectionOffice, string>> = {
   commons_mps: 'Câmara dos Comuns (Casa Baixa)',
-  lords_peers: 'Casa dos Lordes (Casa Alta)',
+  lords_peers: 'Casa dos Lordes',
   pm_commons: 'Primeiro-Ministro (10 Downing Street)',
   fm_scotland: 'Parlamento da Escócia (Edimburgo)',
   fm_wales: 'Parlamento do País de Gales (Cardiff)',

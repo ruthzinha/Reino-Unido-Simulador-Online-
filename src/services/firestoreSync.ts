@@ -1119,13 +1119,22 @@ export async function fetchFirestoreSnapshotOnce(
     for (const d of eleicoesSnap.docs) {
       const raw = d.data() as Record<string, unknown>;
       const rawOffice = String(raw.office || '');
+      const rawSeats = Number(raw.seatsCount || 1);
+      const rawTitle = String(raw.title || '')
+        .replace(/Câmara dos Lordes\s*\(\s*Casa Alta\s*\)/gi, 'Casa dos Lordes')
+        .replace(/Casa dos Lordes\s*\(\s*Casa Alta\s*\)/gi, 'Casa dos Lordes')
+        .replace(/Câmara dos Lordes/gi, 'Casa dos Lordes')
+        .replace(/\(\s*(?:11|9)\s*(?:Assentos?|Cadeiras?)\s*\)/gi, '')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
       const normalizedSeats =
-        rawOffice === 'commons_mps' || rawOffice === 'lords_peers'
+        rawOffice === 'commons_mps' || rawOffice === 'lords_peers' || rawSeats === 11 || rawSeats === 9
           ? 7
-          : Number(raw.seatsCount || 1);
+          : rawSeats;
       slices.eleicoes.set(d.id, {
         ...(raw as unknown as Election),
         id: d.id,
+        title: rawTitle || String(raw.title || ''),
         seatsCount: normalizedSeats,
         createdAt: tsToMillis(raw.createdAtMs ?? raw.createdAt),
         updatedAt: tsToMillis(raw.updatedAtMs ?? raw.updatedAt),
@@ -1297,13 +1306,22 @@ export function subscribeToFirestoreWorld(
         for (const d of snap.docs) {
           const raw = d.data() as Record<string, unknown>;
           const rawOffice = String(raw.office || '');
+          const rawSeats = Number(raw.seatsCount || 1);
+          const rawTitle = String(raw.title || '')
+            .replace(/Câmara dos Lordes\s*\(\s*Casa Alta\s*\)/gi, 'Casa dos Lordes')
+            .replace(/Casa dos Lordes\s*\(\s*Casa Alta\s*\)/gi, 'Casa dos Lordes')
+            .replace(/Câmara dos Lordes/gi, 'Casa dos Lordes')
+            .replace(/\(\s*(?:11|9)\s*(?:Assentos?|Cadeiras?)\s*\)/gi, '')
+            .replace(/\s{2,}/g, ' ')
+            .trim();
           const normalizedSeats =
-            rawOffice === 'commons_mps' || rawOffice === 'lords_peers'
+            rawOffice === 'commons_mps' || rawOffice === 'lords_peers' || rawSeats === 11 || rawSeats === 9
               ? 7
-              : Number(raw.seatsCount || 1);
+              : rawSeats;
           slices.eleicoes.set(d.id, {
             ...(raw as unknown as Election),
             id: d.id,
+            title: rawTitle || String(raw.title || ''),
             seatsCount: normalizedSeats,
             createdAt: tsToMillis(raw.createdAtMs ?? raw.createdAt),
             updatedAt: tsToMillis(raw.updatedAtMs ?? raw.updatedAt),

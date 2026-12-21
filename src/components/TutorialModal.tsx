@@ -104,7 +104,7 @@ const GUIDE_SECTIONS: GuideSection[] = [
         body: 'Casa eleita pelo povo, conduzida exclusivamente por sua Presidência e Vice-Presidência. Debate e vota projetos de lei, analisa o Orçamento, abre Comissões Parlamentares de Inquérito (CPIs) e debate em plenário ao vivo.',
       },
       {
-        heading: 'Casa dos Lordes (Casa Alta · 7 Cadeiras)',
+        heading: 'Casa dos Lordes (7 Cadeiras)',
         body: 'Casa revisora formada por portadores de Título de Nobreza concedido pela Coroa. Revisa projetos aprovados pelos Comuns e realiza sabatinas de indicações ao Judiciário, Banco Central e Tribunal de Contas.',
       },
       {

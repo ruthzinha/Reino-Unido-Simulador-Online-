@@ -75,28 +75,121 @@ export function getContestedHouseLabel(id: ElectionContestedHouseId): string {
   return CONTESTED_HOUSE_OPTIONS.find((h) => h.id === id)?.shortLabel || id;
 }
 
-export function getElectionHouseTags(el: Election): string[] {
+export function sanitizeElectionTitlePt(raw: string): string {
+  return (raw || '')
+    .replace(/Câmara dos Lordes\s*\(\s*Casa Alta\s*\)/gi, 'Casa dos Lordes')
+    .replace(/Casa dos Lordes\s*\(\s*Casa Alta\s*\)/gi, 'Casa dos Lordes')
+    .replace(/Câmara dos Lordes/gi, 'Casa dos Lordes')
+    .replace(/\(\s*(?:11|9)\s*(?:Assentos?|Cadeiras?)\s*\)/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+export function getElectionContestedHouseIds(el: Election): ElectionContestedHouseId[] {
   if (Array.isArray(el.contestedHouses) && el.contestedHouses.length > 0) {
-    return el.contestedHouses.map((id) => getContestedHouseLabel(id));
+    return el.contestedHouses;
   }
   switch (el.office) {
     case 'commons_mps':
     case 'pm_commons':
-      return ['Câmara dos Comuns'];
+      return ['commons'];
     case 'lords_peers':
-      return ['Casa dos Lordes'];
+      return ['lords'];
     case 'fm_scotland':
-      return ['Parlamento Escocês'];
+      return ['scotland'];
     case 'fm_wales':
-      return ['Parlamento Galês'];
+      return ['wales'];
     case 'fm_ni':
-      return ['Assembleia da Irlanda do Norte'];
+      return ['northern_ireland'];
     default:
-      if (el.nationScope === 'scotland') return ['Parlamento Escocês'];
-      if (el.nationScope === 'wales') return ['Parlamento Galês'];
-      if (el.nationScope === 'northern_ireland') return ['Assembleia da Irlanda do Norte'];
-      return ['Câmara dos Comuns'];
+      if (el.nationScope === 'scotland') return ['scotland'];
+      if (el.nationScope === 'wales') return ['wales'];
+      if (el.nationScope === 'northern_ireland') return ['northern_ireland'];
+      return ['commons'];
   }
+}
+
+export function getElectionSeatCountPt(el: Election): number {
+  const houses = getElectionContestedHouseIds(el);
+  if (
+    el.office === 'commons_mps' ||
+    el.office === 'lords_peers' ||
+    houses.includes('commons') ||
+    houses.includes('lords')
+  ) {
+    return COMMONS_SEATS_CAPACITY;
+  }
+  if (el.seatsCount === 11 || el.seatsCount === 9) return COMMONS_SEATS_CAPACITY;
+  return el.seatsCount || 1;
+}
+
+export function isExcludedFromCalendar(el: Election): boolean {
+  if (el.office === 'pm_commons') return true;
+  const norm = (el.title || '').toLowerCase();
+  return norm.includes('primeiro-ministro') || norm.includes('primeiro ministro');
+}
+
+export function getScopeBadgeFromHouseIds(ids: ElectionContestedHouseId[]): string {
+  const hasUnion = ids.some((id) => UNION_HOUSE_IDS.includes(id));
+  const regionalIds = ids.filter((id) => REGIONAL_HOUSE_IDS.includes(id));
+  const hasAllRegionals = REGIONAL_HOUSE_IDS.every((r) => regionalIds.includes(r));
+
+  if (hasUnion && regionalIds.length === 0) {
+    return 'Abrangência: Somente União (Westminster)';
+  }
+  if (hasUnion && regionalIds.length > 0) {
+    return 'Abrangência: União & Parlamentos Regionais';
+  }
+  if (!hasUnion && hasAllRegionals) {
+    return 'Abrangência: Todos os Parlamentos Regionais';
+  }
+  if (!hasUnion && regionalIds.length === 1) {
+    const reg = regionalIds[0];
+    const nationName =
+      reg === 'scotland'
+        ? 'Escócia'
+        : reg === 'wales'
+        ? 'País de Gales'
+        : 'Irlanda do Norte';
+    return `Abrangência: Regional Exclusiva • ${nationName}`;
+  }
+  return 'Abrangência: Parlamentos Regionais';
+}
+
+export function getCalendarScopeBadgeLabel(el: Election): string {
+  return getScopeBadgeFromHouseIds(getElectionContestedHouseIds(el));
+}
+
+export function pickUnifiedCalendarElection(elections: Election[]): Election | null {
+  const eligible = elections.filter((el) => !isExcludedFromCalendar(el));
+  if (eligible.length === 0) return null;
+
+  const byLatest = (a: Election, b: Election) =>
+    (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
+
+  const activeUnified = eligible
+    .filter(
+      (el) =>
+        el.status !== 'finished' &&
+        Array.isArray(el.contestedHouses) &&
+        el.contestedHouses.length > 0
+    )
+    .sort(byLatest);
+  if (activeUnified.length > 0) return activeUnified[0];
+
+  const activeAny = eligible.filter((el) => el.status !== 'finished').sort(byLatest);
+  if (activeAny.length > 0) return activeAny[0];
+
+  const unifiedAny = eligible
+    .filter((el) => Array.isArray(el.contestedHouses) && el.contestedHouses.length > 0)
+    .sort(byLatest);
+  if (unifiedAny.length > 0) return unifiedAny[0];
+
+  return [...eligible].sort(byLatest)[0];
+}
+
+export function getElectionHouseTags(el: Election): string[] {
+  return getElectionContestedHouseIds(el).map((id) => getContestedHouseLabel(id));
 }
 
 export function getOfficialOfficeLabelPt(office: ElectionOffice): string {

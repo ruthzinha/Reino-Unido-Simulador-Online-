@@ -47,9 +47,14 @@ import {
   REGIONAL_HOUSE_IDS,
   UNION_HOUSE_IDS,
   buildElectionTimelineStages,
+  getCalendarScopeBadgeLabel,
   getElectionHouseTags,
+  getElectionSeatCountPt,
   getLondonClockFormatted,
   getOfficialOfficeLabelPt,
+  getScopeBadgeFromHouseIds,
+  pickUnifiedCalendarElection,
+  sanitizeElectionTitlePt,
 } from '../../utils/electionCalendar';
 import {
   advanceElectionPhase,
@@ -220,6 +225,10 @@ export function ElectionsView({
 
   const activeElection =
     elections.find((e) => e.id === selectedElectionId) || elections[0] || null;
+  const calendarElection = useMemo(
+    () => pickUnifiedCalendarElection(elections),
+    [elections]
+  );
   const candidates = [...(activeElection?.candidates || [])].sort(
     (a, b) => (b.votesCount || 0) - (a.votesCount || 0)
   );
@@ -631,7 +640,7 @@ export function ElectionsView({
                 : 'bg-white/10 text-slate-200'
             }`}
           >
-            {elections.length}
+            {calendarElection ? 1 : 0}
           </span>
         </button>
         <button
@@ -873,10 +882,14 @@ export function ElectionsView({
                           {sphereLabel}
                         </span>
                       </div>
-                      <div className="text-xs font-bold text-white leading-snug">{el.title}</div>
+                      <div className="text-xs font-bold text-white leading-snug">
+                        {sanitizeElectionTitlePt(el.title)}
+                      </div>
                       <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--ink-soft)]">
                         <span className="truncate">{OFFICE_LABELS[el.office] || el.office}</span>
-                        <span className="font-mono-num shrink-0">{el.seatsCount || 1} vaga(s)</span>
+                        <span className="font-mono-num shrink-0">
+                          {getElectionSeatCountPt(el)} cadeira(s)
+                        </span>
                       </div>
                     </button>
                   );
@@ -939,7 +952,9 @@ export function ElectionsView({
                       {OFFICE_LABELS[activeElection.office] || activeElection.office}
                     </span>
                     <span>·</span>
-                    <span className="font-mono-num">{activeElection.seatsCount || 1} cadeira(s)</span>
+                    <span className="font-mono-num">
+                      {getElectionSeatCountPt(activeElection)} cadeira(s)
+                    </span>
                     <span>·</span>
                     <span>
                       {activeElection.nationScope === 'uk'
@@ -947,7 +962,9 @@ export function ElectionsView({
                         : getNation(activeElection.nationScope).name}
                     </span>
                   </div>
-                  <h3 className="font-display text-xl font-bold mt-0.5">{activeElection.title}</h3>
+                  <h3 className="font-display text-xl font-bold mt-0.5">
+                    {sanitizeElectionTitlePt(activeElection.title)}
+                  </h3>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {canManageElections && (
@@ -1517,107 +1534,114 @@ export function ElectionsView({
             </div>
           </div>
 
-          {elections.length === 0 ? (
+          {!calendarElection ? (
             <div className="bg-[#0b1120] border border-[#d4af37]/25 rounded-2xl p-8 text-center space-y-2">
               <CalendarDays className="w-8 h-8 text-[#d4af37]/60 mx-auto" />
-              <p className="text-sm font-bold text-white">Nenhum pleito publicado no calendário</p>
+              <p className="text-sm font-bold text-white">Nenhum calendário eleitoral publicado</p>
               <p className="text-xs text-slate-400">
-                Assim que a Comissão Eleitoral publicar um pleito em &ldquo;Novo Pleito &amp; Calendário&rdquo;, ele aparecerá aqui com as 4 etapas.
+                Assim que a Comissão Eleitoral publicar um pleito em &ldquo;Novo Pleito &amp; Calendário&rdquo;, o calendário unificado aparecerá aqui com as 4 etapas.
               </p>
             </div>
-          ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-              {elections.map((el) => {
-                const houseTags = getElectionHouseTags(el);
-                const stages = buildElectionTimelineStages(el, londonNow);
-                const registrationStage = stages[0];
-                const isRegistrationOpen =
-                  el.status !== 'finished' && registrationStage.status === 'ABERTO';
+          ) : (() => {
+            const el = calendarElection;
+            const houseTags = getElectionHouseTags(el);
+            const scopeBadge = getCalendarScopeBadgeLabel(el);
+            const seatsCount = getElectionSeatCountPt(el);
+            const stages = buildElectionTimelineStages(el, londonNow);
+            const registrationStage = stages[0];
+            const isRegistrationOpen =
+              el.status !== 'finished' && registrationStage.status === 'ABERTO';
 
-                return (
-                  <article
-                    key={el.id}
-                    className="bg-[#0b1120] border border-[#d4af37]/35 rounded-3xl p-5 shadow-lg space-y-4 flex flex-col"
-                  >
-                    {/* Cabeçalho do Cartão */}
-                    <div className="space-y-2.5 border-b border-[#d4af37]/20 pb-3.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <h4 className="font-display text-lg font-bold text-white leading-snug">
-                          {el.title}
-                        </h4>
-                        <span className="text-[10px] font-mono-num text-slate-400 shrink-0">
-                          {el.seatsCount || 7} cadeira(s)
+            return (
+              <article
+                key={el.id}
+                className="bg-[#0b1120] border border-[#d4af37]/40 rounded-3xl p-5 sm:p-6 shadow-xl space-y-5"
+              >
+                {/* Cabeçalho Único do Calendário Vigente */}
+                <div className="space-y-3 border-b border-[#d4af37]/25 pb-4">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="space-y-2 min-w-0">
+                      <h4 className="font-display text-xl font-bold text-white leading-snug">
+                        {sanitizeElectionTitlePt(el.title)}
+                      </h4>
+                      <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#d4af37]/15 border border-[#d4af37]/55 text-[11px] font-bold text-[#f5d77a]">
+                        <CalendarDays className="w-3.5 h-3.5 text-[#d4af37] shrink-0" />
+                        <span>{scopeBadge}</span>
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-lg bg-[#111c36] border border-[#d4af37]/30 text-[11px] font-bold font-mono-num text-[#f5d77a] shrink-0">
+                      {seatsCount} cadeira(s)
+                    </span>
+                  </div>
+
+                  {/* Etiquetas Douradas das Casas/Parlamentos Participantes */}
+                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                    {houseTags.map((tag) => (
+                      <span
+                        key={tag}
+                        className="px-2.5 py-1 rounded-lg bg-[#d4af37]/15 border border-[#d4af37]/50 text-[11px] font-bold text-[#f5d77a]"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Linha do Tempo Vertical Única com as 4 Etapas */}
+                <div className="relative pl-7 space-y-4">
+                  <div className="absolute left-[8px] top-2 bottom-2 w-0.5 bg-gradient-to-b from-[#d4af37] via-[#d4af37]/50 to-slate-700" />
+                  {stages.map((st) => (
+                    <div key={st.key} className="relative space-y-1">
+                      <span
+                        className={`absolute -left-7 top-1 w-4 h-4 rounded-full border-2 ${st.dotClass}`}
+                      />
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-sm font-bold text-white">
+                          {st.number}. {st.title}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold tracking-wide ${st.badgeClass}`}
+                        >
+                          {st.status}
                         </span>
                       </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {houseTags.map((tag) => (
-                          <span
-                            key={tag}
-                            className="px-2.5 py-1 rounded-lg bg-[#d4af37]/15 border border-[#d4af37]/50 text-[11px] font-bold text-[#f5d77a]"
-                          >
-                            {tag}
-                          </span>
-                        ))}
+                      <div className="text-xs text-slate-300 font-mono-num">
+                        <span>Início: {st.startLabel}</span>
+                        <span className="mx-1.5 text-[#d4af37]/60">•</span>
+                        <span>Fim: {st.endLabel}</span>
                       </div>
                     </div>
+                  ))}
+                </div>
 
-                    {/* Linha do Tempo Vertical Ponto a Ponto */}
-                    <div className="relative pl-6 space-y-4 flex-1">
-                      <div className="absolute left-[7px] top-2 bottom-2 w-0.5 bg-gradient-to-b from-[#d4af37] via-[#d4af37]/50 to-slate-700" />
-                      {stages.map((st) => (
-                        <div key={st.key} className="relative space-y-1">
-                          <span
-                            className={`absolute -left-6 top-1 w-4 h-4 rounded-full border-2 ${st.dotClass}`}
-                          />
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-xs font-bold text-white">
-                              {st.number}. {st.title}
-                            </span>
-                            <span
-                              className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold tracking-wide ${st.badgeClass}`}
-                            >
-                              {st.status}
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-slate-300 font-mono-num">
-                            <span>Início: {st.startLabel}</span>
-                            <span className="mx-1.5 text-[#d4af37]/60">•</span>
-                            <span>Fim: {st.endLabel}</span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-
-                    {/* Rodapé: botão Registrar Candidatura durante o prazo de inscrição */}
-                    <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedElectionId(el.id);
-                          setElecTab('general');
-                        }}
-                        className="text-xs font-semibold text-slate-300 hover:text-[#f5d77a] transition-colors"
-                      >
-                        Abrir detalhes do pleito →
-                      </button>
-                      {isRegistrationOpen && !isRoyalAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedElectionId(el.id);
-                            setElecTab('general');
-                          }}
-                          className="px-4 py-2 rounded-xl bg-[#d4af37] hover:bg-[#e8c966] text-[#0b1120] text-xs font-bold transition-colors"
-                        >
-                          Registrar Candidatura
-                        </button>
-                      )}
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
+                {/* Rodapé */}
+                <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedElectionId(el.id);
+                      setElecTab('general');
+                    }}
+                    className="text-xs font-semibold text-slate-300 hover:text-[#f5d77a] transition-colors"
+                  >
+                    Abrir detalhes do pleito →
+                  </button>
+                  {isRegistrationOpen && !isRoyalAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedElectionId(el.id);
+                        setElecTab('general');
+                      }}
+                      className="px-4 py-2 rounded-xl bg-[#d4af37] hover:bg-[#e8c966] text-[#0b1120] text-xs font-bold transition-colors"
+                    >
+                      Registrar Candidatura
+                    </button>
+                  )}
+                </div>
+              </article>
+            );
+          })()}
 
           {/* Boletim Oficial compacto dentro do Calendário */}
           <div className="bg-[#0b1120] border border-[#d4af37]/25 rounded-2xl p-5 space-y-3">
@@ -1753,6 +1777,13 @@ export function ElectionsView({
                     );
                   })}
                 </div>
+
+                {selectedHouses.length > 0 && (
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#d4af37]/15 border border-[#d4af37]/50 text-[11px] font-bold text-[#f5d77a]">
+                    <CalendarDays className="w-3.5 h-3.5 text-[#d4af37] shrink-0" />
+                    <span>{getScopeBadgeFromHouseIds(selectedHouses)}</span>
+                  </div>
+                )}
               </div>
 
               {/* 4 Etapas Obrigatórias (Data e Hora de Início e Fim) */}
