@@ -1432,12 +1432,32 @@ export async function fsUpdateBillStatus(billId: string, status: Bill['status'])
   });
 }
 
+const CONTESTED_HOUSE_LABELS_PT: Record<string, string> = {
+  commons: 'Câmara dos Comuns (7 cadeiras)',
+  lords: 'Casa dos Lordes (7 cadeiras)',
+  scotland: 'Parlamento Escocês',
+  wales: 'Parlamento Galês',
+  northern_ireland: 'Assembleia da Irlanda do Norte',
+};
+
+function fmtStageDatePt(raw?: string): string {
+  if (!raw || !raw.trim()) return 'A definir';
+  const m = raw.trim().match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
+  if (m) {
+    return m[4] && m[5] ? `${m[3]}/${m[2]}/${m[1]} às ${m[4]}:${m[5]}` : `${m[3]}/${m[2]}/${m[1]}`;
+  }
+  return raw.trim();
+}
+
 export async function fsCreateElection(payload: {
   title: string;
   office: ElectionOffice;
   nationScope: 'uk' | NationId;
+  contestedHouses?: ('commons' | 'lords' | 'scotland' | 'wales' | 'northern_ireland')[];
   candidacyStart?: string;
   candidacyEnd?: string;
+  judgmentStart?: string;
+  judgmentEnd?: string;
   campaignStart?: string;
   campaignEnd?: string;
   votingStart?: string;
@@ -1447,6 +1467,9 @@ export async function fsCreateElection(payload: {
   assertCanManageElections(snap.world, me);
   const { firestoreMod, db } = getActiveBundleOrThrow();
   const id = genId('elec');
+  const contestedHouses = Array.isArray(payload.contestedHouses)
+    ? payload.contestedHouses.filter((h) => h in CONTESTED_HOUSE_LABELS_PT)
+    : [];
   const seatsCount =
     payload.office === 'commons_mps'
       ? COMMONS_SEATS_CAPACITY
@@ -1461,9 +1484,12 @@ export async function fsCreateElection(payload: {
     office: payload.office,
     seatsCount,
     nationScope: payload.nationScope,
+    ...(contestedHouses.length > 0 ? { contestedHouses } : {}),
     status: 'candidacy',
     candidacyStart: payload.candidacyStart || '',
     candidacyEnd: payload.candidacyEnd || '',
+    judgmentStart: payload.judgmentStart || '',
+    judgmentEnd: payload.judgmentEnd || '',
     campaignStart: payload.campaignStart || '',
     campaignEnd: payload.campaignEnd || '',
     votingStart: payload.votingStart || '',
@@ -1487,17 +1513,31 @@ export async function fsCreateElection(payload: {
     handleFirestoreError(err, OperationType.CREATE, `eleicoes/${id}`);
   }
 
+  const housesText =
+    contestedHouses.length > 0
+      ? contestedHouses.map((h) => CONTESTED_HOUSE_LABELS_PT[h]).join(', ')
+      : elec.office === 'lords_peers'
+      ? 'Casa dos Lordes (7 cadeiras)'
+      : elec.office === 'fm_scotland'
+      ? 'Parlamento Escocês'
+      : elec.office === 'fm_wales'
+      ? 'Parlamento Galês'
+      : elec.office === 'fm_ni'
+      ? 'Assembleia da Irlanda do Norte'
+      : 'Câmara dos Comuns (7 cadeiras)';
+
   const calendarText = [
-    `Candidaturas: ${elec.candidacyStart || 'Aberto'} até ${elec.candidacyEnd || 'A definir'}`,
-    `Campanha: ${elec.campaignStart || 'A definir'} até ${elec.campaignEnd || 'A definir'}`,
-    `Votação: ${elec.votingStart || 'A definir'} até ${elec.votingEnd || 'A definir'}`,
+    `1. Registro de Candidaturas: ${fmtStageDatePt(elec.candidacyStart)} até ${fmtStageDatePt(elec.candidacyEnd)}`,
+    `2. Julgamento de Candidaturas: ${fmtStageDatePt(elec.judgmentStart)} até ${fmtStageDatePt(elec.judgmentEnd)}`,
+    `3. Campanha Eleitoral: ${fmtStageDatePt(elec.campaignStart)} até ${fmtStageDatePt(elec.campaignEnd)}`,
+    `4. Votação / Urnas: ${fmtStageDatePt(elec.votingStart)} até ${fmtStageDatePt(elec.votingEnd)}`,
   ].join(' · ');
 
   const gazetteEntry: GazetteEntry = {
     id: genId('gaz'),
     type: 'electoral_commission',
     title: `Calendário & Convocação Eleitoral: ${elec.title}`,
-    body: `A Comissão Eleitoral do Reino Unido abriu candidaturas (${seatsCount} vaga(s)) para ${elec.title}. ${calendarText}.`,
+    body: `A Comissão Eleitoral do Reino Unido convocou o pleito "${elec.title}" para: ${housesText}. Cronograma oficial (horário de Londres) — ${calendarText}.`,
     authorId: me.userId,
     authorName: me.politicalName,
     createdAt: Date.now(),
@@ -1514,7 +1554,7 @@ function assertCanManageElections(world: WorldState, me: Citizen): void {
   const isComm = isElectoralCommissioner(world, me.userId);
   if (!isComm && !me.isRoyalty) {
     throw new Error(
-      'Apenas membros da Comissão Eleitoral do Reino Unido ou a Administradora (Monarca) podem abrir eleições, editar o calendário e julgar candidaturas.'
+      'Apenas membros da Comissão Eleitoral do Reino Unido ou a Administração (Coroa) podem abrir eleições, editar o calendário e julgar candidaturas.'
     );
   }
 }
@@ -1525,6 +1565,8 @@ export async function fsUpdateElectionCalendar(
     title?: string;
     candidacyStart?: string;
     candidacyEnd?: string;
+    judgmentStart?: string;
+    judgmentEnd?: string;
     campaignStart?: string;
     campaignEnd?: string;
     votingStart?: string;
@@ -1540,6 +1582,8 @@ export async function fsUpdateElectionCalendar(
     title: (payload.title || elec.title).trim().slice(0, 120) || elec.title,
     candidacyStart: payload.candidacyStart ?? elec.candidacyStart ?? '',
     candidacyEnd: payload.candidacyEnd ?? elec.candidacyEnd ?? '',
+    judgmentStart: payload.judgmentStart ?? elec.judgmentStart ?? '',
+    judgmentEnd: payload.judgmentEnd ?? elec.judgmentEnd ?? '',
     campaignStart: payload.campaignStart ?? elec.campaignStart ?? '',
     campaignEnd: payload.campaignEnd ?? elec.campaignEnd ?? '',
     votingStart: payload.votingStart ?? elec.votingStart ?? '',
@@ -1559,16 +1603,17 @@ export async function fsUpdateElectionCalendar(
   }
 
   const calendarText = [
-    `Candidaturas: ${patch.candidacyStart || 'Aberto'} até ${patch.candidacyEnd || 'A definir'}`,
-    `Campanha: ${patch.campaignStart || 'A definir'} até ${patch.campaignEnd || 'A definir'}`,
-    `Votação: ${patch.votingStart || 'A definir'} até ${patch.votingEnd || 'A definir'}`,
+    `1. Registro de Candidaturas: ${fmtStageDatePt(patch.candidacyStart)} até ${fmtStageDatePt(patch.candidacyEnd)}`,
+    `2. Julgamento de Candidaturas: ${fmtStageDatePt(patch.judgmentStart)} até ${fmtStageDatePt(patch.judgmentEnd)}`,
+    `3. Campanha Eleitoral: ${fmtStageDatePt(patch.campaignStart)} até ${fmtStageDatePt(patch.campaignEnd)}`,
+    `4. Votação / Urnas: ${fmtStageDatePt(patch.votingStart)} até ${fmtStageDatePt(patch.votingEnd)}`,
   ].join(' · ');
 
   const gazetteEntry: GazetteEntry = {
     id: genId('gaz'),
     type: 'electoral_commission',
     title: `Calendário Eleitoral Atualizado: ${patch.title}`,
-    body: `A Comissão Eleitoral atualizou o calendário oficial de ${patch.title}. ${calendarText}.`,
+    body: `A Comissão Eleitoral atualizou o calendário oficial de "${patch.title}" (horário de Londres) — ${calendarText}.`,
     authorId: me.userId,
     authorName: me.politicalName,
     createdAt: Date.now(),
@@ -2476,6 +2521,8 @@ export async function fsSendChatMessage(channelId: string, text: string): Promis
   assertNotImprisoned(me);
   const { firestoreMod, db } = getActiveBundleOrThrow();
   const id = genId('msg');
+  const trimmed = text.trim().slice(0, 1000);
+  if (!trimmed) throw new Error('Mensagem vazia.');
   const msg: ChatMessage = {
     id,
     channelId,
@@ -2483,7 +2530,7 @@ export async function fsSendChatMessage(channelId: string, text: string): Promis
     authorName: me.politicalName,
     authorParty: me.party,
     authorTitle: me.royalTitle || me.roleBadge,
-    text: text.trim().slice(0, 400),
+    text: trimmed,
     createdAt: Date.now(),
   };
   try {
@@ -2497,7 +2544,51 @@ export async function fsSendChatMessage(channelId: string, text: string): Promis
   }
   const prevChan = snap.chats?.[channelId] || [];
   return buildUpdatedSnapshot({
-    chats: { ...(snap.chats || {}), [channelId]: [...prevChan, msg] },
+    chats: { ...(snap.chats || {}), [channelId]: [...prevChan, msg].slice(-50) },
+  });
+}
+
+function canModerateChatChannel(channelId: string, me: Citizen, world: WorldState): boolean {
+  if (me.isRoyalty) return true;
+  if (channelId === 'commons_plenario') {
+    return world.speakerCommonsUserId === me.userId || world.viceSpeakerCommonsUserId === me.userId;
+  }
+  if (channelId === 'lords_plenario') {
+    return world.lordSpeakerUserId === me.userId || world.viceLordSpeakerUserId === me.userId;
+  }
+  if (channelId === 'royal_audience') {
+    return world.pmUserId === me.userId;
+  }
+  if (channelId.startsWith('party_')) {
+    const code = channelId.slice(6);
+    const pRec = world.parties?.[code];
+    return Boolean(pRec && pRec.presidentId === me.userId);
+  }
+  return false;
+}
+
+export async function fsDeleteChatMessage(channelId: string, messageId: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const prevChan = snap.chats?.[channelId] || [];
+  const target = prevChan.find((m) => m.id === messageId);
+  const canDelete =
+    Boolean(me.isRoyalty) ||
+    target?.authorId === me.userId ||
+    canModerateChatChannel(channelId, me, snap.world);
+  if (!canDelete) {
+    throw new Error('Sem permissão para apagar esta mensagem.');
+  }
+  try {
+    await firestoreMod.deleteDoc(firestoreMod.doc(db, 'mensagens', messageId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `mensagens/${messageId}`);
+  }
+  return buildUpdatedSnapshot({
+    chats: {
+      ...(snap.chats || {}),
+      [channelId]: prevChan.filter((m) => m.id !== messageId),
+    },
   });
 }
 

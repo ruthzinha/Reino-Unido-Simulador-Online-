@@ -86,6 +86,7 @@ import {
   fsCreateUniversityCourse,
   fsDecideCpsComplaint,
   fsDeleteAgoraPost,
+  fsDeleteChatMessage,
   fsDeleteMyAccount,
   fsEnrollUniversityCourse,
   fsExecuteRegionalMinistryAction,
@@ -605,8 +606,11 @@ export function createElection(
     title: string;
     office: ElectionOffice;
     nationScope: 'uk' | NationId;
+    contestedHouses?: ('commons' | 'lords' | 'scotland' | 'wales' | 'northern_ireland')[];
     candidacyStart?: string;
     candidacyEnd?: string;
+    judgmentStart?: string;
+    judgmentEnd?: string;
     campaignStart?: string;
     campaignEnd?: string;
     votingStart?: string;
@@ -651,6 +655,8 @@ export function updateElectionCalendar(
     title?: string;
     candidacyStart?: string;
     candidacyEnd?: string;
+    judgmentStart?: string;
+    judgmentEnd?: string;
     campaignStart?: string;
     campaignEnd?: string;
     votingStart?: string;
@@ -882,6 +888,15 @@ export function sendChatMessage(
 ): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsSendChatMessage(channelId, text);
   return apiRequest<GameSnapshot>(`/api/chats/${channelId}`, 'POST', token, { text });
+}
+
+export function deleteChatMessage(
+  channelId: string,
+  messageId: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsDeleteChatMessage(channelId, messageId);
+  return apiRequest<GameSnapshot>(`/api/chats/${channelId}/${messageId}`, 'DELETE', token);
 }
 
 export function sendBankTransfer(

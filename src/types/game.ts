@@ -945,15 +945,25 @@ export interface ElectionCandidate {
   createdAt?: number;
 }
 
+export type ElectionContestedHouseId =
+  | 'commons'
+  | 'lords'
+  | 'scotland'
+  | 'wales'
+  | 'northern_ireland';
+
 export interface Election {
   id: string;
   title: string;
   office: ElectionOffice;
   seatsCount: number;
   nationScope: 'uk' | NationId;
+  contestedHouses?: ElectionContestedHouseId[];
   status: 'candidacy' | 'campaign' | 'voting' | 'finished';
   candidacyStart?: string;
   candidacyEnd?: string;
+  judgmentStart?: string;
+  judgmentEnd?: string;
   campaignStart?: string;
   campaignEnd?: string;
   votingStart?: string;

@@ -630,7 +630,25 @@ service cloud.firestore {
       allow list: if isSignedIn();
       allow create: if isValidId(messageId) && isSignedIn() && incoming().authorId == request.auth.uid && incoming().createdAt == request.time;
       allow update: if false;
-      allow delete: if isValidId(messageId) && (isRoyalAdmin() || existing().authorId == request.auth.uid);
+      allow delete: if isValidId(messageId) && (
+        isRoyalAdmin() ||
+        existing().authorId == request.auth.uid ||
+        (
+          exists(/databases/$(database)/documents/mundo_estado/reino_unido) && (
+            (existing().channelId == 'commons_plenario' && (
+              get(/databases/$(database)/documents/mundo_estado/reino_unido).data.speakerCommonsUserId == request.auth.uid ||
+              get(/databases/$(database)/documents/mundo_estado/reino_unido).data.viceSpeakerCommonsUserId == request.auth.uid
+            )) ||
+            (existing().channelId == 'lords_plenario' && (
+              get(/databases/$(database)/documents/mundo_estado/reino_unido).data.lordSpeakerUserId == request.auth.uid ||
+              get(/databases/$(database)/documents/mundo_estado/reino_unido).data.viceLordSpeakerUserId == request.auth.uid
+            )) ||
+            (existing().channelId == 'royal_audience' &&
+              get(/databases/$(database)/documents/mundo_estado/reino_unido).data.pmUserId == request.auth.uid
+            )
+          )
+        )
+      );
     }
 
     match /extras/{domainKey} {

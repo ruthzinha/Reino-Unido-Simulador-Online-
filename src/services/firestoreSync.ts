@@ -978,6 +978,11 @@ function assembleSnapshotFromSlices(
     if (!chats[msg.channelId]) chats[msg.channelId] = [];
     chats[msg.channelId].push(msg);
   }
+  for (const ch of Object.keys(chats)) {
+    if (chats[ch].length > 50) {
+      chats[ch] = chats[ch].slice(-50);
+    }
+  }
 
   const getExtra = <T,>(key: string): T[] => {
     const docVal = slices.extras.get(key) as { items?: T[] } | undefined;
@@ -1060,7 +1065,7 @@ export async function fetchFirestoreSnapshotOnce(
 ): Promise<GameSnapshot> {
   const bundle = getActiveBundleOrThrow();
   const { firestoreMod, db } = bundle;
-  const { doc, collection, query, limit, getDoc, getDocs } = firestoreMod;
+  const { doc, collection, query, limit, orderBy, getDoc, getDocs } = firestoreMod;
 
   const slices: FirestoreLiveSlices = {
     mundoEstado: null,
@@ -1098,7 +1103,7 @@ export async function fetchFirestoreSnapshotOnce(
     getDocs(query(collection(db, 'leis'), limit(120))).catch(() => null),
     getDocs(query(collection(db, 'noticias'), limit(100))).catch(() => null),
     getDocs(query(collection(db, 'posts'), limit(120))).catch(() => null),
-    getDocs(query(collection(db, 'mensagens'), limit(200))).catch(() => null),
+    getDocs(query(collection(db, 'mensagens'), orderBy('createdAt', 'desc'), limit(50))).catch(() => null),
     getDocs(query(collection(db, 'extras'), limit(100))).catch(() => null),
   ]);
 
@@ -1203,7 +1208,7 @@ export function subscribeToFirestoreWorld(
   const bundle = getFirebaseBundle();
   if (!bundle) return () => {};
   const { firestoreMod, db } = bundle;
-  const { doc, collection, query, limit, onSnapshot } = firestoreMod;
+  const { doc, collection, query, limit, orderBy, onSnapshot } = firestoreMod;
 
   const slices: FirestoreLiveSlices = {
     mundoEstado: null,
@@ -1398,7 +1403,7 @@ export function subscribeToFirestoreWorld(
 
   unsubs.push(
     onSnapshot(
-      query(collection(db, 'mensagens'), limit(200)),
+      query(collection(db, 'mensagens'), orderBy('createdAt', 'desc'), limit(50)),
       (snap) => {
         slices.mensagens.clear();
         for (const d of snap.docs) {

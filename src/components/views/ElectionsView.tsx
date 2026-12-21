@@ -3,10 +3,14 @@ import {
   Award,
   Ban,
   CalendarClock,
+  CalendarDays,
+  Check,
   CheckCircle2,
+  Clock,
   FileText,
   Gavel,
   Handshake,
+  Map as MapIcon,
   Pencil,
   ShieldAlert,
   Users,
@@ -30,12 +34,23 @@ import type {
   Citizen,
   Election,
   ElectionCandidate,
+  ElectionContestedHouseId,
   ElectionOffice,
   GameSnapshot,
   GazetteEntry,
   InternalElection,
   WorldState,
 } from '../../types/game';
+import {
+  ALL_HOUSE_IDS,
+  CONTESTED_HOUSE_OPTIONS,
+  REGIONAL_HOUSE_IDS,
+  UNION_HOUSE_IDS,
+  buildElectionTimelineStages,
+  getElectionHouseTags,
+  getLondonClockFormatted,
+  getOfficialOfficeLabelPt,
+} from '../../utils/electionCalendar';
 import {
   advanceElectionPhase,
   castElectionBallot,
@@ -68,23 +83,14 @@ interface ElectionsViewProps {
   onNotify: (msg: string) => void;
 }
 
-const SELECTABLE_OFFICES: Array<{ value: ElectionOffice; label: string }> = [
-  { value: 'commons_mps', label: 'Câmara dos Comuns (Casa Baixa)' },
-  { value: 'lords_peers', label: 'Câmara dos Lordes (Casa Alta)' },
-  { value: 'pm_commons', label: 'Primeiro-Ministro (10 Downing Street)' },
-  { value: 'fm_scotland', label: 'Parlamento da Escócia (Edimburgo)' },
-  { value: 'fm_wales', label: 'Parlamento do País de Gales (Cardiff)' },
-  { value: 'fm_ni', label: 'Parlamento / Assembleia da Irlanda do Norte (Belfast)' },
-];
-
 const OFFICE_LABELS: Partial<Record<ElectionOffice, string>> = {
-  commons_mps: 'Câmara dos Comuns (Casa Baixa)',
-  lords_peers: 'Câmara dos Lordes (Casa Alta)',
-  pm_commons: 'Primeiro-Ministro (10 Downing Street)',
-  fm_scotland: 'Parlamento da Escócia (Edimburgo)',
-  fm_wales: 'Parlamento do País de Gales (Cardiff)',
-  fm_ni: 'Parlamento / Assembleia da Irlanda do Norte (Belfast)',
-  mayor_london: 'Jurisdição da União (Westminster)',
+  commons_mps: 'Câmara dos Comuns (7 cadeiras)',
+  lords_peers: 'Casa dos Lordes (7 cadeiras)',
+  pm_commons: 'Chefia de Governo (Câmara dos Comuns)',
+  fm_scotland: 'Parlamento Escocês',
+  fm_wales: 'Parlamento Galês',
+  fm_ni: 'Assembleia da Irlanda do Norte',
+  mayor_london: 'Jurisdição da União',
 };
 
 const CANDIDATE_STATUS_META: Record<
@@ -125,11 +131,13 @@ export function ElectionsView({
   onNotify,
 }: ElectionsViewProps) {
   const mapSectionRef = useRef<HTMLDivElement | null>(null);
-  const [elecTab, setElecTab] = useState<'general' | 'internal' | 'calendar' | 'tally_map'>(() =>
+  const [elecTab, setElecTab] = useState<'general' | 'internal' | 'schedule' | 'calendar' | 'tally_map'>(() =>
     initialSub?.startsWith('internal')
       ? 'internal'
       : initialSub === 'map'
       ? 'tally_map'
+      : initialSub === 'schedule'
+      ? 'schedule'
       : initialSub === 'calendar'
       ? 'calendar'
       : 'general'
@@ -139,11 +147,12 @@ export function ElectionsView({
     : undefined;
   const [selectedElectionId, setSelectedElectionId] = useState<string>(elections[0]?.id || '');
   const [manifesto, setManifesto] = useState('');
-  const [newTitle, setNewTitle] = useState('Eleição Geral da Câmara dos Comuns');
-  const [newOffice, setNewOffice] = useState<ElectionOffice>('commons_mps');
-  const [newScope, setNewScope] = useState<'uk' | NationId>('uk');
+  const [newTitle, setNewTitle] = useState('Eleição Geral do Reino Unido');
+  const [selectedHouses, setSelectedHouses] = useState<ElectionContestedHouseId[]>(['commons']);
   const [candidacyStart, setCandidacyStart] = useState('');
   const [candidacyEnd, setCandidacyEnd] = useState('');
+  const [judgmentStart, setJudgmentStart] = useState('');
+  const [judgmentEnd, setJudgmentEnd] = useState('');
   const [campaignStart, setCampaignStart] = useState('');
   const [campaignEnd, setCampaignEnd] = useState('');
   const [votingStart, setVotingStart] = useState('');
@@ -151,11 +160,20 @@ export function ElectionsView({
   const [coalitionTarget, setCoalitionTarget] = useState('LD');
   const [busy, setBusy] = useState(false);
 
+  // Relógio de Londres atualizado a cada 30s para os selos do Calendário Eleitoral
+  const [londonNow, setLondonNow] = useState<Date>(() => new Date());
+  useEffect(() => {
+    const id = window.setInterval(() => setLondonNow(new Date()), 30000);
+    return () => window.clearInterval(id);
+  }, []);
+
   // Edição do calendário de pleito existente
   const [editingCalendar, setEditingCalendar] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const [editCandStart, setEditCandStart] = useState('');
   const [editCandEnd, setEditCandEnd] = useState('');
+  const [editJudgStart, setEditJudgStart] = useState('');
+  const [editJudgEnd, setEditJudgEnd] = useState('');
   const [editCampStart, setEditCampStart] = useState('');
   const [editCampEnd, setEditCampEnd] = useState('');
   const [editVoteStart, setEditVoteStart] = useState('');
@@ -219,6 +237,8 @@ export function ElectionsView({
     setEditTitle(el.title);
     setEditCandStart(el.candidacyStart || '');
     setEditCandEnd(el.candidacyEnd || '');
+    setEditJudgStart(el.judgmentStart || '');
+    setEditJudgEnd(el.judgmentEnd || '');
     setEditCampStart(el.campaignStart || '');
     setEditCampEnd(el.campaignEnd || '');
     setEditVoteStart(el.votingStart || '');
@@ -226,22 +246,54 @@ export function ElectionsView({
     setEditingCalendar(true);
   }
 
+  function resolvePrimaryOfficeAndScope(houses: ElectionContestedHouseId[]): {
+    office: ElectionOffice;
+    nationScope: 'uk' | NationId;
+  } {
+    if (houses.includes('commons')) return { office: 'commons_mps', nationScope: 'uk' };
+    if (houses.includes('lords')) return { office: 'lords_peers', nationScope: 'uk' };
+    if (houses.length === 1) {
+      if (houses[0] === 'scotland') return { office: 'fm_scotland', nationScope: 'scotland' };
+      if (houses[0] === 'wales') return { office: 'fm_wales', nationScope: 'wales' };
+      if (houses[0] === 'northern_ireland') return { office: 'fm_ni', nationScope: 'northern_ireland' };
+    }
+    return { office: 'fm_scotland', nationScope: 'uk' };
+  }
+
+  function toggleContestedHouse(id: ElectionContestedHouseId) {
+    setSelectedHouses((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  }
+
   async function handleOpenElection(e: React.FormEvent) {
     e.preventDefault();
     if (!canManageElections) return;
+    if (selectedHouses.length === 0) {
+      onNotify('Selecione ao menos uma Casa ou Parlamento em disputa.');
+      return;
+    }
+    if (!candidacyStart || !candidacyEnd || !judgmentStart || !judgmentEnd || !campaignStart || !campaignEnd || !votingStart || !votingEnd) {
+      onNotify('Preencha data e hora de início e fim para as 4 etapas obrigatórias.');
+      return;
+    }
+    const { office, nationScope } = resolvePrimaryOfficeAndScope(selectedHouses);
     setBusy(true);
     try {
       const next = await createElection(
         {
-          title: newTitle,
-          office: newOffice,
-          nationScope: newScope,
-          candidacyStart: candidacyStart.trim() || undefined,
-          candidacyEnd: candidacyEnd.trim() || undefined,
-          campaignStart: campaignStart.trim() || undefined,
-          campaignEnd: campaignEnd.trim() || undefined,
-          votingStart: votingStart.trim() || undefined,
-          votingEnd: votingEnd.trim() || undefined,
+          title: newTitle.trim(),
+          office,
+          nationScope,
+          contestedHouses: selectedHouses,
+          candidacyStart,
+          candidacyEnd,
+          judgmentStart,
+          judgmentEnd,
+          campaignStart,
+          campaignEnd,
+          votingStart,
+          votingEnd,
         },
         sessionToken
       );
@@ -249,7 +301,8 @@ export function ElectionsView({
       if (next.elections?.[0]) {
         setSelectedElectionId(next.elections[0].id);
       }
-      onNotify('Eleição e calendário publicados no Boletim Oficial da Comissão Eleitoral!');
+      setElecTab('schedule');
+      onNotify('Pleito e calendário publicados no Boletim Oficial da Comissão Eleitoral!');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao convocar eleição.');
     } finally {
@@ -268,6 +321,8 @@ export function ElectionsView({
           title: editTitle.trim() || activeElection.title,
           candidacyStart: editCandStart.trim(),
           candidacyEnd: editCandEnd.trim(),
+          judgmentStart: editJudgStart.trim(),
+          judgmentEnd: editJudgEnd.trim(),
           campaignStart: editCampStart.trim(),
           campaignEnd: editCampEnd.trim(),
           votingStart: editVoteStart.trim(),
@@ -377,15 +432,20 @@ export function ElectionsView({
 
   async function handleRoyalQuickOpenElection() {
     if (!isRoyalAdmin) return;
+    const houses: ElectionContestedHouseId[] = selectedHouses.length > 0 ? selectedHouses : ['commons'];
+    const { office, nationScope } = resolvePrimaryOfficeAndScope(houses);
     setBusy(true);
     try {
       const next = await createElection(
         {
-          title: newTitle.trim() || OFFICE_LABELS[newOffice] || 'Eleição Geral Extraordinária',
-          office: newOffice,
-          nationScope: newScope,
+          title: newTitle.trim() || getOfficialOfficeLabelPt(office) || 'Eleição Geral Extraordinária',
+          office,
+          nationScope,
+          contestedHouses: houses,
           candidacyStart: candidacyStart.trim() || undefined,
           candidacyEnd: candidacyEnd.trim() || undefined,
+          judgmentStart: judgmentStart.trim() || undefined,
+          judgmentEnd: judgmentEnd.trim() || undefined,
           campaignStart: campaignStart.trim() || undefined,
           campaignEnd: campaignEnd.trim() || undefined,
           votingStart: votingStart.trim() || undefined,
@@ -397,7 +457,8 @@ export function ElectionsView({
       if (next.elections?.[0]) {
         setSelectedElectionId(next.elections[0].id);
       }
-      onNotify('Nova eleição aberta manualmente pela Coroa (mesmo sem candidatos inscritos)!');
+      setElecTab('schedule');
+      onNotify('Nova eleição aberta manualmente pela Coroa!');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao abrir eleição manualmente.');
     } finally {
@@ -449,7 +510,7 @@ export function ElectionsView({
       onSnapshot(next);
       onNotify(
         accept
-          ? 'Coalizão aprovada! Indicação encaminhada à Monarca para envio do Convite Real de 10 Downing Street.'
+          ? 'Coalizão aprovada! Indicação encaminhada à Coroa para envio do Convite Real da Chefia de Governo.'
           : 'Proposta de coalizão recusada.'
       );
     } catch (err) {
@@ -469,7 +530,7 @@ export function ElectionsView({
         'Você cumpre pena no Sistema Penitenciário e está suspenso(a) de concorrer a eleições.';
     } else if (activeElection.office === 'lords_peers' && !isLordOrPeer) {
       candidacyBlockReason =
-        'Apenas jogadores agraciados pelo Monarca com o título temporário de "Par do Reino (Barão/Baronesa)" podem concorrer à Câmara dos Lordes.';
+        'Apenas jogadores agraciados pelo Monarca com o título temporário de "Par do Reino (Barão/Baronesa)" podem concorrer à Casa dos Lordes.';
     } else {
       const scopeCheck = canPartyRunInScope(me.party, activeElection.nationScope);
       if (!scopeCheck.ok && activeElection.office !== 'lords_peers') {
@@ -481,43 +542,53 @@ export function ElectionsView({
 
   return (
     <div className="space-y-5">
-      {/* Cabeçalho Institucional Limpo da Comissão Eleitoral */}
-      <div className="rounded-3xl bg-gradient-to-r from-[#07142E] via-[#0B2358] to-[#0F2F70] border border-white/10 text-white p-5 sm:p-6 shadow-sm flex flex-wrap items-center justify-between gap-4">
+      {/* Cabeçalho Institucional da Comissão Eleitoral */}
+      <div className="rounded-3xl bg-[#0b1120] border border-[#d4af37]/35 text-white p-5 sm:p-6 shadow-md flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-2xl bg-white/12 border border-[#D4AF37]/30 flex items-center justify-center shrink-0">
-            <Vote className="w-5 h-5 text-[#F5D77A]" />
+          <div className="w-11 h-11 rounded-2xl bg-[#d4af37]/15 border border-[#d4af37]/40 flex items-center justify-center shrink-0">
+            <Vote className="w-5 h-5 text-[#f5d77a]" />
           </div>
           <div>
             <div className="flex items-center gap-2">
               <UnionJackSvg className="w-4 h-2.5" />
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#F5D77A]">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#d4af37]">
                 Comissão Eleitoral do Reino Unido
               </span>
             </div>
-            <h2 className="font-display text-xl sm:text-2xl font-bold leading-tight mt-0.5">
-              Eleições, Calendário & Apuração
+            <h2 className="font-display text-xl sm:text-2xl font-bold leading-tight mt-0.5 text-white">
+              Eleições, Calendário &amp; Apuração
             </h2>
-            <p className="text-xs text-blue-100/80 mt-0.5">
-              Pleitos nacionais de Westminster e regionais com apuração oficial em tempo real.
+            <p className="text-xs text-slate-300 mt-0.5">
+              Pleitos nacionais da União e parlamentos regionais com apuração oficial em tempo real.
             </p>
           </div>
         </div>
+        <div className="px-3 py-1.5 rounded-xl bg-black/35 border border-[#d4af37]/30 text-[11px] text-slate-200 flex items-center gap-1.5 shrink-0">
+          <Clock className="w-3.5 h-3.5 text-[#d4af37]" />
+          <span className="font-mono-num">Londres: {getLondonClockFormatted(londonNow)}</span>
+        </div>
       </div>
 
-      {/* 4 Sub-abas limpas logo abaixo do cabeçalho */}
-      <div className="flex flex-wrap items-center gap-2 p-2 rounded-2xl bg-[#071124] border border-[#D4AF37]/30">
+      {/* 5 Sub-abas oficiais no topo (estritamente em português) */}
+      <div className="flex flex-wrap items-center gap-2 p-2 rounded-2xl bg-[#0b1120] border border-[#d4af37]/35">
         <button
           type="button"
           onClick={() => setElecTab('general')}
           className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap ${
             elecTab === 'general'
-              ? 'bg-[#D4AF37] text-[#071124] shadow-xs'
+              ? 'bg-[#d4af37] text-[#0b1120] shadow-xs'
               : 'text-slate-300 hover:text-white hover:bg-white/5'
           }`}
         >
           <Vote className="w-3.5 h-3.5" />
           <span>Eleições Gerais</span>
-          <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num ${elecTab === 'general' ? 'bg-[#071124]/20 text-[#071124]' : 'bg-white/10 text-slate-200'}`}>
+          <span
+            className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num ${
+              elecTab === 'general'
+                ? 'bg-[#0b1120]/20 text-[#0b1120]'
+                : 'bg-white/10 text-slate-200'
+            }`}
+          >
             {elections.filter((e) => e.status !== 'finished').length}
           </span>
         </button>
@@ -526,40 +597,65 @@ export function ElectionsView({
           onClick={() => setElecTab('internal')}
           className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap ${
             elecTab === 'internal'
-              ? 'bg-[#D4AF37] text-[#071124] shadow-xs'
+              ? 'bg-[#d4af37] text-[#0b1120] shadow-xs'
               : 'text-slate-300 hover:text-white hover:bg-white/5'
           }`}
         >
           <Users className="w-3.5 h-3.5" />
           <span>Eleições Internas</span>
-          <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num ${elecTab === 'internal' ? 'bg-[#071124]/20 text-[#071124]' : 'bg-white/10 text-slate-200'}`}>
+          <span
+            className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num ${
+              elecTab === 'internal'
+                ? 'bg-[#0b1120]/20 text-[#0b1120]'
+                : 'bg-white/10 text-slate-200'
+            }`}
+          >
             {internalElections.filter((e) => e.phase !== 'finished').length}
           </span>
         </button>
-        {canManageElections && (
-          <button
-            type="button"
-            onClick={() => setElecTab('calendar')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap ${
-              elecTab === 'calendar'
-                ? 'bg-[#D4AF37] text-[#071124] shadow-xs'
-                : 'text-slate-300 hover:text-white hover:bg-white/5'
+        <button
+          type="button"
+          onClick={() => setElecTab('schedule')}
+          className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap ${
+            elecTab === 'schedule'
+              ? 'bg-[#d4af37] text-[#0b1120] shadow-xs'
+              : 'text-slate-300 hover:text-white hover:bg-white/5'
+          }`}
+        >
+          <CalendarDays className="w-3.5 h-3.5" />
+          <span>Calendário Eleitoral</span>
+          <span
+            className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num ${
+              elecTab === 'schedule'
+                ? 'bg-[#0b1120]/20 text-[#0b1120]'
+                : 'bg-white/10 text-slate-200'
             }`}
           >
-            <CalendarClock className="w-3.5 h-3.5" />
-            <span>Novo Pleito &amp; Calendário</span>
-          </button>
-        )}
+            {elections.length}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setElecTab('calendar')}
+          className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap ${
+            elecTab === 'calendar'
+              ? 'bg-[#d4af37] text-[#0b1120] shadow-xs'
+              : 'text-slate-300 hover:text-white hover:bg-white/5'
+          }`}
+        >
+          <CalendarClock className="w-3.5 h-3.5" />
+          <span>Novo Pleito &amp; Calendário</span>
+        </button>
         <button
           type="button"
           onClick={() => setElecTab('tally_map')}
           className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap ${
             elecTab === 'tally_map'
-              ? 'bg-[#D4AF37] text-[#071124] shadow-xs'
+              ? 'bg-[#d4af37] text-[#0b1120] shadow-xs'
               : 'text-slate-300 hover:text-white hover:bg-white/5'
           }`}
         >
-          <FileText className="w-3.5 h-3.5" />
+          <MapIcon className="w-3.5 h-3.5" />
           <span>Apuração &amp; Mapa</span>
         </button>
       </div>
@@ -620,7 +716,7 @@ export function ElectionsView({
           <p className="text-xs text-blue-100">
             O partido líder <strong>{getParty(hp.leadingParty).name}</strong> conquistou{' '}
             <strong>{hp.leadingSeats}</strong> de <strong>{hp.totalSeats}</strong> cadeiras (precisa de{' '}
-            <strong>{hp.majorityNeeded}</strong>). Negocie aliança com outro partido em até 2 dias para receber o Convite Real e formar o Governo em 10 Downing Street.
+            <strong>{hp.majorityNeeded}</strong>). Negocie aliança com outro partido em até 2 dias para receber o Convite Real e formar a Chefia de Governo.
           </p>
 
           {canProposeCoalition && (
@@ -749,7 +845,7 @@ export function ElectionsView({
                       : { label: 'Encerrada', cls: 'bg-slate-600 text-white' };
                   const isNational = el.nationScope === 'uk';
                   const sphereLabel = isNational
-                    ? 'Nacional / Westminster'
+                    ? 'Nacional · União'
                     : `Regional · ${getNation(el.nationScope).name}`;
                   const sphereCls = isNational
                     ? 'bg-indigo-500/20 text-indigo-200 border border-indigo-400/35'
@@ -826,123 +922,6 @@ export function ElectionsView({
             )}
           </div>
 
-          {false && canManageElections && (
-            <form
-              onSubmit={handleOpenElection}
-              className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-4 space-y-3 shadow-xs"
-            >
-              <div className="flex items-center gap-2">
-                <CalendarClock className="w-4 h-4 text-amber-300" />
-                <h3 className="font-display text-base font-bold">Calendário & Novo Pleito</h3>
-              </div>
-              <label className="block">
-                <span className="text-xs text-[var(--ink-soft)]">Título do Pleito</span>
-                <input
-                  type="text"
-                  required
-                  maxLength={120}
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                />
-              </label>
-              <label className="block">
-                <span className="text-xs text-[var(--ink-soft)]">Casa / Cargo em Disputa</span>
-                <select
-                  value={newOffice}
-                  onChange={(e) => {
-                    const nextOff = e.target.value as ElectionOffice;
-                    setNewOffice(nextOff);
-                    setNewTitle(OFFICE_LABELS[nextOff] || 'Eleição Oficial');
-                    if (nextOff === 'fm_scotland') setNewScope('scotland');
-                    else if (nextOff === 'fm_wales') setNewScope('wales');
-                    else if (nextOff === 'fm_ni') setNewScope('northern_ireland');
-                    else setNewScope('uk');
-                  }}
-                  className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                >
-                  {SELECTABLE_OFFICES.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block">
-                <span className="text-xs text-[var(--ink-soft)]">Abrangência</span>
-                <select
-                  value={newScope}
-                  onChange={(e) => setNewScope(e.target.value as 'uk' | NationId)}
-                  className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                >
-                  <option value="uk">União (Todo o Reino Unido)</option>
-                  {UK_NATIONS.map((n) => (
-                    <option key={n.id} value={n.id}>
-                      Região: {n.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <div className="pt-1 space-y-2 border-t border-[var(--line)]">
-                <div className="text-[11px] font-bold text-amber-200">
-                  Calendário Eleitoral (Datas & Horários)
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={candidacyStart}
-                    onChange={(e) => setCandidacyStart(e.target.value)}
-                    placeholder="Início candidaturas"
-                    className="px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--paper)] text-[11px]"
-                  />
-                  <input
-                    type="text"
-                    value={candidacyEnd}
-                    onChange={(e) => setCandidacyEnd(e.target.value)}
-                    placeholder="Fim candidaturas"
-                    className="px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--paper)] text-[11px]"
-                  />
-                  <input
-                    type="text"
-                    value={campaignStart}
-                    onChange={(e) => setCampaignStart(e.target.value)}
-                    placeholder="Início campanha"
-                    className="px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--paper)] text-[11px]"
-                  />
-                  <input
-                    type="text"
-                    value={campaignEnd}
-                    onChange={(e) => setCampaignEnd(e.target.value)}
-                    placeholder="Fim campanha"
-                    className="px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--paper)] text-[11px]"
-                  />
-                  <input
-                    type="text"
-                    value={votingStart}
-                    onChange={(e) => setVotingStart(e.target.value)}
-                    placeholder="Abertura urna (dia/hora)"
-                    className="px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--paper)] text-[11px]"
-                  />
-                  <input
-                    type="text"
-                    value={votingEnd}
-                    onChange={(e) => setVotingEnd(e.target.value)}
-                    placeholder="Fechamento urna"
-                    className="px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--paper)] text-[11px]"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={busy}
-                className="w-full py-2.5 px-3 rounded-xl bg-[#012169] hover:bg-[#0B2358] text-white text-xs font-bold"
-              >
-                Publicar Calendário & Abrir Candidaturas
-              </button>
-            </form>
-          )}
         </div>
 
         {/* Direita: Detalhes do Pleito, Edição de Calendário, Julgamento de Candidaturas & Urna */}
@@ -1033,10 +1012,10 @@ export function ElectionsView({
               {canManageElections && editingCalendar && (
                 <form
                   onSubmit={handleSaveCalendar}
-                  className="p-4 rounded-2xl bg-[var(--paper)] border border-amber-400/40 space-y-3"
+                  className="p-4 rounded-2xl bg-[#0b1120] border border-[#d4af37]/45 space-y-3"
                 >
-                  <div className="text-xs font-bold text-amber-300">
-                    Editar Calendário Oficial do Pleito (será publicado no Boletim Oficial)
+                  <div className="text-xs font-bold text-[#f5d77a]">
+                    Editar Calendário Oficial do Pleito (publicado no Boletim Oficial · horário de Londres)
                   </div>
                   <input
                     type="text"
@@ -1045,64 +1024,54 @@ export function ElectionsView({
                     value={editTitle}
                     onChange={(e) => setEditTitle(e.target.value)}
                     placeholder="Título do pleito"
-                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
+                    className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#111c36] text-xs text-white"
                   />
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                    <input
-                      type="text"
-                      value={editCandStart}
-                      onChange={(e) => setEditCandStart(e.target.value)}
-                      placeholder="Início candidaturas"
-                      className="px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--card)] text-[11px]"
-                    />
-                    <input
-                      type="text"
-                      value={editCandEnd}
-                      onChange={(e) => setEditCandEnd(e.target.value)}
-                      placeholder="Fim candidaturas"
-                      className="px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--card)] text-[11px]"
-                    />
-                    <input
-                      type="text"
-                      value={editCampStart}
-                      onChange={(e) => setEditCampStart(e.target.value)}
-                      placeholder="Início campanha"
-                      className="px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--card)] text-[11px]"
-                    />
-                    <input
-                      type="text"
-                      value={editCampEnd}
-                      onChange={(e) => setEditCampEnd(e.target.value)}
-                      placeholder="Fim campanha"
-                      className="px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--card)] text-[11px]"
-                    />
-                    <input
-                      type="text"
-                      value={editVoteStart}
-                      onChange={(e) => setEditVoteStart(e.target.value)}
-                      placeholder="Abertura da urna"
-                      className="px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--card)] text-[11px]"
-                    />
-                    <input
-                      type="text"
-                      value={editVoteEnd}
-                      onChange={(e) => setEditVoteEnd(e.target.value)}
-                      placeholder="Fechamento da urna"
-                      className="px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--card)] text-[11px]"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px]">
+                    <label className="space-y-1">
+                      <span className="text-slate-300 font-semibold">1. Registro de Candidaturas — Início</span>
+                      <input type="datetime-local" value={editCandStart} onChange={(e) => setEditCandStart(e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg border border-white/15 bg-[#111c36] text-white" />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-slate-300 font-semibold">1. Registro de Candidaturas — Fim</span>
+                      <input type="datetime-local" value={editCandEnd} onChange={(e) => setEditCandEnd(e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg border border-white/15 bg-[#111c36] text-white" />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-slate-300 font-semibold">2. Julgamento de Candidaturas — Início</span>
+                      <input type="datetime-local" value={editJudgStart} onChange={(e) => setEditJudgStart(e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg border border-white/15 bg-[#111c36] text-white" />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-slate-300 font-semibold">2. Julgamento de Candidaturas — Fim</span>
+                      <input type="datetime-local" value={editJudgEnd} onChange={(e) => setEditJudgEnd(e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg border border-white/15 bg-[#111c36] text-white" />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-slate-300 font-semibold">3. Campanha Eleitoral — Início</span>
+                      <input type="datetime-local" value={editCampStart} onChange={(e) => setEditCampStart(e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg border border-white/15 bg-[#111c36] text-white" />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-slate-300 font-semibold">3. Campanha Eleitoral — Fim</span>
+                      <input type="datetime-local" value={editCampEnd} onChange={(e) => setEditCampEnd(e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg border border-white/15 bg-[#111c36] text-white" />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-slate-300 font-semibold">4. Votação / Urnas — Início</span>
+                      <input type="datetime-local" value={editVoteStart} onChange={(e) => setEditVoteStart(e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg border border-white/15 bg-[#111c36] text-white" />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-slate-300 font-semibold">4. Votação / Urnas — Fim</span>
+                      <input type="datetime-local" value={editVoteEnd} onChange={(e) => setEditVoteEnd(e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg border border-white/15 bg-[#111c36] text-white" />
+                    </label>
                   </div>
                   <div className="flex justify-end gap-2">
                     <button
                       type="button"
                       onClick={() => setEditingCalendar(false)}
-                      className="px-3 py-1.5 rounded-xl border border-[var(--line)] text-xs"
+                      className="px-3 py-1.5 rounded-xl border border-white/20 text-xs text-slate-200"
                     >
                       Cancelar
                     </button>
                     <button
                       type="submit"
                       disabled={busy}
-                      className="px-4 py-1.5 rounded-xl bg-amber-400 text-slate-950 text-xs font-bold"
+                      className="px-4 py-1.5 rounded-xl bg-[#d4af37] text-[#0b1120] text-xs font-bold"
                     >
                       Salvar Calendário no Boletim
                     </button>
@@ -1110,36 +1079,31 @@ export function ElectionsView({
                 </form>
               )}
 
-              {(activeElection.candidacyStart ||
-                activeElection.candidacyEnd ||
-                activeElection.campaignStart ||
-                activeElection.campaignEnd ||
-                activeElection.votingStart ||
-                activeElection.votingEnd) && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
-                  <div className="p-2.5 rounded-xl bg-[var(--paper-2)] border border-[var(--line)]">
-                    <div className="text-sky-300 font-bold">1. Candidaturas</div>
-                    <div className="text-[var(--ink-soft)]">
-                      {activeElection.candidacyStart || 'Aberto'} —{' '}
-                      {activeElection.candidacyEnd || 'A definir'}
-                    </div>
+              {(() => {
+                const stages = buildElectionTimelineStages(activeElection, londonNow);
+                return (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2 text-[11px]">
+                    {stages.map((st) => (
+                      <div
+                        key={st.key}
+                        className="p-2.5 rounded-xl bg-[#0b1120] border border-[#d4af37]/25 space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-bold text-[#f5d77a] truncate">
+                            {st.number}. {st.title}
+                          </span>
+                        </div>
+                        <span className={`inline-block px-1.5 py-0.5 rounded text-[9px] font-extrabold tracking-wide ${st.badgeClass}`}>
+                          {st.status}
+                        </span>
+                        <div className="text-slate-300 leading-snug">
+                          {st.startLabel} — {st.endLabel}
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                  <div className="p-2.5 rounded-xl bg-[var(--paper-2)] border border-[var(--line)]">
-                    <div className="text-amber-300 font-bold">2. Campanha</div>
-                    <div className="text-[var(--ink-soft)]">
-                      {activeElection.campaignStart || 'A definir'} —{' '}
-                      {activeElection.campaignEnd || 'A definir'}
-                    </div>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-[var(--paper-2)] border border-[var(--line)]">
-                    <div className="text-emerald-300 font-bold">3. Dia de Votação</div>
-                    <div className="text-[var(--ink-soft)]">
-                      {activeElection.votingStart || 'A definir'} —{' '}
-                      {activeElection.votingEnd || 'A definir'}
-                    </div>
-                  </div>
-                </div>
-              )}
+                );
+              })()}
 
               {activeElection.status === 'finished' &&
                 (activeElection.winners?.length || activeElection.winnerName) && (
@@ -1530,98 +1494,374 @@ export function ElectionsView({
         </>
       )}
 
-      {/* SUB-ABA: NOVO PLEITO & CALENDÁRIO (Comissão Eleitoral / Coroa) */}
-      {elecTab === 'calendar' && canManageElections && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <form
-            onSubmit={handleOpenElection}
-            className="lg:col-span-7 bg-[#071124] border border-[#D4AF37]/35 rounded-2xl p-5 space-y-4 shadow-md"
-          >
-            <div className="flex items-center gap-2 border-b border-white/10 pb-3">
-              <CalendarClock className="w-5 h-5 text-[#F5D77A]" />
+      {/* SUB-ABA: CALENDÁRIO ELEITORAL (Linha do Tempo Vertical Ponto a Ponto) */}
+      {elecTab === 'schedule' && (
+        <div className="space-y-5">
+          <div className="bg-[#0b1120] border border-[#d4af37]/35 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#d4af37]/15 border border-[#d4af37]/40 flex items-center justify-center shrink-0">
+                <CalendarDays className="w-5 h-5 text-[#d4af37]" />
+              </div>
               <div>
-                <h3 className="font-display text-lg font-bold text-white">Convocar Novo Pleito &amp; Calendário</h3>
-                <p className="text-[11px] text-slate-400">Defina cargo, abrangência e cronograma oficial das fases eleitorais.</p>
+                <h3 className="font-display text-lg font-bold text-white">
+                  Calendário Eleitoral Oficial
+                </h3>
+                <p className="text-xs text-slate-300">
+                  Acompanhe cada etapa ponto a ponto com status calculado pelo relógio de Londres.
+                </p>
               </div>
             </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <label className="sm:col-span-2 space-y-1">
-                <span className="text-slate-300 font-semibold">Título do Pleito</span>
-                <input
-                  type="text"
-                  required
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#0D1D3A] text-white"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-slate-300 font-semibold">Cargo / Casa</span>
-                <select
-                  value={newOffice}
-                  onChange={(e) => setNewOffice(e.target.value as ElectionOffice)}
-                  className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#0D1D3A] text-white"
-                >
-                  {SELECTABLE_OFFICES.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="text-slate-300 font-semibold">Abrangência</span>
-                <select
-                  value={newScope}
-                  onChange={(e) => setNewScope(e.target.value as 'uk' | NationId)}
-                  className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#0D1D3A] text-white"
-                >
-                  <option value="uk">Reino Unido (União / Westminster)</option>
-                  {UK_NATIONS.map((n) => (
-                    <option key={n.id} value={n.id}>
-                      {n.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+            <div className="px-3 py-1.5 rounded-xl bg-black/35 border border-[#d4af37]/30 text-xs text-[#f5d77a] font-mono-num flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5" />
+              <span>Horário de Londres: {getLondonClockFormatted(londonNow)}</span>
             </div>
+          </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-              <input type="text" value={candidacyStart} onChange={(e) => setCandidacyStart(e.target.value)} placeholder="Início candidaturas (dia/hora)" className="px-3 py-2 rounded-xl border border-white/15 bg-[#0D1D3A] text-white" />
-              <input type="text" value={candidacyEnd} onChange={(e) => setCandidacyEnd(e.target.value)} placeholder="Fim candidaturas" className="px-3 py-2 rounded-xl border border-white/15 bg-[#0D1D3A] text-white" />
-              <input type="text" value={campaignStart} onChange={(e) => setCampaignStart(e.target.value)} placeholder="Início campanha (dia/hora)" className="px-3 py-2 rounded-xl border border-white/15 bg-[#0D1D3A] text-white" />
-              <input type="text" value={campaignEnd} onChange={(e) => setCampaignEnd(e.target.value)} placeholder="Fim campanha" className="px-3 py-2 rounded-xl border border-white/15 bg-[#0D1D3A] text-white" />
-              <input type="text" value={votingStart} onChange={(e) => setVotingStart(e.target.value)} placeholder="Abertura urna (dia/hora)" className="px-3 py-2 rounded-xl border border-white/15 bg-[#0D1D3A] text-white" />
-              <input type="text" value={votingEnd} onChange={(e) => setVotingEnd(e.target.value)} placeholder="Fechamento urna" className="px-3 py-2 rounded-xl border border-white/15 bg-[#0D1D3A] text-white" />
+          {elections.length === 0 ? (
+            <div className="bg-[#0b1120] border border-[#d4af37]/25 rounded-2xl p-8 text-center space-y-2">
+              <CalendarDays className="w-8 h-8 text-[#d4af37]/60 mx-auto" />
+              <p className="text-sm font-bold text-white">Nenhum pleito publicado no calendário</p>
+              <p className="text-xs text-slate-400">
+                Assim que a Comissão Eleitoral publicar um pleito em &ldquo;Novo Pleito &amp; Calendário&rdquo;, ele aparecerá aqui com as 4 etapas.
+              </p>
             </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {elections.map((el) => {
+                const houseTags = getElectionHouseTags(el);
+                const stages = buildElectionTimelineStages(el, londonNow);
+                const registrationStage = stages[0];
+                const isRegistrationOpen =
+                  el.status !== 'finished' && registrationStage.status === 'ABERTO';
 
-            <button
-              type="submit"
-              disabled={busy}
-              className="w-full py-2.5 px-4 rounded-xl bg-[#D4AF37] hover:bg-[#E8C966] text-[#071124] text-xs font-bold transition-colors"
-            >
-              Publicar Calendário &amp; Abrir Candidaturas
-            </button>
-          </form>
+                return (
+                  <article
+                    key={el.id}
+                    className="bg-[#0b1120] border border-[#d4af37]/35 rounded-3xl p-5 shadow-lg space-y-4 flex flex-col"
+                  >
+                    {/* Cabeçalho do Cartão */}
+                    <div className="space-y-2.5 border-b border-[#d4af37]/20 pb-3.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <h4 className="font-display text-lg font-bold text-white leading-snug">
+                          {el.title}
+                        </h4>
+                        <span className="text-[10px] font-mono-num text-slate-400 shrink-0">
+                          {el.seatsCount || 7} cadeira(s)
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {houseTags.map((tag) => (
+                          <span
+                            key={tag}
+                            className="px-2.5 py-1 rounded-lg bg-[#d4af37]/15 border border-[#d4af37]/50 text-[11px] font-bold text-[#f5d77a]"
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
 
-          <div className="lg:col-span-5 bg-[#071124] border border-white/10 rounded-2xl p-5 space-y-3 h-fit">
-            <h4 className="font-display text-base font-bold text-[#F5D77A]">Atalhos da Coroa &amp; Comissão</h4>
-            <p className="text-xs text-slate-300 leading-relaxed">
-              Use o formulário ao lado para abrir pleitos nacionais ou regionais com datas definidas. Todos os eleitores habilitados receberão visualização imediata na aba <strong>Eleições Gerais</strong>.
-            </p>
-            {isRoyalAdmin && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleRoyalQuickOpenElection}
-                className="w-full py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-[#D4AF37]/40 text-[#F5D77A] text-xs font-bold"
-              >
-                Abertura Rápida de Pleito Geral (Coroa)
-              </button>
+                    {/* Linha do Tempo Vertical Ponto a Ponto */}
+                    <div className="relative pl-6 space-y-4 flex-1">
+                      <div className="absolute left-[7px] top-2 bottom-2 w-0.5 bg-gradient-to-b from-[#d4af37] via-[#d4af37]/50 to-slate-700" />
+                      {stages.map((st) => (
+                        <div key={st.key} className="relative space-y-1">
+                          <span
+                            className={`absolute -left-6 top-1 w-4 h-4 rounded-full border-2 ${st.dotClass}`}
+                          />
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-white">
+                              {st.number}. {st.title}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold tracking-wide ${st.badgeClass}`}
+                            >
+                              {st.status}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-300 font-mono-num">
+                            <span>Início: {st.startLabel}</span>
+                            <span className="mx-1.5 text-[#d4af37]/60">•</span>
+                            <span>Fim: {st.endLabel}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Rodapé: botão Registrar Candidatura durante o prazo de inscrição */}
+                    <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedElectionId(el.id);
+                          setElecTab('general');
+                        }}
+                        className="text-xs font-semibold text-slate-300 hover:text-[#f5d77a] transition-colors"
+                      >
+                        Abrir detalhes do pleito →
+                      </button>
+                      {isRegistrationOpen && !isRoyalAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedElectionId(el.id);
+                            setElecTab('general');
+                          }}
+                          className="px-4 py-2 rounded-xl bg-[#d4af37] hover:bg-[#e8c966] text-[#0b1120] text-xs font-bold transition-colors"
+                        >
+                          Registrar Candidatura
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Boletim Oficial compacto dentro do Calendário */}
+          <div className="bg-[#0b1120] border border-[#d4af37]/25 rounded-2xl p-5 space-y-3">
+            <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
+              <div className="flex items-center gap-2">
+                <FileText className="w-4 h-4 text-[#d4af37]" />
+                <h4 className="font-display text-base font-bold text-white">
+                  Comissão Eleitoral — Decisões e Boletim Oficial
+                </h4>
+              </div>
+              <span className="text-[11px] font-mono-num text-[#f5d77a]">
+                {commissionBulletin.length} registro(s)
+              </span>
+            </div>
+            {commissionBulletin.length === 0 ? (
+              <p className="text-xs text-slate-400">Nenhuma publicação oficial registrada ainda.</p>
+            ) : (
+              <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                {commissionBulletin.slice(0, 6).map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="p-3 rounded-xl bg-[#111c36] border border-white/10 space-y-1"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="font-bold text-[#f5d77a]">{entry.title}</span>
+                      <span className="font-mono-num text-slate-400">
+                        {entry.createdAt ? new Date(entry.createdAt).toLocaleString('pt-BR') : 'Recente'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-300 leading-relaxed">{entry.body}</p>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
         </div>
+      )}
+
+      {/* SUB-ABA: NOVO PLEITO & CALENDÁRIO */}
+      {elecTab === 'calendar' && (
+        canManageElections ? (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <form
+              onSubmit={handleOpenElection}
+              className="lg:col-span-8 bg-[#0b1120] border border-[#d4af37]/35 rounded-2xl p-5 space-y-5 shadow-md text-white"
+            >
+              <div className="flex items-center gap-2.5 border-b border-[#d4af37]/20 pb-3">
+                <CalendarClock className="w-5 h-5 text-[#d4af37]" />
+                <div>
+                  <h3 className="font-display text-lg font-bold text-white">
+                    Convocar Novo Pleito &amp; Calendário
+                  </h3>
+                  <p className="text-[11px] text-slate-300">
+                    Escolha as Casas e Parlamentos em disputa e defina data e hora das 4 etapas obrigatórias (horário de Londres).
+                  </p>
+                </div>
+              </div>
+
+              <label className="block space-y-1 text-xs">
+                <span className="text-slate-200 font-bold">Título do Pleito</span>
+                <input
+                  type="text"
+                  required
+                  maxLength={120}
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value)}
+                  placeholder="Ex.: Eleições Gerais do Reino Unido"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#d4af37]/30 bg-[#111c36] text-white placeholder:text-slate-400 focus:border-[#d4af37] outline-none"
+                />
+              </label>
+
+              {/* Seleção Múltipla: Casas & Parlamentos em Disputa */}
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#f5d77a]">
+                    Casas &amp; Parlamentos em Disputa
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedHouses([...UNION_HOUSE_IDS])}
+                      className="px-2.5 py-1 rounded-lg bg-[#111c36] hover:bg-white/10 border border-[#d4af37]/35 text-[11px] font-bold text-[#f5d77a] transition-colors"
+                    >
+                      Marcar Só União
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedHouses([...REGIONAL_HOUSE_IDS])}
+                      className="px-2.5 py-1 rounded-lg bg-[#111c36] hover:bg-white/10 border border-[#d4af37]/35 text-[11px] font-bold text-[#f5d77a] transition-colors"
+                    >
+                      Marcar Só Regionais
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedHouses([...ALL_HOUSE_IDS])}
+                      className="px-2.5 py-1 rounded-lg bg-[#d4af37]/20 hover:bg-[#d4af37]/30 border border-[#d4af37]/60 text-[11px] font-bold text-[#f5d77a] transition-colors"
+                    >
+                      Marcar Todos
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {CONTESTED_HOUSE_OPTIONS.map((opt) => {
+                    const checked = selectedHouses.includes(opt.id);
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => toggleContestedHouse(opt.id)}
+                        className={`p-3 rounded-xl border text-left flex items-center gap-3 transition-all ${
+                          checked
+                            ? 'bg-[#d4af37]/20 border-[#d4af37] text-white'
+                            : 'bg-[#111c36] border-white/10 text-slate-300 hover:border-[#d4af37]/40'
+                        }`}
+                      >
+                        <span
+                          className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
+                            checked
+                              ? 'bg-[#d4af37] border-[#d4af37] text-[#0b1120]'
+                              : 'bg-transparent border-slate-500'
+                          }`}
+                        >
+                          {checked && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold leading-tight">{opt.label}</div>
+                          <div className="text-[10px] text-slate-400">
+                            {opt.group === 'union' ? 'União' : 'Parlamento Regional'}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 4 Etapas Obrigatórias (Data e Hora de Início e Fim) */}
+              <div className="space-y-3 pt-2 border-t border-white/10">
+                <div className="text-xs font-bold text-[#f5d77a]">
+                  Cronograma das 4 Etapas Obrigatórias (Data e Hora — Horário de Londres)
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="sm:col-span-2 p-3 rounded-xl bg-[#111c36] border border-white/10 space-y-2">
+                    <div className="font-bold text-white">1. Registro de Candidaturas</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <label className="space-y-1">
+                        <span className="text-[11px] text-slate-300">Data e Hora de Início</span>
+                        <input type="datetime-local" required value={candidacyStart} onChange={(e) => setCandidacyStart(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-white/15 bg-[#0b1120] text-white" />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[11px] text-slate-300">Data e Hora de Fim</span>
+                        <input type="datetime-local" required value={candidacyEnd} onChange={(e) => setCandidacyEnd(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-white/15 bg-[#0b1120] text-white" />
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="sm:col-span-2 p-3 rounded-xl bg-[#111c36] border border-white/10 space-y-2">
+                    <div className="font-bold text-white">2. Julgamento de Candidaturas</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <label className="space-y-1">
+                        <span className="text-[11px] text-slate-300">Data e Hora de Início</span>
+                        <input type="datetime-local" required value={judgmentStart} onChange={(e) => setJudgmentStart(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-white/15 bg-[#0b1120] text-white" />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[11px] text-slate-300">Data e Hora de Fim</span>
+                        <input type="datetime-local" required value={judgmentEnd} onChange={(e) => setJudgmentEnd(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-white/15 bg-[#0b1120] text-white" />
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="sm:col-span-2 p-3 rounded-xl bg-[#111c36] border border-white/10 space-y-2">
+                    <div className="font-bold text-white">3. Campanha Eleitoral</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <label className="space-y-1">
+                        <span className="text-[11px] text-slate-300">Data e Hora de Início</span>
+                        <input type="datetime-local" required value={campaignStart} onChange={(e) => setCampaignStart(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-white/15 bg-[#0b1120] text-white" />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[11px] text-slate-300">Data e Hora de Fim</span>
+                        <input type="datetime-local" required value={campaignEnd} onChange={(e) => setCampaignEnd(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-white/15 bg-[#0b1120] text-white" />
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="sm:col-span-2 p-3 rounded-xl bg-[#111c36] border border-white/10 space-y-2">
+                    <div className="font-bold text-white">4. Votação / Urnas</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <label className="space-y-1">
+                        <span className="text-[11px] text-slate-300">Data e Hora de Início</span>
+                        <input type="datetime-local" required value={votingStart} onChange={(e) => setVotingStart(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-white/15 bg-[#0b1120] text-white" />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[11px] text-slate-300">Data e Hora de Fim</span>
+                        <input type="datetime-local" required value={votingEnd} onChange={(e) => setVotingEnd(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-white/15 bg-[#0b1120] text-white" />
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full py-3 px-4 rounded-xl bg-[#d4af37] hover:bg-[#e8c966] text-[#0b1120] text-xs font-extrabold transition-colors"
+              >
+                Publicar Pleito, Calendário &amp; Boletim Oficial
+              </button>
+            </form>
+
+            <div className="lg:col-span-4 bg-[#0b1120] border border-[#d4af37]/25 rounded-2xl p-5 space-y-3 h-fit text-white">
+              <h4 className="font-display text-base font-bold text-[#f5d77a]">
+                Publicação Automática
+              </h4>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Ao publicar, o pleito aparecerá imediatamente na aba <strong>Calendário Eleitoral</strong> em linha do tempo vertical com as etiquetas douradas das Casas selecionadas e será registrado automaticamente no mural <strong>Comissão Eleitoral — Decisões e Boletim Oficial</strong>.
+              </p>
+              <div className="p-3 rounded-xl bg-[#111c36] border border-[#d4af37]/25 text-[11px] text-slate-200 space-y-1">
+                <div className="font-bold text-[#f5d77a]">Cadeiras da União</div>
+                <div>• Câmara dos Comuns: 7 cadeiras</div>
+                <div>• Casa dos Lordes: 7 cadeiras</div>
+              </div>
+              {isRoyalAdmin && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleRoyalQuickOpenElection}
+                  className="w-full py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-[#d4af37]/45 text-[#f5d77a] text-xs font-bold"
+                >
+                  Abertura Rápida pela Coroa
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="bg-[#0b1120] border border-[#d4af37]/30 rounded-2xl p-6 text-center space-y-2 text-white">
+            <ShieldAlert className="w-8 h-8 text-[#d4af37] mx-auto" />
+            <h3 className="font-display text-lg font-bold">Acesso Restrito à Comissão Eleitoral</h3>
+            <p className="text-xs text-slate-300 max-w-md mx-auto">
+              Apenas integrantes da Comissão Eleitoral do Reino Unido ou a Administração (Coroa) podem convocar novos pleitos e publicar o calendário oficial. Consulte os pleitos publicados na aba <strong>Calendário Eleitoral</strong>.
+            </p>
+          </div>
+        )
       )}
 
       {/* SUB-ABA: APURAÇÃO & MAPA */}

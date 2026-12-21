@@ -5,14 +5,16 @@ import {
   Mail,
   Search,
   Send,
+  Trash2,
   X,
 } from 'lucide-react';
 import { getParty } from '../data/ukData';
 import type { ChatMessage, Citizen, GameSnapshot } from '../types/game';
-import { sendChatMessage } from '../services/worldService';
+import { deleteChatMessage, sendChatMessage } from '../services/worldService';
 import { formatRelativeTime } from '../utils/citizenOffices';
 import { listDmThreadsForUser, makeDmChannelId } from '../utils/dmChannel';
 import { CitizenAvatar, CrownSvg } from './UkSymbols';
+import { ChatMessageText } from './ChatMessageText';
 
 interface DirectMessageModalProps {
   open: boolean;
@@ -43,6 +45,7 @@ export function DirectMessageModal({
   const [draft, setDraft] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [busy, setBusy] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -71,9 +74,9 @@ export function DirectMessageModal({
 
   const activeMessages = useMemo(() => {
     if (!activeChannelId) return [];
-    return [...(chats[activeChannelId] || [])].sort(
-      (a, b) => (a.createdAt || 0) - (b.createdAt || 0)
-    );
+    return [...(chats[activeChannelId] || [])]
+      .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))
+      .slice(-50);
   }, [activeChannelId, chats]);
 
   useEffect(() => {
@@ -110,6 +113,20 @@ export function DirectMessageModal({
       onNotify(err instanceof Error ? err.message : 'Não foi possível enviar a mensagem.');
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleDeleteMessage(messageId: string) {
+    if (!activeChannelId || deletingId) return;
+    setDeletingId(messageId);
+    try {
+      const next = await deleteChatMessage(activeChannelId, messageId, sessionToken);
+      onSnapshot(next);
+      onNotify('Mensagem apagada permanentemente.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Não foi possível apagar a mensagem.');
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -339,6 +356,7 @@ export function DirectMessageModal({
                   ) : (
                     activeMessages.map((msg) => {
                       const isMine = msg.authorId === me.userId;
+                      const canDelete = isMine || Boolean(me.isRoyalty);
                       return (
                         <div
                           key={msg.id}
@@ -351,11 +369,25 @@ export function DirectMessageModal({
                                 : 'bg-[#0F2246] border border-white/10 text-slate-100 rounded-bl-sm'
                             }`}
                           >
-                            {msg.text}
+                            <ChatMessageText text={msg.text} variant={isMine ? 'gold' : 'dark'} />
                           </div>
-                          <span className="text-[10px] text-slate-400 mt-1 px-1">
-                            {formatRelativeTime(msg.createdAt)}
-                          </span>
+                          <div className={`flex items-center gap-1.5 mt-1 px-1 ${isMine ? 'flex-row-reverse' : ''}`}>
+                            <span className="text-[10px] text-slate-400">
+                              {formatRelativeTime(msg.createdAt)}
+                            </span>
+                            {canDelete && (
+                              <button
+                                type="button"
+                                disabled={deletingId === msg.id}
+                                onClick={() => handleDeleteMessage(msg.id)}
+                                className="p-0.5 rounded text-slate-500 hover:text-rose-400 disabled:opacity-40 transition-colors"
+                                title="Apagar mensagem"
+                                aria-label="Apagar mensagem"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
                         </div>
                       );
                     })
@@ -369,10 +401,10 @@ export function DirectMessageModal({
                 >
                   <input
                     type="text"
-                    maxLength={400}
+                    maxLength={1000}
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
-                    placeholder={`Mensagem privada para ${selectedPeer.politicalName}...`}
+                    placeholder={`Mensagem ou link para ${selectedPeer.politicalName}...`}
                     className="flex-1 px-3.5 py-2.5 rounded-full bg-[#071124] border border-white/15 focus:border-[#D4AF37]/60 text-xs text-white placeholder:text-slate-400 outline-none"
                   />
                   <button

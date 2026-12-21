@@ -67,19 +67,19 @@ export function ElectionTallyPanel({
   const tvColumns = validCandidates.slice(0, 6);
 
   return (
-    <section className="rounded-3xl bg-gradient-to-br from-[#07152F] via-[#0B224E] to-[#172554] border border-amber-300/30 text-white p-5 sm:p-6 shadow-md space-y-5">
+    <section className="rounded-3xl bg-[#0b1120] border border-[#d4af37]/35 text-white p-5 sm:p-6 shadow-md space-y-5">
       {/* Cabeçalho estilo transmissão eleitoral */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/15 pb-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#d4af37]/20 pb-3.5">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-amber-400/20 border border-amber-300/40 flex items-center justify-center shrink-0">
-            <BarChart3 className="w-5 h-5 text-amber-300" />
+          <div className="w-10 h-10 rounded-xl bg-[#d4af37]/15 border border-[#d4af37]/40 flex items-center justify-center shrink-0">
+            <BarChart3 className="w-5 h-5 text-[#d4af37]" />
           </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${statusMeta.cls}`}>
                 {statusMeta.label}
               </span>
-              <span className="text-[11px] text-blue-200/80">
+              <span className="text-[11px] text-slate-300">
                 {election.nationScope === 'uk' ? 'Todo o Reino Unido' : getNation(election.nationScope).name}
               </span>
             </div>
@@ -90,11 +90,11 @@ export function ElectionTallyPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <div className="px-3.5 py-1.5 rounded-xl bg-black/30 border border-white/15 text-right">
-            <div className="text-[10px] uppercase tracking-wider text-blue-200/75">
+          <div className="px-3.5 py-1.5 rounded-xl bg-black/35 border border-[#d4af37]/25 text-right">
+            <div className="text-[10px] uppercase tracking-wider text-slate-300">
               Votos Apurados
             </div>
-            <div className="font-mono-num text-base font-extrabold text-amber-300">
+            <div className="font-mono-num text-base font-extrabold text-[#f5d77a]">
               {totalVotes}
             </div>
           </div>
@@ -102,7 +102,7 @@ export function ElectionTallyPanel({
             <button
               type="button"
               onClick={onJumpToMap}
-              className="px-3.5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              className="px-3.5 py-2.5 rounded-xl bg-[#d4af37] hover:bg-[#e8c966] text-[#0b1120] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
             >
               <MapIcon className="w-4 h-4" />
               <span>Ver no Mapa</span>

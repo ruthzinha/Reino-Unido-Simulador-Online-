@@ -352,9 +352,12 @@ interface StoredElection {
   office: 'pm_commons' | 'commons_mps' | 'lords_peers' | 'fm_scotland' | 'fm_wales' | 'fm_ni' | 'mayor_london';
   seatsCount: number;
   nationScope: 'uk' | NationId;
+  contestedHouses?: ('commons' | 'lords' | 'scotland' | 'wales' | 'northern_ireland')[];
   status: 'candidacy' | 'campaign' | 'voting' | 'finished';
   candidacyStart?: string;
   candidacyEnd?: string;
+  judgmentStart?: string;
+  judgmentEnd?: string;
   campaignStart?: string;
   campaignEnd?: string;
   votingStart?: string;
@@ -3634,6 +3637,17 @@ async function startServer() {
         ? DEVOLVED_CAP
         : 1;
     const nationScope = VALID_NATIONS.has(req.body?.nationScope) ? req.body.nationScope : 'uk';
+    const validHouses = new Set(['commons', 'lords', 'scotland', 'wales', 'northern_ireland']);
+    const houseLabels: Record<string, string> = {
+      commons: 'Câmara dos Comuns (7 cadeiras)',
+      lords: 'Casa dos Lordes (7 cadeiras)',
+      scotland: 'Parlamento Escocês',
+      wales: 'Parlamento Galês',
+      northern_ireland: 'Assembleia da Irlanda do Norte',
+    };
+    const contestedHouses = Array.isArray(req.body?.contestedHouses)
+      ? (req.body.contestedHouses as string[]).filter((h) => validHouses.has(h)) as ('commons' | 'lords' | 'scotland' | 'wales' | 'northern_ireland')[]
+      : [];
     const now = Date.now();
     const el: StoredElection = {
       id: newId('elec'),
@@ -3641,9 +3655,12 @@ async function startServer() {
       office,
       seatsCount,
       nationScope,
+      ...(contestedHouses.length > 0 ? { contestedHouses } : {}),
       status: 'candidacy',
       candidacyStart: cleanStr(req.body?.candidacyStart, 40) || undefined,
       candidacyEnd: cleanStr(req.body?.candidacyEnd, 40) || undefined,
+      judgmentStart: cleanStr(req.body?.judgmentStart, 40) || undefined,
+      judgmentEnd: cleanStr(req.body?.judgmentEnd, 40) || undefined,
       campaignStart: cleanStr(req.body?.campaignStart, 40) || undefined,
       campaignEnd: cleanStr(req.body?.campaignEnd, 40) || undefined,
       votingStart: cleanStr(req.body?.votingStart, 40) || undefined,
@@ -3655,16 +3672,31 @@ async function startServer() {
       updatedAt: now,
     };
     dbState.elections.unshift(el);
+    const housesText =
+      contestedHouses.length > 0
+        ? contestedHouses.map((h) => houseLabels[h]).join(', ')
+        : houseLabels[
+            office === 'lords_peers'
+              ? 'lords'
+              : office === 'fm_scotland'
+              ? 'scotland'
+              : office === 'fm_wales'
+              ? 'wales'
+              : office === 'fm_ni'
+              ? 'northern_ireland'
+              : 'commons'
+          ];
     const calendarText = [
-      `Candidaturas: ${el.candidacyStart || 'Aberto'} até ${el.candidacyEnd || 'A definir'}`,
-      `Campanha: ${el.campaignStart || 'A definir'} até ${el.campaignEnd || 'A definir'}`,
-      `Votação: ${el.votingStart || 'A definir'} até ${el.votingEnd || 'A definir'}`,
+      `1. Registro de Candidaturas: ${el.candidacyStart || 'A definir'} até ${el.candidacyEnd || 'A definir'}`,
+      `2. Julgamento de Candidaturas: ${el.judgmentStart || 'A definir'} até ${el.judgmentEnd || 'A definir'}`,
+      `3. Campanha Eleitoral: ${el.campaignStart || 'A definir'} até ${el.campaignEnd || 'A definir'}`,
+      `4. Votação / Urnas: ${el.votingStart || 'A definir'} até ${el.votingEnd || 'A definir'}`,
     ].join(' · ');
     dbState.gazette.unshift({
       id: newId('gaz'),
       type: 'electoral_commission',
       title: `Calendário & Convocação Eleitoral: ${title}`,
-      body: `A Comissão Eleitoral do Reino Unido abriu candidaturas (${seatsCount} vaga(s)) para ${title}. ${calendarText}.`,
+      body: `A Comissão Eleitoral do Reino Unido convocou o pleito "${title}" para: ${housesText}. Cronograma oficial (horário de Londres) — ${calendarText}.`,
       authorId: me.userId,
       authorName: me.politicalName,
       createdAt: now,
@@ -3690,15 +3722,18 @@ async function startServer() {
     }
     el.candidacyStart = cleanStr(req.body?.candidacyStart, 40);
     el.candidacyEnd = cleanStr(req.body?.candidacyEnd, 40);
+    el.judgmentStart = cleanStr(req.body?.judgmentStart, 40);
+    el.judgmentEnd = cleanStr(req.body?.judgmentEnd, 40);
     el.campaignStart = cleanStr(req.body?.campaignStart, 40);
     el.campaignEnd = cleanStr(req.body?.campaignEnd, 40);
     el.votingStart = cleanStr(req.body?.votingStart, 40);
     el.votingEnd = cleanStr(req.body?.votingEnd, 40);
     el.updatedAt = Date.now();
     const calendarText = [
-      `Candidaturas: ${el.candidacyStart || 'Aberto'} até ${el.candidacyEnd || 'A definir'}`,
-      `Campanha: ${el.campaignStart || 'A definir'} até ${el.campaignEnd || 'A definir'}`,
-      `Votação: ${el.votingStart || 'A definir'} até ${el.votingEnd || 'A definir'}`,
+      `1. Registro de Candidaturas: ${el.candidacyStart || 'A definir'} até ${el.candidacyEnd || 'A definir'}`,
+      `2. Julgamento de Candidaturas: ${el.judgmentStart || 'A definir'} até ${el.judgmentEnd || 'A definir'}`,
+      `3. Campanha Eleitoral: ${el.campaignStart || 'A definir'} até ${el.campaignEnd || 'A definir'}`,
+      `4. Votação / Urnas: ${el.votingStart || 'A definir'} até ${el.votingEnd || 'A definir'}`,
     ].join(' · ');
     dbState.gazette.unshift({
       id: newId('gaz'),
@@ -5440,18 +5475,19 @@ async function startServer() {
     res.json(buildUserSnapshot(me));
   });
 
-  // Live Chat (including Party channels party_<CODE>)
+  // Live Chat (including Party channels party_<CODE> and DMs dm_<UID1>__<UID2>)
   app.post('/api/chats/:channelId', (req: Request, res: Response) => {
     const me = requireAuth(req, res);
     if (!me || !requireNotImprisoned(me, res)) return;
-    const channelId = cleanStr(req.params.channelId, 40);
-    const isStandard = ['westminster_geral', 'commons_plenario', 'royal_audience'].includes(channelId);
+    const channelId = cleanStr(req.params.channelId, 160);
+    const isStandard = ['westminster_geral', 'commons_plenario', 'lords_plenario', 'royal_audience'].includes(channelId);
     const isParty = channelId.startsWith('party_') && VALID_PARTIES.has(channelId.slice(6));
-    if (!isStandard && !isParty) {
+    const isDm = channelId.startsWith('dm_') && channelId.includes(me.userId);
+    if (!isStandard && !isParty && !isDm) {
       res.status(400).json({ error: 'Canal inválido.' });
       return;
     }
-    const text = cleanStr(req.body?.text, 400);
+    const text = cleanStr(req.body?.text, 1000);
     if (!text) {
       res.status(400).json({ error: 'Mensagem vazia.' });
       return;
@@ -5467,9 +5503,42 @@ async function startServer() {
       text,
       createdAt: Date.now(),
     });
-    if (dbState.chats[channelId].length > 100) {
-      dbState.chats[channelId] = dbState.chats[channelId].slice(-100);
+    if (dbState.chats[channelId].length > 50) {
+      dbState.chats[channelId] = dbState.chats[channelId].slice(-50);
     }
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
+  app.delete('/api/chats/:channelId/:messageId', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    const channelId = cleanStr(req.params.channelId, 160);
+    const messageId = cleanStr(req.params.messageId, 128);
+    const list = dbState.chats[channelId] || [];
+    const target = list.find((m) => m.id === messageId);
+    if (!target) {
+      res.json(buildUserSnapshot(me));
+      return;
+    }
+    const w = dbState.world;
+    const wExtra = w as unknown as {
+      viceSpeakerCommonsUserId?: string | null;
+      viceLordSpeakerUserId?: string | null;
+      parties?: Record<string, { presidentId?: string | null }>;
+    };
+    const isChannelLeader =
+      (channelId === 'commons_plenario' &&
+        (w.speakerCommonsUserId === me.userId || wExtra.viceSpeakerCommonsUserId === me.userId)) ||
+      (channelId === 'lords_plenario' &&
+        (w.lordSpeakerUserId === me.userId || wExtra.viceLordSpeakerUserId === me.userId)) ||
+      (channelId === 'royal_audience' && w.pmUserId === me.userId) ||
+      (channelId.startsWith('party_') && wExtra.parties?.[channelId.slice(6)]?.presidentId === me.userId);
+    if (!me.isRoyalty && target.authorId !== me.userId && !isChannelLeader) {
+      res.status(403).json({ error: 'Sem permissão para apagar esta mensagem.' });
+      return;
+    }
+    dbState.chats[channelId] = list.filter((m) => m.id !== messageId);
     commitAndBroadcast();
     res.json(buildUserSnapshot(me));
   });

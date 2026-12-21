@@ -37,6 +37,7 @@ import { UK_MINISTRIES, REGIONAL_MINISTRIES, getNation, type DevolvedNationId } 
 import { getActiveBundleOrThrow } from '../services/firestoreSync';
 import { getCitizenOffices } from '../utils/citizenOffices';
 import { useVoice } from '../contexts/VoiceContext';
+import { ChatMessageText } from './ChatMessageText';
 
 interface LiveSessionPanelProps {
   institutionId: PlenaryInstitutionId;
@@ -423,7 +424,7 @@ export function LiveSessionPanel({
               institutionId,
               speakers: Array.isArray(data.speakers) ? data.speakers : [],
               queue: Array.isArray(data.queue) ? data.queue : [],
-              messages: Array.isArray(data.messages) ? data.messages : [],
+              messages: Array.isArray(data.messages) ? data.messages.slice(-50) : [],
             }));
           }
         },
@@ -436,7 +437,11 @@ export function LiveSessionPanel({
       const saved = localStorage.getItem(localKey);
       if (saved) {
         try {
-          setSession(JSON.parse(saved));
+          const parsed = JSON.parse(saved) as LivePlenarySession;
+          setSession({
+            ...parsed,
+            messages: Array.isArray(parsed.messages) ? parsed.messages.slice(-50) : [],
+          });
         } catch {
           // ignore
         }
@@ -470,7 +475,7 @@ export function LiveSessionPanel({
                   ? (snapDoc.data() as Partial<LivePlenarySession>).queue!
                   : [],
                 messages: Array.isArray((snapDoc.data() as Partial<LivePlenarySession>)?.messages)
-                  ? (snapDoc.data() as Partial<LivePlenarySession>).messages!
+                  ? (snapDoc.data() as Partial<LivePlenarySession>).messages!.slice(-50)
                   : [],
                 updatedAt: Date.now(),
               }
@@ -741,14 +746,14 @@ export function LiveSessionPanel({
       authorRole: myCurrentBadge.label,
       avatar: me.avatar,
       avatarUrl: me.avatarUrl,
-      text: chatInput.trim(),
+      text: chatInput.trim().slice(0, 1000),
       createdAt: Date.now(),
     };
 
     try {
       await persistSession((prev) => ({
         ...prev,
-        messages: [...(prev.messages || []).slice(-100), msg],
+        messages: [...(prev.messages || []), msg].slice(-50),
       }));
       setChatInput('');
       setTimeout(() => {
@@ -757,6 +762,23 @@ export function LiveSessionPanel({
     } finally {
       setBusy(false);
     }
+  };
+
+  // Delete single message permanently (author, institutional leader/Mesa, or Global Admin)
+  const handleDeleteMessage = async (msg: PlenaryMessage) => {
+    const canDelete = msg.authorId === me.userId || canModerate;
+    if (!canDelete) return;
+    await persistSession((prev) => ({
+      ...prev,
+      messages: (prev.messages || []).filter((item) => item.id !== msg.id),
+    }));
+    try {
+      const { firestoreMod, db } = getActiveBundleOrThrow();
+      await firestoreMod.deleteDoc(firestoreMod.doc(db, 'mensagens', msg.id)).catch(() => {});
+    } catch {
+      // ignore if offline or not stored in mensagens collection
+    }
+    onNotify('Mensagem apagada permanentemente.');
   };
 
   // Moderation: Clear Chat
@@ -1372,6 +1394,7 @@ export function LiveSessionPanel({
                 m.authorRole
               );
               const isMeMsg = m.authorId === me.userId;
+              const canDeleteMsg = isMeMsg || canModerate;
 
               return (
                 <div key={m.id} className="flex items-start gap-2.5">
@@ -1397,12 +1420,25 @@ export function LiveSessionPanel({
                       >
                         {roleBadge.label}
                       </span>
-                      <span className="text-[10px] font-mono-num text-slate-500 ml-auto shrink-0">
-                        {new Date(m.createdAt).toLocaleTimeString('pt-BR', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </span>
+                      <div className="ml-auto flex items-center gap-1.5 shrink-0">
+                        <span className="text-[10px] font-mono-num text-slate-500">
+                          {new Date(m.createdAt).toLocaleTimeString('pt-BR', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                        {canDeleteMsg && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteMessage(m)}
+                            className="p-0.5 rounded text-slate-500 hover:text-rose-400 transition-colors"
+                            title="Apagar mensagem"
+                            aria-label="Apagar mensagem"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     <div
@@ -1412,7 +1448,7 @@ export function LiveSessionPanel({
                           : 'bg-slate-900/95 border-slate-800 text-slate-200'
                       }`}
                     >
-                      {m.text}
+                      <ChatMessageText text={m.text} variant="dark" />
                     </div>
                   </div>
                 </div>
@@ -1437,8 +1473,8 @@ export function LiveSessionPanel({
             value={chatInput}
             disabled={busy}
             onChange={(e) => setChatInput(e.target.value)}
-            placeholder="Escreva sua fala no plenário (máx. 400 caracteres)..."
-            maxLength={400}
+            placeholder="Escreva sua fala ou cole um link (máx. 1000 caracteres)..."
+            maxLength={1000}
             className="flex-1 px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-hidden focus:border-amber-400"
           />
           <button
