@@ -1,7 +1,7 @@
 export type NationId = 'england' | 'scotland' | 'wales' | 'northern_ireland';
 
-export const COMMONS_SEATS_CAPACITY = 11;
-export const LORDS_SEATS_CAPACITY = 9;
+export const COMMONS_SEATS_CAPACITY = 7;
+export const LORDS_SEATS_CAPACITY = 7;
 export const DEVOLVED_SEATS_CAPACITY = 7;
 
 export const INSTITUTION_CAPACITIES = {

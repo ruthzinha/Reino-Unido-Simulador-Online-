@@ -42,6 +42,8 @@ interface UkIdentityCardProps {
   signatureStatus?: NotaryDocument['signatureStatus'];
   royalSignedBy?: string;
   royalSealCode?: string;
+  isSelf?: boolean;
+  showStatusBadge?: boolean;
   onClick?: () => void;
 }
 
@@ -51,6 +53,8 @@ export function UkIdentityCard({
   signatureStatus = 'signed',
   royalSignedBy,
   royalSealCode,
+  isSelf = false,
+  showStatusBadge = true,
   onClick,
 }: UkIdentityCardProps) {
   const nation = getNation(citizen.nation);
@@ -124,8 +128,8 @@ export function UkIdentityCard({
             </div>
             <div className="font-mono-num text-xs text-amber-300 font-bold flex flex-wrap items-center gap-2">
               <span>Nº {idNumber}</span>
-              {(() => {
-                const activity = getCitizenActivityDetails(citizen);
+              {showStatusBadge && (() => {
+                const activity = getCitizenActivityDetails(citizen, Date.now(), isSelf);
                 return (
                   <span
                     className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold leading-tight ${activity.badgeClass}`}

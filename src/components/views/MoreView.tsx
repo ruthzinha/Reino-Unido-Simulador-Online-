@@ -7297,7 +7297,7 @@ export function MoreView({
                       d.authorId === liveMe.userId ||
                       (d.involvedUserIds || []).includes(liveMe.userId))
                 ) ? (
-                  <UkIdentityCard citizen={liveMe} onClick={() => setProfileSubTab('docs')} />
+                  <UkIdentityCard citizen={liveMe} isSelf onClick={() => setProfileSubTab('docs')} />
                 ) : (
                   <div className="rounded-2xl border border-dashed border-[var(--line)] bg-[var(--card)] p-4 text-xs text-[var(--ink-soft)] space-y-2">
                     <div className="font-bold text-white">Documento de Identidade Não Emitido</div>

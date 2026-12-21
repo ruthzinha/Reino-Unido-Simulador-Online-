@@ -74,12 +74,20 @@ export function PublicProfileModal({
   const [sectionTab, setSectionTab] = useState<ProfileSectionTab>('posts');
   const [activeCredTab, setActiveCredTab] = useState<ProfileCredentialsTab>('docs');
   const [uploadingCover, setUploadingCover] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const coverInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setSectionTab('posts');
     setActiveCredTab('docs');
+    setNowMs(Date.now());
   }, [citizen?.userId]);
+
+  useEffect(() => {
+    if (!citizen) return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, [citizen]);
 
   const userPosts = useMemo(
     () =>
@@ -109,7 +117,7 @@ export function PublicProfileModal({
   const isFollowing = Boolean(me?.followingIds?.includes(citizen.userId));
   const followersCount = citizens.filter((c) => c.followingIds?.includes(citizen.userId)).length;
 
-  const activity = getCitizenActivityDetails(citizen, Date.now(), isMe);
+  const activity = getCitizenActivityDetails(citizen, nowMs, isMe);
   const joinedLabel = citizen.createdAt
     ? new Date(citizen.createdAt).toLocaleDateString('pt-BR', {
         month: 'long',

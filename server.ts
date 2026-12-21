@@ -36,8 +36,8 @@ const COOKIE_NAME = 'reino_unido_sid';
 
 type NationId = 'england' | 'scotland' | 'wales' | 'northern_ireland';
 
-const COMMONS_CAP = 11;
-const LORDS_CAP = 9;
+const COMMONS_CAP = 7;
+const LORDS_CAP = 7;
 const DEVOLVED_CAP = 7;
 
 const ORGAN_CAPS: Record<string, number> = {
@@ -2530,14 +2530,14 @@ async function startServer() {
     if (bill.status === 'commons_debate') {
       if (dbState.world.commonsSeats.length > 0 && !isCommonsMember(me.userId)) {
         res.status(403).json({
-          error: 'Apenas os 11 Deputados eleitos da Câmara dos Comuns podem votar nesta fase.',
+          error: `Apenas os ${COMMONS_CAP} Deputados eleitos da Câmara dos Comuns podem votar nesta fase.`,
         });
         return;
       }
     } else if (bill.status === 'lords_review') {
       if (dbState.world.lordsSeats.length > 0 && !isLordsMember(me.userId)) {
         res.status(403).json({
-          error: 'Apenas os 9 Pares da Câmara dos Lordes podem votar na revisão.',
+          error: `Apenas os ${LORDS_CAP} Pares da Câmara dos Lordes podem votar na revisão.`,
         });
         return;
       }

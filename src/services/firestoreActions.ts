@@ -1820,7 +1820,15 @@ export async function fsAdvanceElectionPhase(
       : {}),
   };
   if (status === 'finished' && sortedCands.length > 0) {
-    const seats = elec.seatsCount || 1;
+    const maxHouseSeats =
+      elec.office === 'commons_mps'
+        ? COMMONS_SEATS_CAPACITY
+        : elec.office === 'lords_peers'
+        ? LORDS_SEATS_CAPACITY
+        : undefined;
+    const seats = maxHouseSeats
+      ? Math.min(elec.seatsCount || maxHouseSeats, maxHouseSeats)
+      : elec.seatsCount || 1;
     const elected = sortedCands.slice(0, seats);
     const winners = elected.map((c) => ({
       userId: c.userId,
@@ -1857,7 +1865,7 @@ export async function fsAdvanceElectionPhase(
         party: top.party,
         reason: `Liderança vitoriosa na eleição para os Comuns aguardando convite oficial da Monarca para formar governo.`,
         majoritySeats: top.votesCount || 0,
-        totalSeats: 11,
+        totalSeats: COMMONS_SEATS_CAPACITY,
         invitedByCrown: false,
         nominatedAt: Date.now(),
       };
@@ -10076,8 +10084,8 @@ export async function fsCrownInvitePrimeMinister(targetUserId?: string): Promise
     ...snap.world,
     pmNomination: {
       ...(snap.world.pmNomination || {
-        majoritySeats: 6,
-        totalSeats: 11,
+        majoritySeats: Math.floor(COMMONS_SEATS_CAPACITY / 2) + 1,
+        totalSeats: COMMONS_SEATS_CAPACITY,
       }),
       status: 'invited',
       userId: candidate.userId,

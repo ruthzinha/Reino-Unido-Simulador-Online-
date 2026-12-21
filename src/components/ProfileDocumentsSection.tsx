@@ -413,6 +413,7 @@ export function ProfileDocumentsSection({
                 signatureStatus={identityDoc.signatureStatus || 'pending_royal'}
                 royalSignedBy={identityDoc.royalSignedBy}
                 royalSealCode={identityDoc.royalSealCode}
+                showStatusBadge={false}
                 onClick={() => openNotaryDocumentModal(identityDoc)}
               />
             </div>

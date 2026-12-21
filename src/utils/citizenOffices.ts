@@ -29,9 +29,7 @@ export function isSystemAdmin(me: Citizen | null | undefined): boolean {
 }
 
 const ONLINE_SAFETY_WINDOW_MS = 5 * 60 * 1000;
-const MINUTE_MS = 60 * 1000;
-const HOUR_MS = 60 * MINUTE_MS;
-const DAY_MS = 24 * HOUR_MS;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const INACTIVE_THRESHOLD_MS = 7 * DAY_MS;
 
 export function getCitizenActivityDetails(
@@ -55,6 +53,8 @@ export function getCitizenActivityDetails(
       ? citizen.lastSeen
       : typeof citizen.ultimoAcesso === 'number' && citizen.ultimoAcesso > 0
       ? citizen.ultimoAcesso
+      : typeof citizen.updatedAt === 'number' && citizen.updatedAt > 0
+      ? citizen.updatedAt
       : 0;
 
   if (forceSelfOnline) {
@@ -92,24 +92,11 @@ export function getCitizenActivityDetails(
   }
 
   const elapsed = Math.max(0, nowMs - lastSeenRaw);
-  if (elapsed < HOUR_MS) {
-    const mins = Math.max(1, Math.floor(elapsed / MINUTE_MS));
-    return {
-      key: 'offline',
-      rank: 1,
-      label: `Offline há ${mins} ${mins === 1 ? 'minuto' : 'minutos'}`,
-      dotClass: 'bg-amber-400',
-      badgeClass: 'bg-amber-500/15 border-amber-400/35 text-amber-200',
-      effectiveLastSeen: lastSeenRaw,
-    };
-  }
-
   if (elapsed < DAY_MS) {
-    const hours = Math.max(1, Math.floor(elapsed / HOUR_MS));
     return {
       key: 'offline',
       rank: 1,
-      label: `Offline há ${hours} ${hours === 1 ? 'hora' : 'horas'}`,
+      label: 'Offline hoje',
       dotClass: 'bg-amber-400',
       badgeClass: 'bg-amber-500/15 border-amber-400/35 text-amber-200',
       effectiveLastSeen: lastSeenRaw,

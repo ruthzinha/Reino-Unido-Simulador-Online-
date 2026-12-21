@@ -3669,7 +3669,7 @@ export function PowersView({
         </div>
       )}
 
-      {/* 3. CÂMARA DOS COMUNS (11 ASSENTOS) */}
+      {/* 3. CÂMARA DOS COMUNS (7 ASSENTOS) */}
       {sub === 'commons' && (
         <div className="space-y-5">
           <InstitutionBanner
@@ -4124,7 +4124,7 @@ export function PowersView({
         </div>
       )}
 
-      {/* 4. CÂMARA DOS LORDES (9 ASSENTOS) */}
+      {/* 4. CÂMARA DOS LORDES (7 ASSENTOS) */}
       {sub === 'lords' && (
         <div className="space-y-5">
           <InstitutionBanner
