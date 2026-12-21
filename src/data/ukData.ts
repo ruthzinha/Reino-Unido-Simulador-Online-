@@ -442,7 +442,7 @@ export const TEMPORARY_LORDS_OPTION: CrownTitleOption = {
   title: TEMPORARY_LORDS_TITLE,
   category: 'temporary_lords',
   description:
-    'Título temporário para disputar a Câmara dos Lordes. Desaparece automaticamente ao perder a eleição ou ao fim do mandato nos Lordes.',
+    'Título temporário para disputar a Casa dos Lordes. Desaparece automaticamente ao perder a eleição ou ao fim do mandato nos Lordes.',
 };
 
 export const ALL_CROWN_TITLE_OPTIONS: CrownTitleOption[] = [
@@ -519,7 +519,7 @@ export function formatRealAccessShortDate(date: Date = new Date()): string {
 }
 
 export const UK_TRIVIA = [
-  'Na Câmara dos Comuns são debatidas e votadas as propostas de lei; em seguida, a Câmara dos Lordes revisa cada matéria antes da Sanção Real.',
+  'Na Câmara dos Comuns são debatidas e votadas as propostas de lei; em seguida, a Casa dos Lordes revisa cada matéria antes da Sanção Real.',
   'O Discurso do Trono abre oficialmente a sessão do Parlamento em Westminster, definindo as prioridades legislativas do Governo.',
   'O Primeiro-Ministro governa a partir de Downing Street e só se mantém com maioria na Câmara dos Comuns.',
   'O titular do Tesouro de Sua Majestade elabora o Orçamento e aciona o pagamento manual da folha e repasses às estatais.',

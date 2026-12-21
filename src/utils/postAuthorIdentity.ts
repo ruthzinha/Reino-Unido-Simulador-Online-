@@ -119,7 +119,7 @@ export function resolvePostAuthorVisual(
   if (postAsType === 'speaker_lords') {
     return {
       imageUrl: UK_ASSETS.westminster,
-      title: postAsLabel || 'Câmara dos Lordes · Presidência',
+      title: postAsLabel || 'Casa dos Lordes · Presidência',
       subtitle: 'Palácio de Westminster',
       badge: 'Selo Oficial · Legislativo',
       accentColor: '#991B1B',

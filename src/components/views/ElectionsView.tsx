@@ -569,21 +569,21 @@ export function ElectionsView({
         </div>
       </div>
 
-      {/* 5 Sub-abas oficiais no topo (estritamente em português) */}
-      <div className="flex flex-wrap items-center gap-2 p-2 rounded-2xl bg-[#0b1120] border border-[#d4af37]/35">
+      {/* 5 Sub-abas oficiais em uma ÚNICA linha horizontal (sem quebrar linha, rolagem suave e barra oculta) */}
+      <div className="flex flex-nowrap items-center gap-2 p-2 rounded-2xl bg-[#0b1120] border border-[#d4af37]/35 overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
         <button
           type="button"
           onClick={() => setElecTab('general')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap ${
+          className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
             elecTab === 'general'
               ? 'bg-[#d4af37] text-[#0b1120] shadow-xs'
               : 'text-slate-300 hover:text-white hover:bg-white/5'
           }`}
         >
-          <Vote className="w-3.5 h-3.5" />
+          <Vote className="w-3.5 h-3.5 shrink-0" />
           <span>Eleições Gerais</span>
           <span
-            className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num ${
+            className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num shrink-0 ${
               elecTab === 'general'
                 ? 'bg-[#0b1120]/20 text-[#0b1120]'
                 : 'bg-white/10 text-slate-200'
@@ -595,16 +595,16 @@ export function ElectionsView({
         <button
           type="button"
           onClick={() => setElecTab('internal')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap ${
+          className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
             elecTab === 'internal'
               ? 'bg-[#d4af37] text-[#0b1120] shadow-xs'
               : 'text-slate-300 hover:text-white hover:bg-white/5'
           }`}
         >
-          <Users className="w-3.5 h-3.5" />
+          <Users className="w-3.5 h-3.5 shrink-0" />
           <span>Eleições Internas</span>
           <span
-            className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num ${
+            className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num shrink-0 ${
               elecTab === 'internal'
                 ? 'bg-[#0b1120]/20 text-[#0b1120]'
                 : 'bg-white/10 text-slate-200'
@@ -616,16 +616,16 @@ export function ElectionsView({
         <button
           type="button"
           onClick={() => setElecTab('schedule')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap ${
+          className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
             elecTab === 'schedule'
               ? 'bg-[#d4af37] text-[#0b1120] shadow-xs'
               : 'text-slate-300 hover:text-white hover:bg-white/5'
           }`}
         >
-          <CalendarDays className="w-3.5 h-3.5" />
+          <CalendarDays className="w-3.5 h-3.5 shrink-0" />
           <span>Calendário Eleitoral</span>
           <span
-            className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num ${
+            className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num shrink-0 ${
               elecTab === 'schedule'
                 ? 'bg-[#0b1120]/20 text-[#0b1120]'
                 : 'bg-white/10 text-slate-200'
@@ -637,25 +637,25 @@ export function ElectionsView({
         <button
           type="button"
           onClick={() => setElecTab('calendar')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap ${
+          className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
             elecTab === 'calendar'
               ? 'bg-[#d4af37] text-[#0b1120] shadow-xs'
               : 'text-slate-300 hover:text-white hover:bg-white/5'
           }`}
         >
-          <CalendarClock className="w-3.5 h-3.5" />
+          <CalendarClock className="w-3.5 h-3.5 shrink-0" />
           <span>Novo Pleito &amp; Calendário</span>
         </button>
         <button
           type="button"
           onClick={() => setElecTab('tally_map')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap ${
+          className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 ${
             elecTab === 'tally_map'
               ? 'bg-[#d4af37] text-[#0b1120] shadow-xs'
               : 'text-slate-300 hover:text-white hover:bg-white/5'
           }`}
         >
-          <MapIcon className="w-3.5 h-3.5" />
+          <MapIcon className="w-3.5 h-3.5 shrink-0" />
           <span>Apuração &amp; Mapa</span>
         </button>
       </div>

@@ -50,14 +50,14 @@ export const INTERNAL_ELECTION_CATALOG: Record<
   },
   lords_leadership: {
     key: 'lords_leadership',
-    institutionName: 'Câmara dos Lordes',
-    defaultTitle: 'Eleição Interna da Mesa Diretora — Câmara dos Lordes',
+    institutionName: 'Casa dos Lordes',
+    defaultTitle: 'Eleição Interna da Mesa Diretora — Casa dos Lordes',
     scopeLabel: 'Casa Alta · Westminster',
     voterRequirementLabel: 'Votam apenas Lordes (Pares do Reino)',
     roles: ['president', 'vice'],
     roleLabels: {
-      president: 'Presidente da Câmara dos Lordes (Lorde Presidente)',
-      vice: 'Vice-Presidente da Câmara dos Lordes',
+      president: 'Presidente da Casa dos Lordes (Lorde Presidente)',
+      vice: 'Vice-Presidente da Casa dos Lordes',
     },
     powersTab: 'lords',
   },

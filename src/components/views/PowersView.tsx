@@ -572,8 +572,8 @@ export function PowersView({
             ? 'Você assumiu a Vice-Presidência da Câmara dos Comuns!'
             : 'Você assumiu a Presidência da Câmara dos Comuns!'
           : role === 'vice'
-          ? 'Você assumiu a Vice-Presidência da Câmara dos Lordes!'
-          : 'Você assumiu a Presidência da Câmara dos Lordes!'
+          ? 'Você assumiu a Vice-Presidência da Casa dos Lordes!'
+          : 'Você assumiu a Presidência da Casa dos Lordes!'
       );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Não foi possível assumir o cargo de liderança.');
@@ -1369,7 +1369,7 @@ export function PowersView({
           { id: 'crown' as const, label: 'Coroa Real', icon: Crown, separated: true },
           { id: 'executive' as const, label: '10 Downing Street', icon: Building2 },
           { id: 'commons' as const, label: 'Câmara dos Comuns', icon: Landmark },
-          { id: 'lords' as const, label: 'Câmara dos Lordes', icon: ScrollText },
+          { id: 'lords' as const, label: 'Casa dos Lordes', icon: ScrollText },
           ...(!isEnglandResident
             ? [
                 {
@@ -4129,9 +4129,9 @@ export function PowersView({
         <div className="space-y-5">
           <InstitutionBanner
             src={UK_ASSETS.westminster}
-            alt="Câmara dos Lordes em Westminster"
+            alt="Casa dos Lordes em Westminster"
             subtitle="Casa Alta · Revisão & Sabatinas"
-            title="Câmara dos Lordes"
+            title="Casa dos Lordes"
           />
 
           <div className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-[#0D1D3A] border border-[#1E3560] overflow-x-auto no-scrollbar">
@@ -4163,7 +4163,7 @@ export function PowersView({
             <>
           {!isRoyalAdmin && !isLordsPeer && (
             <div className="p-4 rounded-2xl bg-amber-500/15 border border-amber-400/40 text-xs text-amber-100">
-              <strong>Requisito de Nobreza:</strong> Para concorrer ou ocupar assento na Câmara dos Lordes é obrigatório possuir <strong>Título de Nobreza</strong> (Barão/Baronesa, Visconde, Conde, Marquês ou Duque) concedido pela Família Real. Enquanto integrar a Casa Alta, o(a) Par não disputa outros cargos eletivos no mesmo mandato.
+              <strong>Requisito de Nobreza:</strong> Para concorrer ou ocupar assento na Casa dos Lordes é obrigatório possuir <strong>Título de Nobreza</strong> (Barão/Baronesa, Visconde, Conde, Marquês ou Duque) concedido pela Família Real. Enquanto integrar a Casa Alta, o(a) Par não disputa outros cargos eletivos no mesmo mandato.
             </div>
           )}
 
@@ -4214,7 +4214,7 @@ export function PowersView({
           </div>
 
           <HemicycleBar
-            title="Bancadas da Câmara dos Lordes"
+            title="Bancadas da Casa dos Lordes"
             subtitle={`Presidência: ${world.lordSpeakerName || 'Vaga'} · Vice-Presidência: ${world.viceLordSpeakerName || 'Vaga'}`}
             capacity={LORDS_SEATS_CAPACITY}
             seats={world.lordsSeats || []}
@@ -4223,13 +4223,13 @@ export function PowersView({
             president={{
               userId: world.lordSpeakerUserId,
               nome: world.lordSpeakerName,
-              titleLabel: 'Presidente da Câmara dos Lordes',
+              titleLabel: 'Presidente da Casa dos Lordes',
               emptyLabel: 'Vago — Pares nobres podem assumir',
             }}
             vicePresident={{
               userId: world.viceLordSpeakerUserId,
               nome: world.viceLordSpeakerName,
-              titleLabel: 'Vice-Presidente da Câmara dos Lordes',
+              titleLabel: 'Vice-Presidente da Casa dos Lordes',
               emptyLabel: 'Cargo Vago',
             }}
             canClaimLeadership={isLordsPeer && !isRoyalAdmin}
@@ -4241,7 +4241,7 @@ export function PowersView({
           {isLordsPeer && (!world.lordSpeakerUserId || !world.viceLordSpeakerUserId) && (
             <div className="p-4 rounded-2xl bg-rose-500/15 border border-rose-400/40 text-rose-100 flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs">
-                <strong>Você integra a Câmara dos Lordes!</strong> Assuma a Presidência ou Vice-Presidência vaga para conduzir a Casa Alta.
+                <strong>Você integra a Casa dos Lordes!</strong> Assuma a Presidência ou Vice-Presidência vaga para conduzir a Casa Alta.
               </div>
               <div className="flex flex-wrap gap-2">
                 {!world.lordSpeakerUserId && !isLordSpeaker && (
@@ -4272,10 +4272,10 @@ export function PowersView({
 
           {lordsSub === 'plenario' && (
             <>
-          {/* Plenário & Sessão ao Vivo (Voz + Texto) — Câmara dos Lordes */}
+          {/* Plenário & Sessão ao Vivo (Voz + Texto) — Casa dos Lordes */}
           <LiveSessionPanel
             institutionId="lords"
-            institutionName="Câmara dos Lordes"
+            institutionName="Casa dos Lordes"
             me={me}
             world={world}
             citizens={citizens}
@@ -4304,7 +4304,7 @@ export function PowersView({
             <div className="lg:col-span-7 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
               <h3 className="font-display text-lg font-bold">Em Revisão nos Lordes ({lordsBills.length})</h3>
               {lordsBills.length === 0 ? (
-                <p className="text-xs text-[var(--ink-soft)]">Nenhum projeto em revisão na Câmara dos Lordes.</p>
+                <p className="text-xs text-[var(--ink-soft)]">Nenhum projeto em revisão na Casa dos Lordes.</p>
               ) : (
                 <div className="space-y-3">
                   {lordsBills.map((bill) => {
@@ -4406,7 +4406,7 @@ export function PowersView({
             <>
           {renderSessionPanel(
             'lords',
-            'Câmara dos Lordes',
+            'Casa dos Lordes',
             lordsBills,
             !isRoyalAdmin && (isLordSpeaker || isPM || (isLordsPeer && !world.lordSpeakerUserId)),
             isLordsPeer

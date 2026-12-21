@@ -1143,7 +1143,7 @@ function createInitialDb(): GameDatabase {
       cycle: 1,
       monarchName: 'Casa Real do Reino Unido',
       crownSpeech:
-        'Meu Governo priorizará a estabilidade da Libra Esterlina, o equilíbrio orçamentário e a plena participação dos eleitores na Câmara dos Comuns, na Câmara dos Lordes e nas Regiões.',
+        'Meu Governo priorizará a estabilidade da Libra Esterlina, o equilíbrio orçamentário e a plena participação dos eleitores na Câmara dos Comuns, na Casa dos Lordes e nas Regiões.',
       treasuryBalance: 500000000,
       bankRate: 4.75,
       gdpGrowth: 1.8,
@@ -1258,7 +1258,7 @@ function createInitialDb(): GameDatabase {
         id: 'gaz_starter_001',
         type: 'royal_proclamation',
         title: 'Abertura da Legislatura em Westminster',
-        body: 'As instituições do Reino Unido estão prontas para receber os jogadores: Câmara dos Comuns, Câmara dos Lordes, 10 Downing Street, Regiões, Suprema Corte e Comissão Eleitoral.',
+        body: 'As instituições do Reino Unido estão prontas para receber os jogadores: Câmara dos Comuns, Casa dos Lordes, 10 Downing Street, Regiões, Suprema Corte e Comissão Eleitoral.',
         authorId: 'system',
         authorName: 'Coroa Real',
         createdAt: now,
@@ -1768,6 +1768,7 @@ function buildUserSnapshot(me: StoredCitizen | null) {
     cpis: dbState.cpis,
     elections: dbState.elections.map((e) => ({
       ...e,
+      seatsCount: e.office === 'commons_mps' || e.office === 'lords_peers' ? 7 : e.seatsCount,
       ballots: undefined,
       hasVoted: Boolean(e.ballots[me.userId]),
     })),
@@ -1838,7 +1839,7 @@ function isPeerageTitleServer(title?: string): boolean {
 
 const HOUSE_LABELS_SERVER: Record<LegislativeHouseId, string> = {
   commons: 'Câmara dos Comuns',
-  lords: 'Câmara dos Lordes',
+  lords: 'Casa dos Lordes',
   england: 'Assembleia da Grande Londres & Inglaterra',
   scotland: 'Parlamento da Escócia (Edimburgo)',
   wales: 'Parlamento do País de Gales (Cardiff)',
@@ -1889,7 +1890,7 @@ function clearUserOfficesServer(uid: string): string[] {
   if (w.lordSpeakerUserId === uid) {
     w.lordSpeakerUserId = '';
     w.lordSpeakerName = '';
-    vacated.push('Presidência da Câmara dos Lordes');
+    vacated.push('Presidência da Casa dos Lordes');
   }
   if (w.supremeCourtPresidentId === uid) {
     w.supremeCourtPresidentId = '';
@@ -1912,7 +1913,7 @@ function clearUserOfficesServer(uid: string): string[] {
     return arr.filter((s) => s.userId !== uid);
   };
   w.commonsSeats = prune(w.commonsSeats || [], 'Câmara dos Comuns');
-  w.lordsSeats = prune(w.lordsSeats || [], 'Câmara dos Lordes');
+  w.lordsSeats = prune(w.lordsSeats || [], 'Casa dos Lordes');
   w.supremeCourt = prune(w.supremeCourt || [], 'Suprema Corte');
   w.cps = prune(w.cps || [], 'Promotoria da Coroa');
   w.scotlandYard = prune(w.scotlandYard || [], 'Polícia Metropolitana');
@@ -2540,7 +2541,7 @@ async function startServer() {
     } else if (bill.status === 'lords_review') {
       if (dbState.world.lordsSeats.length > 0 && !isLordsMember(me.userId)) {
         res.status(403).json({
-          error: `Apenas os ${LORDS_CAP} Pares da Câmara dos Lordes podem votar na revisão.`,
+          error: `Apenas os ${LORDS_CAP} Pares da Casa dos Lordes podem votar na revisão.`,
         });
         return;
       }
@@ -2657,7 +2658,7 @@ async function startServer() {
       bill.chamber = 'lords';
     } else if (nextStatus === 'awaiting_royal_assent') {
       if (bill.status !== 'lords_review') {
-        res.status(400).json({ error: 'O projeto precisa passar pela Câmara dos Lordes primeiro.' });
+        res.status(400).json({ error: 'O projeto precisa passar pela Casa dos Lordes primeiro.' });
         return;
       }
       if (!isLordSpeaker && !isPM && bill.authorId !== me.userId) {
@@ -2707,12 +2708,12 @@ async function startServer() {
         return;
       }
       if (dbState.world.lordSpeakerUserId && dbState.world.lordSpeakerUserId !== me.userId) {
-        res.status(403).json({ error: 'A Presidência da Câmara dos Lordes já está ocupada.' });
+        res.status(403).json({ error: 'A Presidência da Casa dos Lordes já está ocupada.' });
         return;
       }
       dbState.world.lordSpeakerUserId = me.userId;
       dbState.world.lordSpeakerName = me.politicalName;
-      me.roleBadge = 'Presidência da Câmara dos Lordes';
+      me.roleBadge = 'Presidência da Casa dos Lordes';
     } else {
       res.status(400).json({ error: 'Casa inválida.' });
       return;
@@ -3808,13 +3809,13 @@ async function startServer() {
     }
     if (el.office === 'lords_peers' && !isPeerageTitleServer(me.royalTitle)) {
       res.status(403).json({
-        error: 'Apenas cidadãos com Título de Nobreza concedido pela Família Real podem disputar ou ocupar assento na Câmara dos Lordes.',
+        error: 'Apenas cidadãos com Título de Nobreza concedido pela Família Real podem disputar ou ocupar assento na Casa dos Lordes.',
       });
       return;
     }
     if (el.office !== 'lords_peers' && (isLordsMember(me.userId) || (me.lordsMandateCycle && me.lordsMandateCycle >= dbState.world.cycle))) {
       res.status(403).json({
-        error: 'Membros da Câmara dos Lordes (Casa Alta) ou detentores de título nobiliárquico não podem se candidatar nesta eleição durante o mandato vigente.',
+        error: 'Membros da Casa dos Lordes (Casa Alta) ou detentores de título nobiliárquico não podem se candidatar nesta eleição durante o mandato vigente.',
       });
       return;
     }
@@ -4002,7 +4003,7 @@ async function startServer() {
         elected.forEach((e) => {
           const c = dbState.citizens[e.userId];
           if (c) {
-            c.roleBadge = 'Par da Câmara dos Lordes';
+            c.roleBadge = 'Par da Casa dos Lordes';
             c.lordsMandateCycle = dbState.world.cycle;
           }
         });
@@ -4452,7 +4453,7 @@ async function startServer() {
     addPay(dbState.world.centralBankGovernorId, salMap.centralBank || 0, 'Presidência do Banco Central');
     for (const m of Object.values(dbState.world.cabinet || {})) addPay(m.userId, salMap.ministers || 0, 'Secretaria de Estado');
     for (const s of dbState.world.commonsSeats) addPay(s.userId, salMap.commons || 0, 'Câmara dos Comuns');
-    for (const s of dbState.world.lordsSeats) addPay(s.userId, salMap.lords || 0, 'Câmara dos Lordes');
+    for (const s of dbState.world.lordsSeats) addPay(s.userId, salMap.lords || 0, 'Casa dos Lordes');
     for (const s of dbState.world.supremeCourt) {
       if (s.userId !== dbState.world.supremeCourtPresidentId) addPay(s.userId, salMap.supremeCourt || 0, 'Suprema Corte');
     }
@@ -5134,10 +5135,10 @@ async function startServer() {
       isOfficialInstitutionPost = true;
     } else if (postAsType === 'speaker_lords') {
       if (dbState.world.lordSpeakerUserId !== me.userId) {
-        res.status(403).json({ error: 'Apenas a Presidência da Câmara dos Lordes publica por este perfil.' });
+        res.status(403).json({ error: 'Apenas a Presidência da Casa dos Lordes publica por este perfil.' });
         return;
       }
-      postAsLabel = 'Câmara dos Lordes · Presidência';
+      postAsLabel = 'Casa dos Lordes · Presidência';
       postAsBadge = 'Poder Legislativo';
       isOfficialInstitutionPost = true;
     } else if (postAsType === 'regional_gov') {

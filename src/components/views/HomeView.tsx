@@ -139,7 +139,7 @@ export function HomeView({
 
   const PLENARY_CATALOG: { id: PlenaryInstitutionId; name: string; navSub: string }[] = [
     { id: 'commons', name: 'Câmara dos Comuns', navSub: 'commons' },
-    { id: 'lords', name: 'Câmara dos Lordes', navSub: 'lords' },
+    { id: 'lords', name: 'Casa dos Lordes', navSub: 'lords' },
     { id: 'scotland', name: 'Parlamento da Escócia (Holyrood)', navSub: 'devolved:scotland' },
     { id: 'wales', name: 'Parlamento de Gales (Senedd)', navSub: 'devolved:wales' },
     { id: 'northern_ireland', name: 'Assembleia da Irlanda do Norte', navSub: 'devolved:northern_ireland' },
@@ -283,7 +283,7 @@ export function HomeView({
       badge: 'Sabatina',
       colorClass: 'bg-purple-500 text-white',
       title: `${pendingSabatinas.length} Sabatina(s) na Suprema Corte`,
-      subtitle: 'Votação na Câmara dos Lordes.',
+      subtitle: 'Votação na Casa dos Lordes.',
       actionLabel: 'Votar',
       onClick: () => onNavigate('powers', 'judiciary'),
     });
@@ -952,7 +952,7 @@ export function HomeView({
                   >
                     <div className="flex items-center justify-between gap-2 text-[11px]">
                       <span className="text-amber-300 font-bold">
-                        {bill.number} · {bill.status === 'commons_debate' ? 'Câmara dos Comuns' : 'Câmara dos Lordes'}
+                        {bill.number} · {bill.status === 'commons_debate' ? 'Câmara dos Comuns' : 'Casa dos Lordes'}
                       </span>
                       <span className="font-mono-num text-[var(--ink-soft)]">
                         Sim {bill.yesVotes} · Não {bill.noVotes}

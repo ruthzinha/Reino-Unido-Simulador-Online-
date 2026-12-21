@@ -53,7 +53,7 @@ const GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         heading: 'Progressão Institucional',
-        body: 'Todo cidadão começa Sem Partido. Você pode se filiar a um partido da União ou Regional, disputar eleições parlamentares, receber indicações para Ministérios, Órgãos de Estado ou, mediante Título de Nobreza, ocupar uma cadeira na Câmara dos Lordes.',
+        body: 'Todo cidadão começa Sem Partido. Você pode se filiar a um partido da União ou Regional, disputar eleições parlamentares, receber indicações para Ministérios, Órgãos de Estado ou, mediante Título de Nobreza, ocupar uma cadeira na Casa dos Lordes.',
       },
     ],
     curiosity:
@@ -80,8 +80,8 @@ const GUIDE_SECTIONS: GuideSection[] = [
         body: 'Partidos da União (Trabalhista, Conservador, Liberais Democratas, Reforma e Verdes) disputam eleições de Westminster. Já os partidos regionais (SNP, Partido Galês, DUP e Sinn Féin) disputam exclusivamente suas respectivas Casas Legislativas Regionais.',
       },
       {
-        heading: 'Comissão Eleitoral & Câmara dos Lordes',
-        body: 'A Comissão Eleitoral publica o calendário, julga candidaturas (deferimento, indeferimento ou cassação) e homologa resultados em tempo real com mapa eleitoral. Pares com cadeira na Câmara dos Lordes não concorrem a cargos eletivos no mesmo mandato.',
+        heading: 'Comissão Eleitoral & Casa dos Lordes',
+        body: 'A Comissão Eleitoral publica o calendário, julga candidaturas (deferimento, indeferimento ou cassação) e homologa resultados em tempo real com mapa eleitoral. Pares com cadeira na Casa dos Lordes não concorrem a cargos eletivos no mesmo mandato.',
       },
     ],
     curiosity:
@@ -100,11 +100,11 @@ const GUIDE_SECTIONS: GuideSection[] = [
         body: 'Chefiado pelo Primeiro-Ministro e seu Vice, nomeia as 5 Secretarias de Estado (Tesouro, Interior, Justiça, Educação e Negócios), expede decretos, conduz licitações e elabora o Orçamento Nacional.',
       },
       {
-        heading: 'Câmara dos Comuns (Casa Baixa · 11 Cadeiras)',
+        heading: 'Câmara dos Comuns (Casa Baixa · 7 Cadeiras)',
         body: 'Casa eleita pelo povo, conduzida exclusivamente por sua Presidência e Vice-Presidência. Debate e vota projetos de lei, analisa o Orçamento, abre Comissões Parlamentares de Inquérito (CPIs) e debate em plenário ao vivo.',
       },
       {
-        heading: 'Câmara dos Lordes (Casa Alta · 9 Cadeiras)',
+        heading: 'Casa dos Lordes (Casa Alta · 7 Cadeiras)',
         body: 'Casa revisora formada por portadores de Título de Nobreza concedido pela Coroa. Revisa projetos aprovados pelos Comuns e realiza sabatinas de indicações ao Judiciário, Banco Central e Tribunal de Contas.',
       },
       {
@@ -132,8 +132,8 @@ const GUIDE_SECTIONS: GuideSection[] = [
         body: 'Qualquer parlamentar (ou o Governo) protocola um Projeto de Lei na aba Pauta & Leis da Câmara dos Comuns (ou no Parlamento Regional competente). O texto é debatido em plenário e votado nominalmente.',
       },
       {
-        heading: '2. Revisão na Câmara dos Lordes',
-        body: 'Projetos nacionais aprovados nos Comuns seguem automaticamente para revisão e votação na Câmara dos Lordes antes de serem enviados ao Palácio de Buckingham.',
+        heading: '2. Revisão na Casa dos Lordes',
+        body: 'Projetos nacionais aprovados nos Comuns seguem automaticamente para revisão e votação na Casa dos Lordes antes de serem enviados ao Palácio de Buckingham.',
       },
       {
         heading: '3. Sanção ou Veto Real',

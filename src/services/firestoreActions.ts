@@ -242,7 +242,7 @@ function getHouseMeta(world: WorldState, house: LegislativeHouseId) {
   }
   if (house === 'lords') {
     return {
-      label: 'Câmara dos Lordes',
+      label: 'Casa dos Lordes',
       seats: world.lordsSeats || [],
       presidingIds: [world.lordSpeakerUserId, world.pmUserId].filter(Boolean) as string[],
     };
@@ -863,12 +863,12 @@ function clearUserOfficesFromWorld(w: WorldState, uid: string): { world: WorldSt
   if (next.lordSpeakerUserId === uid) {
     next.lordSpeakerUserId = null;
     next.lordSpeakerName = null;
-    vacatedLabels.push('Presidência da Câmara dos Lordes');
+    vacatedLabels.push('Presidência da Casa dos Lordes');
   }
   if (next.viceLordSpeakerUserId === uid) {
     next.viceLordSpeakerUserId = null;
     next.viceLordSpeakerName = null;
-    vacatedLabels.push('Vice-Presidência da Câmara dos Lordes');
+    vacatedLabels.push('Vice-Presidência da Casa dos Lordes');
   }
   if (next.supremeCourtPresidentId === uid) {
     next.supremeCourtPresidentId = null;
@@ -953,7 +953,7 @@ function clearUserOfficesFromWorld(w: WorldState, uid: string): { world: WorldSt
     return arr.filter((s) => s.userId !== uid);
   };
   next.commonsSeats = filterSeat(next.commonsSeats || [], 'Câmara dos Comuns');
-  next.lordsSeats = filterSeat(next.lordsSeats || [], 'Câmara dos Lordes');
+  next.lordsSeats = filterSeat(next.lordsSeats || [], 'Casa dos Lordes');
   next.supremeCourt = filterSeat(next.supremeCourt || [], 'Suprema Corte');
   next.cps = filterSeat(next.cps || [], 'Promotoria da Coroa');
   next.scotlandYard = filterSeat(next.scotlandYard || [], 'Polícia Metropolitana');
@@ -1030,7 +1030,7 @@ export async function fsResignOffice(): Promise<GameSnapshot> {
     Boolean(me.lordsMandateCycle && me.lordsMandateCycle >= snap.world.cycle) &&
     !vacatedLabels.some((l) => l.includes('Lordes'))
   ) {
-    vacatedLabels.push('Câmara dos Lordes');
+    vacatedLabels.push('Casa dos Lordes');
   }
   const companies = await getExtrasArray<Company>('companies');
   let companyUpdated = false;
@@ -1348,7 +1348,7 @@ export async function fsUpdateBillStatus(billId: string, status: Bill['status'])
   if (!bill) throw new Error('Projeto de lei não encontrado.');
 
   if (bill.nationScope !== 'uk' && status === 'lords_review') {
-    throw new Error('Leis regionais aprovadas no Parlamento Regional seguem diretamente para Sanção ou Veto do Executivo Regional (sem Câmara dos Lordes).');
+    throw new Error('Leis regionais aprovadas no Parlamento Regional seguem diretamente para Sanção ou Veto do Executivo Regional (sem Casa dos Lordes).');
   }
   if ((status === 'royal_assent_granted' || status === 'vetoed_by_crown') && !me.isRoyalty) {
     throw new Error('Apenas a Família Real pode conceder Sanção Real ou Vetar leis.');
@@ -1715,7 +1715,7 @@ export async function fsRegisterAsCandidate(electionId: string, manifesto: strin
   if (elec.status !== 'candidacy') throw new Error('Período de candidaturas encerrado.');
 
   if (elec.office === 'lords_peers' && !isPeerageTitle(me.royalTitle) && !isLordsMember(snap.world, me)) {
-    throw new Error('Apenas jogadores agraciados pelo Monarca com o título temporário de "Par do Reino (Barão/Baronesa)" podem concorrer à Câmara dos Lordes.');
+    throw new Error('Apenas jogadores agraciados pelo Monarca com o título temporário de "Par do Reino (Barão/Baronesa)" podem concorrer à Casa dos Lordes.');
   }
   const scopeCheck = canPartyRunInScope(me.party, elec.nationScope);
   if (!scopeCheck.ok) {
@@ -2021,7 +2021,7 @@ export async function fsAdvanceElectionPhase(
           await pushNotificationDoc(
             uid,
             'Título Temporário dos Lordes Encerrado',
-            'Como você não foi eleito(a) ou seu mandato na Câmara dos Lordes terminou neste pleito, o título temporário de "Par do Reino (Barão/Baronesa)" foi encerrado automaticamente.',
+            'Como você não foi eleito(a) ou seu mandato na Casa dos Lordes terminou neste pleito, o título temporário de "Par do Reino (Barão/Baronesa)" foi encerrado automaticamente.',
             'powers'
           );
         }
@@ -2265,9 +2265,9 @@ export async function fsCreateAgoraPost(
     isOfficialInstitutionPost = true;
   } else if (postAsType === 'speaker_lords') {
     if (w.lordSpeakerUserId !== me.userId && w.viceLordSpeakerUserId !== me.userId) {
-      throw new Error('Apenas a Presidência ou Vice-Presidência da Câmara dos Lordes publica por este perfil.');
+      throw new Error('Apenas a Presidência ou Vice-Presidência da Casa dos Lordes publica por este perfil.');
     }
-    postAsLabel = 'Câmara dos Lordes · Parlamento do Reino Unido';
+    postAsLabel = 'Casa dos Lordes · Parlamento do Reino Unido';
     postAsBadge = 'Poder Legislativo';
     isOfficialInstitutionPost = true;
   } else if (postAsType === 'regional_gov') {
@@ -2621,18 +2621,18 @@ export async function fsClaimHouseSpeaker(
     }
   } else {
     if (!isLordsMember(world, me)) {
-      throw new Error('Apenas Pares com título nobiliárquico na Câmara dos Lordes podem assumir a Mesa Diretora dos Lordes.');
+      throw new Error('Apenas Pares com título nobiliárquico na Casa dos Lordes podem assumir a Mesa Diretora dos Lordes.');
     }
     if (role === 'vice') {
       if (world.viceLordSpeakerUserId && world.viceLordSpeakerUserId !== me.userId) {
-        throw new Error('A Vice-Presidência da Câmara dos Lordes já está ocupada.');
+        throw new Error('A Vice-Presidência da Casa dos Lordes já está ocupada.');
       }
       world.viceLordSpeakerUserId = me.userId;
       world.viceLordSpeakerName = me.politicalName;
       world = withRecordedMandate(world, 'viceLordSpeaker', me.userId, me.politicalName, 'leadershipBoardDays');
     } else {
       if (world.lordSpeakerUserId && world.lordSpeakerUserId !== me.userId) {
-        throw new Error('A Presidência da Câmara dos Lordes já está ocupada.');
+        throw new Error('A Presidência da Casa dos Lordes já está ocupada.');
       }
       world.lordSpeakerUserId = me.userId;
       world.lordSpeakerName = me.politicalName;
@@ -6485,7 +6485,7 @@ export async function fsPayBudgetPayroll(budgetId: string): Promise<GameSnapshot
   addPay(w.centralBankGovernorId, salMap.centralBank || 0, 'Presidência do Banco Central');
   for (const m of Object.values(w.cabinet || {})) addPay(m.userId, salMap.ministers || 0, 'Secretaria de Estado');
   for (const s of w.commonsSeats || []) addPay(s.userId, salMap.commons || 0, 'Câmara dos Comuns');
-  for (const s of w.lordsSeats || []) addPay(s.userId, salMap.lords || 0, 'Câmara dos Lordes');
+  for (const s of w.lordsSeats || []) addPay(s.userId, salMap.lords || 0, 'Casa dos Lordes');
   for (const s of w.supremeCourt || []) {
     if (s.userId !== w.supremeCourtPresidentId) addPay(s.userId, salMap.supremeCourt || 0, 'Suprema Corte');
   }

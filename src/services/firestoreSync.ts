@@ -301,7 +301,7 @@ export function defaultWorldState(): WorldState {
     day: 1,
     cycle: 1,
     monarchName: 'Casa Real do Reino Unido',
-    crownSpeech: 'Meu Governo priorizará a estabilidade da Libra Esterlina, o equilíbrio orçamentário e a plena participação dos eleitores na Câmara dos Comuns, na Câmara dos Lordes e nas Regiões.',
+    crownSpeech: 'Meu Governo priorizará a estabilidade da Libra Esterlina, o equilíbrio orçamentário e a plena participação dos eleitores na Câmara dos Comuns, na Casa dos Lordes e nas Regiões.',
     treasuryBalance: 500_000_000,
     bankRate: 4.75,
     gdpGrowth: 1.8,
@@ -1118,9 +1118,15 @@ export async function fetchFirestoreSnapshotOnce(
   if (eleicoesSnap) {
     for (const d of eleicoesSnap.docs) {
       const raw = d.data() as Record<string, unknown>;
+      const rawOffice = String(raw.office || '');
+      const normalizedSeats =
+        rawOffice === 'commons_mps' || rawOffice === 'lords_peers'
+          ? 7
+          : Number(raw.seatsCount || 1);
       slices.eleicoes.set(d.id, {
         ...(raw as unknown as Election),
         id: d.id,
+        seatsCount: normalizedSeats,
         createdAt: tsToMillis(raw.createdAtMs ?? raw.createdAt),
         updatedAt: tsToMillis(raw.updatedAtMs ?? raw.updatedAt),
       });
@@ -1290,9 +1296,15 @@ export function subscribeToFirestoreWorld(
         slices.eleicoes.clear();
         for (const d of snap.docs) {
           const raw = d.data() as Record<string, unknown>;
+          const rawOffice = String(raw.office || '');
+          const normalizedSeats =
+            rawOffice === 'commons_mps' || rawOffice === 'lords_peers'
+              ? 7
+              : Number(raw.seatsCount || 1);
           slices.eleicoes.set(d.id, {
             ...(raw as unknown as Election),
             id: d.id,
+            seatsCount: normalizedSeats,
             createdAt: tsToMillis(raw.createdAtMs ?? raw.createdAt),
             updatedAt: tsToMillis(raw.updatedAtMs ?? raw.updatedAt),
           });
