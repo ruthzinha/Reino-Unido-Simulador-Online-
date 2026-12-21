@@ -12,6 +12,7 @@ import { getParty } from '../data/ukData';
 import type { ChatMessage, Citizen, GameSnapshot } from '../types/game';
 import { deleteChatMessage, sendChatMessage } from '../services/worldService';
 import { formatRelativeTime } from '../utils/citizenOffices';
+import { isCitizenCurrentlyImprisoned } from '../utils/moderation';
 import { listDmThreadsForUser, makeDmChannelId } from '../utils/dmChannel';
 import { CitizenAvatar, CrownSvg } from './UkSymbols';
 import { ChatMessageText } from './ChatMessageText';
@@ -395,27 +396,33 @@ export function DirectMessageModal({
                   <div ref={endRef} />
                 </div>
 
-                <form
-                  onSubmit={handleSend}
-                  className="p-3 border-t border-white/10 bg-[#0A1833] flex items-center gap-2 shrink-0"
-                >
-                  <input
-                    type="text"
-                    maxLength={1000}
-                    value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                    placeholder={`Mensagem ou link para ${selectedPeer.politicalName}...`}
-                    className="flex-1 px-3.5 py-2.5 rounded-full bg-[#071124] border border-white/15 focus:border-[#D4AF37]/60 text-xs text-white placeholder:text-slate-400 outline-none"
-                  />
-                  <button
-                    type="submit"
-                    disabled={busy || !draft.trim()}
-                    className="px-4 py-2.5 rounded-full bg-[#D4AF37] hover:bg-[#E8C966] disabled:opacity-45 text-[#071124] text-xs font-bold flex items-center gap-1.5 shrink-0 transition-colors"
+                {isCitizenCurrentlyImprisoned(me) ? (
+                  <div className="p-3 border-t border-rose-500/40 bg-rose-950/60 text-xs text-rose-100 text-center shrink-0">
+                    Você está detido(a) na Penitenciária de Sua Majestade e não possui acesso a chat até a soltura.
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={handleSend}
+                    className="p-3 border-t border-white/10 bg-[#0A1833] flex items-center gap-2 shrink-0"
                   >
-                    <Send className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Enviar</span>
-                  </button>
-                </form>
+                    <input
+                      type="text"
+                      maxLength={1000}
+                      value={draft}
+                      onChange={(e) => setDraft(e.target.value)}
+                      placeholder={`Mensagem ou link para ${selectedPeer.politicalName}...`}
+                      className="flex-1 px-3.5 py-2.5 rounded-full bg-[#071124] border border-white/15 focus:border-[#D4AF37]/60 text-xs text-white placeholder:text-slate-400 outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={busy || !draft.trim()}
+                      className="px-4 py-2.5 rounded-full bg-[#D4AF37] hover:bg-[#E8C966] disabled:opacity-45 text-[#071124] text-xs font-bold flex items-center gap-1.5 shrink-0 transition-colors"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Enviar</span>
+                    </button>
+                  </form>
+                )}
               </>
             )}
           </div>

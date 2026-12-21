@@ -29,6 +29,7 @@ import { updateCitizenCover } from '../services/worldService';
 import { formatRelativeTime, getCitizenActivityDetails, getCitizenOffices } from '../utils/citizenOffices';
 import { getGenderedCitizenNoun } from '../utils/gender';
 import { resizeImageToDataUrl } from '../utils/imageUpload';
+import { formatDateTimePtBR, getPrisonReasonText, isCitizenCurrentlyImprisoned } from '../utils/moderation';
 import { ProfileDocumentsSection, type ProfileCredentialsTab } from './ProfileDocumentsSection';
 import { CitizenAvatar, CrownSvg } from './UkSymbols';
 
@@ -344,16 +345,14 @@ export function PublicProfileModal({
             </div>
           </div>
 
-          {citizen.imprisoned && (
+          {isCitizenCurrentlyImprisoned(citizen) && (
             <div className="p-3 rounded-2xl bg-rose-500/20 border border-rose-400/45 flex items-start gap-2.5 text-xs text-rose-100">
               <Lock className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" />
               <div>
                 <div className="font-bold text-rose-200">
-                  Preso(a) · Sistema Penitenciário ({citizen.prisonUntilDay ? `até Dia ${citizen.prisonUntilDay}` : 'pena ativa'})
+                  Detido(a) · Penitenciária de Sua Majestade ({citizen.presoAte ? `soltura em ${formatDateTimePtBR(citizen.presoAte)}` : citizen.prisonUntilDay ? `até Dia ${citizen.prisonUntilDay}` : 'pena ativa'})
                 </div>
-                {citizen.prisonReason && (
-                  <div className="text-[11px] text-rose-100/85 mt-0.5">{citizen.prisonReason}</div>
-                )}
+                <div className="text-[11px] text-rose-100/85 mt-0.5">{getPrisonReasonText(citizen)}</div>
               </div>
             </div>
           )}

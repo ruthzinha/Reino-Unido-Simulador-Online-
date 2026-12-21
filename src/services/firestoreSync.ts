@@ -204,7 +204,15 @@ export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen 
       }
       return undefined;
     })(),
-    suspended: Boolean(raw.suspended),
+    suspended: Boolean(raw.suspended || raw.suspenso),
+    suspenso: Boolean(raw.suspenso ?? raw.suspended),
+    motivoSuspensao: typeof raw.motivoSuspensao === 'string' ? raw.motivoSuspensao : '',
+    suspensoAte: (() => {
+      const v = raw.suspensoAte;
+      if (v === undefined || v === null || v === 0) return undefined;
+      return tsToMillis(v, 0) || undefined;
+    })(),
+    suspensoDias: typeof raw.suspensoDias === 'number' && raw.suspensoDias > 0 ? raw.suspensoDias : undefined,
     familySurname: typeof raw.familySurname === 'string' ? raw.familySurname : '',
     maritalStatus: (raw.maritalStatus as Citizen['maritalStatus']) || 'solteiro',
     spouseId: typeof raw.spouseId === 'string' && raw.spouseId ? raw.spouseId : null,
@@ -212,8 +220,15 @@ export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen 
     familyLinks: Array.isArray(raw.familyLinks) ? (raw.familyLinks as Citizen['familyLinks']) : [],
     marriageProposals: Array.isArray(raw.marriageProposals) ? (raw.marriageProposals as Citizen['marriageProposals']) : [],
     siblingRequests: Array.isArray(raw.siblingRequests) ? (raw.siblingRequests as Citizen['siblingRequests']) : [],
-    imprisoned: Boolean(raw.imprisoned),
-    prisonReason: typeof raw.prisonReason === 'string' ? raw.prisonReason : '',
+    imprisoned: Boolean(raw.imprisoned || raw.preso),
+    preso: Boolean(raw.preso ?? raw.imprisoned),
+    motivoPrisao: typeof raw.motivoPrisao === 'string' ? raw.motivoPrisao : typeof raw.prisonReason === 'string' ? raw.prisonReason : '',
+    presoAte: (() => {
+      const v = raw.presoAte;
+      if (v === undefined || v === null || v === 0) return undefined;
+      return tsToMillis(v, 0) || undefined;
+    })(),
+    prisonReason: typeof raw.prisonReason === 'string' ? raw.prisonReason : typeof raw.motivoPrisao === 'string' ? raw.motivoPrisao : '',
     prisonUntilDay: typeof raw.prisonUntilDay === 'number' && raw.prisonUntilDay > 0 ? raw.prisonUntilDay : undefined,
     prisonOrderedBy: typeof raw.prisonOrderedBy === 'string' ? raw.prisonOrderedBy : '',
     lordsMandateCycle: typeof raw.lordsMandateCycle === 'number' && raw.lordsMandateCycle > 0 ? raw.lordsMandateCycle : undefined,
@@ -275,7 +290,11 @@ export function citizenToFirestoreDoc(c: Citizen, serverTimestampVal: unknown): 
     ...(typeof c.ultimoAcesso === 'number' && c.ultimoAcesso > 0 ? { ultimoAcesso: c.ultimoAcesso } : {}),
     ...(typeof c.isOnline === 'boolean' ? { is_online: c.isOnline, isOnline: c.isOnline } : {}),
     ...(typeof c.lastSeen === 'number' && c.lastSeen > 0 ? { last_seen: c.lastSeen, lastSeen: c.lastSeen } : {}),
-    suspended: Boolean(c.suspended),
+    suspended: Boolean(c.suspended || c.suspenso),
+    suspenso: Boolean(c.suspenso ?? c.suspended),
+    motivoSuspensao: c.motivoSuspensao || '',
+    suspensoAte: c.suspensoAte ?? 0,
+    suspensoDias: c.suspensoDias ?? 0,
     familySurname: c.familySurname || '',
     maritalStatus: c.maritalStatus || 'solteiro',
     spouseId: c.spouseId || null,
@@ -283,8 +302,11 @@ export function citizenToFirestoreDoc(c: Citizen, serverTimestampVal: unknown): 
     familyLinks: c.familyLinks || [],
     marriageProposals: c.marriageProposals || [],
     siblingRequests: c.siblingRequests || [],
-    imprisoned: Boolean(c.imprisoned),
-    prisonReason: c.prisonReason || '',
+    imprisoned: Boolean(c.imprisoned || c.preso),
+    preso: Boolean(c.preso ?? c.imprisoned),
+    motivoPrisao: c.motivoPrisao || c.prisonReason || '',
+    presoAte: c.presoAte ?? 0,
+    prisonReason: c.prisonReason || c.motivoPrisao || '',
     prisonUntilDay: c.prisonUntilDay ?? 0,
     prisonOrderedBy: c.prisonOrderedBy || '',
     lordsMandateCycle: c.lordsMandateCycle ?? 0,

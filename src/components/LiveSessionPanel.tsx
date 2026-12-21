@@ -36,6 +36,7 @@ import { CitizenAvatar } from './UkSymbols';
 import { UK_MINISTRIES, REGIONAL_MINISTRIES, getNation, type DevolvedNationId } from '../data/ukData';
 import { getActiveBundleOrThrow } from '../services/firestoreSync';
 import { getCitizenOffices } from '../utils/citizenOffices';
+import { isCitizenCurrentlyImprisoned } from '../utils/moderation';
 import { useVoice } from '../contexts/VoiceContext';
 import { ChatMessageText } from './ChatMessageText';
 
@@ -595,7 +596,13 @@ export function LiveSessionPanel({
   };
 
   // Queue actions
+  const isMeImprisoned = isCitizenCurrentlyImprisoned(me);
+
   const handleToggleQueue = async () => {
+    if (isMeImprisoned) {
+      onNotify('Você está detido(a) na Penitenciária de Sua Majestade e não pode discursar.');
+      return;
+    }
     if (amInQueue) {
       await persistSession((prev) => ({
         ...prev,
@@ -737,6 +744,10 @@ export function LiveSessionPanel({
   // Send Chat Message
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isMeImprisoned) {
+      onNotify('Você está detido(a) na Penitenciária de Sua Majestade e não tem acesso a chat.');
+      return;
+    }
     if (!chatInput.trim() || busy) return;
     setBusy(true);
     const msg: PlenaryMessage = {
@@ -1191,18 +1202,20 @@ export function LiveSessionPanel({
                     <span>Subir ao Palco</span>
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={handleToggleQueue}
-                  className={`px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 transition-colors ${
-                    amInQueue
-                      ? 'bg-rose-600/25 hover:bg-rose-600/35 text-rose-200 border border-rose-500/45'
-                      : 'bg-sky-600 hover:bg-sky-500 text-white shadow-xs'
-                  }`}
-                >
-                  <Hand className="w-3.5 h-3.5" />
-                  <span>{amInQueue ? 'Cancelar Pedido de Fala' : effectiveQueueLabel}</span>
-                </button>
+                {!isMeImprisoned && (
+                  <button
+                    type="button"
+                    onClick={handleToggleQueue}
+                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 transition-colors ${
+                      amInQueue
+                        ? 'bg-rose-600/25 hover:bg-rose-600/35 text-rose-200 border border-rose-500/45'
+                        : 'bg-sky-600 hover:bg-sky-500 text-white shadow-xs'
+                    }`}
+                  >
+                    <Hand className="w-3.5 h-3.5" />
+                    <span>{amInQueue ? 'Cancelar Pedido de Fala' : effectiveQueueLabel}</span>
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -1459,33 +1472,39 @@ export function LiveSessionPanel({
         </div>
 
         {/* Fixed Footer Input Bar */}
-        <form
-          onSubmit={handleSendMessage}
-          className="p-3 bg-slate-900/90 border-t border-slate-800 flex items-center gap-2"
-        >
-          <span
-            className={`hidden sm:inline-flex px-2 py-1 rounded-lg text-[10px] font-bold border shrink-0 ${myCurrentBadge.badgeClass}`}
+        {isMeImprisoned ? (
+          <div className="p-3 bg-rose-950/60 border-t border-rose-500/40 text-xs text-rose-100 text-center">
+            Você está detido(a) na Penitenciária de Sua Majestade — envio de mensagens e discursos bloqueados até a soltura.
+          </div>
+        ) : (
+          <form
+            onSubmit={handleSendMessage}
+            className="p-3 bg-slate-900/90 border-t border-slate-800 flex items-center gap-2"
           >
-            {myCurrentBadge.label}
-          </span>
-          <input
-            type="text"
-            value={chatInput}
-            disabled={busy}
-            onChange={(e) => setChatInput(e.target.value)}
-            placeholder="Escreva sua fala ou cole um link (máx. 1000 caracteres)..."
-            maxLength={1000}
-            className="flex-1 px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-hidden focus:border-amber-400"
-          />
-          <button
-            type="submit"
-            disabled={busy || !chatInput.trim()}
-            className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold disabled:opacity-50 flex items-center gap-1.5 transition-colors shrink-0"
-          >
-            <Send className="w-3.5 h-3.5" />
-            <span>Enviar</span>
-          </button>
-        </form>
+            <span
+              className={`hidden sm:inline-flex px-2 py-1 rounded-lg text-[10px] font-bold border shrink-0 ${myCurrentBadge.badgeClass}`}
+            >
+              {myCurrentBadge.label}
+            </span>
+            <input
+              type="text"
+              value={chatInput}
+              disabled={busy}
+              onChange={(e) => setChatInput(e.target.value)}
+              placeholder="Escreva sua fala ou cole um link (máx. 1000 caracteres)..."
+              maxLength={1000}
+              className="flex-1 px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-hidden focus:border-amber-400"
+            />
+            <button
+              type="submit"
+              disabled={busy || !chatInput.trim()}
+              className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold disabled:opacity-50 flex items-center gap-1.5 transition-colors shrink-0"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>Enviar</span>
+            </button>
+          </form>
+        )}
       </div>
       )}
     </div>

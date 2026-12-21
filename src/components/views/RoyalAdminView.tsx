@@ -77,6 +77,7 @@ import {
   isElectoralCommissionVacant,
 } from '../../utils/mandates';
 import { CitizenAvatar, CrownSvg, InstitutionBanner, RoyalCoatOfArmsSvg } from '../UkSymbols';
+import { AccountModerationPanel } from './AccountModerationPanel';
 
 interface RoyalAdminViewProps {
   world: WorldState;
@@ -118,7 +119,7 @@ export function RoyalAdminView({
   onNotify,
 }: RoyalAdminViewProps) {
   const savedCfg = getFirebaseBundle()?.config || readLocalFirebaseConfig() || getNormalizedDefaultAppletConfig();
-  const [adminTab, setAdminTab] = useState<'panel' | 'firebase'>('panel');
+  const [adminTab, setAdminTab] = useState<'panel' | 'accounts' | 'firebase'>('panel');
   const [fbPasteRaw, setFbPasteRaw] = useState('');
   const [fbApiKey, setFbApiKey] = useState(savedCfg?.apiKey || '');
   const [fbAuthDomain, setFbAuthDomain] = useState(savedCfg?.authDomain || '');
@@ -846,6 +847,20 @@ export function RoyalAdminView({
           {Boolean(me?.isRoyalty) && (
             <button
               type="button"
+              onClick={() => setAdminTab('accounts')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors border ${
+                adminTab === 'accounts'
+                  ? 'bg-[#D4AF37] text-[#071124] border-[#E8C966]'
+                  : 'bg-[var(--paper)] text-slate-400 border-[var(--line)] hover:text-white'
+              }`}
+            >
+              <ShieldAlert className="w-4 h-4" />
+              <span>Gestão de Contas</span>
+            </button>
+          )}
+          {Boolean(me?.isRoyalty) && (
+            <button
+              type="button"
               onClick={() => setAdminTab('firebase')}
               className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors border ${
                 adminTab === 'firebase'
@@ -875,7 +890,14 @@ export function RoyalAdminView({
         </div>
       </div>
 
-      {adminTab === 'firebase' && Boolean(me?.isRoyalty) ? (
+      {adminTab === 'accounts' && Boolean(me?.isRoyalty) ? (
+        <AccountModerationPanel
+          me={me}
+          citizens={citizens}
+          onSnapshot={onSnapshot}
+          onNotify={onNotify}
+        />
+      ) : adminTab === 'firebase' && Boolean(me?.isRoyalty) ? (
         <form
           onSubmit={handleConnectAndSaveFirebase}
           className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 sm:p-6 space-y-5 shadow-md"

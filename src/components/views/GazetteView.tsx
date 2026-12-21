@@ -4,6 +4,7 @@ import { OFFICIAL_JOURNAL_POWERS, UK_ASSETS } from '../../data/ukData';
 import type { Citizen, GameSnapshot, GazetteEntry, WorldState } from '../../types/game';
 import { publishGazette } from '../../services/worldService';
 import { formatRelativeTime } from '../../utils/citizenOffices';
+import { isCitizenCurrentlyImprisoned } from '../../utils/moderation';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
 import { RoyalCoatOfArmsSvg } from '../UkSymbols';
 
@@ -93,7 +94,7 @@ export function GazetteView({
   const [gazType, setGazType] = useState<GazetteEntry['type']>('royal_proclamation');
   const [busy, setBusy] = useState(false);
 
-  const isImprisoned = Boolean(me.imprisoned && !me.isRoyalty);
+  const isImprisoned = isCitizenCurrentlyImprisoned(me);
 
   const allowedJournalTypes = useMemo(() => {
     const allowed: GazetteEntry['type'][] = [];

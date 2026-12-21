@@ -151,6 +151,18 @@ import {
   writeStoredPlayerUid,
 } from './firestoreSync';
 import { recoverAndDeduplicatePlayer } from './playerRecovery';
+import {
+  emailToBanDocId,
+  formatDateTimePtBR,
+  getPrisonReasonText,
+  getSuspensionReasonText,
+  isCitizenCurrentlyImprisoned,
+  isCitizenCurrentlySuspended,
+  isCitizenPrisonExpired,
+  isCitizenSuspensionExpired,
+  normalizeEmailForModeration,
+  type BannedEmailRecord,
+} from '../utils/moderation';
 
 function genId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -195,8 +207,12 @@ function withRecordedMandate(
 }
 
 function assertNotImprisoned(me: Citizen): void {
-  if (me.imprisoned && !me.isRoyalty) {
-    throw new Error('Você está cumprindo pena no Sistema Penitenciário e está impedido(a) de votar, candidatar-se ou publicar até obter soltura ou Habeas Corpus.');
+  if (isCitizenCurrentlyImprisoned(me)) {
+    const reason = getPrisonReasonText(me);
+    const untilText = me.presoAte ? ` Liberação prevista: ${formatDateTimePtBR(me.presoAte)}.` : '';
+    throw new Error(
+      `Você está detido(a) na Penitenciária de Sua Majestade (${reason}).${untilText} Ações de votação, projetos de lei, discursos, publicações e chat estão bloqueadas até a soltura.`
+    );
   }
 }
 
@@ -284,8 +300,10 @@ function requireSnapshotAndMe(): { snap: GameSnapshot; me: Citizen } {
         : 'Sua conta ainda aguarda aceitação da Família Real.'
     );
   }
-  if (me.suspended && !me.isRoyalty) {
-    throw new Error('Cidadania suspensa pela Administração Real.');
+  if (isCitizenCurrentlySuspended(me)) {
+    const reason = getSuspensionReasonText(me);
+    const untilText = me.suspensoAte ? ` Liberação em: ${formatDateTimePtBR(me.suspensoAte)}.` : '';
+    throw new Error(`Conta suspensa temporariamente. Motivo: ${reason}.${untilText}`);
   }
   return { snap, me };
 }
@@ -431,6 +449,14 @@ export async function fsRegisterCitizen(payload: {
   if (!rawEmail && rawName.includes('@')) {
     rawEmail = rawName.toLowerCase();
     rawName = '';
+  }
+
+  // Bloqueio imediato para e-mails banidos permanentemente
+  if (rawEmail && rawEmail !== 'ruthzinha2002@gmail.com') {
+    const banned = await fsCheckEmailBanned(rawEmail);
+    if (banned) {
+      throw new Error(`EMAIL_BANIDO:${banned.email}|${banned.motivo || 'Banimento permanente'}|${banned.banidoEm || 0}`);
+    }
   }
 
   // Antes de qualquer criação, verifica e unifica contas existentes por e-mail / Camila Windsor (evita duplicatas)
@@ -11398,6 +11424,489 @@ export async function fsSubmitBarExamAttempt(
     gazette: nextGazette,
   });
   return { snapshot: nextSnap, passed, scorePct, correctCount, totalQuestions };
+}
+
+// ==================== SISTEMA PENITENCIÁRIO & MODERAÇÃO DE CONTAS ====================
+
+export async function fsCheckEmailBanned(email?: string): Promise<BannedEmailRecord | null> {
+  const norm = normalizeEmailForModeration(email);
+  if (!norm || norm === 'ruthzinha2002@gmail.com') return null;
+  try {
+    const { firestoreMod, db } = getActiveBundleOrThrow();
+    const docId = emailToBanDocId(norm);
+    const snap = await firestoreMod.getDoc(firestoreMod.doc(db, 'emails_banidos', docId));
+    if (!snap.exists()) return null;
+    const data = snap.data() as Record<string, unknown>;
+    return {
+      id: snap.id,
+      email: String(data.email || norm),
+      motivo: String(data.motivo || 'Violação grave das regras do jogo'),
+      banidoEm: Number(data.banidoEm || Date.now()),
+      banidoPor: typeof data.banidoPor === 'string' ? data.banidoPor : undefined,
+      nomeAnterior: typeof data.nomeAnterior === 'string' ? data.nomeAnterior : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function fsListBannedEmails(): Promise<BannedEmailRecord[]> {
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  try {
+    const snap = await firestoreMod.getDocs(
+      firestoreMod.query(firestoreMod.collection(db, 'emails_banidos'), firestoreMod.limit(100))
+    );
+    return snap.docs
+      .map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        return {
+          id: d.id,
+          email: String(data.email || d.id),
+          motivo: String(data.motivo || 'Banimento permanente'),
+          banidoEm: Number(data.banidoEm || 0),
+          banidoPor: typeof data.banidoPor === 'string' ? data.banidoPor : undefined,
+          nomeAnterior: typeof data.nomeAnterior === 'string' ? data.nomeAnterior : undefined,
+        };
+      })
+      .sort((a, b) => b.banidoEm - a.banidoEm);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'emails_banidos');
+  }
+}
+
+export async function fsAutoReleaseExpiredStatuses(cit: Citizen): Promise<Citizen> {
+  const now = Date.now();
+  const clearPrison = isCitizenPrisonExpired(cit, now);
+  const clearSuspend = isCitizenSuspensionExpired(cit, now);
+  if (!clearPrison && !clearSuspend) return cit;
+
+  try {
+    const { firestoreMod, db } = getActiveBundleOrThrow();
+    const patch: Record<string, unknown> = {
+      updatedAt: firestoreMod.serverTimestamp(),
+    };
+    if (clearPrison) {
+      patch.preso = false;
+      patch.imprisoned = false;
+      patch.motivoPrisao = '';
+      patch.prisonReason = '';
+      patch.presoAte = 0;
+      patch.prisonUntilDay = 0;
+      patch.prisonOrderedBy = '';
+    }
+    if (clearSuspend) {
+      patch.suspenso = false;
+      patch.suspended = false;
+      patch.motivoSuspensao = '';
+      patch.suspensoAte = 0;
+      patch.suspensoDias = 0;
+    }
+    await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', cit.userId), patch);
+  } catch {
+    // non-fatal background cleanup
+  }
+
+  return {
+    ...cit,
+    ...(clearPrison
+      ? {
+          preso: false,
+          imprisoned: false,
+          motivoPrisao: '',
+          prisonReason: '',
+          presoAte: undefined,
+          prisonUntilDay: undefined,
+          prisonOrderedBy: '',
+        }
+      : {}),
+    ...(clearSuspend
+      ? {
+          suspenso: false,
+          suspended: false,
+          motivoSuspensao: '',
+          suspensoAte: undefined,
+          suspensoDias: undefined,
+        }
+      : {}),
+  };
+}
+
+export async function fsImprisonCitizen(
+  targetUserId: string,
+  motivoPrisao: string,
+  durationAmount: number,
+  durationUnit: 'hours' | 'days' = 'hours'
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const canImprison =
+    me.isRoyalty || isScotlandYardMember(snap.world, me.userId) || isSupremeJudge(snap.world, me.userId);
+  if (!canImprison) {
+    throw new Error('Apenas a Polícia Metropolitana, a Suprema Corte ou a Administradora podem ordenar prisões.');
+  }
+
+  const target = (snap.citizens || []).find((c) => c.userId === targetUserId);
+  if (!target) throw new Error('Jogador não encontrado.');
+  if (target.isRoyalty) throw new Error('A Família Real / Administradora não pode ser presa.');
+
+  const cleanReason = motivoPrisao.trim().slice(0, 300);
+  if (cleanReason.length < 3) {
+    throw new Error('Informe o motivo da prisão (mínimo 3 caracteres).');
+  }
+  const amount = Math.max(1, Math.min(durationUnit === 'days' ? 365 : 8760, Math.floor(Number(durationAmount) || 1)));
+  const durationMs = durationUnit === 'days' ? amount * 86_400_000 : amount * 3_600_000;
+  const presoAte = Date.now() + durationMs;
+  const unitLabel = durationUnit === 'days' ? `${amount} dia(s)` : `${amount} hora(s)`;
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', target.userId), {
+    preso: true,
+    imprisoned: true,
+    motivoPrisao: cleanReason,
+    prisonReason: cleanReason,
+    presoAte,
+    prisonOrderedBy: me.politicalName,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+
+  const gazEntry: GazetteEntry = {
+    id: genId('gaz'),
+    type: 'supreme_court',
+    title: `Prisão na Penitenciária de Sua Majestade: ${target.politicalName}`,
+    body: `Ordem executada por ${me.politicalName}. Motivo: ${cleanReason}. Prazo: ${unitLabel} (soltura prevista em ${formatDateTimePtBR(presoAte)}).`,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: Date.now(),
+  };
+  await pushGazetteDoc(gazEntry);
+
+  const nextCitizens = (snap.citizens || []).map((c) =>
+    c.userId === target.userId
+      ? {
+          ...c,
+          preso: true,
+          imprisoned: true,
+          motivoPrisao: cleanReason,
+          prisonReason: cleanReason,
+          presoAte,
+          prisonOrderedBy: me.politicalName,
+        }
+      : c
+  );
+
+  return buildUpdatedSnapshot({
+    citizens: nextCitizens,
+    gazette: [gazEntry, ...(snap.gazette || [])],
+  });
+}
+
+export async function fsReleaseCitizen(targetUserId: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const canRelease =
+    me.isRoyalty || isScotlandYardMember(snap.world, me.userId) || isSupremeJudge(snap.world, me.userId);
+  if (!canRelease) {
+    throw new Error('Apenas a Polícia Metropolitana, a Suprema Corte ou a Administradora podem conceder soltura.');
+  }
+
+  const target = (snap.citizens || []).find((c) => c.userId === targetUserId);
+  if (!target) throw new Error('Jogador não encontrado.');
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', target.userId), {
+    preso: false,
+    imprisoned: false,
+    motivoPrisao: '',
+    prisonReason: '',
+    presoAte: 0,
+    prisonUntilDay: 0,
+    prisonOrderedBy: '',
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+
+  const gazEntry: GazetteEntry = {
+    id: genId('gaz'),
+    type: 'supreme_court',
+    title: `Alvará de Soltura: ${target.politicalName}`,
+    body: `Soltura da Penitenciária de Sua Majestade determinada por ${me.politicalName}. Todos os direitos políticos e civis foram restabelecidos.`,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: Date.now(),
+  };
+  await pushGazetteDoc(gazEntry);
+
+  const nextCitizens = (snap.citizens || []).map((c) =>
+    c.userId === target.userId
+      ? {
+          ...c,
+          preso: false,
+          imprisoned: false,
+          motivoPrisao: '',
+          prisonReason: '',
+          presoAte: undefined,
+          prisonUntilDay: undefined,
+          prisonOrderedBy: '',
+        }
+      : c
+  );
+
+  return buildUpdatedSnapshot({
+    citizens: nextCitizens,
+    gazette: [gazEntry, ...(snap.gazette || [])],
+  });
+}
+
+export async function fsSuspendCitizen(
+  targetUserId: string,
+  motivoSuspensao: string,
+  dias: number
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  if (!me.isRoyalty) {
+    throw new Error('Apenas a Administradora pode suspender contas.');
+  }
+  const target = (snap.citizens || []).find((c) => c.userId === targetUserId);
+  if (!target) throw new Error('Jogador não encontrado.');
+  if (target.isRoyalty || target.userId === me.userId) {
+    throw new Error('Não é permitido suspender a conta da Administradora / Família Real.');
+  }
+
+  const cleanReason = motivoSuspensao.trim().slice(0, 300);
+  if (cleanReason.length < 3) {
+    throw new Error('Informe o motivo da suspensão.');
+  }
+  const daysNum = Math.max(1, Math.min(3650, Math.floor(Number(dias) || 1)));
+  const suspensoAte = Date.now() + daysNum * 86_400_000;
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', target.userId), {
+    suspenso: true,
+    suspended: true,
+    motivoSuspensao: cleanReason,
+    suspensoAte,
+    suspensoDias: daysNum,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+
+  const nextCitizens = (snap.citizens || []).map((c) =>
+    c.userId === target.userId
+      ? {
+          ...c,
+          suspenso: true,
+          suspended: true,
+          motivoSuspensao: cleanReason,
+          suspensoAte,
+          suspensoDias: daysNum,
+        }
+      : c
+  );
+
+  return buildUpdatedSnapshot({ citizens: nextCitizens });
+}
+
+export async function fsUnsuspendCitizen(targetUserId: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  if (!me.isRoyalty) {
+    throw new Error('Apenas a Administradora pode remover suspensões.');
+  }
+  const target = (snap.citizens || []).find((c) => c.userId === targetUserId);
+  if (!target) throw new Error('Jogador não encontrado.');
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', target.userId), {
+    suspenso: false,
+    suspended: false,
+    motivoSuspensao: '',
+    suspensoAte: 0,
+    suspensoDias: 0,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+
+  const nextCitizens = (snap.citizens || []).map((c) =>
+    c.userId === target.userId
+      ? {
+          ...c,
+          suspenso: false,
+          suspended: false,
+          motivoSuspensao: '',
+          suspensoAte: undefined,
+          suspensoDias: undefined,
+        }
+      : c
+  );
+
+  return buildUpdatedSnapshot({ citizens: nextCitizens });
+}
+
+function stripUserFromWorldOffices(world: WorldState, uid: string): WorldState {
+  const next: WorldState = { ...world };
+  if (next.pmUserId === uid) {
+    next.pmUserId = null;
+    next.pmName = '';
+  }
+  if (next.deputyPmUserId === uid) {
+    next.deputyPmUserId = null;
+    next.deputyPmName = '';
+  }
+  if (next.speakerCommonsUserId === uid) {
+    next.speakerCommonsUserId = null;
+    next.speakerCommonsName = '';
+  }
+  if (next.viceSpeakerCommonsUserId === uid) {
+    next.viceSpeakerCommonsUserId = null;
+    next.viceSpeakerCommonsName = '';
+  }
+  if (next.lordSpeakerUserId === uid) {
+    next.lordSpeakerUserId = null;
+    next.lordSpeakerName = '';
+  }
+  if (next.viceLordSpeakerUserId === uid) {
+    next.viceLordSpeakerUserId = null;
+    next.viceLordSpeakerName = '';
+  }
+  if (next.supremeCourtPresidentId === uid) {
+    next.supremeCourtPresidentId = null;
+    next.supremeCourtPresidentName = '';
+  }
+  if (next.centralBankGovernorId === uid) {
+    next.centralBankGovernorId = null;
+    next.centralBankGovernorName = '';
+  }
+  if (next.centralBankViceGovernorId === uid) {
+    next.centralBankViceGovernorId = null;
+    next.centralBankViceGovernorName = '';
+  }
+  if (next.scotlandYardPresidentId === uid) {
+    next.scotlandYardPresidentId = null;
+    next.scotlandYardPresidentName = '';
+  }
+  if (next.scotlandYardVicePresidentId === uid) {
+    next.scotlandYardVicePresidentId = null;
+    next.scotlandYardVicePresidentName = '';
+  }
+  if (next.electoralCommissionPresidentId === uid) {
+    next.electoralCommissionPresidentId = null;
+    next.electoralCommissionPresidentName = '';
+  }
+  if (next.electoralCommissionVicePresidentId === uid) {
+    next.electoralCommissionVicePresidentId = null;
+    next.electoralCommissionVicePresidentName = '';
+  }
+  if (next.auditOfficePresidentId === uid) {
+    next.auditOfficePresidentId = null;
+    next.auditOfficePresidentName = '';
+  }
+  if (next.auditOfficeVicePresidentId === uid) {
+    next.auditOfficeVicePresidentId = null;
+    next.auditOfficeVicePresidentName = '';
+  }
+  next.commonsSeats = (next.commonsSeats || []).filter((s) => s.userId !== uid);
+  next.lordsSeats = (next.lordsSeats || []).filter((s) => s.userId !== uid);
+  next.supremeCourt = (next.supremeCourt || []).filter((s) => s.userId !== uid);
+  next.cps = (next.cps || []).filter((s) => s.userId !== uid);
+  next.scotlandYard = (next.scotlandYard || []).filter((s) => s.userId !== uid);
+  next.auditOffice = (next.auditOffice || []).filter((s) => s.userId !== uid);
+  next.electoralCommission = (next.electoralCommission || []).filter((s) => s.userId !== uid);
+
+  if (next.cabinet) {
+    const cab = { ...next.cabinet } as Record<string, { userId?: string } | null | undefined>;
+    for (const k of Object.keys(cab)) {
+      if (cab[k]?.userId === uid) cab[k] = null;
+    }
+    next.cabinet = cab as WorldState['cabinet'];
+  }
+
+  if (next.devolvedSeats) {
+    const ds = { ...next.devolvedSeats };
+    for (const key of Object.keys(ds) as Array<keyof typeof ds>) {
+      ds[key] = (ds[key] || []).filter((s) => s.userId !== uid);
+    }
+    next.devolvedSeats = ds;
+  }
+
+  if (next.nations) {
+    const nats = { ...next.nations };
+    for (const key of Object.keys(nats) as NationId[]) {
+      const nat = nats[key];
+      if (!nat) continue;
+      const cloned = { ...nat };
+      if (cloned.firstMinisterId === uid) {
+        cloned.firstMinisterId = null;
+        cloned.firstMinisterName = '';
+      }
+      if (cloned.presidingOfficerId === uid) {
+        cloned.presidingOfficerId = null;
+        cloned.presidingOfficerName = '';
+      }
+      if (cloned.cabinet) {
+        const rCab = { ...cloned.cabinet } as Record<string, { userId?: string } | null | undefined>;
+        for (const rk of Object.keys(rCab)) {
+          if (rCab[rk]?.userId === uid) rCab[rk] = null;
+        }
+        cloned.cabinet = rCab as typeof cloned.cabinet;
+      }
+      nats[key] = cloned;
+    }
+    next.nations = nats;
+  }
+
+  return next;
+}
+
+export async function fsBanCitizenPermanently(
+  targetUserId: string,
+  motivo: string
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  if (!me.isRoyalty) {
+    throw new Error('Apenas a Administradora pode banir contas permanentemente.');
+  }
+  const target = (snap.citizens || []).find((c) => c.userId === targetUserId);
+  if (!target) throw new Error('Jogador não encontrado.');
+  if (target.isRoyalty || target.userId === me.userId) {
+    throw new Error('Não é permitido banir a conta da Administradora / Família Real.');
+  }
+  const cleanEmail = normalizeEmailForModeration(target.email);
+  if (!cleanEmail) {
+    throw new Error('Esta conta não possui e-mail cadastrado para registrar na lista de banimento.');
+  }
+  const cleanReason = motivo.trim().slice(0, 300) || 'Banimento permanente determinado pela Administração';
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const docId = emailToBanDocId(cleanEmail);
+  const now = Date.now();
+
+  // 1. Salvar e-mail banido na coleção `emails_banidos`
+  await firestoreMod.setDoc(firestoreMod.doc(db, 'emails_banidos', docId), {
+    email: cleanEmail,
+    motivo: cleanReason,
+    banidoEm: now,
+    banidoPor: me.politicalName,
+    nomeAnterior: target.politicalName,
+    createdAt: firestoreMod.serverTimestamp(),
+  });
+
+  // 2. Liberar todos os cargos, cadeiras e assentos ocupados
+  const nextWorld = stripUserFromWorldOffices(snap.world, target.userId);
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    buildMundoDocFromWorld(nextWorld),
+    { merge: true }
+  );
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'cargos', 'principais'),
+    buildCargosDocFromWorld(nextWorld),
+    { merge: true }
+  );
+
+  // 3. Excluir definitivamente o documento do jogador em `jogadores`
+  await firestoreMod.deleteDoc(firestoreMod.doc(db, 'jogadores', target.userId));
+
+  const nextCitizens = (snap.citizens || []).filter((c) => c.userId !== target.userId);
+  await updatePartyCounts(nextCitizens);
+
+  return buildUpdatedSnapshot({
+    world: nextWorld,
+    citizens: nextCitizens,
+  });
 }
 
 

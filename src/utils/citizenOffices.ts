@@ -8,6 +8,7 @@ import {
   getGenderedPM,
   inflectGender,
 } from './gender';
+import { isCitizenCurrentlyImprisoned } from './moderation';
 
 export type PresenceStatus = 'online' | 'offline' | 'inativo';
 
@@ -317,8 +318,8 @@ export function getCitizenOffices(citizen: Citizen, world: WorldState): string[]
   ) {
     offices.push(inflectGender(g, 'Advogado', 'Advogada', 'Advogade'));
   }
-  if (citizen.imprisoned) {
-    offices.push(`${inflectGender(g, 'Detento', 'Detenta', 'Detente')} · Sistema Penitenciário`);
+  if (isCitizenCurrentlyImprisoned(citizen)) {
+    offices.push(`${inflectGender(g, 'Detento', 'Detenta', 'Detente')} · Penitenciária de Sua Majestade`);
   }
 
   if (offices.length === 0) {

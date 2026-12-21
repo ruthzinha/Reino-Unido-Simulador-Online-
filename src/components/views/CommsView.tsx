@@ -55,6 +55,7 @@ import { formatRelativeTime, getCitizenOffices } from '../../utils/citizenOffice
 import { getGenderedCitizenNoun } from '../../utils/gender';
 import { resizeImageToDataUrl } from '../../utils/imageUpload';
 import { isOfficialPostType, resolvePostAuthorVisual } from '../../utils/postAuthorIdentity';
+import { isCitizenCurrentlyImprisoned } from '../../utils/moderation';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
 import { CitizenAvatar, CrownSvg, RoyalCoatOfArmsSvg } from '../UkSymbols';
 
@@ -172,7 +173,7 @@ export function CommsView({
 
   const myParty = getParty(me.party);
   const myOffices = getCitizenOffices(me, world);
-  const isImprisoned = Boolean(me.imprisoned && !me.isRoyalty);
+  const isImprisoned = isCitizenCurrentlyImprisoned(me);
 
   const allMediaCompanies = useMemo(
     () => companies.filter((c) => c.sector === 'media' && c.authorized),
@@ -530,6 +531,10 @@ export function CommsView({
 
   async function handlePublishPost(e: React.FormEvent) {
     e.preventDefault();
+    if (isImprisoned) {
+      onNotify('Você está detido na Penitenciária de Sua Majestade e não pode fazer publicações.');
+      return;
+    }
     if (!postContent.trim() && !postImageUrl && !postDocUrl.trim() && !postPdfDataUrl) return;
     setBusy(true);
     try {

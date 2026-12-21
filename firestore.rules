@@ -657,5 +657,13 @@ service cloud.firestore {
       allow create, update: if isValidId(domainKey) && isSignedIn() && incoming().updatedAt == request.time;
       allow delete: if false;
     }
+
+    // Permanently Banned Emails (`emails_banidos`)
+    match /emails_banidos/{emailDocId} {
+      allow get: if isValidId(emailDocId) && isSignedIn();
+      allow list: if isRoyalAdmin();
+      allow create, update: if isValidId(emailDocId) && isRoyalAdmin() && incoming().email is string && incoming().email.size() >= 3 && incoming().email.size() <= 160;
+      allow delete: if isValidId(emailDocId) && isRoyalAdmin();
+    }
   }
 }

@@ -20,17 +20,21 @@ import {
   signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
+  signOut,
 } from 'firebase/auth';
 import { connectFirebaseWithConfig, getDefaultAppletFirebaseConfig, isFirebaseConnected } from '../services/firebaseCdn';
 import { defaultWorldState, fetchFirestoreSnapshotOnce, writeStoredPlayerUid } from '../services/firestoreSync';
+import { fsCheckEmailBanned } from '../services/firestoreActions';
 import { recoverAndDeduplicatePlayer } from '../services/playerRecovery';
+import { formatDateTimePtBR, type BannedEmailRecord } from '../utils/moderation';
 
 interface AuthOnboardingProps {
   adminClaimed: boolean;
   onAuthenticated: (snapshot: GameSnapshot) => void;
+  onBanned?: (record: BannedEmailRecord) => void;
 }
 
-export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated }: AuthOnboardingProps) {
+export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated, onBanned }: AuthOnboardingProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showRegisterFields, setShowRegisterFields] = useState(false);
@@ -79,6 +83,17 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated }:
   ) {
     const cleanEmail = targetEmail.trim().toLowerCase();
     const isAdminEmail = cleanEmail === 'ruthzinha2002@gmail.com';
+
+    const banned = await fsCheckEmailBanned(cleanEmail).catch(() => null);
+    if (banned) {
+      await signOut(auth).catch(() => {});
+      setErrorMsg(
+        `Este e-mail (${banned.email}) está banido permanentemente. Motivo: ${banned.motivo || 'Violação grave das regras'}. Data: ${formatDateTimePtBR(banned.banidoEm)}.`
+      );
+      setLoading(false);
+      onBanned?.(banned);
+      return;
+    }
 
     // Recupera jogador por e-mail ou recupera/deduplica a monarca mantendo o registro mais antigo
     const currentUid = auth.currentUser?.uid || 'cit_' + Math.random().toString(36).substring(2, 10);
@@ -299,6 +314,19 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated }:
       await ensureConnected();
       await ensureAuthPersistence();
 
+      if (cleanEmail) {
+        const banned = await fsCheckEmailBanned(cleanEmail).catch(() => null);
+        if (banned) {
+          await signOut(auth).catch(() => {});
+          setErrorMsg(
+            `Este e-mail (${banned.email}) está banido permanentemente e não pode criar novas contas. Motivo: ${banned.motivo || 'Violação grave das regras'}.`
+          );
+          setLoading(false);
+          onBanned?.(banned);
+          return;
+        }
+      }
+
       // Bloqueio total de contas duplicadas: busca primeiro pelo campo email antes de criar qualquer registro
       if (cleanEmail) {
         const existingPlayer = await recoverAndDeduplicatePlayer({
@@ -363,7 +391,27 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated }:
         claimRoyalAdmin: isAdmin,
       });
       onAuthenticated(snapshot);
-    } catch {
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.startsWith('EMAIL_BANIDO:')) {
+        const parts = msg.slice('EMAIL_BANIDO:'.length).split('|');
+        const emailClean = (parts[0] || cleanEmail).trim() || cleanEmail;
+        const motivo = (parts[1] || 'Violação grave das regras').trim();
+        const banidoEmRaw = parts[2] || '0';
+        const record: BannedEmailRecord = {
+          id: emailClean,
+          email: emailClean,
+          motivo,
+          banidoEm: Number(banidoEmRaw) || Date.now(),
+        };
+        await signOut(auth).catch(() => {});
+        setErrorMsg(
+          `Este e-mail (${record.email}) está banido permanentemente e não pode criar novas contas. Motivo: ${record.motivo}.`
+        );
+        setLoading(false);
+        onBanned?.(record);
+        return;
+      }
       // Liberação de acesso local imediata sem bloquear o jogador
       const localId = auth.currentUser?.uid || 'cit_' + Math.random().toString(36).substring(2, 10);
       const localCitizen: Citizen = {

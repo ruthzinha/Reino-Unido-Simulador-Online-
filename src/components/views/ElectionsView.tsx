@@ -56,6 +56,7 @@ import {
   pickUnifiedCalendarElection,
   sanitizeElectionTitlePt,
 } from '../../utils/electionCalendar';
+import { isCitizenCurrentlyImprisoned } from '../../utils/moderation';
 import {
   advanceElectionPhase,
   castElectionBallot,
@@ -205,7 +206,7 @@ export function ElectionsView({
   const isLordOrPeer =
     isPeerageTitle(me.royalTitle) ||
     (world.lordsSeats || []).some((s) => s.userId === me.userId);
-  const isImprisoned = Boolean(me.imprisoned && !me.isRoyalty);
+  const isImprisoned = isCitizenCurrentlyImprisoned(me);
 
   const citizensById = useMemo(
     () => new Map(citizens.map((c) => [c.userId, c])),

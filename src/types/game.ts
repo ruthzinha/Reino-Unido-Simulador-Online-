@@ -821,6 +821,10 @@ export interface Citizen {
   isOnline?: boolean;
   lastSeen?: number;
   suspended: boolean;
+  suspenso?: boolean;
+  motivoSuspensao?: string;
+  suspensoAte?: number;
+  suspensoDias?: number;
   familySurname?: string;
   maritalStatus?: 'solteiro' | 'casado' | 'divorciado';
   spouseId?: string | null;
@@ -829,6 +833,9 @@ export interface Citizen {
   marriageProposals?: MarriageProposal[];
   siblingRequests?: SiblingRequest[];
   imprisoned?: boolean;
+  preso?: boolean;
+  motivoPrisao?: string;
+  presoAte?: number;
   prisonReason?: string;
   prisonUntilDay?: number;
   prisonOrderedBy?: string;

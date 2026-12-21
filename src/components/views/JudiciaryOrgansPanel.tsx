@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { HmPrisonPanel } from './HmPrisonPanel';
 import {
   Award,
   Briefcase,
@@ -63,6 +64,7 @@ import {
 } from '../../services/worldService';
 import { getCitizenOffices } from '../../utils/citizenOffices';
 import { getSabatinaDiplomaRequirement, hasRequiredUniversityDiploma } from '../../utils/universityHelpers';
+import { formatDateTimePtBR, getPrisonReasonText, isCitizenCurrentlyImprisoned } from '../../utils/moderation';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
 import { InstitutionInternalElectionBanner } from '../InternalElectionPanel';
 import { LiveSessionPanel } from '../LiveSessionPanel';
@@ -241,6 +243,7 @@ export function JudiciaryOrgansPanel({
   const [inqNoteAttach, setInqNoteAttach] = useState<
     Record<string, { docUrl: string; pdfName: string; pdfDataUrl: string }>
   >({});
+  const [policeSubTab, setPoliceSubTab] = useState<'inquiries' | 'prison'>('inquiries');
 
   // Comissão Eleitoral
   const [selectedElecId, setSelectedElecId] = useState<string>(elections[0]?.id || '');
@@ -298,7 +301,7 @@ export function JudiciaryOrgansPanel({
   const canManageElections =
     isElectoralCommissioner || (isRoyalAdmin && commissionMembers.length === 0);
 
-  const imprisonedCitizens = citizens.filter((c) => c.imprisoned && !c.isRoyalty);
+  const imprisonedCitizens = citizens.filter((c) => isCitizenCurrentlyImprisoned(c));
   const sanctionedBills = bills.filter((b) => b.status === 'royal_assent_granted');
   const activeDecrees = (world.decrees || []).filter((d) => !d.revoked);
   const activeElection = elections.find((e) => e.id === selectedElecId) || elections[0] || null;
@@ -1465,7 +1468,7 @@ export function JudiciaryOrgansPanel({
                   onClick={() => {
                     setCaseType('habeas_corpus');
                     setCaseTitle('Pedido de Habeas Corpus');
-                    if (me.imprisoned) {
+                    if (isCitizenCurrentlyImprisoned(me)) {
                       setCaseTargetUid(me.userId);
                       setCaseDefendant(me.politicalName);
                     }
@@ -1490,7 +1493,10 @@ export function JudiciaryOrgansPanel({
                     <div>
                       <div className="font-bold text-rose-200">{prisoner.politicalName}</div>
                       <div className="text-[11px] text-[var(--ink-soft)]">
-                        {prisoner.prisonReason || 'Sentença judicial'} · Até o Dia {prisoner.prisonUntilDay || world.day + 3}
+                        {getPrisonReasonText(prisoner)} ·{' '}
+                        {prisoner.presoAte
+                          ? `Soltura: ${formatDateTimePtBR(prisoner.presoAte)}`
+                          : `Até o Dia ${prisoner.prisonUntilDay || world.day + 3}`}
                       </div>
                     </div>
                     {!isRoyalAdmin && me.approvedBar && (
@@ -1548,7 +1554,7 @@ export function JudiciaryOrgansPanel({
                     <option value="">Alvo / Paciente cidadão (opcional)...</option>
                     {nonRoyaltyCitizens.map((cit) => (
                       <option key={cit.userId} value={cit.userId}>
-                        {cit.politicalName} ({getNation(cit.nation).name}){cit.imprisoned ? ' · PRESO' : ''}
+                        {cit.politicalName} ({getNation(cit.nation).name}){isCitizenCurrentlyImprisoned(cit) ? ' · PRESO' : ''}
                       </option>
                     ))}
                   </select>
@@ -1953,6 +1959,44 @@ export function JudiciaryOrgansPanel({
       {/* 3. POLÍCIA METROPOLITANA */}
       {organTab === 'scotland_yard' && (
         <div className="space-y-5">
+          {/* Sub-abas da Polícia Metropolitana */}
+          <div className="flex flex-wrap items-center gap-2 p-2 rounded-2xl bg-[#0b1120] border border-[#d4af37]/30">
+            <button
+              type="button"
+              onClick={() => setPoliceSubTab('inquiries')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
+                policeSubTab === 'inquiries'
+                  ? 'bg-[#d4af37] text-[#0b1120] shadow-xs'
+                  : 'text-slate-300 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              <Shield className="w-3.5 h-3.5" />
+              <span>Inquéritos &amp; Operações</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPoliceSubTab('prison')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
+                policeSubTab === 'prison'
+                  ? 'bg-[#d4af37] text-[#0b1120] shadow-xs'
+                  : 'text-slate-300 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span>Penitenciária de Sua Majestade</span>
+            </button>
+          </div>
+
+          {policeSubTab === 'prison' ? (
+            <HmPrisonPanel
+              me={me}
+              citizens={citizens}
+              canManagePrison={isRoyalAdmin || isPoliceMember || isSupremeJudge}
+              onSnapshot={onSnapshot}
+              onNotify={onNotify}
+            />
+          ) : (
+            <>
           <InstitutionBanner
             src={UK_ASSETS.metropolitanPolice}
             alt="Polícia Metropolitana de Londres"
@@ -2156,6 +2200,8 @@ export function JudiciaryOrgansPanel({
               )}
             </div>
           </div>
+            </>
+          )}
         </div>
       )}
 

@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Bell, BookOpen, Eye, Home, Landmark, Lock, Mail, Menu, MessageSquare, Moon, Plus, ScrollText, Search, Sun, Vote, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Ban, Bell, BookOpen, Eye, Home, Landmark, Lock, Mail, Menu, MessageSquare, Moon, Plus, ScrollText, Search, ShieldAlert, Sun, Vote, X } from 'lucide-react';
 import { SOCIAL_NETWORK_NAME, getLoadingDurationMs, londonTimeNow, type SeasonalPreviewMode } from './data/ukData';
 import type { Bill, Citizen, GameSnapshot, PlenaryInstitutionId } from './types/game';
 import {
@@ -17,6 +17,10 @@ import {
   writeStoredPlayerUid,
 } from './services/firestoreSync';
 import {
+  fsAutoReleaseExpiredStatuses,
+  fsCheckEmailBanned,
+} from './services/firestoreActions';
+import {
   checkPlayerApproval,
   claimChristmasGift,
   fetchWorldState,
@@ -27,10 +31,21 @@ import {
   voteOnBill,
 } from './services/worldService';
 import { auth, ensureAuthPersistence } from './firebase';
-import { getRedirectResult, onAuthStateChanged, signInAnonymously } from 'firebase/auth';
+import { getRedirectResult, onAuthStateChanged, signInAnonymously, signOut } from 'firebase/auth';
 import { recoverAndDeduplicatePlayer } from './services/playerRecovery';
 import { formatRelativeTime } from './utils/citizenOffices';
 import { listDmThreadsForUser } from './utils/dmChannel';
+import {
+  formatDateTimePtBR,
+  formatRemainingCountdown,
+  getPrisonReasonText,
+  getSuspensionReasonText,
+  isCitizenCurrentlyImprisoned,
+  isCitizenCurrentlySuspended,
+  isCitizenPrisonExpired,
+  isCitizenSuspensionExpired,
+  type BannedEmailRecord,
+} from './utils/moderation';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ChristmasLoadingScreen } from './components/ChristmasLoadingScreen';
 import { AuthOnboarding } from './components/AuthOnboarding';
@@ -103,6 +118,9 @@ function ReinoUnidoApp() {
   });
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [seasonalPreviewMode, setSeasonalPreviewMode] = useState<SeasonalPreviewMode>('auto');
+  const [bannedRecord, setBannedRecord] = useState<BannedEmailRecord | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const autoReleaseKeyRef = useRef<string>('');
 
   const tokenRef = useRef<string | null>(null);
   tokenRef.current = sessionToken;
@@ -227,6 +245,17 @@ function ReinoUnidoApp() {
         if (!isFirebaseConnected()) {
           await connectFirebaseWithConfig(getDefaultAppletFirebaseConfig()).catch(() => {});
         }
+        if (authUser.email) {
+          const banned = await fsCheckEmailBanned(authUser.email).catch(() => null);
+          if (banned && active) {
+            writeStoredPlayerUid(null);
+            writeStoredToken(null);
+            setBannedRecord(banned);
+            setSnapshot((prev) => (prev ? { ...prev, currentUser: null } : null));
+            await signOut(auth).catch(() => {});
+            return;
+          }
+        }
         const recovered = await recoverAndDeduplicatePlayer(authUser);
         if (!active) return;
         if (recovered) {
@@ -291,6 +320,17 @@ function ReinoUnidoApp() {
         try {
           if (!isFirebaseConnected()) {
             await connectFirebaseWithConfig(getDefaultAppletFirebaseConfig()).catch(() => {});
+          }
+          if (authUser.email) {
+            const banned = await fsCheckEmailBanned(authUser.email).catch(() => null);
+            if (banned && active) {
+              writeStoredPlayerUid(null);
+              writeStoredToken(null);
+              setBannedRecord(banned);
+              setSnapshot((prev) => (prev ? { ...prev, currentUser: null } : null));
+              await signOut(auth).catch(() => {});
+              return;
+            }
           }
           const recovered = await recoverAndDeduplicatePlayer(authUser);
           if (!active) return;
@@ -397,6 +437,43 @@ function ReinoUnidoApp() {
     if (!firebaseReady || !activeCitizenId) return;
     recordUserLastAccess(activeCitizenId, { online: true, force: true });
   }, [firebaseReady, activeCitizenId]);
+
+  // Contador regressivo em tempo real para prisão/suspensão e liberação automática no Firebase ao vencer
+  const activeCitizen = snapshot?.currentUser || null;
+  const hasTimedRestriction = Boolean(
+    activeCitizen &&
+      (activeCitizen.preso || activeCitizen.imprisoned || activeCitizen.suspenso || activeCitizen.suspended)
+  );
+  useEffect(() => {
+    if (!hasTimedRestriction) return;
+    setNowMs(Date.now());
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [hasTimedRestriction]);
+
+  useEffect(() => {
+    if (!firebaseReady || !activeCitizen) return;
+    const prisonExpired = isCitizenPrisonExpired(activeCitizen, nowMs);
+    const suspensionExpired = isCitizenSuspensionExpired(activeCitizen, nowMs);
+    if (!prisonExpired && !suspensionExpired) return;
+    const releaseKey = `${activeCitizen.userId}:${activeCitizen.presoAte || 0}:${activeCitizen.suspensoAte || 0}:${prisonExpired}:${suspensionExpired}`;
+    if (autoReleaseKeyRef.current === releaseKey) return;
+    autoReleaseKeyRef.current = releaseKey;
+    void fsAutoReleaseExpiredStatuses(activeCitizen)
+      .then((released) => {
+        if (released) {
+          if (suspensionExpired) {
+            showToast('O prazo da sua suspensão terminou. Seu acesso foi liberado automaticamente!');
+          } else if (prisonExpired) {
+            showToast('Sua pena na Penitenciária de Sua Majestade foi cumprida. Liberdade automática concedida!');
+          }
+          void refreshState();
+        }
+      })
+      .catch(() => {
+        autoReleaseKeyRef.current = '';
+      });
+  }, [firebaseReady, activeCitizen, nowMs, refreshState]);
 
   // Real-time Firestore multiplayer subscription when Firebase is configured
   const prevApprovalRef = useRef<string | null>(null);
@@ -512,10 +589,14 @@ function ReinoUnidoApp() {
 
   const isRealRoyalOwner = Boolean(me?.isRoyalty);
   const isRoyalAdmin = isRealRoyalOwner && !citizenPreviewMode;
+  const visibleCitizens = useMemo(
+    () => citizens.filter((c) => !isCitizenCurrentlySuspended(c, nowMs)),
+    [citizens, nowMs]
+  );
   const unreadNotifs = me
     ? notifications.filter((n) => !n.readBy?.includes(me.userId)).length
     : 0;
-  const dmThreads = me ? listDmThreadsForUser(chats, me.userId, citizens) : [];
+  const dmThreads = me ? listDmThreadsForUser(chats, me.userId, visibleCitizens) : [];
   const incomingDmThreads = me
     ? dmThreads.filter((t) => t.lastMessage.authorId !== me.userId && t.peer)
     : [];
@@ -582,6 +663,8 @@ function ReinoUnidoApp() {
     writeStoredToken(null);
     setRecoveryCode(null);
     setCitizenPreviewMode(false);
+    setBannedRecord(null);
+    await signOut(auth).catch(() => {});
     if (firebaseReady) {
       setSnapshot((prev) => (prev ? { ...prev, currentUser: null } : null));
       return;
@@ -663,11 +746,47 @@ function ReinoUnidoApp() {
     );
   }
 
+  if (bannedRecord) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6 bg-[#0b1120]">
+        <div className="max-w-md w-full bg-[#111b31] border border-rose-500/50 rounded-3xl p-6 sm:p-7 space-y-4 text-center shadow-2xl">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-500/15 border border-rose-400/40 flex items-center justify-center">
+            <Ban className="w-7 h-7 text-rose-400" />
+          </div>
+          <h2 className="font-display text-xl sm:text-2xl font-bold text-white">
+            E-mail Banido Permanentemente
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+            O endereço <strong className="text-rose-200 break-all">{bannedRecord.email}</strong> foi banido permanentemente do Reino Unido e não pode acessar nem criar novas contas.
+          </p>
+          <div className="rounded-2xl bg-black/30 border border-rose-500/30 p-3.5 text-left space-y-1.5 text-xs">
+            <div>
+              <span className="text-slate-400">Motivo: </span>
+              <span className="text-white font-medium">{bannedRecord.motivo || 'Violação grave das diretrizes da Coroa'}</span>
+            </div>
+            <div>
+              <span className="text-slate-400">Data do banimento: </span>
+              <span className="text-amber-200 font-mono-num">{formatDateTimePtBR(bannedRecord.banidoEm)}</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleLogout()}
+            className="w-full py-2.5 px-4 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold text-white transition-colors"
+          >
+            Sair / Trocar Conta
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (!me) {
     return (
       <AuthOnboarding
         adminClaimed={Boolean(snapshot?.adminClaimed)}
         onAuthenticated={handleAuthenticated}
+        onBanned={(record) => setBannedRecord(record)}
       />
     );
   }
@@ -730,22 +849,56 @@ function ReinoUnidoApp() {
     );
   }
 
-  if ((me.suspended || me.approvalStatus === 'rejected') && !isRealRoyalOwner) {
+  if (isCitizenCurrentlySuspended(me, nowMs) && !isRealRoyalOwner) {
+    const suspensionDays = Math.max(1, Number(me.suspensoDias || 1));
+    const suspensionReason = getSuspensionReasonText(me);
+    const releaseDateText = formatDateTimePtBR(me.suspensoAte);
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6 bg-[#0b1120]">
+        <div className="max-w-md w-full bg-[#111b31] border border-amber-400/50 rounded-3xl p-6 sm:p-7 space-y-4 text-center shadow-2xl">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center">
+            <ShieldAlert className="w-7 h-7 text-amber-300" />
+          </div>
+          <h2 className="font-display text-xl sm:text-2xl font-bold text-white">
+            Conta Suspensa Temporariamente
+          </h2>
+          <p className="text-xs sm:text-sm text-amber-100 leading-relaxed bg-black/25 border border-amber-400/25 rounded-2xl p-4">
+            Sua conta está suspensa por {suspensionDays} dias. Motivo: {suspensionReason}. Seu acesso será liberado em: {releaseDateText}
+          </p>
+          {me.suspensoAte && me.suspensoAte > 0 && (
+            <div className="text-xs text-slate-300">
+              Tempo restante:{' '}
+              <span className="font-mono-num font-bold text-[#d4af37]">
+                {formatRemainingCountdown(me.suspensoAte, nowMs)}
+              </span>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => void handleLogout()}
+            className="w-full py-2.5 px-4 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-white transition-colors"
+          >
+            Sair
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (me.approvalStatus === 'rejected' && !isRealRoyalOwner) {
     return (
       <div className="min-h-screen flex items-center justify-center p-6 bg-[var(--paper)]">
         <div className="max-w-md w-full bg-[var(--card)] border border-rose-400/40 rounded-2xl p-6 space-y-3 text-center">
           <CrownSvg className="w-8 h-8 mx-auto" />
           <h2 className="font-display text-xl font-semibold text-white">
-            {me.approvalStatus === 'rejected'
-              ? 'Cadastro Recusado pela Coroa'
-              : 'Cidadania Suspensa pela Coroa'}
+            Cadastro Recusado pela Coroa
           </h2>
           <p className="text-xs text-[var(--ink-soft)]">
-            Seu registro político foi recusado ou suspenso pela Administração da Família Real.
+            Seu registro político foi recusado pela Administração da Família Real.
           </p>
           <button
             type="button"
-            onClick={handleLogout}
+            onClick={() => void handleLogout()}
             className="px-4 py-2 rounded-lg border border-[var(--line)] text-xs font-medium text-white"
           >
             Sair
@@ -756,7 +909,7 @@ function ReinoUnidoApp() {
   }
 
   const liveModalCitizen = profileModalCitizen
-    ? citizens.find((c) => c.userId === profileModalCitizen.userId) || profileModalCitizen
+    ? visibleCitizens.find((c) => c.userId === profileModalCitizen.userId) || null
     : null;
 
   return (
@@ -917,23 +1070,33 @@ function ReinoUnidoApp() {
       <FloatingVoiceBar onReturnToPlenary={handleReturnToPlenary} />
 
       {/* Prison Status Notice */}
-      {me.imprisoned && !me.isRoyalty && (
-        <div className="bg-rose-600/25 border-b border-rose-400/45 px-4 py-2.5 text-xs text-rose-100">
-          <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Lock className="w-4 h-4 text-rose-300 shrink-0" />
-              <span>
-                <strong>Cumprindo pena no Sistema Penitenciário</strong>{' '}
-                {me.prisonUntilDay ? `(até o Dia ${me.prisonUntilDay})` : ''}:{' '}
-                {me.prisonReason || 'Condenação judicial'} — impedido(a) de votar, candidatar-se ou publicar até soltura ou Habeas Corpus.
-              </span>
+      {isCitizenCurrentlyImprisoned(me, nowMs) && (
+        <div className="bg-rose-950/90 border-b border-rose-400/50 px-4 py-3 text-xs text-rose-100">
+          <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-start gap-2.5">
+              <Lock className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <div>
+                  <strong className="text-white">Você está detido na Penitenciária de Sua Majestade</strong>
+                  {me.presoAte && me.presoAte > 0 && (
+                    <span className="ml-2 font-mono-num font-bold text-[#d4af37]">
+                      · Soltura em {formatRemainingCountdown(me.presoAte, nowMs)}
+                    </span>
+                  )}
+                </div>
+                <div className="text-rose-200/90">
+                  <strong>Motivo:</strong> {getPrisonReasonText(me)}
+                  {me.presoAte && me.presoAte > 0 ? ` · Liberação prevista: ${formatDateTimePtBR(me.presoAte)}` : ''}
+                  {' '}— Sem acesso a chat, votações, criação de leis, discursos ou publicações até a soltura automática.
+                </div>
+              </div>
             </div>
             <button
               type="button"
-              onClick={() => navigateTo('powers', 'judiciary')}
-              className="px-3 py-1 rounded-full bg-rose-500 hover:bg-rose-400 text-white font-bold text-[11px]"
+              onClick={() => navigateTo('powers', 'judiciary:scotland_yard')}
+              className="px-3 py-1.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white font-bold text-[11px] shrink-0"
             >
-              Ver Suprema Corte / Habeas Corpus
+              Ver Penitenciária
             </button>
           </div>
         </div>
@@ -988,7 +1151,7 @@ function ReinoUnidoApp() {
           <HomeView
             world={world}
             me={me}
-            citizens={citizens}
+            citizens={visibleCitizens}
             bills={bills}
             elections={elections}
             internalElections={internalElections}
@@ -1014,7 +1177,7 @@ function ReinoUnidoApp() {
             initialSub={subTarget}
             world={world}
             me={me}
-            citizens={citizens}
+            citizens={visibleCitizens}
             bills={bills}
             cpis={cpis}
             elections={elections}
@@ -1041,7 +1204,7 @@ function ReinoUnidoApp() {
             initialSub={subTarget}
             world={world}
             me={me}
-            citizens={citizens}
+            citizens={visibleCitizens}
             elections={elections}
             internalElections={internalElections}
             gazette={gazette}
@@ -1060,7 +1223,7 @@ function ReinoUnidoApp() {
             initialSub={subTarget}
             world={world}
             me={me}
-            citizens={citizens}
+            citizens={visibleCitizens}
             companies={companies}
             posts={posts}
             gazette={gazette}
@@ -1189,7 +1352,7 @@ function ReinoUnidoApp() {
       <DirectoryModal
         open={directoryOpen}
         me={me}
-        citizens={citizens}
+        citizens={visibleCitizens}
         companies={companies}
         world={world}
         onClose={() => setDirectoryOpen(false)}
@@ -1294,7 +1457,7 @@ function ReinoUnidoApp() {
       <PublicProfileModal
         citizen={liveModalCitizen}
         me={me}
-        citizens={citizens}
+        citizens={visibleCitizens}
         world={world}
         bills={bills}
         posts={posts}
@@ -1318,7 +1481,7 @@ function ReinoUnidoApp() {
         open={dmOpen}
         initialPeer={dmPeer}
         me={me}
-        citizens={citizens}
+        citizens={visibleCitizens}
         chats={chats}
         sessionToken={sessionToken}
         onClose={() => setDmOpen(false)}
