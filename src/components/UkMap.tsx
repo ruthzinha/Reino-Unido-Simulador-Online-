@@ -83,9 +83,10 @@ const UK_FEATURE: Feature<Geometry> | null = (() => {
 })();
 
 // Divisões internas das 4 nações em coordenadas reais [longitude, latitude],
-// recortadas pelo contorno cartográfico real da costa britânica (50m).
+// em sentido horário (padrão esférico obrigatório do d3-geo) para recorte exato
+// sobre o contorno cartográfico real da costa britânica (50m).
 const NATION_MASKS: Record<NationId, Feature<Polygon>> = {
-  // Irlanda do Norte (ilha da Irlanda — a oeste do Mar da Irlanda)
+  // Irlanda do Norte (ilha da Irlanda — estritamente a oeste do Canal do Norte)
   northern_ireland: {
     type: 'Feature',
     properties: {},
@@ -93,16 +94,18 @@ const NATION_MASKS: Record<NationId, Feature<Polygon>> = {
       type: 'Polygon',
       coordinates: [
         [
-          [-9.5, 53.5],
-          [-5.2, 53.5],
-          [-5.2, 55.6],
-          [-9.5, 55.6],
-          [-9.5, 53.5],
+          [-8.6, 53.9],
+          [-8.6, 55.35],
+          [-6.15, 55.35],
+          [-5.55, 55.28],
+          [-5.32, 55.05],
+          [-5.25, 53.9],
+          [-8.6, 53.9],
         ],
       ],
     },
   },
-  // Escócia (ao norte da fronteira real Solway Firth → Cheviot Hills → Berwick-upon-Tweed)
+  // Escócia (ao norte da fronteira Solway Firth → Cheviot Hills → Berwick e do Canal do Norte)
   scotland: {
     type: 'Feature',
     properties: {},
@@ -110,20 +113,25 @@ const NATION_MASKS: Record<NationId, Feature<Polygon>> = {
       type: 'Polygon',
       coordinates: [
         [
-          [-9.2, 54.6],
-          [-5.05, 54.6],
-          [-4.95, 54.96],
-          [-3.12, 54.96],
-          [-2.85, 55.12],
-          [-2.58, 55.28],
-          [-2.32, 55.48],
-          [-2.15, 55.64],
-          [-2.02, 55.78],
-          [-1.5, 55.9],
-          [0.5, 56.2],
-          [0.5, 61.5],
+          [-9.2, 55.35],
           [-9.2, 61.5],
-          [-9.2, 54.6],
+          [0.5, 61.5],
+          [0.5, 56.2],
+          [-1.5, 55.9],
+          [-2.02, 55.78],
+          [-2.15, 55.64],
+          [-2.32, 55.48],
+          [-2.58, 55.28],
+          [-2.85, 55.12],
+          [-3.12, 54.96],
+          [-4.95, 54.96],
+          [-4.45, 54.7],
+          [-4.45, 54.5],
+          [-5.25, 54.5],
+          [-5.32, 55.05],
+          [-5.55, 55.28],
+          [-6.15, 55.35],
+          [-9.2, 55.35],
         ],
       ],
     },
@@ -136,23 +144,24 @@ const NATION_MASKS: Record<NationId, Feature<Polygon>> = {
       type: 'Polygon',
       coordinates: [
         [
-          [-5.7, 51.3],
-          [-2.66, 51.55],
-          [-2.68, 51.81],
-          [-3.10, 52.08],
-          [-3.02, 52.34],
-          [-3.04, 52.56],
-          [-3.06, 52.86],
-          [-2.96, 53.05],
-          [-3.12, 53.24],
-          [-3.18, 53.55],
+          [-5.7, 51.1],
           [-5.7, 53.65],
-          [-5.7, 51.3],
+          [-3.18, 53.55],
+          [-3.12, 53.24],
+          [-2.96, 53.05],
+          [-3.06, 52.86],
+          [-3.04, 52.56],
+          [-3.02, 52.34],
+          [-3.1, 52.08],
+          [-2.68, 51.81],
+          [-2.66, 51.55],
+          [-2.85, 51.35],
+          [-5.7, 51.1],
         ],
       ],
     },
   },
-  // Inglaterra (base da Grã-Bretanha coberta pelas máscaras da Escócia e País de Gales)
+  // Inglaterra (território exclusivo, sem invadir País de Gales ou Escócia)
   england: {
     type: 'Feature',
     properties: {},
@@ -161,11 +170,31 @@ const NATION_MASKS: Record<NationId, Feature<Polygon>> = {
       coordinates: [
         [
           [-6.6, 49.6],
+          [-6.6, 51.05],
+          [-5.7, 51.1],
+          [-2.85, 51.35],
+          [-2.66, 51.55],
+          [-2.68, 51.81],
+          [-3.1, 52.08],
+          [-3.02, 52.34],
+          [-3.04, 52.56],
+          [-3.06, 52.86],
+          [-2.96, 53.05],
+          [-3.12, 53.24],
+          [-3.18, 53.55],
+          [-5.05, 54.5],
+          [-4.45, 54.5],
+          [-4.45, 54.7],
+          [-4.95, 54.96],
+          [-3.12, 54.96],
+          [-2.85, 55.12],
+          [-2.58, 55.28],
+          [-2.32, 55.48],
+          [-2.15, 55.64],
+          [-2.02, 55.78],
+          [-1.5, 55.9],
+          [2.4, 55.9],
           [2.4, 49.6],
-          [2.4, 56.1],
-          [-5.2, 56.1],
-          [-5.2, 53.3],
-          [-6.6, 53.3],
           [-6.6, 49.6],
         ],
       ],
@@ -186,7 +215,7 @@ const INTERNAL_BORDERS: Feature<LineString>[] = [
         [-2.58, 55.28],
         [-2.32, 55.48],
         [-2.15, 55.64],
-        [-1.95, 55.80],
+        [-1.95, 55.8],
       ],
     },
   },
@@ -201,7 +230,7 @@ const INTERNAL_BORDERS: Feature<LineString>[] = [
         [-3.06, 52.86],
         [-3.04, 52.56],
         [-3.02, 52.34],
-        [-3.10, 52.08],
+        [-3.1, 52.08],
         [-2.68, 51.81],
         [-2.62, 51.56],
       ],
@@ -209,70 +238,89 @@ const INTERNAL_BORDERS: Feature<LineString>[] = [
   },
 ];
 
-// Retângulos geográficos usados para ajustar o zoom de cada mapa regional
-const REGION_FIT_BOX: Record<NationId, Feature<Polygon>> = {
-  scotland: {
-    type: 'Feature',
-    properties: {},
-    geometry: {
-      type: 'Polygon',
-      coordinates: [
-        [
-          [-7.7, 54.6],
-          [-0.6, 54.6],
-          [-0.6, 60.9],
-          [-7.7, 60.9],
-          [-7.7, 54.6],
+// Retângulos geográficos em sentido horário (padrão esférico d3-geo) para fitSize centralizado
+const REGION_FIT_CONFIG: Record<
+  NationId,
+  { box: Feature<Polygon>; padX: number; padY: number }
+> = {
+  england: {
+    padX: 46,
+    padY: 18,
+    box: {
+      type: 'Feature',
+      properties: {},
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [-5.85, 49.95],
+            [-5.85, 55.85],
+            [1.85, 55.85],
+            [1.85, 49.95],
+            [-5.85, 49.95],
+          ],
         ],
-      ],
+      },
     },
   },
-  england: {
-    type: 'Feature',
-    properties: {},
-    geometry: {
-      type: 'Polygon',
-      coordinates: [
-        [
-          [-5.9, 49.9],
-          [1.9, 49.9],
-          [1.9, 55.9],
-          [-5.9, 55.9],
-          [-5.9, 49.9],
+  scotland: {
+    padX: 42,
+    padY: 16,
+    box: {
+      type: 'Feature',
+      properties: {},
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [-7.65, 54.6],
+            [-7.65, 60.88],
+            [-0.7, 60.88],
+            [-0.7, 54.6],
+            [-7.65, 54.6],
+          ],
         ],
-      ],
+      },
     },
   },
   wales: {
-    type: 'Feature',
-    properties: {},
-    geometry: {
-      type: 'Polygon',
-      coordinates: [
-        [
-          [-5.55, 51.3],
-          [-2.5, 51.3],
-          [-2.5, 53.55],
-          [-5.55, 53.55],
-          [-5.55, 51.3],
+    padX: 42,
+    padY: 30,
+    box: {
+      type: 'Feature',
+      properties: {},
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [-5.45, 51.32],
+            [-5.45, 53.48],
+            [-2.62, 53.48],
+            [-2.62, 51.32],
+            [-5.45, 51.32],
+          ],
         ],
-      ],
+      },
     },
   },
   northern_ireland: {
-    type: 'Feature',
-    properties: {},
-    geometry: {
-      type: 'Polygon',
-      coordinates: [
-        [
-          [-8.3, 53.98],
-          [-5.35, 53.98],
-          [-5.35, 55.32],
-          [-8.3, 55.32],
-          [-8.3, 53.98],
+    padX: 40,
+    padY: 30,
+    box: {
+      type: 'Feature',
+      properties: {},
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [-8.22, 54.02],
+            [-8.22, 55.28],
+            [-5.4, 55.28],
+            [-5.4, 54.02],
+            [-8.22, 54.02],
+          ],
         ],
-      ],
+      },
     },
   },
 };
@@ -286,94 +334,94 @@ const NATION_META: Record<
   }
 > = {
   scotland: {
-    capitalLonLat: [-3.1883, 55.9533],
+    capitalLonLat: [-3.18, 55.95],
     labelLonLat: [-4.05, 57.05],
     districts: [
       {
         matchName: 'Terras Altas',
         displayName: 'Terras Altas',
-        lonLat: [-4.2247, 57.4778],
-        dx: -16,
-        dy: -16,
+        lonLat: [-4.22, 57.47],
+        dx: -26,
+        dy: -10,
         align: 'right',
-        labelWidth: 74,
+        labelWidth: 76,
       },
       {
         matchName: 'Aberdeen',
         displayName: 'Aberdeen',
-        lonLat: [-2.0943, 57.1497],
-        dx: 16,
-        dy: -10,
+        lonLat: [-2.09, 57.14],
+        dx: 24,
+        dy: -6,
         align: 'left',
-        labelWidth: 62,
+        labelWidth: 64,
       },
       {
         matchName: 'Glasgow Norte',
         displayName: 'Glasgow Norte',
-        lonLat: [-4.2518, 55.8642],
-        dx: -16,
-        dy: -4,
+        lonLat: [-4.25, 55.86],
+        dx: -24,
+        dy: -2,
         align: 'right',
-        labelWidth: 84,
+        labelWidth: 86,
       },
       {
         matchName: 'Edimburgo Central',
         displayName: 'Edimburgo Central (Capital)',
-        lonLat: [-3.1883, 55.9533],
-        dx: 14,
+        lonLat: [-3.18, 55.95],
+        dx: 24,
         dy: 22,
-        align: 'center',
-        labelWidth: 148,
+        align: 'left',
+        labelWidth: 150,
         isCapital: true,
       },
     ],
   },
   england: {
-    capitalLonLat: [-0.1276, 51.5072],
+    capitalLonLat: [-0.12, 51.5],
     labelLonLat: [-1.45, 52.85],
     districts: [
       {
         matchName: 'Liverpool',
         displayName: 'Liverpool',
-        lonLat: [-2.9916, 53.4084],
-        dx: -18,
-        dy: 6,
+        lonLat: [-2.99, 53.4],
+        dx: -24,
+        dy: 4,
         align: 'right',
         labelWidth: 62,
       },
       {
         matchName: 'Manchester Central',
         displayName: 'Manchester Central',
-        lonLat: [-2.2426, 53.4808],
-        dx: 22,
-        dy: -18,
+        lonLat: [-2.24, 53.48],
+        dx: 24,
+        dy: -22,
         align: 'left',
         labelWidth: 108,
       },
       {
         matchName: 'Birmingham Sul',
         displayName: 'Birmingham Sul',
-        lonLat: [-1.8904, 52.4862],
-        dx: 20,
-        dy: -2,
-        align: 'left',
+        lonLat: [-1.89, 52.48],
+        dx: -28,
+        dy: 8,
+        align: 'right',
         labelWidth: 92,
       },
       {
         matchName: 'Oxford Leste',
         displayName: 'Oxford Leste',
-        lonLat: [-1.2577, 51.752],
-        dx: -24,
-        dy: -2,
+        lonLat: [-1.25, 51.75],
+        dx: -28,
+        dy: 28,
         align: 'right',
         labelWidth: 78,
       },
       {
         matchName: 'Westminster & Londres',
         displayName: 'Westminster & Londres (Capital)',
-        lonLat: [-0.1276, 51.5072],
-        dx: -18,
-        dy: 24,
+        lonLat: [-0.12, 51.5],
+        dx: 0,
+        dy: 40,
         align: 'center',
         labelWidth: 170,
         isCapital: true,
@@ -381,42 +429,42 @@ const NATION_META: Record<
     ],
   },
   wales: {
-    capitalLonLat: [-3.1791, 51.4816],
+    capitalLonLat: [-3.17, 51.48],
     labelLonLat: [-3.75, 52.4],
     districts: [
       {
         matchName: 'Bangor',
         displayName: 'Bangor',
-        lonLat: [-4.1293, 53.2274],
-        dx: -14,
-        dy: -18,
+        lonLat: [-4.12, 53.22],
+        dx: -22,
+        dy: -12,
         align: 'right',
-        labelWidth: 52,
+        labelWidth: 54,
       },
       {
         matchName: 'Swansea Oeste',
         displayName: 'Swansea Oeste',
-        lonLat: [-3.9436, 51.6214],
-        dx: -18,
-        dy: -12,
+        lonLat: [-3.94, 51.62],
+        dx: -24,
+        dy: -16,
         align: 'right',
-        labelWidth: 86,
+        labelWidth: 88,
       },
       {
         matchName: 'Newport',
         displayName: 'Newport',
-        lonLat: [-2.9977, 51.5842],
-        dx: 16,
-        dy: -14,
+        lonLat: [-2.99, 51.58],
+        dx: 22,
+        dy: -18,
         align: 'left',
         labelWidth: 58,
       },
       {
         matchName: 'Cardiff Central',
         displayName: 'Cardiff Central (Capital)',
-        lonLat: [-3.1791, 51.4816],
-        dx: 0,
-        dy: 24,
+        lonLat: [-3.17, 51.48],
+        dx: -6,
+        dy: 26,
         align: 'center',
         labelWidth: 138,
         isCapital: true,
@@ -424,45 +472,45 @@ const NATION_META: Record<
     ],
   },
   northern_ireland: {
-    capitalLonLat: [-5.9301, 54.5973],
+    capitalLonLat: [-5.93, 54.59],
     labelLonLat: [-6.65, 54.56],
     districts: [
       {
         matchName: 'Derry / Londonderry',
         displayName: 'Derry / Londonderry',
-        lonLat: [-7.3086, 54.9966],
-        dx: -10,
-        dy: -22,
+        lonLat: [-7.31, 54.99],
+        dx: -8,
+        dy: -34,
         align: 'center',
-        labelWidth: 112,
+        labelWidth: 114,
       },
       {
         matchName: 'Antrim Norte',
         displayName: 'Antrim Norte',
-        lonLat: [-6.25, 55.06],
+        lonLat: [-6.21, 54.95],
         dx: 18,
-        dy: -16,
+        dy: -32,
         align: 'left',
-        labelWidth: 78,
+        labelWidth: 80,
       },
       {
         matchName: 'Belfast Sul',
         displayName: 'Belfast Sul (Capital)',
-        lonLat: [-5.9301, 54.5973],
-        dx: 14,
-        dy: 16,
-        align: 'left',
-        labelWidth: 118,
+        lonLat: [-5.93, 54.59],
+        dx: 10,
+        dy: -24,
+        align: 'center',
+        labelWidth: 120,
         isCapital: true,
       },
       {
         matchName: 'Vale do Lagan',
         displayName: 'Vale do Lagan',
-        lonLat: [-6.12, 54.44],
-        dx: -18,
-        dy: 22,
+        lonLat: [-6.05, 54.51],
+        dx: -26,
+        dy: 28,
         align: 'right',
-        labelWidth: 82,
+        labelWidth: 84,
       },
     ],
   },
@@ -597,13 +645,12 @@ export function UkMap({
         UK_FEATURE
       );
     } else {
-      projection.fitExtent(
-        [
-          [74, 34],
-          [svgWidth - 74, svgHeight - 36],
-        ],
-        REGION_FIT_BOX[selectedNation]
-      );
+      const cfg = REGION_FIT_CONFIG[selectedNation];
+      const innerW = svgWidth - cfg.padX * 2;
+      const innerH = svgHeight - cfg.padY * 2;
+      projection.fitSize([innerW, innerH], cfg.box);
+      const [tx, ty] = projection.translate();
+      projection.translate([tx + cfg.padX, ty + cfg.padY]);
     }
     const pathGen = geoPath(projection);
     const ukClipPath = pathGen(UK_FEATURE) || '';
@@ -687,6 +734,7 @@ export function UkMap({
   // Ordem de pintura: Inglaterra (base) -> País de Gales -> Escócia -> Irlanda do Norte
   const renderOrder: NationId[] = ['england', 'wales', 'scotland', 'northern_ireland'];
   const clipId = `ukRealCoastClip_${mapScope}_${selectedNation}`;
+  const nationClipId = `ukNationMaskClip_${selectedNation}`;
 
   return (
     <div className="bg-[#0b1120] border border-[#d4af37]/35 rounded-3xl overflow-hidden shadow-xl text-white">
@@ -791,66 +839,107 @@ export function UkMap({
                   <clipPath id={clipId}>
                     <path d={mapGeometry.ukClipPath} />
                   </clipPath>
+                  {mapScope === 'region' && (
+                    <clipPath id={nationClipId}>
+                      <path d={mapGeometry.nationPaths[selectedNation]} />
+                    </clipPath>
+                  )}
                 </defs>
 
                 {/* Fundo oceânico com grade cartográfica sutil */}
                 <rect x="0" y="0" width={svgWidth} height={svgHeight} fill="url(#seaGridRealUk)" />
 
-                {/* Contorno sutil das demais áreas do Reino Unido quando em modo regional */}
+                {/* Silhueta discreta das áreas vizinhas do Reino Unido na visão regional */}
                 {mapScope === 'region' && (
                   <path
                     d={mapGeometry.ukClipPath}
                     fill="#0f172a"
                     stroke="#334155"
-                    strokeWidth="0.9"
-                    opacity="0.55"
+                    strokeWidth="0.85"
+                    opacity="0.32"
                   />
                 )}
 
-                {/* Territórios das 4 nações recortados com precisão pela costa real ISO 826 */}
+                {/* Territórios das nações recortados pela costa real ISO 826 */}
                 <g clipPath={`url(#${clipId})`}>
-                  {renderOrder.map((nId) => {
-                    if (mapScope === 'region' && nId !== selectedNation) return null;
-                    const sum = nationSummaries[nId];
-                    const isSel = selectedNation === nId;
-                    return (
-                      <path
-                        key={nId}
-                        d={mapGeometry.nationPaths[nId]}
-                        fill={sum.fillColor}
-                        fillOpacity={isSel || mapScope === 'region' ? 0.96 : 0.85}
-                        onClick={() => handleNationClick(nId)}
-                        className="cursor-pointer transition-colors duration-300"
-                      />
-                    );
-                  })}
+                  {mapScope === 'uk' ? (
+                    <>
+                      {renderOrder.map((nId) => {
+                        const sum = nationSummaries[nId];
+                        const isSel = selectedNation === nId;
+                        return (
+                          <path
+                            key={nId}
+                            d={mapGeometry.nationPaths[nId]}
+                            fill={sum.fillColor}
+                            fillOpacity={isSel ? 0.96 : 0.85}
+                            onClick={() => handleNationClick(nId)}
+                            className="cursor-pointer transition-colors duration-300"
+                          />
+                        );
+                      })}
 
-                  {/* Fronteiras internas entre Escócia–Inglaterra e País de Gales–Inglaterra */}
-                  {mapScope === 'uk' &&
-                    mapGeometry.borderPaths.map((bp, idx) => (
+                      {/* Fronteiras internas entre Escócia–Inglaterra e País de Gales–Inglaterra */}
+                      {mapGeometry.borderPaths.map((bp, idx) => (
+                        <path
+                          key={idx}
+                          d={bp}
+                          fill="none"
+                          stroke="#f5d77a"
+                          strokeWidth="1.2"
+                          strokeDasharray="3 2"
+                          strokeOpacity="0.9"
+                          pointerEvents="none"
+                        />
+                      ))}
+                    </>
+                  ) : (
+                    <>
+                      {/* Visão Regional: preenchimento exclusivo da nação selecionada */}
                       <path
-                        key={idx}
-                        d={bp}
+                        d={mapGeometry.nationPaths[selectedNation]}
+                        fill={selectedSummary.fillColor}
+                        fillOpacity="0.96"
+                        className="transition-colors duration-300"
+                      />
+                      {/* Borda dourada da fronteira terrestre interna (recortada pela costa real) */}
+                      <path
+                        d={mapGeometry.nationPaths[selectedNation]}
                         fill="none"
-                        stroke="#f5d77a"
-                        strokeWidth="1.2"
-                        strokeDasharray="3 2"
-                        strokeOpacity="0.9"
+                        stroke="#d4af37"
+                        strokeWidth="1.8"
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
                         pointerEvents="none"
                       />
-                    ))}
+                    </>
+                  )}
                 </g>
 
-                {/* Borda externa oficial da costa do Reino Unido (Natural Earth 50m) */}
-                <path
-                  d={mapGeometry.ukClipPath}
-                  fill="none"
-                  stroke="#d4af37"
-                  strokeWidth={mapScope === 'uk' ? 1.15 : 1.0}
-                  strokeOpacity={mapScope === 'uk' ? 0.9 : 0.55}
-                  strokeLinejoin="round"
-                  pointerEvents="none"
-                />
+                {/* Borda dourada da costa real */}
+                {mapScope === 'uk' ? (
+                  <path
+                    d={mapGeometry.ukClipPath}
+                    fill="none"
+                    stroke="#d4af37"
+                    strokeWidth={1.15}
+                    strokeOpacity={0.9}
+                    strokeLinejoin="round"
+                    pointerEvents="none"
+                  />
+                ) : (
+                  <g clipPath={`url(#${nationClipId})`}>
+                    <path
+                      d={mapGeometry.ukClipPath}
+                      fill="none"
+                      stroke="#d4af37"
+                      strokeWidth={1.9}
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                      pointerEvents="none"
+                    />
+                  </g>
+                )}
 
                 {/* Etiquetas das 4 nações no Mapa da União */}
                 {mapScope === 'uk' &&
