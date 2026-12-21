@@ -26,7 +26,7 @@ import type {
   WorldState,
 } from '../types/game';
 import { updateCitizenCover } from '../services/worldService';
-import { formatRelativeTime, getCitizenOffices, getCitizenPresence } from '../utils/citizenOffices';
+import { formatRelativeTime, getCitizenActivityDetails, getCitizenOffices } from '../utils/citizenOffices';
 import { getGenderedCitizenNoun } from '../utils/gender';
 import { resizeImageToDataUrl } from '../utils/imageUpload';
 import { ProfileDocumentsSection, type ProfileCredentialsTab } from './ProfileDocumentsSection';
@@ -109,7 +109,7 @@ export function PublicProfileModal({
   const isFollowing = Boolean(me?.followingIds?.includes(citizen.userId));
   const followersCount = citizens.filter((c) => c.followingIds?.includes(citizen.userId)).length;
 
-  const presence = getCitizenPresence(citizen);
+  const activity = getCitizenActivityDetails(citizen, Date.now(), isMe);
   const joinedLabel = citizen.createdAt
     ? new Date(citizen.createdAt).toLocaleDateString('pt-BR', {
         month: 'long',
@@ -276,19 +276,12 @@ export function PublicProfileModal({
                 {(citizen.isRoyalty || citizen.isRoyalMember) && (
                   <CrownSvg className="w-4 h-4 shrink-0" />
                 )}
-                {presence === 'online' ? (
-                  <span className="ml-1 px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/35 text-emerald-300 text-[10px] font-bold">
-                    Online
-                  </span>
-                ) : presence === 'offline' ? (
-                  <span className="ml-1 px-2 py-0.5 rounded bg-slate-500/20 border border-slate-400/30 text-slate-300 text-[10px] font-semibold">
-                    Offline
-                  </span>
-                ) : (
-                  <span className="ml-1 px-2 py-0.5 rounded bg-amber-500/25 border border-amber-400/35 text-amber-300 text-[10px] font-bold">
-                    Inativo
-                  </span>
-                )}
+                <span
+                  className={`ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold leading-tight ${activity.badgeClass}`}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activity.dotClass}`} />
+                  {activity.label}
+                </span>
               </div>
               <div className="text-xs font-mono-num text-[#F5D77A]/90 mt-0.5">
                 @{citizen.handle || citizen.userId.slice(0, 8)}

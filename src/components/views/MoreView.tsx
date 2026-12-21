@@ -62,6 +62,8 @@ import type {
   ChristmasClaim,
   Citizen,
   Company,
+  CompanyLegalType,
+  CompanyPartner,
   CompanySector,
   GameSnapshot,
   GazetteEntry,
@@ -336,6 +338,12 @@ export function MoreView({
 
   // Companies & Universities state
   const [compName, setCompName] = useState('');
+  const [compLegalType, setCompLegalType] = useState<CompanyLegalType>('ltda');
+  const [founderPct, setFounderPct] = useState('100');
+  const [partnerRows, setPartnerRows] = useState<CompanyPartner[]>([]);
+  const [partnerSearch, setPartnerSearch] = useState('');
+  const [partnerPickUid, setPartnerPickUid] = useState('');
+  const [partnerPickPct, setPartnerPickPct] = useState('25');
   const [compSector, setCompSector] = useState<CompanySector>('bank');
   const [certSector, setCertSector] = useState<CompanySector>('real_estate');
   const [selectedCertId, setSelectedCertId] = useState('');
@@ -345,7 +353,7 @@ export function MoreView({
   const myApprovedCerts = myCerts.filter((c) => c.status === 'approved');
   const pendingCerts = incorporationCerts.filter((c) => c.status === 'pending');
   const isTradeMinister = world.cabinet?.trade?.userId === me.userId;
-  const canAuthorizeCerts = isTradeMinister || (!world.cabinet?.trade?.userId && me.isRoyalty);
+  const canAuthorizeCerts = isTradeMinister || me.isRoyalty;
   const [cashDrafts, setCashDrafts] = useState<Record<string, string>>({});
   const [divDrafts, setDivDrafts] = useState<Record<string, string>>({});
   const [saleDrafts, setSaleDrafts] = useState<Record<string, string>>({});
@@ -1283,16 +1291,36 @@ export function MoreView({
   async function handleCreateCompany(e: React.FormEvent) {
     e.preventDefault();
     if (!compName.trim() || !selectedCertId) {
-      onNotify('Informe o nome da empresa e selecione um Certificado de Incorporação aprovado.');
+      onNotify('Informe o nome da empresa e selecione um Certificado Oficial de Registro Empresarial aprovado.');
+      return;
+    }
+    const cleanFounderPct = Math.max(0, Math.min(100, Math.round((Number(founderPct) || 0) * 100) / 100));
+    const allPartners: CompanyPartner[] = [
+      ...(cleanFounderPct > 0
+        ? [{ userId: me.userId, name: me.politicalName, percentage: cleanFounderPct }]
+        : []),
+      ...partnerRows,
+    ];
+    const sumPct = Math.round(allPartners.reduce((s, p) => s + Number(p.percentage || 0), 0) * 100) / 100;
+    if (Math.abs(sumPct - 100) > 0.05) {
+      onNotify(`A soma do Quadro Societário deve ser exatamente 100% (atual: ${sumPct}%).`);
       return;
     }
     setBusy(true);
     try {
-      const next = await createCompany(compName, selectedCertId, sessionToken);
+      const next = await createCompany(compName, selectedCertId, sessionToken, {
+        legalType: compLegalType,
+        partners: allPartners,
+      });
       onSnapshot(next);
       setCompName('');
       setSelectedCertId('');
-      onNotify('Empresa fundada com sucesso via Companies House!');
+      setCompLegalType('ltda');
+      setFounderPct('100');
+      setPartnerRows([]);
+      setPartnerSearch('');
+      setPartnerPickUid('');
+      onNotify('Empresa registrada com sucesso na Junta Comercial do Reino Unido!');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao fundar empresa.');
     } finally {
@@ -1375,7 +1403,7 @@ export function MoreView({
       const next = await distributeCompanyDividends(compId, amt, sessionToken);
       onSnapshot(next);
       setDivDrafts((p) => ({ ...p, [compId]: '' }));
-      onNotify('Dividendos distribuídos aos acionistas!');
+      onNotify('Dividendos distribuídos proporcionalmente nas contas bancárias dos sócios e acionistas!');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao pagar dividendos.');
     } finally {
@@ -3279,10 +3307,10 @@ export function MoreView({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h3 className="font-display text-lg font-bold flex items-center gap-2">
-                        <Building2 className="w-5 h-5 text-amber-400" /> Companies House (Casa das Empresas do Reino Unido)
+                        <Building2 className="w-5 h-5 text-amber-400" /> Junta Comercial do Reino Unido
                       </h3>
                       <p className="text-xs text-[var(--ink-soft)] mt-0.5">
-                        Antes de fundar uma empresa, solicite um Certificado de Incorporação (Taxa: £150) escolhendo o setor obrigatório. Após aprovação do(a) Secretário(a) de Negócios & Habitação, o número CRN é emitido para fundar a companhia.
+                        Antes de fundar uma empresa, solicite o Certificado Oficial de Registro Empresarial (Taxa: £150) escolhendo o setor obrigatório. Após aprovação do(a) Secretário(a) de Negócios &amp; Habitação, o número CRN é emitido para constituir a companhia.
                       </p>
                     </div>
                   </div>
@@ -3290,7 +3318,7 @@ export function MoreView({
                   {canAuthorizeCerts && pendingCerts.length > 0 && (
                     <div className="p-4 rounded-xl bg-amber-500/15 border border-amber-400/40 space-y-3">
                       <div className="text-xs font-bold text-amber-200">
-                        Certificados de Incorporação Aguardando Aprovação ({pendingCerts.length})
+                        Certificados Oficiais Aguardando Aprovação ({pendingCerts.length})
                       </div>
                       <div className="space-y-2">
                         {pendingCerts.map((cert) => (
@@ -3327,7 +3355,7 @@ export function MoreView({
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <form onSubmit={handleRequestCert} className="p-4 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-3">
-                      <div className="font-bold text-sm">Solicitar Certificado de Incorporação</div>
+                      <div className="font-bold text-sm">Solicitar Certificado Oficial de Registro Empresarial</div>
                       <p className="text-[11px] text-[var(--ink-soft)]">
                         Custo de emissão: <strong>£150</strong>. Setores disponíveis: Habitação (Imobiliária), Mídia e Comunicação (Jornal), Área Financeira (Banco), Área Jurídica (Escritório de Advocacia), Educação Superior (Universidade).
                       </p>
@@ -3400,13 +3428,18 @@ export function MoreView({
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                   <form onSubmit={handleCreateCompany} className="lg:col-span-4 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 h-fit">
                     <div className="flex items-center justify-between">
-                      <h3 className="font-display text-lg font-bold">Fundar Empresa</h3>
+                      <div>
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                          Junta Comercial do Reino Unido
+                        </div>
+                        <h3 className="font-display text-lg font-bold">Fundar Empresa</h3>
+                      </div>
                       <span className="font-mono-num text-xs font-bold text-amber-300">
                         Taxa: {formatGBP(foundationFee)}
                       </span>
                     </div>
                     <p className="text-[11px] text-[var(--ink-soft)]">
-                      Selecione um Certificado de Incorporação aprovado na Companies House para fundar sua empresa com o CRN oficial.
+                      Emita o Certificado Oficial de Registro Empresarial com Natureza Jurídica e Quadro Societário (soma obrigatória de 100%).
                     </p>
                     <input
                       type="text"
@@ -3417,10 +3450,28 @@ export function MoreView({
                       className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
                     />
                     <div>
-                      <label className="text-[11px] text-[var(--ink-soft)] block mb-1">Certificado de Incorporação Aprovado</label>
+                      <label className="text-[11px] text-[var(--ink-soft)] block mb-1">
+                        Natureza Jurídica
+                      </label>
+                      <select
+                        value={compLegalType}
+                        onChange={(e) => setCompLegalType(e.target.value as CompanyLegalType)}
+                        className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs font-bold"
+                      >
+                        <option value="ltda">Sociedade Limitada (Capital Fechado)</option>
+                        <option value="sa">Sociedade Anônima (Capital Aberto)</option>
+                      </select>
+                      <p className="text-[10px] text-[var(--ink-soft)] mt-1">
+                        {compLegalType === 'sa'
+                          ? 'Habilitada para abrir capital (IPO) na Bolsa de Valores de Londres.'
+                          : 'Empresa privada com 1 ou mais sócios, sem negociação na Bolsa.'}
+                      </p>
+                    </div>
+                    <div>
+                      <label className="text-[11px] text-[var(--ink-soft)] block mb-1">Certificado Oficial Aprovado</label>
                       {myApprovedCerts.length === 0 ? (
                         <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-[11px] text-amber-200">
-                          Nenhum certificado aprovado. Solicite na Companies House acima.
+                          Nenhum certificado aprovado. Solicite na Junta Comercial acima.
                         </div>
                       ) : (
                         <select
@@ -3438,6 +3489,130 @@ export function MoreView({
                         </select>
                       )}
                     </div>
+
+                    {/* Quadro Societário */}
+                    <div className="p-3 rounded-xl bg-[var(--paper-2)] border border-[var(--line)] space-y-2 text-xs">
+                      {(() => {
+                        const fPct = Math.max(0, Math.min(100, Number(founderPct) || 0));
+                        const totalPct = Math.round((fPct + partnerRows.reduce((s, p) => s + Number(p.percentage || 0), 0)) * 100) / 100;
+                        const pctValid = Math.abs(totalPct - 100) <= 0.05;
+                        const availableCitizens = citizens.filter((ct) => {
+                          if (ct.userId === me.userId) return false;
+                          if (partnerRows.some((p) => p.userId === ct.userId)) return false;
+                          if (!partnerSearch.trim()) return true;
+                          return ct.politicalName.toLowerCase().includes(partnerSearch.trim().toLowerCase());
+                        });
+                        return (
+                          <>
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-amber-300">Quadro Societário</span>
+                              <span className={`font-mono-num text-[11px] font-bold ${pctValid ? 'text-emerald-300' : 'text-rose-300'}`}>
+                                Total: {totalPct}% / 100%
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[var(--paper)] border border-[var(--line)]">
+                              <span className="truncate text-[11px]">
+                                <strong>{me.politicalName}</strong> (Fundador)
+                              </span>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={100}
+                                  value={founderPct}
+                                  onChange={(e) => setFounderPct(e.target.value)}
+                                  className="w-16 px-2 py-1 rounded bg-[var(--card)] border border-[var(--line)] font-mono-num text-[11px] text-right"
+                                />
+                                <span className="text-[11px] text-[var(--ink-soft)]">%</span>
+                              </div>
+                            </div>
+
+                            {partnerRows.map((p) => (
+                              <div key={p.userId} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[var(--paper)] border border-[var(--line)]">
+                                <span className="truncate text-[11px]">{p.name}</span>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={99}
+                                    value={String(p.percentage)}
+                                    onChange={(e) => {
+                                      const v = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                                      setPartnerRows((prev) =>
+                                        prev.map((row) =>
+                                          row.userId === p.userId ? { ...row, percentage: v } : row
+                                        )
+                                      );
+                                    }}
+                                    className="w-14 px-1.5 py-1 rounded bg-[var(--card)] border border-[var(--line)] font-mono-num text-[11px] text-right"
+                                  />
+                                  <span className="text-[11px] text-[var(--ink-soft)]">%</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => setPartnerRows((prev) => prev.filter((row) => row.userId !== p.userId))}
+                                    className="text-rose-400 hover:text-rose-300 font-bold text-xs px-1"
+                                    title="Remover sócio"
+                                  >
+                                    ×
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+
+                            <div className="space-y-1.5 pt-1 border-t border-[var(--line)]">
+                              <input
+                                type="text"
+                                value={partnerSearch}
+                                onChange={(e) => setPartnerSearch(e.target.value)}
+                                placeholder="Buscar sócio no diretório..."
+                                className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] text-[11px]"
+                              />
+                              <div className="flex gap-1.5">
+                                <select
+                                  value={partnerPickUid}
+                                  onChange={(e) => setPartnerPickUid(e.target.value)}
+                                  className="flex-1 min-w-0 px-2 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] text-[11px]"
+                                >
+                                  <option value="">Adicionar sócio...</option>
+                                  {availableCitizens.slice(0, 40).map((ct) => (
+                                    <option key={ct.userId} value={ct.userId}>
+                                      {ct.politicalName}
+                                    </option>
+                                  ))}
+                                </select>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={99}
+                                  value={partnerPickPct}
+                                  onChange={(e) => setPartnerPickPct(e.target.value)}
+                                  placeholder="%"
+                                  className="w-14 px-2 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] font-mono-num text-[11px]"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const target = citizens.find((ct) => ct.userId === partnerPickUid);
+                                    const pct = Math.max(1, Math.min(99, Math.round((Number(partnerPickPct) || 0) * 100) / 100));
+                                    if (!target || pct <= 0) return;
+                                    setPartnerRows((prev) => [
+                                      ...prev,
+                                      { userId: target.userId, name: target.politicalName, percentage: pct },
+                                    ]);
+                                    setFounderPct((cur) => String(Math.max(0, Math.round(((Number(cur) || 0) - pct) * 100) / 100)));
+                                    setPartnerPickUid('');
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-[11px] shrink-0"
+                                >
+                                  + Sócio
+                                </button>
+                              </div>
+                            </div>
+                          </>
+                        );
+                      })()}
+                    </div>
+
                     <button
                       type="submit"
                       disabled={busy || myApprovedCerts.length === 0 || !selectedCertId}
@@ -3466,7 +3641,7 @@ export function MoreView({
                 ) : (
                   <div className="space-y-3">
                     {authorizedCompanies.map((c) => {
-                      const isOwner = c.ownerId === me.userId || c.presidentId === me.userId;
+                      const isOwner = c.ownerId === me.userId || c.presidentId === me.userId || me.isRoyalty;
                       const expanded = expandedCompId === c.id;
                       const ipoDraft = ipoDrafts[c.id] || {
                         ticker: c.ticker || c.name.slice(0, 4).toUpperCase(),
@@ -3500,6 +3675,9 @@ export function MoreView({
                                     Empresa Estatal
                                   </span>
                                 ) : null}
+                                <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/30 text-amber-200 text-[10px] font-bold">
+                                  {c.legalType === 'sa' ? 'Sociedade Anônima (S.A.)' : 'Sociedade Limitada (Ltda.)'}
+                                </span>
                                 {c.ipoActive && (
                                   <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[10px] font-bold">
                                     Na Bolsa de Londres
@@ -3518,6 +3696,19 @@ export function MoreView({
                                   : `Proprietário: ${c.ownerName}`}{' '}
                                 · Caixa: <strong className="font-mono-num text-emerald-300">{formatGBP(c.cashGBP || 0)}</strong> · {(c.employees || []).length} funcionário(s)
                               </div>
+                              {Array.isArray(c.partners) && c.partners.length > 0 && (
+                                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] text-blue-100/85">
+                                  <span className="font-bold text-amber-300">Quadro Societário:</span>
+                                  {c.partners.map((p) => (
+                                    <span
+                                      key={p.userId}
+                                      className="px-1.5 py-0.5 rounded bg-white/5 border border-white/10"
+                                    >
+                                      {p.name}: <strong className="font-mono-num">{p.percentage}%</strong>
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
                             </div>
 
                             <div className="flex items-center gap-2 shrink-0">
@@ -3592,10 +3783,11 @@ export function MoreView({
                                 </div>
                               </div>
 
-                              {/* IPO or Edit Shares Offer */}
+                              {/* IPO or Edit Shares Offer — restrito a Sociedade Anônima (Capital Aberto) ou Admin */}
                               {!c.ipoActive ? (
+                                c.legalType === 'sa' || me.isRoyalty ? (
                                 <div className="p-3 rounded-xl bg-[var(--paper-2)] space-y-2">
-                                  <div className="font-bold text-sky-300">Abrir Capital na Bolsa de Londres</div>
+                                  <div className="font-bold text-sky-300">Abrir Capital na Bolsa de Valores</div>
                                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                                     <input
                                       type="text"
@@ -3659,6 +3851,11 @@ export function MoreView({
                                     Lançar Ações na Bolsa
                                   </button>
                                 </div>
+                                ) : (
+                                <div className="p-3 rounded-xl bg-[var(--paper-2)] border border-[var(--line)] text-[11px] text-[var(--ink-soft)]">
+                                  <strong className="text-amber-300">Sociedade Limitada (Capital Fechado):</strong> apenas empresas constituídas como <strong>Sociedade Anônima (Capital Aberto)</strong> podem abrir capital na Bolsa de Valores de Londres.
+                                </div>
+                                )
                               ) : (
                                 <div className="p-3 rounded-xl bg-[var(--paper-2)] flex flex-wrap items-center justify-between gap-2">
                                   <span>

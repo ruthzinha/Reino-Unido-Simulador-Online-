@@ -45,8 +45,11 @@ import type {
   ChristmasClaim,
   Citizen,
   Company,
+  CompanyLegalType,
+  CompanyPartner,
   CompanySector,
   IncorporationCertificate,
+  MarketFact,
   CourtCase,
   CpsComplaint,
   DevolvedNationState,
@@ -2745,21 +2748,77 @@ export async function fsRoyalUpdateCitizen(payload: {
 }
 
 // Secondary domain actions persisted cleanly via Firestore `extras` & `jogadores` & `mundo_estado`
+async function appendMarketFacts(world: WorldState, newFacts: MarketFact[]): Promise<WorldState> {
+  if (newFacts.length === 0) return world;
+  const merged = [...newFacts, ...(world.marketFacts || [])].slice(0, 40);
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    {
+      marketFacts: merged,
+      updatedAt: firestoreMod.serverTimestamp(),
+    },
+    { merge: true }
+  );
+  return { ...world, marketFacts: merged };
+}
+
+async function repriceListedStocksForMacro(
+  world: WorldState,
+  pctDelta: number,
+  ticker: string,
+  factText: string
+): Promise<{ nextCompanies?: Company[]; nextWorld: WorldState }> {
+  const clampedPct = Math.max(-18, Math.min(18, Math.round(pctDelta * 10) / 10));
+  const rawList = await getExtrasArray<Company>('companies');
+  let changed = false;
+  const nextCompanies = rawList.map((c) => {
+    if (!c.ipoActive) return c;
+    changed = true;
+    const prevPrice = Math.max(0.5, Number(c.sharePriceGBP) || 10);
+    const nextPrice = Math.max(0.5, Math.round(prevPrice * (1 + clampedPct / 100) * 100) / 100);
+    const nextHist = [
+      ...(c.priceHistory || []),
+      { day: world.day, price: nextPrice, ts: Date.now() },
+    ].slice(-30);
+    return {
+      ...c,
+      sharePriceGBP: nextPrice,
+      priceHistory: nextHist,
+      updatedAt: Date.now(),
+    };
+  });
+  if (changed) {
+    await setExtrasArray('companies', nextCompanies);
+  }
+  const fact: MarketFact = {
+    id: genId('mf'),
+    compId: 'macro',
+    ticker,
+    text: factText,
+    changePct: clampedPct,
+    createdAt: Date.now(),
+  };
+  const nextWorld = await appendMarketFacts(world, [fact]);
+  return { nextCompanies: changed ? nextCompanies : undefined, nextWorld };
+}
+
 export async function fsSetBankRate(bankRate: number): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
   const isGovernor = snap.world.centralBankGovernorId === me.userId;
   const isMonetaryMember = (snap.world.monetaryCommittee || []).some((m) => m.userId === me.userId);
-  if (!isGovernor && !isMonetaryMember) {
-    throw new Error('Apenas o(a) Presidente ou diretoria do Banco Central do Reino Unido define a Taxa Básica de Juros.');
+  if (!isGovernor && !isMonetaryMember && !me.isRoyalty) {
+    throw new Error('Apenas o(a) Presidente, diretoria do Banco Central do Reino Unido ou Administrador define a Taxa Básica de Juros.');
   }
+  const prevRate = snap.world.bankRate || 4.75;
   const cleanRate = Math.min(25, Math.max(0.25, Math.round(bankRate * 100) / 100));
-  const delta = cleanRate - (snap.world.bankRate || 4.75);
+  const delta = cleanRate - prevRate;
   const nextInflation = Math.max(0.5, Math.min(18, Math.round(((snap.world.inflation || 2.3) - delta * 0.45) * 10) / 10));
   const nextUnemployment = Math.max(2.0, Math.min(15, Math.round(((snap.world.unemployment || 4.1) + delta * 0.3) * 10) / 10));
   const nextGdp = Math.max(-3.0, Math.min(8.0, Math.round(((snap.world.gdpGrowth || 1.8) - delta * 0.25) * 10) / 10));
 
   const { firestoreMod, db } = getActiveBundleOrThrow();
-  const world = {
+  let world = {
     ...snap.world,
     bankRate: cleanRate,
     inflation: nextInflation,
@@ -2786,7 +2845,22 @@ export async function fsSetBankRate(bankRate: number): Promise<GameSnapshot> {
     authorName: me.politicalName,
     createdAt: Date.now(),
   });
-  return buildUpdatedSnapshot({ world });
+
+  // Impacto dinâmico na Bolsa de Valores de Londres (alta de juros pressiona ações; queda impulsiona)
+  let nextCompanies: Company[] | undefined;
+  if (Math.abs(delta) >= 0.01) {
+    const stockShiftPct = Math.round(-delta * 2.2 * 10) / 10;
+    const macroRes = await repriceListedStocksForMacro(
+      world,
+      stockShiftPct,
+      'BOE',
+      `Decisão de Juros: Banco da Inglaterra ajustou a taxa básica de ${prevRate.toFixed(2)}% para ${cleanRate.toFixed(2)}%, impactando o pregão em ${stockShiftPct >= 0 ? '+' : ''}${stockShiftPct}%.`
+    );
+    world = macroRes.nextWorld;
+    nextCompanies = macroRes.nextCompanies;
+  }
+
+  return buildUpdatedSnapshot({ world, ...(nextCompanies ? { companies: nextCompanies } : {}) });
 }
 
 export async function fsCreateExecutiveDecree(payload: {
@@ -3526,12 +3600,10 @@ export async function fsAuthorizeIncorporationCertificate(certId: string, decisi
   const { snap, me } = requireSnapshotAndMe();
   const tradeUserId = snap.world.cabinet?.trade?.userId;
   const isTradeMinister = tradeUserId === me.userId;
-  const canAdminFallback = !tradeUserId && me.isRoyalty;
-  if (!isTradeMinister && !canAdminFallback) {
+  const canAdminOverride = Boolean(me.isRoyalty);
+  if (!isTradeMinister && !canAdminOverride) {
     throw new Error(
-      tradeUserId
-        ? 'Apenas o(a) Secretário(a) de Negócios, Comércio & Habitação pode aprovar Certificados de Incorporação.'
-        : 'Apenas o Administrador da Família Real (enquanto o cargo ministerial estiver vago) pode aprovar Certificados de Incorporação.'
+      'Apenas o(a) Secretário(a) de Negócios, Comércio & Habitação ou Administrador pode aprovar Certificados Oficiais de Registro Empresarial.'
     );
   }
 
@@ -3584,15 +3656,50 @@ export async function fsAuthorizeIncorporationCertificate(certId: string, decisi
   });
 }
 
-export async function fsCreateCompany(name: string, certificateId: string): Promise<GameSnapshot> {
+export async function fsCreateCompany(
+  name: string,
+  certificateId: string,
+  options?: { legalType?: CompanyLegalType; partners?: CompanyPartner[] }
+): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
   const certs = await getExtrasArray<IncorporationCertificate>('incorporation_certificates');
   const cert = certs.find((c) => c.id === certificateId && c.userId === me.userId && c.status === 'approved');
-  if (!cert) throw new Error('Certificado de Incorporação (Companies House) aprovado não encontrado ou inválido.');
+  if (!cert) throw new Error('Certificado Oficial de Registro Empresarial (Junta Comercial do Reino Unido) aprovado não encontrado ou inválido.');
 
   const sector = cert.sector;
-  if (sector === 'law_firm' && !me.approvedBar) {
+  if (sector === 'law_firm' && !me.approvedBar && !me.isRoyalty) {
     throw new Error('Apenas advogados habilitados na Ordem dos Advogados podem abrir Escritório de Advocacia.');
+  }
+
+  const legalType: CompanyLegalType = options?.legalType === 'sa' ? 'sa' : 'ltda';
+
+  // Normalize & validate Quadro Societário (partners must sum to 100%)
+  const rawPartners = Array.isArray(options?.partners) ? options!.partners : [];
+  let normalizedPartners: CompanyPartner[] = [];
+  if (rawPartners.length > 0) {
+    const dedup = new Map<string, CompanyPartner>();
+    for (const p of rawPartners) {
+      if (!p || !p.userId) continue;
+      const pct = Math.max(0, Math.min(100, Math.round(Number(p.percentage) * 100) / 100));
+      if (pct <= 0) continue;
+      const prev = dedup.get(p.userId);
+      const citName =
+        snap.citizens?.find((c) => c.userId === p.userId)?.politicalName ||
+        p.name ||
+        (p.userId === me.userId ? me.politicalName : 'Sócio');
+      dedup.set(p.userId, {
+        userId: p.userId,
+        name: citName,
+        percentage: prev ? Math.round((prev.percentage + pct) * 100) / 100 : pct,
+      });
+    }
+    normalizedPartners = Array.from(dedup.values());
+    const sumPct = Math.round(normalizedPartners.reduce((s, p) => s + p.percentage, 0) * 100) / 100;
+    if (Math.abs(sumPct - 100) > 0.05) {
+      throw new Error(`A soma das cotas do Quadro Societário deve ser exatamente 100% (atual: ${sumPct}%).`);
+    }
+  } else {
+    normalizedPartners = [{ userId: me.userId, name: me.politicalName, percentage: 100 }];
   }
 
   const fee = snap.world.companyFoundationFeeGBP || 500;
@@ -3613,6 +3720,7 @@ export async function fsCreateCompany(name: string, certificateId: string): Prom
     c.id === certificateId
       ? {
           ...c,
+          legalType,
           status: 'used' as const,
           companyId: compId,
           companyName: cleanCompName,
@@ -3621,11 +3729,25 @@ export async function fsCreateCompany(name: string, certificateId: string): Prom
   );
   await setExtrasArray('incorporation_certificates', nextCerts);
 
+  const initialTotalShares = 1000;
+  const initialShareholders: Record<string, number> = {};
+  let assignedShares = 0;
+  normalizedPartners.forEach((p, idx) => {
+    const shareCount =
+      idx === normalizedPartners.length - 1
+        ? Math.max(0, initialTotalShares - assignedShares)
+        : Math.round((p.percentage / 100) * initialTotalShares);
+    assignedShares += shareCount;
+    initialShareholders[p.userId] = shareCount;
+  });
+
   const comp: Company = {
     id: compId,
     companyNumber: cert.crn,
     name: cleanCompName,
     sector,
+    legalType,
+    partners: normalizedPartners,
     ownerId: me.userId,
     ownerName: me.politicalName,
     isStateOwned,
@@ -3634,10 +3756,10 @@ export async function fsCreateCompany(name: string, certificateId: string): Prom
     authorized: true,
     cashGBP: fee,
     capitalGBP: fee,
-    totalShares: 1000,
+    totalShares: initialTotalShares,
     availableShares: 0,
     sharePriceGBP: 10,
-    shareholders: { [me.userId]: 1000 },
+    shareholders: initialShareholders,
     costBasis: {},
     priceHistory: [{ day: snap.world.day, price: 10, ts: Date.now() }],
     clients: [],
@@ -3657,10 +3779,373 @@ export async function fsCreateCompany(name: string, certificateId: string): Prom
   };
   const next = [comp, ...list];
   await setExtrasArray('companies', next);
+
+  // Notifica os demais sócios registrados no Quadro Societário
+  for (const partner of normalizedPartners) {
+    if (partner.userId !== me.userId) {
+      await pushNotificationDoc(
+        partner.userId,
+        'Registro no Quadro Societário',
+        `${me.politicalName} registrou você como sócio(a) (${partner.percentage}%) de ${cleanCompName} na Junta Comercial do Reino Unido.`,
+        'more'
+      );
+    }
+  }
+
   return buildUpdatedSnapshot({
     currentUser: { ...me, balanceGBP: me.balanceGBP - fee },
     companies: next,
     incorporationCertificates: nextCerts.filter((c) => me.isRoyalty || snap.world.cabinet?.trade?.userId === me.userId || c.userId === me.userId),
+  });
+}
+
+export async function fsLaunchCompanyIPO(
+  compId: string,
+  payload: { ticker: string; totalShares: number; initialPriceGBP: number; sharesForSale: number }
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const list = await getExtrasArray<Company>('companies');
+  const idx = list.findIndex((c) => c.id === compId);
+  if (idx === -1) throw new Error('Empresa não encontrada.');
+  const comp = list[idx];
+  const isAuthorized = comp.ownerId === me.userId || comp.presidentId === me.userId || Boolean(me.isRoyalty);
+  if (!isAuthorized) {
+    throw new Error('Apenas o proprietário, presidente da companhia ou Administrador pode abrir capital na Bolsa.');
+  }
+  const legalType: CompanyLegalType = comp.legalType || 'ltda';
+  if (legalType !== 'sa' && !me.isRoyalty) {
+    throw new Error('Apenas empresas de Sociedade Anônima (Capital Aberto) podem abrir capital na Bolsa de Valores de Londres.');
+  }
+
+  const ticker = (payload.ticker || comp.name.slice(0, 4)).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'LSE';
+  const totalShares = Math.max(10, Math.round(Number(payload.totalShares) || 1000));
+  const initialPriceGBP = Math.max(0.5, Math.round((Number(payload.initialPriceGBP) || 10) * 100) / 100);
+  const sharesForSale = Math.max(1, Math.min(totalShares, Math.round(Number(payload.sharesForSale) || Math.round(totalShares * 0.4))));
+
+  const nextComp: Company = {
+    ...comp,
+    legalType: 'sa',
+    ticker,
+    ipoActive: true,
+    totalShares,
+    availableShares: sharesForSale,
+    sharePriceGBP: initialPriceGBP,
+    priceHistory: [
+      ...(comp.priceHistory || []),
+      { day: snap.world.day, price: initialPriceGBP, ts: Date.now() },
+    ].slice(-30),
+    updatedAt: Date.now(),
+  };
+  const nextList = [...list];
+  nextList[idx] = nextComp;
+  await setExtrasArray('companies', nextList);
+
+  const fact: MarketFact = {
+    id: genId('mf'),
+    compId: comp.id,
+    ticker,
+    text: `IPO na Bolsa de Londres: ${comp.name} (${ticker}) estreou a ${formatGBP(initialPriceGBP)}/ação ofertando ${sharesForSale} papéis.`,
+    changePct: 0,
+    createdAt: Date.now(),
+  };
+  const nextWorld = await appendMarketFacts(snap.world, [fact]);
+
+  return buildUpdatedSnapshot({ companies: nextList, world: nextWorld });
+}
+
+export async function fsDepositCompanyCash(compId: string, amountGBP: number): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const cleanAmt = Math.round(Number(amountGBP) || 0);
+  if (cleanAmt <= 0) throw new Error('Informe um valor válido para aporte.');
+  if (me.balanceGBP < cleanAmt) throw new Error('Saldo insuficiente.');
+
+  const list = await getExtrasArray<Company>('companies');
+  const idx = list.findIndex((c) => c.id === compId);
+  if (idx === -1) throw new Error('Empresa não encontrada.');
+  const comp = list[idx];
+  const isOwner = comp.ownerId === me.userId || comp.presidentId === me.userId || Boolean(me.isRoyalty);
+  if (!isOwner) throw new Error('Sem permissão para aportar caixa nesta empresa.');
+
+  const prevCash = Math.max(0, Number(comp.cashGBP) || 0);
+  const nextCash = prevCash + cleanAmt;
+  let nextPrice = comp.sharePriceGBP || 10;
+  let priceHistory = comp.priceHistory || [];
+  let nextWorld = snap.world;
+  if (comp.ipoActive) {
+    const ratio = prevCash > 0 ? cleanAmt / prevCash : 0.25;
+    const boostPct = Math.min(12, Math.max(0.5, Math.round(ratio * 8 * 10) / 10));
+    nextPrice = Math.max(0.5, Math.round(nextPrice * (1 + boostPct / 100) * 100) / 100);
+    priceHistory = [...priceHistory, { day: snap.world.day, price: nextPrice, ts: Date.now() }].slice(-30);
+    if (cleanAmt >= 500 || boostPct >= 2) {
+      nextWorld = await appendMarketFacts(snap.world, [
+        {
+          id: genId('mf'),
+          compId: comp.id,
+          ticker: comp.ticker || comp.companyNumber,
+          text: `Aporte de Lucro/Capital: ${comp.name} reforçou o caixa em ${formatGBP(cleanAmt)}. Ação reajustada para ${formatGBP(nextPrice)}.`,
+          changePct: boostPct,
+          createdAt: Date.now(),
+        },
+      ]);
+    }
+  }
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
+    balanceGBP: me.balanceGBP - cleanAmt,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+
+  const nextComp: Company = {
+    ...comp,
+    cashGBP: nextCash,
+    capitalGBP: (comp.capitalGBP || 0) + cleanAmt,
+    sharePriceGBP: nextPrice,
+    priceHistory,
+    updatedAt: Date.now(),
+  };
+  const nextList = [...list];
+  nextList[idx] = nextComp;
+  await setExtrasArray('companies', nextList);
+
+  return buildUpdatedSnapshot({
+    currentUser: { ...me, balanceGBP: me.balanceGBP - cleanAmt },
+    companies: nextList,
+    world: nextWorld,
+  });
+}
+
+export async function fsDistributeCompanyDividends(compId: string, amountGBP: number): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const cleanAmt = Math.round(Number(amountGBP) || 0);
+  if (cleanAmt <= 0) throw new Error('Informe um valor válido de dividendos.');
+
+  const list = await getExtrasArray<Company>('companies');
+  const idx = list.findIndex((c) => c.id === compId);
+  if (idx === -1) throw new Error('Empresa não encontrada.');
+  const comp = list[idx];
+  const isAuthorized = comp.ownerId === me.userId || comp.presidentId === me.userId || Boolean(me.isRoyalty);
+  if (!isAuthorized) {
+    throw new Error('Apenas o proprietário, presidente ou Administrador pode distribuir dividendos.');
+  }
+  if ((comp.cashGBP || 0) < cleanAmt) {
+    throw new Error('Caixa da empresa insuficiente para distribuir esse valor de dividendos.');
+  }
+
+  // Compute proportional payouts: prefer shareholders map if present & non-empty, else partners map
+  const payoutMap = new Map<string, number>();
+  const validHolders = Object.entries(comp.shareholders || {}).filter(
+    ([uid, shares]) => uid !== 'system' && Number(shares) > 0
+  );
+  const totalHolderShares = validHolders.reduce((s, [, shares]) => s + Number(shares), 0);
+
+  if (validHolders.length > 0 && totalHolderShares > 0 && comp.ipoActive) {
+    let paidSoFar = 0;
+    validHolders.forEach(([uid, shares], i) => {
+      const share =
+        i === validHolders.length - 1
+          ? Math.max(0, cleanAmt - paidSoFar)
+          : Math.floor((Number(shares) / totalHolderShares) * cleanAmt);
+      paidSoFar += share;
+      if (share > 0) payoutMap.set(uid, (payoutMap.get(uid) || 0) + share);
+    });
+  } else if (Array.isArray(comp.partners) && comp.partners.length > 0) {
+    const totalPct = comp.partners.reduce((s, p) => s + Number(p.percentage || 0), 0) || 100;
+    let paidSoFar = 0;
+    comp.partners.forEach((p, i) => {
+      const share =
+        i === comp.partners!.length - 1
+          ? Math.max(0, cleanAmt - paidSoFar)
+          : Math.floor((Number(p.percentage || 0) / totalPct) * cleanAmt);
+      paidSoFar += share;
+      if (share > 0) payoutMap.set(p.userId, (payoutMap.get(p.userId) || 0) + share);
+    });
+  } else if (validHolders.length > 0 && totalHolderShares > 0) {
+    let paidSoFar = 0;
+    validHolders.forEach(([uid, shares], i) => {
+      const share =
+        i === validHolders.length - 1
+          ? Math.max(0, cleanAmt - paidSoFar)
+          : Math.floor((Number(shares) / totalHolderShares) * cleanAmt);
+      paidSoFar += share;
+      if (share > 0) payoutMap.set(uid, (payoutMap.get(uid) || 0) + share);
+    });
+  } else {
+    payoutMap.set(comp.ownerId, cleanAmt);
+  }
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const nextCitizens = [...(snap.citizens || [])];
+  const txList = await getExtrasArray<BankTransaction>('transactions');
+  const newTxs: BankTransaction[] = [];
+
+  for (const [uid, amount] of payoutMap.entries()) {
+    const citIdx = nextCitizens.findIndex((c) => c.userId === uid);
+    if (citIdx < 0) continue;
+    const cit = nextCitizens[citIdx];
+    const nextBalance = (cit.balanceGBP || 0) + amount;
+    nextCitizens[citIdx] = { ...cit, balanceGBP: nextBalance };
+    await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', uid), {
+      balanceGBP: nextBalance,
+      updatedAt: firestoreMod.serverTimestamp(),
+    });
+    newTxs.push({
+      id: genId('tx'),
+      fromId: comp.id,
+      fromName: comp.name,
+      toId: uid,
+      toName: cit.politicalName,
+      amountGBP: amount,
+      category: 'dividend',
+      description: `Dividendos pagos por ${comp.name}`,
+      claimed: true,
+      createdAt: Date.now(),
+    });
+    await pushNotificationDoc(
+      uid,
+      'Dividendos Recebidos!',
+      `Você recebeu ${formatGBP(amount)} em dividendos da empresa ${comp.name}.`,
+      'more'
+    );
+  }
+
+  if (newTxs.length > 0) {
+    await setExtrasArray('transactions', [...newTxs, ...txList].slice(0, 150));
+  }
+
+  // Dynamic stock impact & automatic MarketFact for listed companies
+  let nextPrice = comp.sharePriceGBP || 10;
+  let priceHistory = comp.priceHistory || [];
+  let nextWorld = snap.world;
+  if (comp.ipoActive) {
+    const bumpPct = Math.min(8, Math.max(1, Math.round((cleanAmt / Math.max(500, comp.cashGBP || 500)) * 6 * 10) / 10));
+    nextPrice = Math.max(0.5, Math.round(nextPrice * (1 + bumpPct / 100) * 100) / 100);
+    priceHistory = [...priceHistory, { day: snap.world.day, price: nextPrice, ts: Date.now() }].slice(-30);
+    nextWorld = await appendMarketFacts(snap.world, [
+      {
+        id: genId('mf'),
+        compId: comp.id,
+        ticker: comp.ticker || comp.companyNumber,
+        text: `Distribuição de Dividendos: ${comp.name} pagou ${formatGBP(cleanAmt)} aos acionistas e sócios (${payoutMap.size} beneficiários).`,
+        changePct: bumpPct,
+        createdAt: Date.now(),
+      },
+    ]);
+  }
+
+  const nextComp: Company = {
+    ...comp,
+    cashGBP: Math.max(0, (comp.cashGBP || 0) - cleanAmt),
+    sharePriceGBP: nextPrice,
+    priceHistory,
+    lastDividendDay: snap.world.day,
+    updatedAt: Date.now(),
+  };
+  const nextList = [...list];
+  nextList[idx] = nextComp;
+  await setExtrasArray('companies', nextList);
+
+  return buildUpdatedSnapshot({
+    citizens: nextCitizens,
+    currentUser: nextCitizens.find((c) => c.userId === me.userId) || me,
+    companies: nextList,
+    transactions: [...newTxs, ...txList].slice(0, 150),
+    world: nextWorld,
+  });
+}
+
+export async function fsTradeStock(
+  compId: string,
+  side: 'buy' | 'sell',
+  shares: number
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const cleanShares = Math.round(Number(shares) || 0);
+  if (cleanShares <= 0) throw new Error('Informe uma quantidade válida de ações.');
+
+  const list = await getExtrasArray<Company>('companies');
+  const idx = list.findIndex((c) => c.id === compId);
+  if (idx === -1) throw new Error('Companhia não encontrada na Bolsa.');
+  const comp = list[idx];
+  if (!comp.ipoActive) throw new Error('Esta empresa não está listada na Bolsa de Valores de Londres.');
+
+  const prevPrice = Math.max(0.5, Number(comp.sharePriceGBP) || 10);
+  const total = Math.round(cleanShares * prevPrice);
+  const holders = { ...(comp.shareholders || {}) };
+  const costBasis = { ...(comp.costBasis || {}) };
+  const myShares = Number(holders[me.userId] || 0);
+
+  let nextAvailable = comp.availableShares;
+  let nextBalance = me.balanceGBP;
+  let nextCash = comp.cashGBP || 0;
+
+  if (side === 'buy') {
+    if (comp.availableShares < cleanShares) throw new Error('Quantidade de ações indisponível na oferta.');
+    if (me.balanceGBP < total) throw new Error('Saldo insuficiente para comprar estas ações.');
+    const prevCostTotal = myShares * (costBasis[me.userId] || prevPrice);
+    const nextMyShares = myShares + cleanShares;
+    holders[me.userId] = nextMyShares;
+    costBasis[me.userId] = Math.round(((prevCostTotal + total) / nextMyShares) * 100) / 100;
+    nextAvailable -= cleanShares;
+    nextBalance -= total;
+    nextCash += total;
+  } else {
+    if (myShares < cleanShares) throw new Error('Você não possui ações suficientes para vender.');
+    holders[me.userId] = myShares - cleanShares;
+    nextAvailable += cleanShares;
+    nextBalance += total;
+    nextCash = Math.max(0, nextCash - Math.round(total * 0.25));
+  }
+
+  // Dynamic price impact based on order size relative to total shares
+  const totalFloat = Math.max(20, Number(comp.totalShares) || 100);
+  const impactRatio = Math.min(0.12, (cleanShares / totalFloat) * 0.45);
+  const rawPct = (side === 'buy' ? 1 : -1) * Math.max(0.4, impactRatio * 100);
+  const changePct = Math.round(rawPct * 10) / 10;
+  const nextPrice = Math.max(0.5, Math.round(prevPrice * (1 + changePct / 100) * 100) / 100);
+
+  const nextComp: Company = {
+    ...comp,
+    availableShares: nextAvailable,
+    shareholders: holders,
+    costBasis,
+    sharePriceGBP: nextPrice,
+    cashGBP: nextCash,
+    priceHistory: [
+      ...(comp.priceHistory || []),
+      { day: snap.world.day, price: nextPrice, ts: Date.now() },
+    ].slice(-30),
+    updatedAt: Date.now(),
+  };
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
+    balanceGBP: nextBalance,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+
+  const nextList = [...list];
+  nextList[idx] = nextComp;
+  await setExtrasArray('companies', nextList);
+
+  let nextWorld = snap.world;
+  if (Math.abs(changePct) >= 2 || total >= 300) {
+    nextWorld = await appendMarketFacts(snap.world, [
+      {
+        id: genId('mf'),
+        compId: comp.id,
+        ticker: comp.ticker || comp.companyNumber,
+        text: `${side === 'buy' ? 'Alta demanda' : 'Pressão vendedora'} em ${comp.name}: ordem de ${cleanShares} ações (${formatGBP(total)}) movimentou a cotação para ${formatGBP(nextPrice)}.`,
+        changePct,
+        createdAt: Date.now(),
+      },
+    ]);
+  }
+
+  return buildUpdatedSnapshot({
+    currentUser: { ...me, balanceGBP: nextBalance },
+    companies: nextList,
+    world: nextWorld,
   });
 }
 
@@ -6038,7 +6523,7 @@ export async function fsUpdateUniversitySettings(
 export async function fsAppointUniversityStaff(
   compId: string,
   targetUserId: string,
-  role: 'reitor' | 'professor' | 'remover',
+  role: 'reitor' | 'exonerar_reitor' | 'professor' | 'remover',
   salaryGBP = 0
 ): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
@@ -6048,11 +6533,36 @@ export async function fsAppointUniversityStaff(
   if (idx === -1) throw new Error('Universidade não encontrada.');
   const comp = list[idx];
 
+  if (role === 'exonerar_reitor') {
+    if (!canAppointUniversityRector(comp, snap.world, me)) {
+      throw new Error('Apenas o Primeiro-Ministro, Ministro da Educação ou Administrador pode exonerar o(a) Reitor(a) desta universidade.');
+    }
+    const previousRectorId = comp.presidentId;
+    const updated: Company = {
+      ...comp,
+      presidentId: null,
+      presidentName: null,
+      updatedAt: Date.now(),
+    };
+    const nextList = [...list];
+    nextList[idx] = updated;
+    await setExtrasArray('companies', nextList);
+    if (previousRectorId) {
+      await pushNotificationDoc(
+        previousRectorId,
+        'Exoneração da Reitoria',
+        `${me.politicalName} exonerou você do cargo de Reitor(a) de ${comp.name}.`,
+        'more'
+      );
+    }
+    return buildUpdatedSnapshot({ companies: nextList });
+  }
+
   if (role === 'reitor') {
     if (!canAppointUniversityRector(comp, snap.world, me)) {
       throw new Error('Sem autorização para nomear o(a) Reitor(a) / Vice-Chanceler desta universidade.');
     }
-    const target = snap.citizens?.find((c) => c.userId === targetUserId && !c.isRoyalty);
+    const target = snap.citizens?.find((c) => c.userId === targetUserId && (!c.isRoyalty || me.isRoyalty));
     if (!target) throw new Error('Cidadão inválido para o cargo de Reitor(a).');
     const updated: Company = {
       ...comp,
@@ -8720,12 +9230,29 @@ export async function fsVoteRegionalBudget(
     };
   });
 
-  const nextWorld = await saveDevolvedNation(snap.world, devId, {
+  const prevTaxRate = natState.taxRate || 20;
+  let nextWorld = await saveDevolvedNation(snap.world, devId, {
     ...natState,
     taxRate: nextTaxRate,
     budgets,
   });
-  return buildUpdatedSnapshot({ world: nextWorld });
+  let nextCompanies: Company[] | undefined;
+  if (nextTaxRate !== prevTaxRate) {
+    const taxDelta = nextTaxRate - prevTaxRate;
+    const stockShiftPct = Math.round(-taxDelta * 0.8 * 10) / 10;
+    const macroRes = await repriceListedStocksForMacro(
+      nextWorld,
+      stockShiftPct,
+      'TAX',
+      `Decisão Tributária (${getNation(devId).name}): alíquota ajustada de ${prevTaxRate}% para ${nextTaxRate}%, impactando ações listadas em ${stockShiftPct >= 0 ? '+' : ''}${stockShiftPct}%.`
+    );
+    nextWorld = macroRes.nextWorld;
+    nextCompanies = macroRes.nextCompanies;
+  }
+  return buildUpdatedSnapshot({
+    world: nextWorld,
+    ...(nextCompanies ? { companies: nextCompanies } : {}),
+  });
 }
 
 export async function fsPayRegionalBudgetPayroll(nationId: NationId, budgetId: string): Promise<GameSnapshot> {

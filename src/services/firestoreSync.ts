@@ -191,6 +191,19 @@ export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen 
       raw.ultimoAcesso !== undefined && raw.ultimoAcesso !== null && raw.ultimoAcesso !== 0
         ? tsToMillis(raw.ultimoAcesso, 0) || undefined
         : undefined,
+    isOnline:
+      typeof raw.is_online === 'boolean'
+        ? raw.is_online
+        : typeof raw.isOnline === 'boolean'
+        ? raw.isOnline
+        : undefined,
+    lastSeen: (() => {
+      const rawLs = raw.last_seen ?? raw.lastSeen ?? raw.ultimoAcesso;
+      if (rawLs !== undefined && rawLs !== null && rawLs !== 0) {
+        return tsToMillis(rawLs, 0) || undefined;
+      }
+      return undefined;
+    })(),
     suspended: Boolean(raw.suspended),
     familySurname: typeof raw.familySurname === 'string' ? raw.familySurname : '',
     maritalStatus: (raw.maritalStatus as Citizen['maritalStatus']) || 'solteiro',
@@ -260,6 +273,8 @@ export function citizenToFirestoreDoc(c: Citizen, serverTimestampVal: unknown): 
     lastRentDay: c.lastRentDay || 0,
     lastDailyIncomeAt: c.lastDailyIncomeAt || 0,
     ...(typeof c.ultimoAcesso === 'number' && c.ultimoAcesso > 0 ? { ultimoAcesso: c.ultimoAcesso } : {}),
+    ...(typeof c.isOnline === 'boolean' ? { is_online: c.isOnline, isOnline: c.isOnline } : {}),
+    ...(typeof c.lastSeen === 'number' && c.lastSeen > 0 ? { last_seen: c.lastSeen, lastSeen: c.lastSeen } : {}),
     suspended: Boolean(c.suspended),
     familySurname: c.familySurname || '',
     maritalStatus: c.maritalStatus || 'solteiro',
@@ -1473,31 +1488,64 @@ function writeLastAccessCache(userId: string, ts: number): void {
 }
 
 /**
- * Updates `jogadores/{userId}.ultimoAcesso` at most once every 3 minutes per user
- * using memory + localStorage throttling to keep Firestore write costs minimal.
+ * Updates `jogadores/{userId}` presence (`is_online`, `last_seen`, `ultimoAcesso`).
+ * - When `online === false` (leaving/closing/hiding/logging out), writes immediately without throttling.
+ * - When `online === true` (default), throttles writes to at most once every 3 minutes unless `force: true`.
  */
-export function recordUserLastAccess(userId: string): void {
+export function recordUserLastAccess(
+  userId: string,
+  options?: { online?: boolean; force?: boolean }
+): void {
   if (!userId) return;
   const bundle = getFirebaseBundle();
   if (!bundle) return;
 
+  const isOnline = options?.online !== false;
+  const force = Boolean(options?.force);
   const now = Date.now();
-  const prevWriteAt = readLastAccessWriteAt(userId);
-  if (now - prevWriteAt < LAST_ACCESS_HEARTBEAT_INTERVAL_MS) return;
 
-  // Reserve slot immediately to avoid duplicate writes from simultaneous events
-  writeLastAccessCache(userId, now);
+  if (isOnline && !force) {
+    const prevWriteAt = readLastAccessWriteAt(userId);
+    if (now - prevWriteAt < LAST_ACCESS_HEARTBEAT_INTERVAL_MS) return;
+    writeLastAccessCache(userId, now);
+    const { firestoreMod, db } = bundle;
+    const userRef = firestoreMod.doc(db, 'jogadores', userId);
+    firestoreMod
+      .updateDoc(userRef, {
+        is_online: true,
+        isOnline: true,
+        last_seen: now,
+        lastSeen: now,
+        ultimoAcesso: now,
+        updatedAt: firestoreMod.serverTimestamp(),
+      })
+      .catch(() => {
+        writeLastAccessCache(userId, prevWriteAt);
+      });
+    return;
+  }
+
+  // Immediate write for exit (online: false) or forced open/resume (online: true, force: true)
+  if (isOnline) {
+    writeLastAccessCache(userId, now);
+  } else {
+    // Reset throttle cache so returning immediately marks the user online again
+    writeLastAccessCache(userId, 0);
+  }
 
   const { firestoreMod, db } = bundle;
   const userRef = firestoreMod.doc(db, 'jogadores', userId);
   firestoreMod
     .updateDoc(userRef, {
+      is_online: isOnline,
+      isOnline: isOnline,
+      last_seen: now,
+      lastSeen: now,
       ultimoAcesso: now,
       updatedAt: firestoreMod.serverTimestamp(),
     })
     .catch(() => {
-      // Revert throttle window so the next navigation/resume can retry
-      writeLastAccessCache(userId, prevWriteAt);
+      // ignore transient network errors during page unload
     });
 }
 

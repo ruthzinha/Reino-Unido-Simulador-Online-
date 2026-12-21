@@ -4,6 +4,8 @@ import type {
   AgoraPost,
   Bill,
   BudgetAuditOpinion,
+  CompanyLegalType,
+  CompanyPartner,
   CompanySector,
   CourtCase,
   Election,
@@ -63,6 +65,10 @@ import {
   fsCreateAgoraPost,
   fsCreateAuditReport,
   fsCreateCompany,
+  fsDepositCompanyCash,
+  fsDistributeCompanyDividends,
+  fsLaunchCompanyIPO,
+  fsTradeStock,
   fsCrownInvitePrimeMinister,
   fsRequestIncorporationCertificate,
   fsAuthorizeIncorporationCertificate,
@@ -1000,10 +1006,15 @@ export function authorizeCompany(
 export function createCompany(
   name: string,
   certificateId: string,
-  token?: string | null
+  token?: string | null,
+  options?: { legalType?: CompanyLegalType; partners?: CompanyPartner[] }
 ): Promise<GameSnapshot> {
-  if (isFirebaseConnected()) return fsCreateCompany(name, certificateId);
-  return apiRequest<GameSnapshot>('/api/companies', 'POST', token, { name, certificateId });
+  if (isFirebaseConnected()) return fsCreateCompany(name, certificateId, options);
+  return apiRequest<GameSnapshot>('/api/companies', 'POST', token, {
+    name,
+    certificateId,
+    ...(options || {}),
+  });
 }
 
 export function launchCompanyIPO(
@@ -1011,18 +1022,7 @@ export function launchCompanyIPO(
   payload: { ticker: string; totalShares: number; initialPriceGBP: number; sharesForSale: number },
   token?: string | null
 ): Promise<GameSnapshot> {
-  if (isFirebaseConnected()) {
-    return fsUpdateCompanyRecord(compId, (c) => ({
-      comp: {
-        ...c,
-        ticker: payload.ticker.toUpperCase().slice(0, 6),
-        ipoActive: true,
-        totalShares: payload.totalShares,
-        availableShares: payload.sharesForSale,
-        sharePriceGBP: payload.initialPriceGBP,
-      },
-    }));
-  }
+  if (isFirebaseConnected()) return fsLaunchCompanyIPO(compId, payload);
   return apiRequest<GameSnapshot>(`/api/companies/${compId}/ipo`, 'POST', token, payload);
 }
 
@@ -1042,15 +1042,7 @@ export function depositCompanyCash(
   amountGBP: number,
   token?: string | null
 ): Promise<GameSnapshot> {
-  if (isFirebaseConnected()) {
-    return fsUpdateCompanyRecord(compId, (c, _snap, me) => {
-      if (me.balanceGBP < amountGBP) throw new Error('Saldo insuficiente.');
-      return {
-        comp: { ...c, cashGBP: c.cashGBP + amountGBP, capitalGBP: c.capitalGBP + amountGBP },
-        mePatch: { balanceGBP: me.balanceGBP - amountGBP },
-      };
-    });
-  }
+  if (isFirebaseConnected()) return fsDepositCompanyCash(compId, amountGBP);
   return apiRequest<GameSnapshot>(`/api/companies/${compId}/cash`, 'POST', token, { amountGBP });
 }
 
@@ -1059,12 +1051,7 @@ export function distributeCompanyDividends(
   amountGBP: number,
   token?: string | null
 ): Promise<GameSnapshot> {
-  if (isFirebaseConnected()) {
-    return fsUpdateCompanyRecord(compId, (c) => {
-      if (c.cashGBP < amountGBP) throw new Error('Caixa da empresa insuficiente.');
-      return { comp: { ...c, cashGBP: c.cashGBP - amountGBP } };
-    });
-  }
+  if (isFirebaseConnected()) return fsDistributeCompanyDividends(compId, amountGBP);
   return apiRequest<GameSnapshot>(`/api/companies/${compId}/dividends`, 'POST', token, { amountGBP });
 }
 
@@ -1148,27 +1135,7 @@ export function tradeStock(
   shares: number,
   token?: string | null
 ): Promise<GameSnapshot> {
-  if (isFirebaseConnected()) {
-    return fsUpdateCompanyRecord(compId, (c, _snap, me) => {
-      const total = Math.round(shares * c.sharePriceGBP);
-      const holders = { ...(c.shareholders || {}) };
-      const mine = holders[me.userId] || 0;
-      if (side === 'buy') {
-        if (me.balanceGBP < total || c.availableShares < shares) throw new Error('Ordem inválida.');
-        holders[me.userId] = mine + shares;
-        return {
-          comp: { ...c, availableShares: c.availableShares - shares, shareholders: holders },
-          mePatch: { balanceGBP: me.balanceGBP - total },
-        };
-      }
-      if (mine < shares) throw new Error('Ações insuficientes.');
-      holders[me.userId] = mine - shares;
-      return {
-        comp: { ...c, availableShares: c.availableShares + shares, shareholders: holders },
-        mePatch: { balanceGBP: me.balanceGBP + total },
-      };
-    });
-  }
+  if (isFirebaseConnected()) return fsTradeStock(compId, side, shares);
   return apiRequest<GameSnapshot>('/api/stock/trade', 'POST', token, { compId, side, shares });
 }
 
@@ -1470,7 +1437,7 @@ export function updateUniversitySettings(
 export function appointUniversityStaff(
   compId: string,
   userId: string,
-  role: 'reitor' | 'professor' | 'remover',
+  role: 'reitor' | 'exonerar_reitor' | 'professor' | 'remover',
   salaryGBP = 0,
   token?: string | null
 ): Promise<GameSnapshot> {

@@ -345,35 +345,57 @@ function ReinoUnidoApp() {
     };
   }, []);
 
-  // Reconexão silenciosa no Safari iOS quando a aba for suspensa ou retornar ao primeiro plano
+  // Reconexão silenciosa no Safari iOS + status de presença em tempo real (Online / Offline imediato ao sair)
   useEffect(() => {
     function handleResume() {
-      if (document.visibilityState === 'visible' && isFirebaseConnected()) {
-        const uid = readStoredPlayerUid();
-        if (uid) {
-          recordUserLastAccess(uid);
-          fetchFirestoreSnapshotOnce(() => uid)
-            .then((snap) => {
-              if (snap) setSnapshot(snap);
-            })
-            .catch(() => {});
-        }
+      if (!isFirebaseConnected()) return;
+      const uid = readStoredPlayerUid();
+      if (!uid) return;
+      if (document.visibilityState === 'visible') {
+        recordUserLastAccess(uid, { online: true, force: true });
+        fetchFirestoreSnapshotOnce(() => uid)
+          .then((snap) => {
+            if (snap) setSnapshot(snap);
+          })
+          .catch(() => {});
+      } else if (document.visibilityState === 'hidden') {
+        recordUserLastAccess(uid, { online: false });
       }
+    }
+
+    function handleExit() {
+      if (!isFirebaseConnected()) return;
+      const uid = readStoredPlayerUid();
+      if (uid) recordUserLastAccess(uid, { online: false });
+    }
+
+    function handleInteraction() {
+      if (!isFirebaseConnected() || document.visibilityState !== 'visible') return;
+      const uid = readStoredPlayerUid();
+      if (uid) recordUserLastAccess(uid, { online: true });
     }
 
     document.addEventListener('visibilitychange', handleResume);
     window.addEventListener('pageshow', handleResume);
+    window.addEventListener('pagehide', handleExit);
+    window.addEventListener('beforeunload', handleExit);
+    window.addEventListener('pointerdown', handleInteraction, { passive: true });
+    window.addEventListener('keydown', handleInteraction, { passive: true });
     return () => {
       document.removeEventListener('visibilitychange', handleResume);
       window.removeEventListener('pageshow', handleResume);
+      window.removeEventListener('pagehide', handleExit);
+      window.removeEventListener('beforeunload', handleExit);
+      window.removeEventListener('pointerdown', handleInteraction);
+      window.removeEventListener('keydown', handleInteraction);
     };
   }, []);
 
-  // Heartbeat econômico de atividade ao abrir o aplicativo (máx. 1 gravação a cada 3 min)
+  // Marca online imediatamente ao abrir o aplicativo com sessão ativa
   const activeCitizenId = snapshot?.currentUser?.userId;
   useEffect(() => {
     if (!firebaseReady || !activeCitizenId) return;
-    recordUserLastAccess(activeCitizenId);
+    recordUserLastAccess(activeCitizenId, { online: true, force: true });
   }, [firebaseReady, activeCitizenId]);
 
   // Real-time Firestore multiplayer subscription when Firebase is configured
@@ -545,6 +567,10 @@ function ReinoUnidoApp() {
   }
 
   async function handleLogout() {
+    const logoutUid = snapshotRef.current?.currentUser?.userId || readStoredPlayerUid();
+    if (firebaseReady && logoutUid) {
+      recordUserLastAccess(logoutUid, { online: false });
+    }
     try {
       await logoutSession(sessionToken);
     } catch {

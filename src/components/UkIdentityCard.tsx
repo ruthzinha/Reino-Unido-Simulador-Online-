@@ -34,7 +34,7 @@ import {
   UnionJackSvg,
   UniversityCrestSvg,
 } from './UkSymbols';
-import { getCitizenPresence } from '../utils/citizenOffices';
+import { getCitizenActivityDetails } from '../utils/citizenOffices';
 
 interface UkIdentityCardProps {
   citizen: Citizen;
@@ -125,24 +125,13 @@ export function UkIdentityCard({
             <div className="font-mono-num text-xs text-amber-300 font-bold flex flex-wrap items-center gap-2">
               <span>Nº {idNumber}</span>
               {(() => {
-                const p = getCitizenPresence(citizen);
-                if (p === 'online') {
-                  return (
-                    <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/35 text-emerald-300 text-[10px] font-bold">
-                      Online
-                    </span>
-                  );
-                }
-                if (p === 'offline') {
-                  return (
-                    <span className="px-2 py-0.5 rounded bg-slate-500/20 border border-slate-400/30 text-slate-300 text-[10px] font-semibold">
-                      Offline
-                    </span>
-                  );
-                }
+                const activity = getCitizenActivityDetails(citizen);
                 return (
-                  <span className="px-2 py-0.5 rounded bg-amber-500/25 border border-amber-400/35 text-amber-300 text-[10px] font-bold">
-                    Inativo
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold leading-tight ${activity.badgeClass}`}
+                  >
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activity.dotClass}`} />
+                    {activity.label}
                   </span>
                 );
               })()}
@@ -1184,7 +1173,7 @@ export function CompaniesHouseCertificateCard({
       <div className="flex items-center justify-between gap-2 border-b border-amber-300/25 pb-2">
         <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-amber-300">
           <RoyalCoatOfArmsSvg className="w-7 h-7 shrink-0" />
-          <span>Registro Comercial · Certificado de Incorporação</span>
+          <span>Junta Comercial do Reino Unido · Certificado Oficial</span>
         </span>
         <span className="font-mono-num text-[11px] font-bold text-amber-300 px-2 py-0.5 rounded bg-black/40 border border-amber-400/30">
           {cert.crn}
@@ -1192,10 +1181,17 @@ export function CompaniesHouseCertificateCard({
       </div>
 
       <div>
-        <div className="text-xs text-blue-200">Setor Comercial Aprovado:</div>
+        <div className="text-xs text-blue-200">Certificado Oficial de Registro Empresarial · Setor:</div>
         <div className="font-display text-base font-bold text-white">
           {getSectorLabel(cert.sector)}
         </div>
+        {cert.legalType && (
+          <div className="mt-1 inline-block px-2 py-0.5 rounded bg-amber-400/15 border border-amber-300/35 text-[10px] font-bold text-amber-200">
+            {cert.legalType === 'sa'
+              ? 'Sociedade Anônima (Capital Aberto)'
+              : 'Sociedade Limitada (Capital Fechado)'}
+          </div>
+        )}
       </div>
 
       <div className="text-xs text-blue-100 flex flex-wrap items-center justify-between gap-1 pt-1 border-t border-white/10">
@@ -1209,7 +1205,7 @@ export function CompaniesHouseCertificateCard({
         <div className="text-[11px] text-amber-200/90 flex items-center gap-1">
           <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
           <span>
-            Aprovado por: <strong>{cert.approvedBy}</strong> (Secretaria de Negócios &amp; Habitação)
+            Aprovado por: <strong>{cert.approvedBy}</strong> (Junta Comercial · Negócios &amp; Habitação)
           </span>
         </div>
       )}

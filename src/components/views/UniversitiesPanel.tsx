@@ -177,6 +177,19 @@ export const UniversitiesPanel: React.FC<UniversitiesPanelProps> = ({
     }
   }
 
+  async function handleDismissRector(uni: Company) {
+    setBusy(true);
+    try {
+      const next = await appointUniversityStaff(uni.id, uni.presidentId || '', 'exonerar_reitor', 0, sessionToken);
+      onSnapshot(next);
+      onNotify(`Reitor(a) exonerado(a) da ${uni.name}. Cargo declarado vacante.`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao exonerar Reitor.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleAppointProfessor(uni: Company) {
     const draft = staffDrafts[uni.id];
     const uid = draft?.profUid;
@@ -590,7 +603,61 @@ export const UniversitiesPanel: React.FC<UniversitiesPanelProps> = ({
                     </div>
                   )}
 
-                  {/* Management Panel (Owner / Reitor / Education Minister) */}
+                  {/* Nomear / Exonerar Reitor — visível exclusivamente para PM, Ministro da Educação ou Administrador */}
+                  {canRector && (
+                    <div className="p-3.5 rounded-xl bg-sky-950/35 border border-sky-400/35 space-y-2 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="font-bold text-sky-300 flex items-center gap-1.5">
+                          <UserPlus className="w-3.5 h-3.5" />
+                          Nomear / Exonerar Reitor (Vice-Chanceler)
+                        </div>
+                        {uni.presidentId && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleDismissRector(uni)}
+                            className="px-2.5 py-1 rounded-lg bg-rose-600/80 hover:bg-rose-500 text-white text-[11px] font-bold"
+                          >
+                            Exonerar Reitor Atual
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <select
+                          value={stDraft.rectorUid}
+                          onChange={(e) =>
+                            setStaffDrafts((p) => ({
+                              ...p,
+                              [uni.id]: { ...stDraft, rectorUid: e.target.value },
+                            }))
+                          }
+                          className="flex-1 min-w-[180px] px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--line)]"
+                        >
+                          <option value="">Selecione um cidadão...</option>
+                          {activeCitizens.map((c) => (
+                            <option key={c.userId} value={c.userId}>
+                              {c.politicalName} ({c.party === 'IND' ? 'Sem partido' : c.party})
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleAppointRector(uni)}
+                          className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold whitespace-nowrap"
+                        >
+                          Nomear Reitor
+                        </button>
+                      </div>
+                      {!uni.presidentId && isPublic && (
+                        <p className="text-[11px] text-amber-200/85">
+                          Reitoria vacante. Nomeie um(a) Reitor(a) para habilitar a gestão interna, taxas e contratação docente.
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Management Panel (Somente Reitor nomeado, Dono privado ou Administrador) */}
                   {isExec && showMgmt && (
                     <div className="p-4 rounded-xl bg-slate-950/60 border border-amber-400/35 space-y-4 text-xs">
                       <div className="font-bold text-amber-300 flex items-center gap-1.5">
@@ -661,40 +728,7 @@ export const UniversitiesPanel: React.FC<UniversitiesPanelProps> = ({
                       </button>
 
                       {/* Staff Appointments */}
-                      <div className="pt-3 border-t border-[var(--line)] grid grid-cols-1 md:grid-cols-2 gap-3">
-                        {canRector && (
-                          <div className="space-y-2">
-                            <div className="font-bold text-sky-300">Nomear Reitor (Vice-Chanceler)</div>
-                            <div className="flex gap-2">
-                              <select
-                                value={stDraft.rectorUid}
-                                onChange={(e) =>
-                                  setStaffDrafts((p) => ({
-                                    ...p,
-                                    [uni.id]: { ...stDraft, rectorUid: e.target.value },
-                                  }))
-                                }
-                                className="flex-1 px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--line)]"
-                              >
-                                <option value="">Selecione um cidadão...</option>
-                                {activeCitizens.map((c) => (
-                                  <option key={c.userId} value={c.userId}>
-                                    {c.politicalName} ({c.party === 'IND' ? 'Sem partido' : c.party})
-                                  </option>
-                                ))}
-                              </select>
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => handleAppointRector(uni)}
-                                className="px-3 py-1.5 rounded-lg bg-sky-600 text-white font-bold whitespace-nowrap"
-                              >
-                                Nomear Reitor
-                              </button>
-                            </div>
-                          </div>
-                        )}
-
+                      <div className="pt-3 border-t border-[var(--line)] space-y-2">
                         <div className="space-y-2">
                           <div className="font-bold text-emerald-300">Nomear Professor(a)</div>
                           <div className="flex flex-wrap gap-2">

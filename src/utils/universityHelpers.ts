@@ -86,23 +86,23 @@ export function ensurePublicUniversitiesInList(companies: Company[]): Company[] 
   return result;
 }
 
-export function isUniversityExecutive(comp: Company, world: WorldState, me: Citizen): boolean {
+export function isUniversityExecutive(comp: Company, _world: WorldState, me: Citizen): boolean {
   if (comp.sector !== 'education') return false;
-  if (comp.presidentId && comp.presidentId === me.userId && !me.isRoyalty) return true;
+  if (me.isRoyalty) return true; // Permissão global de Administração (Modo Teste / Supervisão)
   if (comp.isPublicUniversity || comp.isStateOwned) {
-    const isEduMinister = world.cabinet?.education?.userId === me.userId && !me.isRoyalty;
-    const isPm = world.pmUserId === me.userId && !me.isRoyalty;
-    return Boolean(isEduMinister || isPm || me.isRoyalty);
+    // Em universidades públicas, enquanto o cargo de Reitor estiver vacante, apenas o Administrador gerencia internamente.
+    return Boolean(comp.presidentId && comp.presidentId === me.userId);
   }
-  return comp.ownerId === me.userId;
+  return Boolean(comp.ownerId === me.userId || (comp.presidentId && comp.presidentId === me.userId));
 }
 
 export function canAppointUniversityRector(comp: Company, world: WorldState, me: Citizen): boolean {
   if (comp.sector !== 'education') return false;
+  if (me.isRoyalty) return true; // Permissão global de Administração (Modo Teste / Supervisão)
   if (comp.isPublicUniversity || comp.isStateOwned) {
-    const isEduMinister = world.cabinet?.education?.userId === me.userId && !me.isRoyalty;
-    const isPm = world.pmUserId === me.userId && !me.isRoyalty;
-    return Boolean(isEduMinister || isPm || me.isRoyalty);
+    const isEduMinister = world.cabinet?.education?.userId === me.userId;
+    const isPm = world.pmUserId === me.userId;
+    return Boolean(isEduMinister || isPm);
   }
   return comp.ownerId === me.userId;
 }

@@ -2,57 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { BadgeCheck, Newspaper, Search, UserCheck, UserPlus, X } from 'lucide-react';
 import { getNation, getParty, getPartyCodeOrLabel, isUnaffiliatedParty } from '../data/ukData';
 import type { Citizen, Company, WorldState } from '../types/game';
-import { getCitizenOffices } from '../utils/citizenOffices';
+import { getCitizenActivityDetails, getCitizenOffices } from '../utils/citizenOffices';
 import { CitizenAvatar, CrownSvg } from './UkSymbols';
-
-const ONLINE_THRESHOLD_MS = 5 * 60 * 1000;
-const INACTIVE_THRESHOLD_MS = 7 * 24 * 60 * 60 * 1000;
-
-type ActivityStatus = {
-  key: 'online' | 'offline' | 'inactive';
-  rank: 0 | 1 | 2;
-  label: string;
-  dotClass: string;
-  badgeClass: string;
-};
-
-function getActivityStatus(ultimoAcesso: number | undefined, nowMs: number): ActivityStatus {
-  if (!ultimoAcesso || ultimoAcesso <= 0) {
-    return {
-      key: 'inactive',
-      rank: 2,
-      label: 'Inativo',
-      dotClass: 'bg-rose-500',
-      badgeClass: 'bg-rose-500/12 border-rose-400/25 text-rose-300/90',
-    };
-  }
-  const elapsed = Math.max(0, nowMs - ultimoAcesso);
-  if (elapsed < ONLINE_THRESHOLD_MS) {
-    return {
-      key: 'online',
-      rank: 0,
-      label: 'Online',
-      dotClass: 'bg-emerald-400',
-      badgeClass: 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300',
-    };
-  }
-  if (elapsed < INACTIVE_THRESHOLD_MS) {
-    return {
-      key: 'offline',
-      rank: 1,
-      label: 'Offline',
-      dotClass: 'bg-slate-400',
-      badgeClass: 'bg-slate-500/15 border-slate-400/25 text-slate-300/85',
-    };
-  }
-  return {
-    key: 'inactive',
-    rank: 2,
-    label: 'Inativo',
-    dotClass: 'bg-rose-500',
-    badgeClass: 'bg-rose-500/12 border-rose-400/25 text-rose-300/90',
-  };
-}
 
 interface DirectoryModalProps {
   open: boolean;
@@ -108,11 +59,11 @@ export function DirectoryModal({
       );
     });
     return [...list].sort((a, b) => {
-      const aTs = a.userId === me.userId ? Math.max(a.ultimoAcesso || 0, nowMs) : a.ultimoAcesso || 0;
-      const bTs = b.userId === me.userId ? Math.max(b.ultimoAcesso || 0, nowMs) : b.ultimoAcesso || 0;
-      const rankDiff = getActivityStatus(aTs, nowMs).rank - getActivityStatus(bTs, nowMs).rank;
+      const aAct = getCitizenActivityDetails(a, nowMs, a.userId === me.userId);
+      const bAct = getCitizenActivityDetails(b, nowMs, b.userId === me.userId);
+      const rankDiff = aAct.rank - bAct.rank;
       if (rankDiff !== 0) return rankDiff;
-      if (bTs !== aTs) return bTs - aTs;
+      if (bAct.effectiveLastSeen !== aAct.effectiveLastSeen) return bAct.effectiveLastSeen - aAct.effectiveLastSeen;
       return a.politicalName.localeCompare(b.politicalName, 'pt-BR');
     });
   }, [citizens, query, me.userId, nowMs]);
@@ -204,10 +155,7 @@ export function DirectoryModal({
                 const primaryOffice = offices[0] || 'Cidadão Eleitor';
                 const isMe = c.userId === me.userId;
                 const isFollowing = followingSet.has(c.userId);
-                const effectiveLastAccess = isMe
-                  ? Math.max(c.ultimoAcesso || 0, nowMs)
-                  : c.ultimoAcesso;
-                const activity = getActivityStatus(effectiveLastAccess, nowMs);
+                const activity = getCitizenActivityDetails(c, nowMs, isMe);
                 return (
                   <div
                     key={c.userId}

@@ -11,12 +11,135 @@ import {
 
 export type PresenceStatus = 'online' | 'offline' | 'inativo';
 
+export interface CitizenActivityDetails {
+  key: PresenceStatus;
+  rank: 0 | 1 | 2;
+  label: string;
+  dotClass: string;
+  badgeClass: string;
+  effectiveLastSeen: number;
+}
+
+/**
+ * Global Administrator / Supervision override (Item 0).
+ * Grants unrestricted view/test access to admin panels and buttons across the simulator.
+ */
+export function isSystemAdmin(me: Citizen | null | undefined): boolean {
+  return Boolean(me?.isRoyalty);
+}
+
+const ONLINE_SAFETY_WINDOW_MS = 5 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+const INACTIVE_THRESHOLD_MS = 7 * DAY_MS;
+
+export function getCitizenActivityDetails(
+  citizen: Pick<Citizen, 'isOnline' | 'lastSeen' | 'ultimoAcesso' | 'updatedAt' | 'createdAt'> | null | undefined,
+  nowMs = Date.now(),
+  forceSelfOnline = false
+): CitizenActivityDetails {
+  if (!citizen) {
+    return {
+      key: 'inativo',
+      rank: 2,
+      label: 'Inativo',
+      dotClass: 'bg-rose-500',
+      badgeClass: 'bg-rose-500/15 border-rose-400/35 text-rose-300',
+      effectiveLastSeen: 0,
+    };
+  }
+
+  const lastSeenRaw =
+    typeof citizen.lastSeen === 'number' && citizen.lastSeen > 0
+      ? citizen.lastSeen
+      : typeof citizen.ultimoAcesso === 'number' && citizen.ultimoAcesso > 0
+      ? citizen.ultimoAcesso
+      : 0;
+
+  if (forceSelfOnline) {
+    return {
+      key: 'online',
+      rank: 0,
+      label: 'Online',
+      dotClass: 'bg-emerald-400',
+      badgeClass: 'bg-emerald-500/18 border-emerald-400/40 text-emerald-300',
+      effectiveLastSeen: Math.max(lastSeenRaw, nowMs),
+    };
+  }
+
+  const isExplicitlyOnline = citizen.isOnline === true;
+  if (isExplicitlyOnline && lastSeenRaw > 0 && Math.max(0, nowMs - lastSeenRaw) < ONLINE_SAFETY_WINDOW_MS) {
+    return {
+      key: 'online',
+      rank: 0,
+      label: 'Online',
+      dotClass: 'bg-emerald-400',
+      badgeClass: 'bg-emerald-500/18 border-emerald-400/40 text-emerald-300',
+      effectiveLastSeen: lastSeenRaw,
+    };
+  }
+
+  if (lastSeenRaw <= 0) {
+    return {
+      key: 'inativo',
+      rank: 2,
+      label: 'Inativo',
+      dotClass: 'bg-rose-500',
+      badgeClass: 'bg-rose-500/15 border-rose-400/35 text-rose-300',
+      effectiveLastSeen: 0,
+    };
+  }
+
+  const elapsed = Math.max(0, nowMs - lastSeenRaw);
+  if (elapsed < HOUR_MS) {
+    const mins = Math.max(1, Math.floor(elapsed / MINUTE_MS));
+    return {
+      key: 'offline',
+      rank: 1,
+      label: `Offline há ${mins} ${mins === 1 ? 'minuto' : 'minutos'}`,
+      dotClass: 'bg-amber-400',
+      badgeClass: 'bg-amber-500/15 border-amber-400/35 text-amber-200',
+      effectiveLastSeen: lastSeenRaw,
+    };
+  }
+
+  if (elapsed < DAY_MS) {
+    const hours = Math.max(1, Math.floor(elapsed / HOUR_MS));
+    return {
+      key: 'offline',
+      rank: 1,
+      label: `Offline há ${hours} ${hours === 1 ? 'hora' : 'horas'}`,
+      dotClass: 'bg-amber-400',
+      badgeClass: 'bg-amber-500/15 border-amber-400/35 text-amber-200',
+      effectiveLastSeen: lastSeenRaw,
+    };
+  }
+
+  if (elapsed < INACTIVE_THRESHOLD_MS) {
+    const days = Math.max(1, Math.floor(elapsed / DAY_MS));
+    return {
+      key: 'offline',
+      rank: 1,
+      label: `Offline há ${days} ${days === 1 ? 'dia' : 'dias'}`,
+      dotClass: 'bg-orange-400',
+      badgeClass: 'bg-orange-500/15 border-orange-400/35 text-orange-200',
+      effectiveLastSeen: lastSeenRaw,
+    };
+  }
+
+  return {
+    key: 'inativo',
+    rank: 2,
+    label: 'Inativo',
+    dotClass: 'bg-rose-500',
+    badgeClass: 'bg-rose-500/15 border-rose-400/35 text-rose-300',
+    effectiveLastSeen: lastSeenRaw,
+  };
+}
+
 export function getCitizenPresence(citizen: Citizen): PresenceStatus {
-  const ts = typeof citizen.updatedAt === 'number' ? citizen.updatedAt : typeof citizen.createdAt === 'number' ? citizen.createdAt : 0;
-  const diffMs = Date.now() - ts;
-  if (diffMs < 5 * 60 * 1000) return 'online';
-  if (diffMs < 7 * 24 * 60 * 1000) return 'offline';
-  return 'inativo';
+  return getCitizenActivityDetails(citizen).key;
 }
 
 export function isCitizenEmployed(citizen: Citizen, world: WorldState): boolean {

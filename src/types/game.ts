@@ -818,6 +818,8 @@ export interface Citizen {
   lastRentDay?: number;
   lastDailyIncomeAt?: number;
   ultimoAcesso?: number;
+  isOnline?: boolean;
+  lastSeen?: number;
   suspended: boolean;
   familySurname?: string;
   maritalStatus?: 'solteiro' | 'casado' | 'divorciado';
@@ -1158,11 +1160,21 @@ export interface BankLoanRequest {
   rejectionReason?: string;
 }
 
+export type CompanyLegalType = 'ltda' | 'sa';
+
+export interface CompanyPartner {
+  userId: string;
+  name: string;
+  percentage: number;
+}
+
 export interface Company {
   id: string;
   companyNumber: string;
   name: string;
   sector: CompanySector;
+  legalType?: CompanyLegalType;
+  partners?: CompanyPartner[];
   ownerId: string;
   ownerName: string;
   isStateOwned?: boolean;
@@ -1341,6 +1353,7 @@ export interface IncorporationCertificate {
   userId: string;
   userName: string;
   sector: CompanySector;
+  legalType?: CompanyLegalType;
   status: 'pending' | 'approved' | 'rejected' | 'used';
   approvedBy?: string;
   approvedAt?: number;

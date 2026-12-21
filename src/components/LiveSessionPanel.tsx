@@ -311,8 +311,8 @@ export function LiveSessionPanel({
   queueButtonLabel,
   onNotify,
 }: LiveSessionPanelProps) {
-  const canModerate = isPresident || isVicePresident || isRoyalAdmin;
-  const canEditPlenaryName = isPresident || isVicePresident;
+  const canModerate = Boolean(isPresident || isVicePresident || isRoyalAdmin || me.isRoyalty);
+  const canEditPlenaryName = canModerate;
   const isJudicial = institutionId === 'supreme_court' || institutionId === 'electoral_commission';
   const effectiveQueueLabel =
     queueButtonLabel || (isJudicial ? 'Solicitar Sustentação Oral' : 'Pedir a Palavra');
@@ -1006,7 +1006,7 @@ export function LiveSessionPanel({
               Sessão Suspensa / Em Recesso
             </h4>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Os microfones e a fila de fala ficam ocultos e indisponíveis enquanto o plenário não estiver em sessão aberta.
+              Os microfones, a fila de fala e o chat do plenário ficam ocultos e indisponíveis enquanto a sessão não estiver aberta.
             </p>
           </div>
           {canModerate && (
@@ -1327,7 +1327,8 @@ export function LiveSessionPanel({
       </div>
       )}
 
-      {/* 3. CHAT DE TEXTO CONECTADO LOGO ABAIXO (ESTILO AMINO COM TAGS DE CARGO) */}
+      {/* 3. CHAT DE TEXTO CONECTADO LOGO ABAIXO — OCULTO ENQUANTO EM RECESSO / SUSPENSA */}
+      {session.isOpen && (
       <div className="flex flex-col bg-slate-950/60">
         {/* Chat Subheader */}
         <div className="px-4 py-2 border-b border-slate-800/80 flex items-center justify-between bg-slate-900/40">
@@ -1450,6 +1451,7 @@ export function LiveSessionPanel({
           </button>
         </form>
       </div>
+      )}
     </div>
   );
 }
