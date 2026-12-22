@@ -1,0 +1,2214 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  Banknote,
+  Building2,
+  Check,
+  CheckCircle2,
+  Copy,
+  CreditCard,
+  History,
+  KeyRound,
+  Landmark,
+  LineChart,
+  Lock,
+  Plus,
+  Send,
+  ShieldAlert,
+  ShieldCheck,
+  Trash2,
+  TrendingUp,
+  Wallet,
+  XCircle,
+} from 'lucide-react';
+import { UK_ASSETS, formatGBP, getPartyCodeOrLabel, getSectorLabel } from '../../data/ukData';
+import type {
+  BankAccount,
+  BankInstantKeyType,
+  BankLoanRequest,
+  BankTransaction,
+  Citizen,
+  Company,
+  GameSnapshot,
+  WorldState,
+} from '../../types/game';
+import {
+  bankLoanAction,
+  centralBankAuditCommercialBank,
+  centralBankToggleBankLicense,
+  configureBankParameters,
+  createInstantKey,
+  deleteInstantKey,
+  moveSavingsGilts,
+  openBankAccount,
+  openBrokerageAccount,
+  requestBankLoan,
+  reviewBankLoanRequest,
+  sendBankTransfer,
+  setPrimaryBankAccount,
+  tradeStock,
+  updateBrokerageFees,
+} from '../../services/worldService';
+import {
+  formatLondonDateTime,
+  getCitizenCommercialAccounts,
+  getCitizenInstantKeys,
+  getInstantKeyTypeLabel,
+  isBrokerageCompany,
+  isCommercialBankCompany,
+  resolveTransferRecipient,
+} from '../../utils/banking';
+import { formatRelativeTime } from '../../utils/citizenOffices';
+
+export type BankingTabId =
+  | 'minha_conta'
+  | 'bancos'
+  | 'extrato'
+  | 'investir'
+  | 'emprestimos'
+  | 'gestao';
+
+interface BankingViewProps {
+  initialTab?: BankingTabId;
+  world: WorldState;
+  me: Citizen;
+  citizens: Citizen[];
+  companies: Company[];
+  transactions: BankTransaction[];
+  isRoyalAdmin: boolean;
+  sessionToken: string | null;
+  onSnapshot: (snap: GameSnapshot) => void;
+  onNotify: (msg: string) => void;
+}
+
+function StockLineChart({ points, height = 84 }: { points: number[]; height?: number }) {
+  const safe = points.length >= 2 ? points : [points[0] || 100, points[0] || 100];
+  const min = Math.min(...safe);
+  const max = Math.max(...safe);
+  const span = max - min || 1;
+  const width = 320;
+  const coords = safe.map((v, i) => {
+    const x = (i / (safe.length - 1)) * width;
+    const y = height - 8 - ((v - min) / span) * (height - 16);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  const rising = safe[safe.length - 1] >= safe[0];
+  const stroke = rising ? '#34D399' : '#FB7185';
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className="w-full overflow-visible">
+      <polyline
+        fill="none"
+        stroke={stroke}
+        strokeWidth="2.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        points={coords.join(' ')}
+      />
+    </svg>
+  );
+}
+
+export function BankingView({
+  initialTab = 'minha_conta',
+  world,
+  me,
+  citizens,
+  companies,
+  transactions,
+  isRoyalAdmin,
+  sessionToken,
+  onSnapshot,
+  onNotify,
+}: BankingViewProps) {
+  const [activeTab, setActiveTab] = useState<BankingTabId>(initialTab);
+  const [busy, setBusy] = useState(false);
+  const [copiedValue, setCopiedValue] = useState<string | null>(null);
+
+  // Transferência Instantânea
+  const [transferMode, setTransferMode] = useState<'key' | 'citizen'>('key');
+  const [transferTargetInput, setTransferTargetInput] = useState('');
+  const [transferAmount, setTransferAmount] = useState('100');
+  const [transferDesc, setTransferDesc] = useState('');
+
+  // Extrato
+  const [extratoFilter, setExtratoFilter] = useState<'todos' | 'entradas' | 'saidas'>('todos');
+
+  // Investir / Títulos & Bolsa
+  const [giltsAmount, setGiltsAmount] = useState('250');
+  const [expandedTickerId, setExpandedTickerId] = useState<string | null>(null);
+  const [tradeQty, setTradeQty] = useState('5');
+  const [brokerFeeDrafts, setBrokerFeeDrafts] = useState<Record<string, { comm: string; open: string }>>({});
+
+  // Empréstimos
+  const [loanBankId, setLoanBankId] = useState('');
+  const [loanReqAmount, setLoanReqAmount] = useState('1000');
+  const [loanReqReason, setLoanReqReason] = useState('');
+  const [loanRepayAmount, setLoanRepayAmount] = useState('500');
+
+  // Gestão Bancária & Banco da Inglaterra
+  const [bankParamsDrafts, setBankParamsDrafts] = useState<
+    Record<string, { loanRate: string; savingsRate: string; transferFee: string; openFee: string }>
+  >({});
+  const [loanRejectReasons, setLoanRejectReasons] = useState<Record<string, string>>({});
+  const [cbAuditNotes, setCbAuditNotes] = useState<Record<string, string>>({});
+  const [cbAuditVerdicts, setCbAuditVerdicts] = useState<Record<string, 'regular' | 'reservations' | 'warning'>>({});
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  // Separação estrita: Bancos Comerciais vs Corretoras de Valores
+  const authorizedCompanies = useMemo(
+    () => companies.filter((c) => c.authorized),
+    [companies]
+  );
+
+  const commercialBanks = useMemo(
+    () => authorizedCompanies.filter((c) => isCommercialBankCompany(c)),
+    [authorizedCompanies]
+  );
+
+  const brokerages = useMemo(
+    () => authorizedCompanies.filter((c) => isBrokerageCompany(c)),
+    [authorizedCompanies]
+  );
+
+  const allFinancialInstitutions = useMemo(
+    () => [...commercialBanks, ...brokerages],
+    [commercialBanks, brokerages]
+  );
+
+  const listedCompanies = useMemo(
+    () => authorizedCompanies.filter((c) => c.ipoActive || c.ticker),
+    [authorizedCompanies]
+  );
+
+  const myBankAccounts: BankAccount[] = useMemo(
+    () => getCitizenCommercialAccounts(me, companies),
+    [me, companies]
+  );
+  const primaryBankAccount = myBankAccounts.find((a) => a.isPrimary) || myBankAccounts[0] || null;
+  const myInstantKeys = useMemo(() => getCitizenInstantKeys(me), [me]);
+
+  const myBrokerage = useMemo(() => {
+    if (me.brokerageId) {
+      const found = brokerages.find((b) => b.id === me.brokerageId);
+      if (found) return found;
+    }
+    return brokerages.find((b) => (b.clients || []).includes(me.userId)) || null;
+  }, [brokerages, me.brokerageId, me.userId]);
+
+  const isCentralBankGov =
+    world.centralBankGovernorId === me.userId ||
+    world.centralBankViceGovernorId === me.userId ||
+    isRoyalAdmin;
+
+  const myManagedCommercialBanks = useMemo(
+    () =>
+      commercialBanks.filter(
+        (b) => b.ownerId === me.userId || b.presidentId === me.userId || isRoyalAdmin
+      ),
+    [commercialBanks, me.userId, isRoyalAdmin]
+  );
+
+  const myManagedBrokerages = useMemo(
+    () =>
+      brokerages.filter(
+        (b) => b.ownerId === me.userId || b.presidentId === me.userId || isRoyalAdmin
+      ),
+    [brokerages, me.userId, isRoyalAdmin]
+  );
+
+  const canAccessGestao =
+    isCentralBankGov || myManagedCommercialBanks.length > 0 || myManagedBrokerages.length > 0;
+
+  useEffect(() => {
+    if (activeTab === 'gestao' && !canAccessGestao) {
+      setActiveTab('minha_conta');
+    }
+  }, [activeTab, canAccessGestao]);
+
+  const myLoanRequests = useMemo(() => {
+    const list: BankLoanRequest[] = [];
+    for (const b of commercialBanks) {
+      for (const r of b.loanRequests || []) {
+        if (r.borrowerId === me.userId) list.push(r);
+      }
+    }
+    return list.sort((a, b) => b.requestedAt - a.requestedAt);
+  }, [commercialBanks, me.userId]);
+
+  // Transações do jogador ordenadas por data decrescente
+  const myTransactions = useMemo(() => {
+    return [...transactions]
+      .filter((tx) => tx.fromId === me.userId || tx.toId === me.userId)
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  }, [transactions, me.userId]);
+
+  const incomingTransactions = useMemo(
+    () => myTransactions.filter((tx) => tx.toId === me.userId && tx.fromId !== me.userId),
+    [myTransactions, me.userId]
+  );
+  const outgoingTransactions = useMemo(
+    () => myTransactions.filter((tx) => tx.fromId === me.userId && tx.toId !== me.userId),
+    [myTransactions, me.userId]
+  );
+
+  const filteredExtrato = useMemo(() => {
+    if (extratoFilter === 'entradas') return incomingTransactions;
+    if (extratoFilter === 'saidas') return outgoingTransactions;
+    return myTransactions;
+  }, [extratoFilter, incomingTransactions, outgoingTransactions, myTransactions]);
+
+  const totalEntradas = useMemo(
+    () => incomingTransactions.reduce((acc, tx) => acc + (tx.amountGBP || 0), 0),
+    [incomingTransactions]
+  );
+  const totalSaidas = useMemo(
+    () => outgoingTransactions.reduce((acc, tx) => acc + (tx.amountGBP || 0), 0),
+    [outgoingTransactions]
+  );
+
+  const lseIndexHistory = useMemo(() => {
+    if (listedCompanies.length === 0) return [1000, 1005, 1002, 1010];
+    const maxLen = Math.max(4, ...listedCompanies.map((c) => (c.priceHistory || []).length));
+    const series: number[] = [];
+    for (let i = 0; i < maxLen; i++) {
+      let sum = 0;
+      for (const c of listedCompanies) {
+        const hist = c.priceHistory || [];
+        const pt = hist[Math.min(i, Math.max(0, hist.length - 1))];
+        sum += pt ? pt.price * 8 : c.sharePriceGBP * 8;
+      }
+      series.push(Math.round(1000 + sum / listedCompanies.length));
+    }
+    return series;
+  }, [listedCompanies]);
+  const lseIndexNow = lseIndexHistory[lseIndexHistory.length - 1] || 1000;
+
+  const myPortfolio = useMemo(() => {
+    return listedCompanies
+      .filter((c) => (c.shareholders?.[me.userId] || 0) > 0)
+      .map((c) => {
+        const shares = c.shareholders?.[me.userId] || 0;
+        const avgCost = c.costBasis?.[me.userId] || c.sharePriceGBP;
+        const marketVal = shares * c.sharePriceGBP;
+        const costVal = shares * avgCost;
+        const pnl = marketVal - costVal;
+        return { company: c, shares, avgCost, marketVal, pnl };
+      });
+  }, [listedCompanies, me.userId]);
+
+  const marketFacts = world.marketFacts || [];
+
+  const resolvedTransferPreview = useMemo(() => {
+    if (!transferTargetInput.trim()) return { citizen: null, matchedVia: null };
+    return resolveTransferRecipient(transferTargetInput, citizens, me.userId);
+  }, [transferTargetInput, citizens, me.userId]);
+
+  function copyText(value: string, label: string) {
+    if (navigator?.clipboard?.writeText) {
+      navigator.clipboard.writeText(value).catch(() => {});
+    }
+    setCopiedValue(value);
+    onNotify(`${label} copiado: ${value}`);
+    setTimeout(() => {
+      setCopiedValue((prev) => (prev === value ? null : prev));
+    }, 2200);
+  }
+
+  async function handleTransferSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const amt = Number(transferAmount);
+    if (!transferTargetInput.trim() || !Number.isFinite(amt) || amt <= 0) {
+      onNotify('Informe o destinatário ou Chave Instantânea e um valor válido.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const next = await sendBankTransfer(transferTargetInput.trim(), amt, transferDesc, sessionToken);
+      onSnapshot(next);
+      const targetName = resolvedTransferPreview.citizen?.politicalName || 'destinatário';
+      setTransferTargetInput('');
+      setTransferAmount('100');
+      setTransferDesc('');
+      onNotify(`Transferência instantânea de ${formatGBP(amt)} enviada para ${targetName}!`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao concluir transferência.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCreateKey(type: BankInstantKeyType) {
+    setBusy(true);
+    try {
+      const next = await createInstantKey(type, sessionToken);
+      onSnapshot(next);
+      onNotify(`Chave Instantânea (${getInstantKeyTypeLabel(type)}) criada com sucesso!`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao criar Chave Instantânea.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDeleteKey(keyId: string) {
+    setBusy(true);
+    try {
+      const next = await deleteInstantKey(keyId, sessionToken);
+      onSnapshot(next);
+      onNotify('Chave Instantânea removida da sua conta.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao excluir chave.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleOpenCommercialBank(bankId: string) {
+    setBusy(true);
+    try {
+      const next = await openBankAccount(bankId, sessionToken);
+      onSnapshot(next);
+      onNotify('Conta corrente aberta com sucesso no Banco Comercial!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao abrir conta corrente.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSetPrimaryAccount(accountId: string) {
+    setBusy(true);
+    try {
+      const next = await setPrimaryBankAccount(accountId, sessionToken);
+      onSnapshot(next);
+      onNotify('Conta principal atualizada!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao definir conta principal.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleOpenBrokerage(brokerId: string) {
+    setBusy(true);
+    try {
+      const next = await openBrokerageAccount(brokerId, sessionToken);
+      onSnapshot(next);
+      onNotify('Conta de investimentos ativada na Corretora!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao abrir conta na corretora.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleGilts(delta: number) {
+    if (!Number.isFinite(delta) || delta === 0) return;
+    setBusy(true);
+    try {
+      const next = await moveSavingsGilts(delta, sessionToken);
+      onSnapshot(next);
+      onNotify(
+        delta > 0
+          ? `Aplicação de ${formatGBP(delta)} em Títulos Públicos concluída!`
+          : `Resgate de ${formatGBP(Math.abs(delta))} creditado em conta!`
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Operação em Títulos Públicos falhou.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleStockTrade(compId: string, side: 'buy' | 'sell') {
+    const qty = Math.max(1, Math.floor(Number(tradeQty) || 1));
+    setBusy(true);
+    try {
+      const next = await tradeStock(compId, side, qty, sessionToken);
+      onSnapshot(next);
+      onNotify(
+        side === 'buy'
+          ? `${qty} ação(ões) compradas na Bolsa de Valores de Londres!`
+          : `${qty} ação(ões) vendidas na Bolsa de Valores de Londres!`
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Ordem recusada na Bolsa.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveBrokerFees(compId: string) {
+    const d = brokerFeeDrafts[compId];
+    if (!d) return;
+    setBusy(true);
+    try {
+      const next = await updateBrokerageFees(
+        compId,
+        { commissionPct: Number(d.comm), openingFeeGBP: Number(d.open) },
+        sessionToken
+      );
+      onSnapshot(next);
+      onNotify('Taxas da Corretora atualizadas!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao atualizar taxas da corretora.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRequestBankLoan(e: React.FormEvent) {
+    e.preventDefault();
+    const amt = Number(loanReqAmount);
+    if (!loanBankId) {
+      onNotify('Selecione o Banco Comercial desejado.');
+      return;
+    }
+    if (!Number.isFinite(amt) || amt <= 0) {
+      onNotify('Informe um valor válido para o empréstimo.');
+      return;
+    }
+    if (!loanReqReason.trim()) {
+      onNotify('Informe o motivo do pedido de empréstimo.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const next = await requestBankLoan(loanBankId, amt, loanReqReason.trim(), sessionToken);
+      onSnapshot(next);
+      setLoanReqReason('');
+      onNotify('Solicitação de empréstimo enviada para análise do Banco Comercial!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao solicitar empréstimo.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRepayLoan() {
+    const amt = Number(loanRepayAmount);
+    if (!Number.isFinite(amt) || amt <= 0) return;
+    setBusy(true);
+    try {
+      const next = await bankLoanAction('repay', amt, sessionToken);
+      onSnapshot(next);
+      onNotify('Amortização de empréstimo concluída com sucesso!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao quitar parcela.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleConfigureBankParams(bankId: string) {
+    const draft = bankParamsDrafts[bankId];
+    if (!draft) return;
+    setBusy(true);
+    try {
+      const next = await configureBankParameters(
+        bankId,
+        {
+          loanInterestRatePct: draft.loanRate ? Number(draft.loanRate) : undefined,
+          savingsInterestRatePct: draft.savingsRate ? Number(draft.savingsRate) : undefined,
+          transferFeeGBP: draft.transferFee ? Number(draft.transferFee) : undefined,
+          openingFeeGBP: draft.openFee ? Number(draft.openFee) : undefined,
+        },
+        sessionToken
+      );
+      onSnapshot(next);
+      onNotify('Taxas e parâmetros do banco atualizados!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao atualizar parâmetros.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleReviewBankLoan(
+    bankId: string,
+    requestId: string,
+    decision: 'approved' | 'rejected'
+  ) {
+    const rejectReason = loanRejectReasons[requestId] || '';
+    setBusy(true);
+    try {
+      const next = await reviewBankLoanRequest(bankId, requestId, decision, rejectReason, sessionToken);
+      onSnapshot(next);
+      onNotify(decision === 'approved' ? 'Empréstimo aprovado e creditado em tempo real!' : 'Solicitação recusada.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao avaliar solicitação.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleToggleBankLicense(bankId: string, status: 'licensed' | 'suspended') {
+    setBusy(true);
+    try {
+      const next = await centralBankToggleBankLicense(bankId, status, undefined, sessionToken);
+      onSnapshot(next);
+      onNotify(
+        status === 'licensed'
+          ? 'Licença bancária regularizada pelo Banco da Inglaterra!'
+          : 'Operações bancárias suspensas pelo Banco da Inglaterra!'
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao alterar licença.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAuditCommercialBank(bankId: string) {
+    const notes = cbAuditNotes[bankId] || '';
+    const verdict = cbAuditVerdicts[bankId] || 'regular';
+    if (!notes.trim()) {
+      onNotify('Redija as observações da inspeção técnica antes de publicar.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const next = await centralBankAuditCommercialBank(bankId, verdict, notes.trim(), sessionToken);
+      onSnapshot(next);
+      setCbAuditNotes((p) => ({ ...p, [bankId]: '' }));
+      onNotify('Parecer de auditoria publicado pelo Banco da Inglaterra!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao publicar parecer.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const tabs: { id: BankingTabId; label: string; badge?: number }[] = [
+    { id: 'minha_conta', label: 'Minha Conta' },
+    { id: 'bancos', label: 'Bancos', badge: commercialBanks.length },
+    { id: 'extrato', label: 'Extrato', badge: myTransactions.length },
+    { id: 'investir', label: 'Investir' },
+    { id: 'emprestimos', label: 'Empréstimos' },
+    ...(canAccessGestao ? [{ id: 'gestao' as const, label: 'Gestão' }] : []),
+  ];
+
+  const hasHandleKey = myInstantKeys.some((k) => k.type === 'handle');
+  const hasCitizenIdKey = myInstantKeys.some((k) => k.type === 'citizen_id');
+
+  return (
+    <div className="space-y-5">
+      {/* Cabeçalho Institucional Soberano */}
+      <div className="rounded-2xl border border-[#d4af37]/30 bg-gradient-to-br from-[#0b1120] via-[#081736] to-[#0b1120] overflow-hidden shadow-lg">
+        <div className="relative h-28 sm:h-36 overflow-hidden">
+          <img
+            src={UK_ASSETS.bankEngland}
+            alt="Banco da Inglaterra"
+            className="w-full h-full object-cover brightness-[0.62]"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#0b1120] via-[#0b1120]/55 to-black/30" />
+          <div className="absolute bottom-3 left-4 right-4 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-widest text-[#d4af37]">
+                Sistema Financeiro Nacional · Libra Esterlina (£)
+              </div>
+              <h2 className="font-display text-xl sm:text-2xl font-bold text-white mt-0.5">
+                Banco Central &amp; Rede Bancária
+              </h2>
+            </div>
+            <div className="text-right">
+              <div className="text-[10px] uppercase tracking-wider text-slate-300">
+                Saldo Disponível
+              </div>
+              <div className="font-mono-num text-xl sm:text-2xl font-bold text-[#d4af37]">
+                {formatGBP(me.balanceGBP)}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Barra de indicadores essenciais */}
+        <div className="px-4 py-3 grid grid-cols-2 sm:grid-cols-4 gap-3 border-t border-white/10 bg-[#0b1120]/80 text-xs">
+          <div>
+            <div className="text-[10px] text-slate-400">Taxa Básica de Juros</div>
+            <div className="font-mono-num font-bold text-white mt-0.5">
+              {world.bankRate.toFixed(2)}% a.a.
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] text-slate-400">Títulos do Tesouro</div>
+            <div className="font-mono-num font-bold text-emerald-300 mt-0.5">
+              {formatGBP(me.savingsGBP || 0)}
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] text-slate-400">Dívida de Empréstimo</div>
+            <div className="font-mono-num font-bold text-rose-300 mt-0.5">
+              {formatGBP(me.loanGBP || 0)}
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] text-slate-400">Pontuação de Crédito</div>
+            <div className="font-mono-num font-bold text-[#d4af37] mt-0.5">
+              {me.creditScore} pts
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Sub-abas Horizontais em Linha Única */}
+      <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto scrollbar-hide p-1.5 rounded-2xl bg-[#0b1120] border border-[#d4af37]/25">
+        {tabs.map((tab) => {
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`shrink-0 whitespace-nowrap px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
+                active
+                  ? 'bg-[#d4af37] text-[#0b1120] shadow-sm'
+                  : 'text-slate-300 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              <span>{tab.label}</span>
+              {typeof tab.badge === 'number' && tab.badge > 0 && (
+                <span
+                  className={`font-mono-num text-[10px] px-1.5 py-0.5 rounded-md ${
+                    active ? 'bg-[#0b1120]/20 text-[#0b1120]' : 'bg-white/10 text-slate-300'
+                  }`}
+                >
+                  {tab.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 1. ABA MINHA CONTA */}
+      {activeTab === 'minha_conta' && (
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Cartão da Conta Bancária + Chaves Instantâneas */}
+            <div className="lg:col-span-6 space-y-5">
+              <div className="rounded-2xl border border-[#d4af37]/40 bg-gradient-to-br from-[#081736] via-[#0b1120] to-[#0f1f44] p-5 space-y-4 shadow-md">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-[#d4af37]">
+                      Cartão da Conta Bancária
+                    </div>
+                    <h3 className="font-display text-lg font-bold text-white mt-0.5">
+                      {primaryBankAccount ? primaryBankAccount.bankName : 'Conta Corrente Pendente'}
+                    </h3>
+                  </div>
+                  <div className="w-10 h-10 rounded-xl bg-[#d4af37]/15 border border-[#d4af37]/40 flex items-center justify-center text-[#d4af37]">
+                    <CreditCard className="w-5 h-5" />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-[11px] text-slate-400">Saldo Disponível em Libras</div>
+                  <div className="font-mono-num text-3xl font-bold text-white mt-0.5">
+                    {formatGBP(me.balanceGBP)}
+                  </div>
+                </div>
+
+                {primaryBankAccount ? (
+                  <div className="grid grid-cols-2 gap-3 pt-3 border-t border-white/10">
+                    <div className="p-3 rounded-xl bg-[#0b1120]/70 border border-white/10 flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[10px] text-slate-400 uppercase tracking-wider">
+                          Código da Agência
+                        </div>
+                        <div className="font-mono-num text-sm font-bold text-[#d4af37] mt-0.5">
+                          {primaryBankAccount.branchCode}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => copyText(primaryBankAccount.branchCode || '', 'Código da Agência')}
+                        className="p-1.5 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white"
+                        title="Copiar Código da Agência"
+                      >
+                        {copiedValue === primaryBankAccount.branchCode ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-[#0b1120]/70 border border-white/10 flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[10px] text-slate-400 uppercase tracking-wider">
+                          Número da Conta
+                        </div>
+                        <div className="font-mono-num text-sm font-bold text-white mt-0.5">
+                          {primaryBankAccount.accountNumber}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => copyText(primaryBankAccount.accountNumber, 'Número da Conta')}
+                        className="p-1.5 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white"
+                        title="Copiar Número da Conta"
+                      >
+                        {copiedValue === primaryBankAccount.accountNumber ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-3.5 rounded-xl bg-[#0b1120]/70 border border-[#d4af37]/30 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <span className="text-slate-200">
+                      Abra uma conta corrente em um Banco Comercial para emitir seu Código da Agência e Número da Conta.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('bancos')}
+                      className="px-3.5 py-2 rounded-xl bg-[#d4af37] hover:bg-amber-400 text-[#0b1120] font-bold whitespace-nowrap"
+                    >
+                      Escolher Banco
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Gerenciamento de Chave Instantânea (£) — SEM E-mail */}
+              <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-[#d4af37]">
+                      <KeyRound className="w-4 h-4" />
+                      <span>Chave Instantânea (£)</span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Crie chaves para receber transferências na hora sem precisar informar conta bancária.
+                    </p>
+                  </div>
+                  <span className="font-mono-num text-[11px] text-slate-400">
+                    {myInstantKeys.length}/6
+                  </span>
+                </div>
+
+                {/* Botões de criação (APENAS @Usuário, Identidade Cidadã, Chave Aleatória) */}
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={busy || hasHandleKey}
+                    onClick={() => handleCreateKey('handle')}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#081736] hover:bg-[#102657] border border-[#d4af37]/35 text-xs font-bold text-white disabled:opacity-45"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-[#d4af37]" />
+                    <span>@Usuário</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || hasCitizenIdKey}
+                    onClick={() => handleCreateKey('citizen_id')}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#081736] hover:bg-[#102657] border border-[#d4af37]/35 text-xs font-bold text-white disabled:opacity-45"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-[#d4af37]" />
+                    <span>Identidade Cidadã</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || myInstantKeys.length >= 6}
+                    onClick={() => handleCreateKey('random')}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#d4af37] hover:bg-amber-400 text-xs font-bold text-[#0b1120] disabled:opacity-45"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Chave Aleatória</span>
+                  </button>
+                </div>
+
+                {myInstantKeys.length === 0 ? (
+                  <div className="p-3.5 rounded-xl bg-[#081736]/60 border border-white/10 text-xs text-slate-400">
+                    Você ainda não cadastrou nenhuma Chave Instantânea (£). Escolha uma das opções acima para gerar a sua.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {myInstantKeys.map((k) => (
+                      <div
+                        key={k.id}
+                        className="p-3 rounded-xl bg-[#081736]/80 border border-white/10 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
+                            {getInstantKeyTypeLabel(k.type)}
+                          </div>
+                          <div className="font-mono-num font-bold text-white truncate mt-0.5">
+                            {k.value}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => copyText(k.value, getInstantKeyTypeLabel(k.type))}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-slate-200 font-bold text-[11px]"
+                          >
+                            {copiedValue === k.value ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                            <span>Copiar</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleDeleteKey(k.id)}
+                            className="p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300"
+                            title="Excluir chave"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Transferência Instantânea + Últimos 3 Lançamentos */}
+            <div className="lg:col-span-6 space-y-5">
+              <form
+                onSubmit={handleTransferSubmit}
+                className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-3.5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Send className="w-4 h-4 text-[#d4af37]" />
+                    <h3 className="font-display text-base font-bold text-white">
+                      Transferência Instantânea
+                    </h3>
+                  </div>
+                  <div className="flex items-center gap-1 p-1 rounded-xl bg-[#081736] border border-white/10 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTransferMode('key');
+                        setTransferTargetInput('');
+                      }}
+                      className={`px-2.5 py-1 rounded-lg font-bold ${
+                        transferMode === 'key' ? 'bg-[#d4af37] text-[#0b1120]' : 'text-slate-300'
+                      }`}
+                    >
+                      Chave / Conta
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTransferMode('citizen');
+                        setTransferTargetInput('');
+                      }}
+                      className={`px-2.5 py-1 rounded-lg font-bold ${
+                        transferMode === 'citizen' ? 'bg-[#d4af37] text-[#0b1120]' : 'text-slate-300'
+                      }`}
+                    >
+                      Lista de Cidadãos
+                    </button>
+                  </div>
+                </div>
+
+                {transferMode === 'key' ? (
+                  <div className="space-y-1.5">
+                    <label className="block text-[11px] text-slate-400">
+                      Chave Instantânea (£) ou Número da Conta (8 dígitos)
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={transferTargetInput}
+                      onChange={(e) => setTransferTargetInput(e.target.value)}
+                      placeholder="Ex: @usuario, ID-..., UK-XXXX-XXXX-XXXX ou 8 dígitos"
+                      className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#081736] text-xs text-white placeholder:text-slate-500"
+                    />
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <label className="block text-[11px] text-slate-400">Selecionar Cidadão</label>
+                    <select
+                      required
+                      value={transferTargetInput}
+                      onChange={(e) => setTransferTargetInput(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#081736] text-xs text-white"
+                    >
+                      <option value="">Escolha o destinatário...</option>
+                      {citizens
+                        .filter((c) => c.userId !== me.userId)
+                        .map((c) => (
+                          <option key={c.userId} value={c.userId}>
+                            {c.politicalName} ({getPartyCodeOrLabel(c.party)})
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                )}
+
+                {transferTargetInput.trim() && (
+                  <div
+                    className={`p-2.5 rounded-xl text-[11px] border ${
+                      resolvedTransferPreview.citizen
+                        ? 'bg-emerald-500/10 border-emerald-400/35 text-emerald-200'
+                        : 'bg-rose-500/10 border-rose-400/35 text-rose-200'
+                    }`}
+                  >
+                    {resolvedTransferPreview.citizen ? (
+                      <span>
+                        Destinatário confirmado:{' '}
+                        <strong>{resolvedTransferPreview.citizen.politicalName}</strong>
+                        {resolvedTransferPreview.matchedVia === 'key'
+                          ? ' · Localizado pela Chave Instantânea (£)'
+                          : resolvedTransferPreview.matchedVia === 'account'
+                          ? ' · Localizado pelo Número da Conta'
+                          : ''}
+                      </span>
+                    ) : (
+                      <span>Nenhum cidadão localizado com esta chave ou número de conta.</span>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">Valor em Libras (£)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      required
+                      value={transferAmount}
+                      onChange={(e) => setTransferAmount(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#081736] text-xs font-mono-num text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">Descrição (opcional)</label>
+                    <input
+                      type="text"
+                      value={transferDesc}
+                      onChange={(e) => setTransferDesc(e.target.value)}
+                      placeholder="Ex: Pagamento de honorários"
+                      className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#081736] text-xs text-white placeholder:text-slate-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {[50, 100, 250, 500].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setTransferAmount(String(preset))}
+                      className="px-2.5 py-1 rounded-lg bg-[#081736] hover:bg-[#102657] border border-white/10 font-mono-num text-[11px] font-bold text-[#d4af37]"
+                    >
+                      +{formatGBP(preset)}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={busy || !resolvedTransferPreview.citizen || Number(transferAmount) <= 0}
+                  className="w-full py-2.5 rounded-xl bg-[#d4af37] hover:bg-amber-400 disabled:opacity-45 text-[#0b1120] text-xs font-bold transition-colors"
+                >
+                  Enviar Transferência Instantânea
+                </button>
+              </form>
+
+              {/* Últimos 3 Lançamentos */}
+              <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <History className="w-4 h-4 text-[#d4af37]" />
+                    <h3 className="font-display text-base font-bold text-white">
+                      Últimos 3 Lançamentos
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('extrato')}
+                    className="text-xs font-bold text-[#d4af37] hover:underline whitespace-nowrap"
+                  >
+                    Ver histórico completo
+                  </button>
+                </div>
+
+                {myTransactions.length === 0 ? (
+                  <p className="text-xs text-slate-400 py-2">
+                    Nenhuma movimentação registrada na sua conta até o momento.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {myTransactions.slice(0, 3).map((tx) => {
+                      const isIn = tx.toId === me.userId && tx.fromId !== me.userId;
+                      return (
+                        <div
+                          key={tx.id}
+                          className="p-3 rounded-xl bg-[#081736]/80 border border-white/10 flex items-center justify-between gap-3 text-xs"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div
+                              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                                isIn
+                                  ? 'bg-emerald-500/15 text-emerald-300'
+                                  : 'bg-rose-500/15 text-rose-300'
+                              }`}
+                            >
+                              {isIn ? (
+                                <ArrowDownLeft className="w-4 h-4" />
+                              ) : (
+                                <ArrowUpRight className="w-4 h-4" />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="font-semibold text-white truncate">{tx.description}</div>
+                              <div className="text-[10px] text-slate-400 truncate">
+                                {isIn ? `De: ${tx.fromName}` : `Para: ${tx.toName}`} ·{' '}
+                                {formatLondonDateTime(tx.createdAt)}
+                              </div>
+                            </div>
+                          </div>
+                          <div
+                            className={`font-mono-num font-bold shrink-0 ${
+                              isIn ? 'text-emerald-300' : 'text-rose-300'
+                            }`}
+                          >
+                            {isIn ? `+${formatGBP(tx.amountGBP)}` : `-${formatGBP(tx.amountGBP)}`}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 2. ABA BANCOS (APENAS BANCOS COMERCIAIS) */}
+      {activeTab === 'bancos' && (
+        <div className="space-y-5">
+          {myBankAccounts.length > 0 && (
+            <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-3">
+              <div className="flex items-center gap-2">
+                <Wallet className="w-4 h-4 text-[#d4af37]" />
+                <h3 className="font-display text-base font-bold text-white">
+                  Minhas Contas Correntes ({myBankAccounts.length})
+                </h3>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {myBankAccounts.map((acc) => (
+                  <div
+                    key={acc.id}
+                    className={`p-4 rounded-xl border flex flex-col justify-between gap-3 text-xs ${
+                      acc.isPrimary
+                        ? 'bg-[#081736] border-[#d4af37]/60'
+                        : 'bg-[#081736]/60 border-white/10'
+                    }`}
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-sm text-white truncate">{acc.bankName}</span>
+                        {acc.isPrimary && (
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37] shrink-0">
+                            Principal
+                          </span>
+                        )}
+                      </div>
+                      <div className="font-mono-num text-[11px] text-slate-300">
+                        Agência: <strong className="text-white">{acc.branchCode}</strong>
+                      </div>
+                      <div className="font-mono-num text-[11px] text-slate-300">
+                        Conta: <strong className="text-white">{acc.accountNumber}</strong>
+                      </div>
+                    </div>
+                    {!acc.isPrimary && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleSetPrimaryAccount(acc.id)}
+                        className="w-full py-2 rounded-xl bg-[#d4af37] hover:bg-amber-400 text-[#0b1120] font-bold text-xs"
+                      >
+                        Definir como Conta Principal
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-display text-lg font-bold text-white">
+                  Bancos Comerciais Autorizados ({commercialBanks.length})
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Apenas Bancos Comerciais emitem conta corrente, Código da Agência e Número da Conta. Corretoras ficam disponíveis na aba Investir.
+                </p>
+              </div>
+            </div>
+
+            {commercialBanks.length === 0 ? (
+              <div className="p-6 rounded-xl bg-[#081736]/60 border border-white/10 text-center text-xs text-slate-300">
+                Nenhum Banco Comercial autorizado no momento. Você pode fundar um na seção <strong>Empresas</strong> escolhendo o setor <strong>Banco Comercial</strong>.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {commercialBanks.map((bk) => {
+                  const alreadyOpened = myBankAccounts.some((a) => a.bankId === bk.id);
+                  const isSuspended = bk.bankLicenseStatus === 'suspended';
+                  return (
+                    <div
+                      key={bk.id}
+                      className="rounded-2xl border border-white/12 bg-[#081736]/80 p-5 space-y-4 text-xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
+                            {bk.isStateOwned ? 'Banco Comercial Estatal' : 'Banco Comercial Autorizado'}
+                          </div>
+                          <h4 className="font-display text-lg font-bold text-white mt-0.5">
+                            {bk.name}
+                          </h4>
+                          <div className="text-[11px] text-slate-400 mt-0.5">
+                            Gestor: {bk.ownerName} · {(bk.clients || []).length} correntista(s)
+                          </div>
+                        </div>
+                        {isSuspended && (
+                          <span className="text-[10px] font-bold uppercase text-rose-300">
+                            Licença Suspensa
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 font-mono-num">
+                        <div className="p-2.5 rounded-xl bg-[#0b1120] border border-white/10">
+                          <div className="text-[10px] text-slate-400">Juros Crédito</div>
+                          <div className="font-bold text-[#d4af37] mt-0.5">
+                            {(bk.loanInterestRatePct ?? 8.5).toFixed(1)}%
+                          </div>
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-[#0b1120] border border-white/10">
+                          <div className="text-[10px] text-slate-400">Poupança</div>
+                          <div className="font-bold text-emerald-300 mt-0.5">
+                            {(bk.savingsInterestRatePct ?? 4.0).toFixed(1)}%
+                          </div>
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-[#0b1120] border border-white/10">
+                          <div className="text-[10px] text-slate-400">Abertura</div>
+                          <div className="font-bold text-white mt-0.5">
+                            {formatGBP(bk.openingFeeGBP ?? 0)}
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={busy || alreadyOpened}
+                        onClick={() => handleOpenCommercialBank(bk.id)}
+                        className={`w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 ${
+                          alreadyOpened
+                            ? 'bg-emerald-500/15 border border-emerald-400/35 text-emerald-200'
+                            : 'bg-[#d4af37] hover:bg-amber-400 text-[#0b1120]'
+                        }`}
+                      >
+                        {alreadyOpened ? (
+                          <>
+                            <CheckCircle2 className="w-4 h-4" />
+                            <span>Conta Corrente Aberta</span>
+                          </>
+                        ) : (
+                          <>
+                            <Banknote className="w-4 h-4" />
+                            <span>Abrir Conta Corrente ({formatGBP(bk.openingFeeGBP ?? 0)})</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 3. ABA EXTRATO */}
+      {activeTab === 'extrato' && (
+        <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="font-display text-lg font-bold text-white">
+                Extrato Bancário Completo
+              </h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Lançamentos atualizados em tempo real · Horário oficial de Londres
+              </p>
+            </div>
+
+            <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#081736] border border-white/10 text-xs">
+              {[
+                { id: 'todos', label: `Todos (${myTransactions.length})` },
+                { id: 'entradas', label: `Entradas (${incomingTransactions.length})` },
+                { id: 'saidas', label: `Saídas (${outgoingTransactions.length})` },
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setExtratoFilter(f.id as 'todos' | 'entradas' | 'saidas')}
+                  className={`px-3 py-1.5 rounded-lg font-bold transition-colors ${
+                    extratoFilter === f.id
+                      ? 'bg-[#d4af37] text-[#0b1120]'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div className="p-3.5 rounded-xl bg-[#081736] border border-emerald-400/25 flex items-center justify-between">
+              <span className="text-slate-300">Total de Entradas</span>
+              <span className="font-mono-num text-base font-bold text-emerald-300">
+                +{formatGBP(totalEntradas)}
+              </span>
+            </div>
+            <div className="p-3.5 rounded-xl bg-[#081736] border border-rose-400/25 flex items-center justify-between">
+              <span className="text-slate-300">Total de Saídas</span>
+              <span className="font-mono-num text-base font-bold text-rose-300">
+                -{formatGBP(totalSaidas)}
+              </span>
+            </div>
+          </div>
+
+          {filteredExtrato.length === 0 ? (
+            <div className="p-8 rounded-xl bg-[#081736]/60 border border-white/10 text-center text-xs text-slate-400">
+              Nenhum lançamento encontrado para este filtro.
+            </div>
+          ) : (
+            <div className="space-y-2 max-h-[540px] overflow-y-auto pr-1">
+              {filteredExtrato.map((tx) => {
+                const isIn = tx.toId === me.userId && tx.fromId !== me.userId;
+                return (
+                  <div
+                    key={tx.id}
+                    className="p-3.5 rounded-xl bg-[#081736]/80 border border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <div
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                          isIn
+                            ? 'bg-emerald-500/15 border border-emerald-400/30 text-emerald-300'
+                            : 'bg-rose-500/15 border border-rose-400/30 text-rose-300'
+                        }`}
+                      >
+                        {isIn ? (
+                          <ArrowDownLeft className="w-4 h-4" />
+                        ) : (
+                          <ArrowUpRight className="w-4 h-4" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-bold text-white truncate">{tx.description}</div>
+                        <div className="text-[11px] text-slate-400 mt-0.5 truncate">
+                          {isIn ? `Origem: ${tx.fromName}` : `Destino: ${tx.toName}`} ·{' '}
+                          <span className="font-mono-num">
+                            {formatLondonDateTime(tx.createdAt)} (Londres)
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div
+                      className={`font-mono-num text-sm font-bold shrink-0 ${
+                        isIn ? 'text-emerald-300' : 'text-rose-300'
+                      }`}
+                    >
+                      {isIn ? `+${formatGBP(tx.amountGBP)}` : `-${formatGBP(tx.amountGBP)}`}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 4. ABA INVESTIR (TÍTULOS PÚBLICOS + BOLSA DE LONDRES + CORRETORAS EXCLUSIVAMENTE) */}
+      {activeTab === 'investir' && (
+        <div className="space-y-5">
+          {/* Títulos Públicos do Tesouro */}
+          <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
+                  Renda Fixa Soberana
+                </div>
+                <h3 className="font-display text-lg font-bold text-white">
+                  Poupança em Títulos Públicos do Tesouro
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Rendimento atrelado à Taxa Básica de Juros do Banco da Inglaterra ({world.bankRate.toFixed(2)}% a.a.).
+                </p>
+              </div>
+              <div className="text-right">
+                <div className="text-[10px] text-slate-400">Saldo Aplicado</div>
+                <div className="font-mono-num text-xl font-bold text-emerald-300">
+                  {formatGBP(me.savingsGBP || 0)}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="number"
+                min={1}
+                value={giltsAmount}
+                onChange={(e) => setGiltsAmount(e.target.value)}
+                className="w-40 px-3 py-2.5 rounded-xl border border-white/15 bg-[#081736] text-xs font-mono-num text-white"
+                placeholder="Valor (£)"
+              />
+              <button
+                type="button"
+                disabled={busy || Number(giltsAmount) <= 0}
+                onClick={() => handleGilts(Number(giltsAmount))}
+                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white text-xs font-bold"
+              >
+                Aplicar em Títulos
+              </button>
+              <button
+                type="button"
+                disabled={busy || Number(giltsAmount) <= 0 || (me.savingsGBP || 0) <= 0}
+                onClick={() => handleGilts(-Number(giltsAmount))}
+                className="px-4 py-2.5 rounded-xl bg-[#081736] hover:bg-[#102657] border border-white/15 disabled:opacity-45 text-white text-xs font-bold"
+              >
+                Resgatar para Conta
+              </button>
+            </div>
+          </div>
+
+          {/* Bolsa de Valores de Londres + Desempenho */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="lg:col-span-7 rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="font-display text-lg font-bold text-white">
+                    Bolsa de Valores de Londres
+                  </h3>
+                  <div className="text-xs text-slate-400">
+                    Índice Geral: <strong className="font-mono-num text-[#d4af37]">{lseIndexNow} pts</strong>
+                  </div>
+                </div>
+                <TrendingUp className="w-5 h-5 text-emerald-400" />
+              </div>
+
+              <div className="p-4 rounded-2xl bg-[#081736] border border-white/10">
+                <StockLineChart points={lseIndexHistory} height={110} />
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 text-xs">
+                <div className="p-3 rounded-xl bg-[#081736] border border-white/10">
+                  <div className="text-[10px] text-slate-400">Empresas Listadas</div>
+                  <div className="font-mono-num font-bold text-base text-white">{listedCompanies.length}</div>
+                </div>
+                <div className="p-3 rounded-xl bg-[#081736] border border-white/10">
+                  <div className="text-[10px] text-slate-400">Minha Carteira</div>
+                  <div className="font-mono-num font-bold text-base text-[#d4af37]">
+                    {formatGBP(myPortfolio.reduce((s, p) => s + p.marketVal, 0))}
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-[#081736] border border-white/10">
+                  <div className="text-[10px] text-slate-400">Corretora Ativa</div>
+                  <div className="font-bold text-xs text-emerald-300 truncate mt-0.5">
+                    {myBrokerage ? myBrokerage.name : 'Nenhuma'}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-3">
+              <h3 className="font-display text-lg font-bold text-white">Fatos Relevantes &amp; Pregão</h3>
+              {marketFacts.length === 0 ? (
+                <p className="text-xs text-slate-400">
+                  Nenhum fato relevante registrado ainda no pregão.
+                </p>
+              ) : (
+                <div className="space-y-2 max-h-64 overflow-y-auto">
+                  {marketFacts.slice(0, 10).map((f) => (
+                    <div
+                      key={f.id}
+                      className="p-3 rounded-xl bg-[#081736] border border-white/10 text-xs space-y-1"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono-num font-bold text-[#d4af37]">{f.ticker}</span>
+                        <span
+                          className={`font-mono-num font-bold ${
+                            f.changePct >= 0 ? 'text-emerald-300' : 'text-rose-300'
+                          }`}
+                        >
+                          {f.changePct >= 0 ? `+${f.changePct}%` : `${f.changePct}%`}
+                        </span>
+                      </div>
+                      <div className="text-slate-200">{f.text}</div>
+                      <div className="text-[10px] text-slate-400">{formatRelativeTime(f.createdAt)}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Corretoras de Valores (Exclusivo desta aba) */}
+          <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-4">
+            <div>
+              <h3 className="font-display text-lg font-bold text-white">
+                Corretoras de Valores Autorizadas ({brokerages.length})
+              </h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Corretoras operam exclusivamente investimentos e compra/venda de ações na Bolsa de Valores de Londres.
+              </p>
+            </div>
+
+            {brokerages.length === 0 ? (
+              <div className="p-5 rounded-xl bg-[#081736]/60 border border-white/10 text-xs text-slate-300">
+                Nenhuma Corretora de Valores autorizada no momento. Funde uma na seção <strong>Empresas</strong> escolhendo o setor <strong>Corretora de Valores &amp; Investimentos</strong>.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {brokerages.map((b) => {
+                  const isActive = myBrokerage?.id === b.id;
+                  return (
+                    <div
+                      key={b.id}
+                      className={`p-4 rounded-xl border space-y-3 text-xs ${
+                        isActive
+                          ? 'bg-[#081736] border-emerald-400/45'
+                          : 'bg-[#081736]/75 border-white/10'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
+                            Corretora de Valores
+                          </div>
+                          <h4 className="font-display text-base font-bold text-white">{b.name}</h4>
+                          <div className="text-[11px] text-slate-400">
+                            Gestão: {b.ownerName} · {(b.clients || []).length} investidor(es)
+                          </div>
+                        </div>
+                        {isActive && (
+                          <span className="text-[10px] font-bold uppercase text-emerald-300">
+                            Corretora Ativa
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 font-mono-num">
+                        <div className="p-2.5 rounded-xl bg-[#0b1120] border border-white/10">
+                          <div className="text-[10px] text-slate-400">Taxa de Corretagem</div>
+                          <div className="font-bold text-[#d4af37]">
+                            {(b.commissionPct ?? 1.5).toFixed(1)}%
+                          </div>
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-[#0b1120] border border-white/10">
+                          <div className="text-[10px] text-slate-400">Taxa de Adesão</div>
+                          <div className="font-bold text-white">
+                            {formatGBP(b.openingFeeGBP ?? 0)}
+                          </div>
+                        </div>
+                      </div>
+
+                      {!isActive && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleOpenBrokerage(b.id)}
+                          className="w-full py-2 rounded-xl bg-[#d4af37] hover:bg-amber-400 text-[#0b1120] font-bold"
+                        >
+                          Ativar Conta na Corretora ({formatGBP(b.openingFeeGBP ?? 0)})
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Mercado de Ações + Minha Carteira */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="lg:col-span-7 rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-display text-lg font-bold text-white">
+                  Ações Negociadas ({listedCompanies.length})
+                </h3>
+                {brokerages.length > 0 && !myBrokerage && (
+                  <span className="text-[11px] text-amber-300 font-semibold">
+                    Ative uma Corretora acima para enviar ordens
+                  </span>
+                )}
+              </div>
+
+              {listedCompanies.length === 0 ? (
+                <p className="text-xs text-slate-400 py-4">
+                  Nenhuma companhia abriu capital na Bolsa ainda.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {listedCompanies.map((c) => {
+                    const expanded = expandedTickerId === c.id;
+                    const prices = (c.priceHistory || []).map((p) => p.price);
+                    const safePrices = prices.length ? prices : [c.sharePriceGBP];
+                    const myShares = c.shareholders?.[me.userId] || 0;
+                    const qtyNum = Math.max(1, Math.floor(Number(tradeQty) || 1));
+                    const gross = qtyNum * c.sharePriceGBP;
+                    const canTrade = brokerages.length === 0 || Boolean(myBrokerage);
+
+                    return (
+                      <div
+                        key={c.id}
+                        className="rounded-xl bg-[#081736]/80 border border-white/10 overflow-hidden"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setExpandedTickerId(expanded ? null : c.id)}
+                          className="w-full p-3.5 flex flex-wrap items-center justify-between gap-3 text-left hover:bg-white/5"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="px-2.5 py-1 rounded-lg bg-[#0b1120] border border-[#d4af37]/35 font-mono-num text-xs font-bold text-[#d4af37]">
+                              {c.ticker || c.companyNumber}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="font-bold text-sm text-white truncate">{c.name}</div>
+                              <div className="text-[11px] text-slate-400">
+                                {getSectorLabel(c.sector)} · Disponíveis: {c.availableShares} ações
+                              </div>
+                            </div>
+                          </div>
+                          <div className="text-right font-mono-num">
+                            <div className="text-sm font-bold text-emerald-300">
+                              {formatGBP(c.sharePriceGBP)}
+                            </div>
+                            <div className="text-[11px] text-slate-400">Suas: {myShares}</div>
+                          </div>
+                        </button>
+
+                        {expanded && (
+                          <div className="p-3.5 pt-0 border-t border-white/10 space-y-3">
+                            <div className="pt-3 p-3 rounded-xl bg-[#0b1120] border border-white/10">
+                              <StockLineChart points={safePrices} height={76} />
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <input
+                                type="number"
+                                min={1}
+                                value={tradeQty}
+                                onChange={(e) => setTradeQty(e.target.value)}
+                                className="w-24 px-3 py-2 rounded-xl border border-white/15 bg-[#0b1120] text-xs font-mono-num text-white"
+                              />
+                              <button
+                                type="button"
+                                disabled={busy || !canTrade}
+                                onClick={() => handleStockTrade(c.id, 'buy')}
+                                className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white text-xs font-bold"
+                              >
+                                Comprar ({formatGBP(gross)})
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy || !canTrade || myShares < qtyNum}
+                                onClick={() => handleStockTrade(c.id, 'sell')}
+                                className="flex-1 py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-45 text-white text-xs font-bold"
+                              >
+                                Vender
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="lg:col-span-5 rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="font-display text-lg font-bold text-white">Minha Carteira</h3>
+                <LineChart className="w-4 h-4 text-[#d4af37]" />
+              </div>
+
+              {myPortfolio.length === 0 ? (
+                <p className="text-xs text-slate-400 py-4">
+                  Você ainda não possui ações em carteira.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {myPortfolio.map(({ company, shares, avgCost, marketVal, pnl }) => (
+                    <div
+                      key={company.id}
+                      className="p-3 rounded-xl bg-[#081736] border border-white/10 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold text-white truncate">
+                          <span className="font-mono-num text-[#d4af37] mr-1.5">
+                            {company.ticker || company.companyNumber}
+                          </span>
+                          {company.name}
+                        </div>
+                        <div className="text-[11px] text-slate-400 font-mono-num mt-0.5">
+                          {shares} ações · Médio {formatGBP(avgCost)}
+                        </div>
+                      </div>
+                      <div className="text-right font-mono-num shrink-0">
+                        <div className="font-bold text-white">{formatGBP(marketVal)}</div>
+                        <div className={pnl >= 0 ? 'text-emerald-300' : 'text-rose-300'}>
+                          {pnl >= 0 ? `+${formatGBP(pnl)}` : formatGBP(pnl)}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 5. ABA EMPRÉSTIMOS (SOMENTE BANCOS COMERCIAIS) */}
+      {activeTab === 'emprestimos' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <form
+            onSubmit={handleRequestBankLoan}
+            className="lg:col-span-6 rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-3.5 text-xs"
+          >
+            <div className="flex items-center gap-2">
+              <Landmark className="w-4 h-4 text-[#d4af37]" />
+              <h3 className="font-display text-lg font-bold text-white">
+                Solicitar Empréstimo em Banco Comercial
+              </h3>
+            </div>
+            <p className="text-[11px] text-slate-400">
+              Apenas Bancos Comerciais autorizados concedem crédito pessoal. Seu pedido segue com seu Score ({me.creditScore} pts).
+            </p>
+
+            <div>
+              <label className="block text-[11px] text-slate-400 mb-1">Banco Comercial</label>
+              <select
+                required
+                value={loanBankId}
+                onChange={(e) => setLoanBankId(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#081736] text-xs text-white"
+              >
+                <option value="">Selecione o banco comercial...</option>
+                {commercialBanks.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name} (Juros: {(b.loanInterestRatePct ?? 8.5).toFixed(1)}% · Caixa: {formatGBP(b.cashGBP || 0)})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] text-slate-400 mb-1">Valor Desejado (£)</label>
+              <input
+                type="number"
+                min={100}
+                max={100000}
+                step={50}
+                required
+                value={loanReqAmount}
+                onChange={(e) => setLoanReqAmount(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#081736] text-xs font-mono-num text-white"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] text-slate-400 mb-1">Finalidade da Solicitação</label>
+              <input
+                type="text"
+                required
+                value={loanReqReason}
+                onChange={(e) => setLoanReqReason(e.target.value)}
+                placeholder="Ex: Capital de giro, compra de imóvel..."
+                className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#081736] text-xs text-white placeholder:text-slate-500"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={busy || !loanBankId || !loanReqReason.trim()}
+              className="w-full py-2.5 rounded-xl bg-[#d4af37] hover:bg-amber-400 disabled:opacity-45 text-[#0b1120] font-bold"
+            >
+              Enviar Solicitação de Empréstimo
+            </button>
+          </form>
+
+          <div className="lg:col-span-6 rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-4 text-xs">
+            <div className="space-y-2.5">
+              <h3 className="font-display text-lg font-bold text-white">
+                Minhas Solicitações ({myLoanRequests.length})
+              </h3>
+              {myLoanRequests.length === 0 ? (
+                <p className="text-[11px] text-slate-400">
+                  Nenhuma solicitação de empréstimo enviada ainda.
+                </p>
+              ) : (
+                <div className="space-y-2 max-h-52 overflow-y-auto">
+                  {myLoanRequests.map((req) => (
+                    <div
+                      key={req.id}
+                      className="p-3 rounded-xl bg-[#081736] border border-white/10 space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-white">{req.bankName}</span>
+                        <span
+                          className={`text-[10px] font-bold uppercase ${
+                            req.status === 'approved'
+                              ? 'text-emerald-300'
+                              : req.status === 'rejected'
+                              ? 'text-rose-300'
+                              : 'text-[#d4af37]'
+                          }`}
+                        >
+                          {req.status === 'approved'
+                            ? 'Aprovado'
+                            : req.status === 'rejected'
+                            ? 'Recusado'
+                            : 'Em Análise'}
+                        </span>
+                      </div>
+                      <div className="flex justify-between font-mono-num text-slate-300">
+                        <span className="truncate pr-2">{req.reason}</span>
+                        <span className="font-bold text-white shrink-0">{formatGBP(req.amountGBP)}</span>
+                      </div>
+                      {req.rejectionReason && (
+                        <div className="text-[10px] text-rose-300">Motivo: {req.rejectionReason}</div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="pt-4 border-t border-white/10 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-white">Quitar ou Amortizar Empréstimo Ativo</span>
+                <span className="font-mono-num font-bold text-rose-300">
+                  Dívida: {formatGBP(me.loanGBP || 0)}
+                </span>
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  value={loanRepayAmount}
+                  onChange={(e) => setLoanRepayAmount(e.target.value)}
+                  className="flex-1 px-3 py-2 rounded-xl border border-white/15 bg-[#081736] font-mono-num text-white"
+                />
+                <button
+                  type="button"
+                  disabled={busy || (me.loanGBP || 0) <= 0}
+                  onClick={handleRepayLoan}
+                  className="px-4 py-2 rounded-xl bg-[#d4af37] hover:bg-amber-400 disabled:opacity-45 text-[#0b1120] font-bold whitespace-nowrap"
+                >
+                  Quitar Parcela
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 6. ABA GESTÃO (APENAS DONOS/DIRETORES DE BANCOS/CORRETORAS OU DIRETORIA DO BANCO CENTRAL) */}
+      {activeTab === 'gestao' && canAccessGestao && (
+        <div className="space-y-6">
+          {/* Painel dos Bancos Comerciais Gerenciados */}
+          {myManagedCommercialBanks.length > 0 && (
+            <div className="rounded-2xl border border-[#d4af37]/35 bg-[#0b1120] p-5 space-y-5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-xl bg-[#d4af37] text-[#0b1120] flex items-center justify-center font-bold">
+                    <Building2 className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
+                      Administração Bancária
+                    </div>
+                    <h3 className="font-display text-lg font-bold text-white">
+                      Gestão de Bancos Comerciais &amp; Fila de Crédito
+                    </h3>
+                  </div>
+                </div>
+                <span className="text-xs text-slate-400">
+                  {myManagedCommercialBanks.length} banco(s) sob sua gestão
+                </span>
+              </div>
+
+              {myManagedCommercialBanks.map((mb) => {
+                const draft = bankParamsDrafts[mb.id] || {
+                  loanRate: String(mb.loanInterestRatePct ?? 8.5),
+                  savingsRate: String(mb.savingsInterestRatePct ?? 4.0),
+                  transferFee: String(mb.transferFeeGBP ?? 5),
+                  openFee: String(mb.openingFeeGBP ?? 25),
+                };
+                const allReqs = mb.loanRequests || [];
+                const pendingReqs = allReqs.filter((r) => r.status === 'pending');
+
+                return (
+                  <div
+                    key={mb.id}
+                    className="p-4 rounded-xl bg-[#081736] border border-white/10 space-y-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h4 className="font-display text-base font-bold text-white">{mb.name}</h4>
+                        <div className="text-[11px] text-slate-400">
+                          Caixa: <strong className="font-mono-num text-emerald-300">{formatGBP(mb.cashGBP || 0)}</strong> · {(mb.clients || []).length} correntista(s)
+                        </div>
+                      </div>
+                      <span className="text-[11px] font-bold text-[#d4af37]">
+                        {pendingReqs.length} pedido(s) pendente(s)
+                      </span>
+                    </div>
+
+                    <div className="p-3.5 rounded-xl bg-[#0b1120] border border-white/10 space-y-3">
+                      <div className="font-bold text-[#d4af37]">Configurar Taxas do Banco Comercial</div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        <div>
+                          <label className="block text-[10px] text-slate-400 mb-1">Juros Empréstimo (%)</label>
+                          <input
+                            type="number"
+                            step="0.5"
+                            min={0.5}
+                            max={50}
+                            value={draft.loanRate}
+                            onChange={(e) =>
+                              setBankParamsDrafts((p) => ({
+                                ...p,
+                                [mb.id]: { ...draft, loanRate: e.target.value },
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-[#081736] border border-white/15 font-mono-num text-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] text-slate-400 mb-1">Poupança (%)</label>
+                          <input
+                            type="number"
+                            step="0.5"
+                            min={0.1}
+                            max={25}
+                            value={draft.savingsRate}
+                            onChange={(e) =>
+                              setBankParamsDrafts((p) => ({
+                                ...p,
+                                [mb.id]: { ...draft, savingsRate: e.target.value },
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-[#081736] border border-white/15 font-mono-num text-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] text-slate-400 mb-1">Tarifa Transferência (£)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            value={draft.transferFee}
+                            onChange={(e) =>
+                              setBankParamsDrafts((p) => ({
+                                ...p,
+                                [mb.id]: { ...draft, transferFee: e.target.value },
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-[#081736] border border-white/15 font-mono-num text-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] text-slate-400 mb-1">Abertura de Conta (£)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={500}
+                            value={draft.openFee}
+                            onChange={(e) =>
+                              setBankParamsDrafts((p) => ({
+                                ...p,
+                                [mb.id]: { ...draft, openFee: e.target.value },
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-[#081736] border border-white/15 font-mono-num text-white"
+                          />
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleConfigureBankParams(mb.id)}
+                        className="px-3.5 py-1.5 rounded-lg bg-[#d4af37] hover:bg-amber-400 text-[#0b1120] font-bold"
+                      >
+                        Salvar Taxas do Banco
+                      </button>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      <div className="font-bold text-white">
+                        Fila de Solicitações de Crédito ({pendingReqs.length})
+                      </div>
+                      {pendingReqs.length === 0 ? (
+                        <div className="p-3 rounded-xl bg-[#0b1120] border border-white/10 text-slate-400">
+                          Nenhuma solicitação pendente neste banco.
+                        </div>
+                      ) : (
+                        pendingReqs.map((req) => (
+                          <div
+                            key={req.id}
+                            className="p-3.5 rounded-xl bg-[#0b1120] border border-[#d4af37]/35 space-y-2.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <div className="font-bold text-white text-sm">{req.borrowerName}</div>
+                                <div className="text-[11px] text-slate-400">
+                                  Score: <strong className="text-[#d4af37]">{req.borrowerCreditScore} pts</strong> ·{' '}
+                                  {formatLondonDateTime(req.requestedAt)}
+                                </div>
+                              </div>
+                              <div className="font-mono-num font-bold text-base text-emerald-300">
+                                {formatGBP(req.amountGBP)}
+                              </div>
+                            </div>
+                            <div className="text-[11px] text-slate-300">Finalidade: {req.reason}</div>
+                            <div className="flex flex-wrap items-center gap-2 pt-1">
+                              <button
+                                type="button"
+                                disabled={busy || (mb.cashGBP || 0) < req.amountGBP}
+                                onClick={() => handleReviewBankLoan(mb.id, req.id, 'approved')}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white font-bold"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>Aprovar</span>
+                              </button>
+                              <input
+                                type="text"
+                                value={loanRejectReasons[req.id] || ''}
+                                onChange={(e) =>
+                                  setLoanRejectReasons((p) => ({ ...p, [req.id]: e.target.value }))
+                                }
+                                placeholder="Motivo da recusa (opcional)..."
+                                className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-lg bg-[#081736] border border-white/15 text-[11px] text-white"
+                              />
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleReviewBankLoan(mb.id, req.id, 'rejected')}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold"
+                              >
+                                <XCircle className="w-3.5 h-3.5" />
+                                <span>Recusar</span>
+                              </button>
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Painel das Corretoras Gerenciadas */}
+          {myManagedBrokerages.length > 0 && (
+            <div className="rounded-2xl border border-[#d4af37]/35 bg-[#0b1120] p-5 space-y-4 text-xs">
+              <div className="font-bold text-sm text-[#d4af37]">
+                Gestão de Corretoras de Valores ({myManagedBrokerages.length})
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {myManagedBrokerages.map((b) => {
+                  const draft = brokerFeeDrafts[b.id] || {
+                    comm: String(b.commissionPct ?? 1.5),
+                    open: String(b.openingFeeGBP ?? 25),
+                  };
+                  return (
+                    <div
+                      key={b.id}
+                      className="p-4 rounded-xl bg-[#081736] border border-white/10 space-y-3"
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="font-bold text-white text-sm">{b.name}</div>
+                        <div className="font-mono-num text-emerald-300 font-bold">
+                          {formatGBP(b.cashGBP || 0)}
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[10px] text-slate-400 mb-1">Corretagem (%)</label>
+                          <input
+                            type="number"
+                            step="0.1"
+                            min={0.1}
+                            max={15}
+                            value={draft.comm}
+                            onChange={(e) =>
+                              setBrokerFeeDrafts((p) => ({
+                                ...p,
+                                [b.id]: { ...draft, comm: e.target.value },
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-[#0b1120] border border-white/15 font-mono-num text-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] text-slate-400 mb-1">Adesão (£)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={500}
+                            value={draft.open}
+                            onChange={(e) =>
+                              setBrokerFeeDrafts((p) => ({
+                                ...p,
+                                [b.id]: { ...draft, open: e.target.value },
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-[#0b1120] border border-white/15 font-mono-num text-white"
+                          />
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleSaveBrokerFees(b.id)}
+                        className="w-full py-2 rounded-lg bg-[#d4af37] hover:bg-amber-400 text-[#0b1120] font-bold"
+                      >
+                        Salvar Taxas da Corretora
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Supervisão do Banco da Inglaterra */}
+          {isCentralBankGov && (
+            <div className="rounded-2xl border border-[#d4af37]/35 bg-[#0b1120] p-5 space-y-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ShieldAlert className="w-5 h-5 text-[#d4af37]" />
+                  <div>
+                    <h4 className="font-display text-base font-bold text-white">
+                      Supervisão Prudencial do Banco da Inglaterra
+                    </h4>
+                    <p className="text-[11px] text-slate-400">
+                      Controle de licenças bancárias, liquidez e auditoria das instituições financeiras.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-300">
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>Diretoria Autorizada</span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {allFinancialInstitutions.map((bk) => {
+                  const isLicensed = bk.bankLicenseStatus !== 'suspended';
+                  const auditNoteDraft = cbAuditNotes[bk.id] || '';
+                  const auditVerdictDraft = cbAuditVerdicts[bk.id] || 'regular';
+                  return (
+                    <div
+                      key={bk.id}
+                      className={`p-4 rounded-xl border space-y-3 ${
+                        isLicensed
+                          ? 'bg-[#081736] border-white/10'
+                          : 'bg-rose-950/25 border-rose-500/40'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div className="font-bold text-white text-sm">{bk.name}</div>
+                          <div className="text-[11px] text-slate-400">
+                            {isBrokerageCompany(bk) ? 'Corretora' : 'Banco Comercial'} · {bk.ownerName}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleToggleBankLicense(bk.id, isLicensed ? 'suspended' : 'licensed')}
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold ${
+                            isLicensed
+                              ? 'bg-rose-600/80 hover:bg-rose-600 text-white'
+                              : 'bg-emerald-600/80 hover:bg-emerald-600 text-white'
+                          }`}
+                        >
+                          {isLicensed ? 'Suspender Licença' : 'Reativar Licença'}
+                        </button>
+                      </div>
+
+                      {bk.bankAuditNotes && (
+                        <div className="p-2.5 rounded-lg bg-[#0b1120] border border-white/10 text-[11px] text-amber-200/90">
+                          <strong>Parecer:</strong> {bk.bankAuditNotes}
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        <select
+                          value={auditVerdictDraft}
+                          onChange={(e) =>
+                            setCbAuditVerdicts((p) => ({
+                              ...p,
+                              [bk.id]: e.target.value as 'regular' | 'reservations' | 'warning',
+                            }))
+                          }
+                          className="px-2 py-1.5 rounded-lg bg-[#0b1120] border border-white/15 text-[11px] text-white"
+                        >
+                          <option value="regular">Regular</option>
+                          <option value="reservations">Com Ressalvas</option>
+                          <option value="warning">Alerta de Liquidez</option>
+                        </select>
+                        <input
+                          type="text"
+                          value={auditNoteDraft}
+                          onChange={(e) => setCbAuditNotes((p) => ({ ...p, [bk.id]: e.target.value }))}
+                          placeholder="Observações da auditoria..."
+                          className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-lg bg-[#0b1120] border border-white/15 text-[11px] text-white"
+                        />
+                        <button
+                          type="button"
+                          disabled={busy || !auditNoteDraft.trim()}
+                          onClick={() => handleAuditCommercialBank(bk.id)}
+                          className="px-3 py-1.5 rounded-lg bg-[#d4af37] hover:bg-amber-400 disabled:opacity-45 text-[#0b1120] font-bold text-[11px]"
+                        >
+                          Publicar
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {!isCentralBankGov && (
+            <div className="p-4 rounded-xl bg-[#081736]/50 border border-white/10 flex items-center gap-2 text-xs text-slate-400">
+              <Lock className="w-4 h-4 text-[#d4af37]" />
+              <span>Controles prudenciais soberanos ficam restritos à diretoria do Banco da Inglaterra.</span>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

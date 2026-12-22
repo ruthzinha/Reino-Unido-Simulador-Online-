@@ -2,6 +2,7 @@ import type { NationId, RegionalMinistryId, UniversityDiscipline } from '../data
 import type { GenderType } from '../utils/gender';
 import type {
   AgoraPost,
+  BankInstantKeyType,
   Bill,
   BudgetAuditOpinion,
   CompanyLegalType,
@@ -109,7 +110,10 @@ import {
   fsNotaryMarriagePropose,
   fsNotaryMarriageRespond,
   fsNotarySurname,
+  fsCreateInstantKey,
+  fsDeleteInstantKey,
   fsOpenBankAccount,
+  fsOpenBrokerageAccount,
   fsOpenPoliceInquiry,
   fsOpenSessionVoting,
   fsPartyAffiliate,
@@ -900,13 +904,29 @@ export function deleteChatMessage(
 }
 
 export function sendBankTransfer(
-  toId: string,
+  toIdOrKey: string,
   amountGBP: number,
   description: string,
   token?: string | null
 ): Promise<GameSnapshot> {
-  if (isFirebaseConnected()) return fsSendBankTransfer(toId, amountGBP, description);
-  return apiRequest<GameSnapshot>('/api/bank/transfer', 'POST', token, { toId, amountGBP, description });
+  if (isFirebaseConnected()) return fsSendBankTransfer(toIdOrKey, amountGBP, description);
+  return apiRequest<GameSnapshot>('/api/bank/transfer', 'POST', token, { toId: toIdOrKey, amountGBP, description });
+}
+
+export function createInstantKey(
+  keyType: BankInstantKeyType,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCreateInstantKey(keyType);
+  return apiRequest<GameSnapshot>('/api/bank/instant-keys', 'POST', token, { keyType });
+}
+
+export function deleteInstantKey(
+  keyId: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsDeleteInstantKey(keyId);
+  return apiRequest<GameSnapshot>(`/api/bank/instant-keys/${keyId}`, 'DELETE', token);
 }
 
 export function moveSavingsGilts(deltaSavings: number, token?: string | null): Promise<GameSnapshot> {
@@ -1128,7 +1148,8 @@ export function setPrimaryBankAccount(accountId: string, token?: string | null):
 }
 
 export function openBrokerageAccount(compId: string, token?: string | null): Promise<GameSnapshot> {
-  return openBankAccount(compId, token);
+  if (isFirebaseConnected()) return fsOpenBrokerageAccount(compId);
+  return apiRequest<GameSnapshot>(`/api/brokerage/${compId}/open-account`, 'POST', token, {});
 }
 
 export function updateBrokerageFees(

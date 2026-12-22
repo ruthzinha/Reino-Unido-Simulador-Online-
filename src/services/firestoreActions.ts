@@ -32,6 +32,8 @@ import type {
   ApprovalRating,
   AuditReport,
   BankAccount,
+  BankInstantKey,
+  BankInstantKeyType,
   BankLoanRequest,
   BankTransaction,
   Bill,
@@ -135,6 +137,17 @@ import {
   canEditMandateDurations,
   getMandateDurations,
 } from '../utils/mandates';
+import {
+  buildInstantKeyValue,
+  generateAccountDigits,
+  generateBranchCode,
+  getCitizenCommercialAccounts,
+  getCitizenInstantKeys,
+  isBrokerageCompany,
+  isCommercialBankCompany,
+  normalizeLookupKey,
+  resolveTransferRecipient,
+} from '../utils/banking';
 import {
   OperationType,
   handleFirestoreError,
@@ -3637,26 +3650,49 @@ export async function fsRuleCourtCase(
   return buildUpdatedSnapshot({ courtCases: next, citizens: updatedCitizens });
 }
 
-export async function fsSendBankTransfer(toId: string, amountGBP: number, description: string): Promise<GameSnapshot> {
+export async function fsSendBankTransfer(toIdOrKey: string, amountGBP: number, description: string): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
   const amount = Math.round(amountGBP);
-  if (amount <= 0 || me.balanceGBP < amount) throw new Error('Saldo insuficiente.');
-  const target = snap.citizens?.find((c) => c.userId === toId);
-  if (!target) throw new Error('Destinatário não encontrado.');
+  if (!Number.isFinite(amount) || amount <= 0) throw new Error('Informe um valor válido em Libras (£).');
+  if (me.balanceGBP < amount) throw new Error('Saldo insuficiente.');
+
+  const allCitizens = snap.citizens || [];
+  const { citizen: target, matchedVia } = resolveTransferRecipient(toIdOrKey, allCitizens, me.userId);
+  if (!target) {
+    throw new Error('Destinatário ou Chave Instantânea (£) não encontrado.');
+  }
+  if (target.userId === me.userId) {
+    throw new Error('Não é possível realizar transferência para a própria conta.');
+  }
 
   const { firestoreMod, db } = getActiveBundleOrThrow();
+  const senderSnap = await firestoreMod.getDoc(firestoreMod.doc(db, 'jogadores', me.userId));
+  const targetSnap = await firestoreMod.getDoc(firestoreMod.doc(db, 'jogadores', target.userId));
+  const freshSenderBalance = senderSnap.exists() && typeof senderSnap.data()?.balanceGBP === 'number'
+    ? (senderSnap.data()!.balanceGBP as number)
+    : me.balanceGBP;
+  const freshTargetBalance = targetSnap.exists() && typeof targetSnap.data()?.balanceGBP === 'number'
+    ? (targetSnap.data()!.balanceGBP as number)
+    : target.balanceGBP;
+
+  if (freshSenderBalance < amount) throw new Error('Saldo insuficiente.');
+
+  const nextSenderBalance = freshSenderBalance - amount;
+  const nextTargetBalance = freshTargetBalance + amount;
+
   const batch = firestoreMod.writeBatch(db);
   batch.update(firestoreMod.doc(db, 'jogadores', me.userId), {
-    balanceGBP: me.balanceGBP - amount,
+    balanceGBP: nextSenderBalance,
     updatedAt: firestoreMod.serverTimestamp(),
   });
   batch.update(firestoreMod.doc(db, 'jogadores', target.userId), {
-    balanceGBP: target.balanceGBP + amount,
+    balanceGBP: nextTargetBalance,
     updatedAt: firestoreMod.serverTimestamp(),
   });
   await batch.commit();
 
   const txList = await getExtrasArray<BankTransaction>('transactions');
+  const viaSuffix = matchedVia === 'key' ? ' (via Chave Instantânea)' : matchedVia === 'account' ? ' (via Conta)' : '';
   const tx: BankTransaction = {
     id: genId('tx'),
     fromId: me.userId,
@@ -3665,15 +3701,104 @@ export async function fsSendBankTransfer(toId: string, amountGBP: number, descri
     toName: target.politicalName,
     amountGBP: amount,
     category: 'transfer',
-    description: description.trim().slice(0, 160) || 'Transferência Bancária',
+    description: `${description.trim().slice(0, 140) || 'Transferência Instantânea'}${viaSuffix}`,
     claimed: true,
     createdAt: Date.now(),
   };
-  const nextTx = [tx, ...txList].slice(0, 120);
+  const nextTx = [tx, ...txList].slice(0, 150);
   await setExtrasArray('transactions', nextTx);
 
-  const updatedMe = { ...me, balanceGBP: me.balanceGBP - amount };
-  return buildUpdatedSnapshot({ currentUser: updatedMe, transactions: nextTx });
+  await pushNotificationDoc(
+    target.userId,
+    'Transferência Instantânea Recebida (£)',
+    `Você recebeu ${formatGBP(amount)} de ${me.politicalName}${description.trim() ? ` · "${description.trim().slice(0, 80)}"` : ''}.`,
+    'more'
+  );
+
+  const updatedMe: Citizen = { ...me, balanceGBP: nextSenderBalance };
+  const updatedTarget: Citizen = { ...target, balanceGBP: nextTargetBalance };
+  const nextCitizens = allCitizens.map((c) => {
+    if (c.userId === updatedMe.userId) return updatedMe;
+    if (c.userId === updatedTarget.userId) return updatedTarget;
+    return c;
+  });
+
+  return buildUpdatedSnapshot({
+    currentUser: updatedMe,
+    citizens: nextCitizens,
+    transactions: nextTx.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId),
+  });
+}
+
+export async function fsCreateInstantKey(keyType: BankInstantKeyType): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  if (keyType !== 'handle' && keyType !== 'citizen_id' && keyType !== 'random') {
+    throw new Error('Tipo de chave inválido. Utilize @Usuário, Identidade Cidadã ou Chave Aleatória.');
+  }
+
+  const currentKeys = getCitizenInstantKeys(me);
+  if (currentKeys.length >= 6) {
+    throw new Error('Limite máximo de 6 chaves instantâneas atingido. Exclua uma chave para criar outra.');
+  }
+  if (keyType !== 'random' && currentKeys.some((k) => k.type === keyType)) {
+    throw new Error(
+      keyType === 'handle'
+        ? 'Você já possui uma chave @Usuário ativa.'
+        : 'Você já possui uma chave de Identidade Cidadã ativa.'
+    );
+  }
+
+  const value = buildInstantKeyValue(me, keyType);
+  const normVal = normalizeLookupKey(value);
+  const allCitizens = snap.citizens || [];
+  const conflict = allCitizens.some(
+    (c) =>
+      c.userId !== me.userId &&
+      getCitizenInstantKeys(c).some((k) => normalizeLookupKey(k.value) === normVal)
+  );
+  if (conflict) {
+    throw new Error('Esta chave já está vinculada a outro cidadão. Tente gerar uma Chave Aleatória.');
+  }
+
+  const newKey: BankInstantKey = {
+    id: genId('ikey'),
+    type: keyType,
+    value,
+    createdAt: Date.now(),
+  };
+  const nextKeys = [newKey, ...currentKeys];
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
+    instantKeys: nextKeys,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+
+  const updatedMe: Citizen = { ...me, instantKeys: nextKeys };
+  return buildUpdatedSnapshot({
+    currentUser: updatedMe,
+    citizens: allCitizens.map((c) => (c.userId === me.userId ? updatedMe : c)),
+  });
+}
+
+export async function fsDeleteInstantKey(keyId: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const currentKeys = getCitizenInstantKeys(me);
+  if (!currentKeys.some((k) => k.id === keyId)) {
+    throw new Error('Chave instantânea não encontrada.');
+  }
+  const nextKeys = currentKeys.filter((k) => k.id !== keyId);
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
+    instantKeys: nextKeys,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+
+  const updatedMe: Citizen = { ...me, instantKeys: nextKeys };
+  return buildUpdatedSnapshot({
+    currentUser: updatedMe,
+    citizens: (snap.citizens || []).map((c) => (c.userId === me.userId ? updatedMe : c)),
+  });
 }
 
 export async function fsRequestIncorporationCertificate(sector: CompanySector): Promise<GameSnapshot> {
@@ -4253,6 +4378,22 @@ export async function fsTradeStock(
   nextList[idx] = nextComp;
   await setExtrasArray('companies', nextList);
 
+  const txList = await getExtrasArray<BankTransaction>('transactions');
+  const stockTx: BankTransaction = {
+    id: genId('tx'),
+    fromId: side === 'buy' ? me.userId : comp.id,
+    fromName: side === 'buy' ? me.politicalName : comp.name,
+    toId: side === 'buy' ? comp.id : me.userId,
+    toName: side === 'buy' ? comp.name : me.politicalName,
+    amountGBP: total,
+    category: 'stock',
+    description: `${side === 'buy' ? 'Compra' : 'Venda'} de ${cleanShares} ação(ões) · ${comp.name} (${comp.ticker || comp.companyNumber})`,
+    claimed: true,
+    createdAt: Date.now(),
+  };
+  const nextTxList = [stockTx, ...txList].slice(0, 150);
+  await setExtrasArray('transactions', nextTxList);
+
   let nextWorld = snap.world;
   if (Math.abs(changePct) >= 2 || total >= 300) {
     nextWorld = await appendMarketFacts(snap.world, [
@@ -4267,56 +4408,43 @@ export async function fsTradeStock(
     ]);
   }
 
+  const updatedMe: Citizen = { ...me, balanceGBP: nextBalance };
   return buildUpdatedSnapshot({
-    currentUser: { ...me, balanceGBP: nextBalance },
+    currentUser: updatedMe,
+    citizens: (snap.citizens || []).map((c) => (c.userId === me.userId ? updatedMe : c)),
     companies: nextList,
+    transactions: nextTxList.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId),
     world: nextWorld,
   });
 }
 
-function getCitizenBankAccounts(c: Citizen): BankAccount[] {
-  const existing = Array.isArray(c.bankAccounts) ? c.bankAccounts.filter((a) => a && a.bankId && a.accountNumber) : [];
-  if (existing.length > 0) {
-    const hasPrimary = existing.some((a) => a.isPrimary);
-    return existing.map((a, idx) => ({ ...a, isPrimary: hasPrimary ? Boolean(a.isPrimary) : idx === 0 }));
-  }
-  if (c.bankId && c.bankAccountNumber) {
-    return [
-      {
-        id: c.bankId,
-        bankId: c.bankId,
-        bankName: c.bankName || 'Banco Parceiro',
-        accountNumber: c.bankAccountNumber,
-        isPrimary: true,
-        openedAt: c.createdAt || Date.now(),
-      },
-    ];
-  }
-  return [];
+function getCitizenBankAccounts(c: Citizen, companies?: Company[]): BankAccount[] {
+  return getCitizenCommercialAccounts(c, companies);
 }
 
-function getCitizenPrimaryBankAccount(c: Citizen): BankAccount | null {
-  const accounts = getCitizenBankAccounts(c);
-  if (accounts.length === 0) return null;
-  return accounts.find((a) => a.isPrimary) || accounts[0];
+function getCitizenPrimaryBankAccount(c: Citizen, companies?: Company[]): BankAccount | null {
+  const accounts = getCitizenCommercialAccounts(c, companies);
+  return accounts.find((a) => a.isPrimary) || accounts[0] || null;
 }
 
 export async function fsOpenBankAccount(compId: string): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
   const list = await getExtrasArray<Company>('companies');
-  const bank = list.find((c) => c.id === compId && c.authorized && (c.sector === 'bank' || c.sector === 'brokerage'));
-  if (!bank) throw new Error('Banco ou instituição financeira autorizada não encontrado.');
-  const existingAccounts = getCitizenBankAccounts(me);
+  const bank = list.find((c) => c.id === compId && c.authorized && isCommercialBankCompany(c));
+  if (!bank) throw new Error('Banco Comercial autorizado não encontrado. Corretoras devem ser acessadas na aba Investir.');
+  const existingAccounts = getCitizenBankAccounts(me, list);
   if (existingAccounts.some((a) => a.bankId === bank.id)) {
-    throw new Error('Você já possui uma conta aberta neste banco.');
+    throw new Error('Você já possui uma conta corrente aberta neste banco.');
   }
   const fee = bank.openingFeeGBP || 0;
   if (me.balanceGBP < fee) throw new Error(`Saldo insuficiente para taxa de abertura (£${fee}).`);
-  const accNum = `RU-BCO-${bank.companyNumber.replace(/\D/g, '').slice(-3) || '100'}-${Math.floor(1000 + Math.random() * 8999)}`;
+  const branchCode = generateBranchCode(`${bank.id}_${me.userId}`);
+  const accNum = generateAccountDigits();
   const newAcc: BankAccount = {
     id: bank.id,
     bankId: bank.id,
     bankName: bank.name,
+    branchCode,
     accountNumber: accNum,
     isPrimary: existingAccounts.length === 0 || !existingAccounts.some((a) => a.isPrimary),
     openedAt: Date.now(),
@@ -4330,7 +4458,6 @@ export async function fsOpenBankAccount(compId: string): Promise<GameSnapshot> {
     bankId: primaryAcc.bankId,
     bankName: primaryAcc.bankName,
     bankAccountNumber: primaryAcc.accountNumber,
-    brokerageId: primaryAcc.bankId,
     bankAccounts: nextAccounts,
   };
   await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
@@ -4338,7 +4465,6 @@ export async function fsOpenBankAccount(compId: string): Promise<GameSnapshot> {
     bankId: primaryAcc.bankId,
     bankName: primaryAcc.bankName,
     bankAccountNumber: primaryAcc.accountNumber,
-    brokerageId: primaryAcc.bankId,
     bankAccounts: nextAccounts,
     updatedAt: firestoreMod.serverTimestamp(),
   });
@@ -4353,17 +4479,109 @@ export async function fsOpenBankAccount(compId: string): Promise<GameSnapshot> {
       : c
   );
   await setExtrasArray('companies', nextList);
+
+  let visibleTx = snap.transactions || [];
+  if (fee > 0) {
+    const txList = await getExtrasArray<BankTransaction>('transactions');
+    const feeTx: BankTransaction = {
+      id: genId('tx'),
+      fromId: me.userId,
+      fromName: me.politicalName,
+      toId: bank.id,
+      toName: bank.name,
+      amountGBP: fee,
+      category: 'company',
+      description: `Abertura de conta corrente — ${bank.name}`,
+      claimed: true,
+      createdAt: Date.now(),
+    };
+    const nextTx = [feeTx, ...txList].slice(0, 150);
+    await setExtrasArray('transactions', nextTx);
+    visibleTx = nextTx.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId);
+  }
+
   return buildUpdatedSnapshot({
     currentUser: updatedMe,
     citizens: (snap.citizens || []).map((c) => (c.userId === me.userId ? updatedMe : c)),
     companies: nextList,
+    transactions: visibleTx,
+  });
+}
+
+export async function fsOpenBrokerageAccount(compId: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const list = await getExtrasArray<Company>('companies');
+  const brokerage = list.find((c) => c.id === compId && c.authorized && isBrokerageCompany(c));
+  if (!brokerage) {
+    throw new Error('Corretora de Valores autorizada não encontrada.');
+  }
+  const alreadyLinked = me.brokerageId === brokerage.id && (brokerage.clients || []).includes(me.userId);
+  if (alreadyLinked) {
+    throw new Error('Você já possui conta de custódia ativa nesta corretora.');
+  }
+  const fee = brokerage.openingFeeGBP || 0;
+  if (me.balanceGBP < fee) {
+    throw new Error(`Saldo insuficiente para taxa de adesão na corretora (${formatGBP(fee)}).`);
+  }
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const nextBalance = me.balanceGBP - fee;
+  const updatedMe: Citizen = {
+    ...me,
+    balanceGBP: nextBalance,
+    brokerageId: brokerage.id,
+  };
+  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
+    balanceGBP: nextBalance,
+    brokerageId: brokerage.id,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+
+  const nextList = list.map((c) =>
+    c.id === brokerage.id
+      ? {
+          ...c,
+          cashGBP: (c.cashGBP || 0) + fee,
+          clients: Array.from(new Set([...(c.clients || []), me.userId])),
+          updatedAt: Date.now(),
+        }
+      : c
+  );
+  await setExtrasArray('companies', nextList);
+
+  let visibleTx = snap.transactions || [];
+  if (fee > 0) {
+    const txList = await getExtrasArray<BankTransaction>('transactions');
+    const feeTx: BankTransaction = {
+      id: genId('tx'),
+      fromId: me.userId,
+      fromName: me.politicalName,
+      toId: brokerage.id,
+      toName: brokerage.name,
+      amountGBP: fee,
+      category: 'brokerage',
+      description: `Adesão à Corretora — ${brokerage.name}`,
+      claimed: true,
+      createdAt: Date.now(),
+    };
+    const nextTx = [feeTx, ...txList].slice(0, 150);
+    await setExtrasArray('transactions', nextTx);
+    visibleTx = nextTx.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId);
+  }
+
+  return buildUpdatedSnapshot({
+    currentUser: updatedMe,
+    citizens: (snap.citizens || []).map((c) => (c.userId === me.userId ? updatedMe : c)),
+    companies: nextList,
+    transactions: visibleTx,
   });
 }
 
 export async function fsSetPrimaryBankAccount(accountId: string): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
-  const accounts = getCitizenBankAccounts(me);
-  if (accounts.length === 0) throw new Error('Você ainda não possui contas bancárias abertas.');
+  const list = await getExtrasArray<Company>('companies');
+  const accounts = getCitizenBankAccounts(me, list);
+  if (accounts.length === 0) throw new Error('Você ainda não possui contas em Bancos Comerciais.');
   const target = accounts.find((a) => a.id === accountId || a.bankId === accountId);
   if (!target) throw new Error('Conta bancária não encontrada.');
   const nextAccounts = accounts.map((a) => ({ ...a, isPrimary: a.id === target.id }));
@@ -4373,14 +4591,12 @@ export async function fsSetPrimaryBankAccount(accountId: string): Promise<GameSn
     bankId: target.bankId,
     bankName: target.bankName,
     bankAccountNumber: target.accountNumber,
-    brokerageId: target.bankId,
     bankAccounts: nextAccounts,
   };
   await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
     bankId: target.bankId,
     bankName: target.bankName,
     bankAccountNumber: target.accountNumber,
-    brokerageId: target.bankId,
     bankAccounts: nextAccounts,
     updatedAt: firestoreMod.serverTimestamp(),
   });
@@ -5483,10 +5699,11 @@ export async function fsAwardPublicTender(tenderId: string, proposalId: string):
 }
 
 export async function fsMoveSavingsGilts(deltaSavings: number): Promise<GameSnapshot> {
-  const { me } = requireSnapshotAndMe();
+  const { snap, me } = requireSnapshotAndMe();
   const delta = Math.round(deltaSavings);
+  if (!Number.isFinite(delta) || delta === 0) throw new Error('Informe um valor válido.');
   if (delta > 0 && me.balanceGBP < delta) throw new Error('Saldo insuficiente.');
-  if (delta < 0 && me.savingsGBP < Math.abs(delta)) throw new Error('Poupança insuficiente.');
+  if (delta < 0 && me.savingsGBP < Math.abs(delta)) throw new Error('Saldo em Títulos Públicos insuficiente.');
   const { firestoreMod, db } = getActiveBundleOrThrow();
   const updated: Citizen = {
     ...me,
@@ -5498,28 +5715,72 @@ export async function fsMoveSavingsGilts(deltaSavings: number): Promise<GameSnap
     savingsGBP: updated.savingsGBP,
     updatedAt: firestoreMod.serverTimestamp(),
   });
-  return buildUpdatedSnapshot({ currentUser: updated });
+
+  const txList = await getExtrasArray<BankTransaction>('transactions');
+  const giltsTx: BankTransaction = {
+    id: genId('tx'),
+    fromId: delta > 0 ? me.userId : 'treasury_gilts',
+    fromName: delta > 0 ? me.politicalName : 'Tesouro Real (Títulos Públicos)',
+    toId: delta > 0 ? 'treasury_gilts' : me.userId,
+    toName: delta > 0 ? 'Tesouro Real (Títulos Públicos)' : me.politicalName,
+    amountGBP: Math.abs(delta),
+    category: 'gilts',
+    description: delta > 0 ? 'Aplicação em Títulos Públicos do Tesouro' : 'Resgate de Títulos Públicos do Tesouro',
+    claimed: true,
+    createdAt: Date.now(),
+  };
+  const nextTx = [giltsTx, ...txList].slice(0, 150);
+  await setExtrasArray('transactions', nextTx);
+
+  return buildUpdatedSnapshot({
+    currentUser: updated,
+    citizens: (snap.citizens || []).map((c) => (c.userId === me.userId ? updated : c)),
+    transactions: nextTx.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId),
+  });
 }
 
 export async function fsBankLoanAction(action: 'borrow' | 'repay', amountGBP: number): Promise<GameSnapshot> {
-  const { me } = requireSnapshotAndMe();
+  const { snap, me } = requireSnapshotAndMe();
   const amt = Math.round(amountGBP);
   if (amt <= 0) throw new Error('Valor inválido.');
   const { firestoreMod, db } = getActiveBundleOrThrow();
   let updated: Citizen;
+  let actualAmt = amt;
   if (action === 'borrow') {
     updated = { ...me, balanceGBP: me.balanceGBP + amt, loanGBP: me.loanGBP + amt };
   } else {
     if (me.balanceGBP < amt) throw new Error('Saldo insuficiente.');
-    const paid = Math.min(amt, me.loanGBP);
-    updated = { ...me, balanceGBP: me.balanceGBP - paid, loanGBP: me.loanGBP - paid };
+    actualAmt = Math.min(amt, me.loanGBP);
+    if (actualAmt <= 0) throw new Error('Você não possui saldo devedor de empréstimo.');
+    updated = { ...me, balanceGBP: me.balanceGBP - actualAmt, loanGBP: me.loanGBP - actualAmt };
   }
   await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
     balanceGBP: updated.balanceGBP,
     loanGBP: updated.loanGBP,
     updatedAt: firestoreMod.serverTimestamp(),
   });
-  return buildUpdatedSnapshot({ currentUser: updated });
+
+  const txList = await getExtrasArray<BankTransaction>('transactions');
+  const loanTx: BankTransaction = {
+    id: genId('tx'),
+    fromId: action === 'borrow' ? 'bank_loan' : me.userId,
+    fromName: action === 'borrow' ? 'Operação de Crédito' : me.politicalName,
+    toId: action === 'borrow' ? me.userId : 'bank_loan',
+    toName: action === 'borrow' ? me.politicalName : 'Quitação de Empréstimo',
+    amountGBP: actualAmt,
+    category: 'loan',
+    description: action === 'borrow' ? 'Crédito de Empréstimo Bancário' : 'Pagamento / Amortização de Empréstimo',
+    claimed: true,
+    createdAt: Date.now(),
+  };
+  const nextTx = [loanTx, ...txList].slice(0, 150);
+  await setExtrasArray('transactions', nextTx);
+
+  return buildUpdatedSnapshot({
+    currentUser: updated,
+    citizens: (snap.citizens || []).map((c) => (c.userId === me.userId ? updated : c)),
+    transactions: nextTx.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId),
+  });
 }
 
 export async function fsConfigureBankParameters(
@@ -5588,9 +5849,9 @@ export async function fsRequestBankLoan(
 
   const list = await getExtrasArray<Company>('companies');
   const bank = list.find(
-    (c) => c.id === bankId && c.authorized && (c.sector === 'bank' || c.sector === 'brokerage' || c.sector === 'finance')
+    (c) => c.id === bankId && c.authorized && isCommercialBankCompany(c)
   );
-  if (!bank) throw new Error('Banco ou instituição financeira autorizada não encontrada.');
+  if (!bank) throw new Error('Banco Comercial autorizado não encontrado. Empréstimos só podem ser solicitados em Bancos Comerciais.');
   if (bank.bankLicenseStatus === 'suspended') {
     throw new Error('As operações de crédito deste banco estão temporariamente suspensas pelo Banco da Inglaterra.');
   }
@@ -5709,15 +5970,13 @@ export async function fsReviewBankLoanRequest(
       toId: targetReq.borrowerId,
       toName: targetReq.borrowerName,
       amountGBP: targetReq.amountGBP,
-      category: 'transfer',
+      category: 'loan',
       description: `Empréstimo Comercial Aprovado (${bank.name} · Taxa ${targetReq.interestRatePct}% · ${targetReq.reason})`,
       claimed: true,
       createdAt: Date.now(),
     };
-    await firestoreMod.setDoc(firestoreMod.doc(db, 'transacoes', newTx.id), {
-      ...newTx,
-      createdAt: firestoreMod.serverTimestamp(),
-    });
+    const txList = await getExtrasArray<BankTransaction>('transactions');
+    await setExtrasArray('transactions', [newTx, ...txList].slice(0, 150));
 
     await pushNotificationDoc(
       targetReq.borrowerId,
@@ -5759,11 +6018,13 @@ export async function fsReviewBankLoanRequest(
     return c;
   });
 
+  const allCurrentTx = await getExtrasArray<BankTransaction>('transactions');
+
   return buildUpdatedSnapshot({
     currentUser: updatedMe,
     citizens: nextCitizens,
     companies: nextList,
-    transactions: newTx ? [newTx, ...(snap.transactions || [])] : snap.transactions,
+    transactions: allCurrentTx.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId),
   });
 }
 

@@ -4,6 +4,7 @@ import type {
   AppNotification,
   ApprovalRating,
   BankAccount,
+  BankInstantKey,
   BankTransaction,
   BarExam,
   Bill,
@@ -33,6 +34,7 @@ import type {
 import { normalizeGender } from '../utils/gender';
 import { DEFAULT_MANDATE_DURATIONS, getMandateDurations } from '../utils/mandates';
 import { ensurePublicUniversitiesInList } from '../utils/universityHelpers';
+import { resolveAccountDisplay } from '../utils/banking';
 import {
   OperationType,
   getFirebaseBundle,
@@ -147,29 +149,49 @@ export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen 
       const parsed: BankAccount[] = Array.isArray(raw.bankAccounts)
         ? (raw.bankAccounts as BankAccount[])
             .filter((a) => a && typeof a.bankId === 'string' && typeof a.accountNumber === 'string')
-            .map((a) => ({
-              id: a.id || a.bankId,
-              bankId: a.bankId,
-              bankName: a.bankName || 'Banco Parceiro',
-              accountNumber: a.accountNumber,
-              isPrimary: Boolean(a.isPrimary),
-              openedAt: typeof a.openedAt === 'number' ? a.openedAt : createdAt,
-            }))
+            .map((a) => {
+              const norm = resolveAccountDisplay(a, id);
+              return {
+                id: a.id || a.bankId,
+                bankId: a.bankId,
+                bankName: a.bankName || 'Banco Comercial',
+                branchCode: norm.branchCode,
+                accountNumber: norm.accountNumber,
+                isPrimary: Boolean(a.isPrimary),
+                openedAt: typeof a.openedAt === 'number' ? a.openedAt : createdAt,
+              };
+            })
         : [];
       if (parsed.length === 0 && typeof raw.bankId === 'string' && raw.bankId && typeof raw.bankAccountNumber === 'string' && raw.bankAccountNumber) {
-        parsed.push({
+        const legacyAcc: BankAccount = {
           id: raw.bankId,
           bankId: raw.bankId,
-          bankName: typeof raw.bankName === 'string' && raw.bankName ? raw.bankName : 'Banco Parceiro',
+          bankName: typeof raw.bankName === 'string' && raw.bankName ? raw.bankName : 'Banco Comercial',
           accountNumber: raw.bankAccountNumber,
           isPrimary: true,
           openedAt: createdAt,
+        };
+        const norm = resolveAccountDisplay(legacyAcc, id);
+        parsed.push({
+          ...legacyAcc,
+          branchCode: norm.branchCode,
+          accountNumber: norm.accountNumber,
         });
       } else if (parsed.length > 0 && !parsed.some((a) => a.isPrimary)) {
         parsed[0].isPrimary = true;
       }
       return parsed;
     })(),
+    instantKeys: Array.isArray(raw.instantKeys)
+      ? (raw.instantKeys as BankInstantKey[]).filter(
+          (k) =>
+            Boolean(k) &&
+            typeof k.id === 'string' &&
+            (k.type === 'handle' || k.type === 'citizen_id' || k.type === 'random') &&
+            typeof k.value === 'string' &&
+            k.value.trim().length > 0
+        )
+      : [],
     balanceGBP: parsedBalance,
     savingsGBP: typeof raw.savingsGBP === 'number' ? raw.savingsGBP : 0,
     loanGBP: typeof raw.loanGBP === 'number' ? raw.loanGBP : 0,
@@ -273,6 +295,7 @@ export function citizenToFirestoreDoc(c: Citizen, serverTimestampVal: unknown): 
     bankName: c.bankName || '',
     bankAccountNumber: c.bankAccountNumber || '',
     bankAccounts: c.bankAccounts || [],
+    instantKeys: c.instantKeys || [],
     balanceGBP: c.balanceGBP,
     savingsGBP: c.savingsGBP,
     loanGBP: c.loanGBP,
@@ -1011,7 +1034,9 @@ function assembleSnapshotFromSlices(
     return Array.isArray(docVal?.items) ? docVal.items : [];
   };
 
-  const allTx = getExtra<BankTransaction>('transactions');
+  const allTx = [...getExtra<BankTransaction>('transactions')].sort(
+    (a, b) => (b.createdAt || 0) - (a.createdAt || 0)
+  );
   const allClaims = getExtra<ChristmasClaim>('christmasClaims');
   const allNotifs = getExtra<AppNotification>('notifications');
   const rawCompanies = getExtra<Company>('companies').map((c) => ({

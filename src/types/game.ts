@@ -803,6 +803,7 @@ export interface Citizen {
   bankName?: string;
   bankAccountNumber?: string;
   bankAccounts?: BankAccount[];
+  instantKeys?: BankInstantKey[];
   balanceGBP: number;
   savingsGBP: number;
   loanGBP: number;
@@ -1256,7 +1257,9 @@ export interface BankTransaction {
     | 'dividend'
     | 'brokerage'
     | 'property'
-    | 'lottery';
+    | 'lottery'
+    | 'gilts'
+    | 'loan';
   description: string;
   claimed: boolean;
   createdAt?: number;
@@ -1379,10 +1382,20 @@ export interface IncorporationCertificate {
   createdAt: number;
 }
 
+export type BankInstantKeyType = 'handle' | 'citizen_id' | 'random';
+
+export interface BankInstantKey {
+  id: string;
+  type: BankInstantKeyType;
+  value: string;
+  createdAt: number;
+}
+
 export interface BankAccount {
   id: string;
   bankId: string;
   bankName: string;
+  branchCode?: string;
   accountNumber: string;
   isPrimary: boolean;
   openedAt: number;

@@ -802,7 +802,8 @@ export function formatGBP(amount: number): string {
 
 export const COMPANY_SECTORS = [
   { id: 'real_estate', label: 'Imobiliária & Incorporação', short: 'Imobiliária' },
-  { id: 'bank', label: 'Banco & Instituição Financeira', short: 'Banco' },
+  { id: 'bank', label: 'Banco Comercial', short: 'Banco Comercial' },
+  { id: 'brokerage', label: 'Corretora de Valores & Investimentos', short: 'Corretora' },
   { id: 'law_firm', label: 'Escritório de Advocacia', short: 'Advocacia' },
   { id: 'polling', label: 'Instituto de Pesquisas Políticas', short: 'Pesquisas' },
   { id: 'media', label: 'Jornal & Imprensa Independente', short: 'Jornal' },
@@ -812,7 +813,7 @@ export const COMPANY_SECTORS = [
 export function getSectorLabel(sector: string): string {
   const found = COMPANY_SECTORS.find((s) => s.id === sector);
   if (found) return found.label;
-  if (sector === 'finance' || sector === 'brokerage') return 'Banco & Instituição Financeira';
+  if (sector === 'finance' || sector === 'brokerage') return 'Corretora de Valores & Investimentos';
   if (sector === 'tech') return 'Empresa Comercial';
   return 'Empresa';
 }

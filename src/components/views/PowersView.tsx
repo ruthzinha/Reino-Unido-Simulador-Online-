@@ -2258,7 +2258,7 @@ export function PowersView({
                     Instituição Pública · Banco Central
                   </span>
                   <h3 className="font-display text-xl font-bold text-white drop-shadow">
-                    Banco da Inglaterra (Bank of England)
+                    Banco da Inglaterra
                   </h3>
                   <p className="text-xs text-amber-100/90 drop-shadow">
                     Autoridade Monetária do Reino Unido · Threadneedle Street, Londres

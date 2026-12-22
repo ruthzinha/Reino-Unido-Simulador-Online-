@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ban, Bell, BookOpen, Eye, Home, Landmark, Lock, Mail, Menu, MessageSquare, Moon, Plus, ScrollText, Search, ShieldAlert, Sun, Vote, X } from 'lucide-react';
-import { SOCIAL_NETWORK_NAME, getLoadingDurationMs, londonTimeNow, type SeasonalPreviewMode } from './data/ukData';
+import { SOCIAL_NETWORK_NAME, formatGBP, getLoadingDurationMs, londonTimeNow, type SeasonalPreviewMode } from './data/ukData';
 import type { Bill, Citizen, GameSnapshot, PlenaryInstitutionId } from './types/game';
 import {
   connectFirebaseWithConfig,
@@ -477,6 +477,8 @@ function ReinoUnidoApp() {
 
   // Real-time Firestore multiplayer subscription when Firebase is configured
   const prevApprovalRef = useRef<string | null>(null);
+  const seenIncomingTxIdsRef = useRef<Set<string> | null>(null);
+  const seenIncomingTxUidRef = useRef<string | null>(null);
   useEffect(() => {
     if (!firebaseReady) return;
     let recovered = false;
@@ -488,6 +490,30 @@ function ReinoUnidoApp() {
           showToast('Sua conta foi aceita pela Família Real! Bem-vindo(a) ao Reino Unido.');
         }
         prevApprovalRef.current = nextStatus;
+
+        const uid = nextSnap.currentUser?.userId || null;
+        if (uid) {
+          const incomingTxs = (nextSnap.transactions || []).filter(
+            (tx) => tx.toId === uid && tx.fromId !== uid
+          );
+          if (seenIncomingTxIdsRef.current === null || seenIncomingTxUidRef.current !== uid) {
+            seenIncomingTxUidRef.current = uid;
+            seenIncomingTxIdsRef.current = new Set(incomingTxs.map((tx) => tx.id));
+          } else {
+            const now = Date.now();
+            for (const tx of incomingTxs) {
+              if (!seenIncomingTxIdsRef.current.has(tx.id)) {
+                seenIncomingTxIdsRef.current.add(tx.id);
+                if (!tx.createdAt || now - tx.createdAt <= 120000) {
+                  showToast(
+                    `Você recebeu ${formatGBP(tx.amountGBP)} de ${tx.fromName}!`
+                  );
+                }
+              }
+            }
+          }
+        }
+
         setSnapshot(nextSnap);
       },
       () => {
