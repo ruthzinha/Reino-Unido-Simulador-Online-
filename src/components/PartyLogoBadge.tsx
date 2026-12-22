@@ -20,18 +20,19 @@ const BANNER_BG: Record<string, string> = {
 
 export function PartyLogoBadge({
   code,
-  className = 'w-full h-auto max-w-[260px]',
+  className,
   variant = 'badge',
 }: PartyLogoBadgeProps) {
   const rawId = useId();
   const uid = rawId.replace(/[^a-zA-Z0-9_-]/g, '');
   const upper = (code || '').toUpperCase();
   const isBanner = variant === 'banner';
+  const badgeClassName = className ?? 'w-full h-auto max-w-[260px]';
 
   const renderSvg = () => {
     const svgClass = isBanner
       ? 'block select-none h-full w-auto max-w-full'
-      : `block select-none ${className}`;
+      : `block select-none ${badgeClassName}`;
 
     if (upper === 'LAB') {
       return (
@@ -415,7 +416,7 @@ export function PartyLogoBadge({
   if (isBanner) {
     return (
       <div
-        className={`relative w-full h-[76px] sm:h-[80px] flex items-center justify-center px-3 overflow-hidden ${className}`}
+        className={`relative w-full h-[76px] sm:h-[80px] flex items-center justify-center px-3 overflow-hidden ${className ?? ''}`}
         style={{ background: BANNER_BG[upper] || 'linear-gradient(135deg, #334155 0%, #1e293b 100%)' }}
       >
         {/* Detalhes sutis de borda/faixa para CON e DUP igual aos escudos originais */}
