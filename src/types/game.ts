@@ -1459,10 +1459,18 @@ export interface PropertyRentalListing {
   propertyId: string;
   propertyName: string;
   location: string;
+  city?: string;
+  address?: string;
   nation: NationId;
   tier: string;
+  projectId?: string;
+  constructionCostGBP?: number;
+  estimatedValueGBP?: number;
   ownerId: string;
   ownerName: string;
+  ownerCompanyId?: string | null;
+  ownerCompanyName?: string | null;
+  isCompanyBuilt?: boolean;
   forRent: boolean;
   rentPriceGBP: number;
   rentIntervalDays?: number;

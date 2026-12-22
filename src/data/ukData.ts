@@ -545,6 +545,203 @@ export const UK_PROPERTIES_CATALOG: UKProperty[] = [
   { id: 'prop_highlands', name: 'Castelo das Terras Altas', location: 'Inverness · Escócia', nation: 'scotland', priceGBP: 9500, tier: 'Real' },
 ];
 
+export interface ResidentialProject {
+  id: string;
+  name: string;
+  tier: string;
+  constructionCostGBP: number;
+  estimatedMarketValueGBP: number;
+  suggestedRentGBP: number;
+  description: string;
+}
+
+export const RESIDENTIAL_PROJECTS_CATALOG: ResidentialProject[] = [
+  {
+    id: 'house_terraced',
+    name: 'Casa Geminada Padrão',
+    tier: 'Padrão',
+    constructionCostGBP: 900,
+    estimatedMarketValueGBP: 1450,
+    suggestedRentGBP: 85,
+    description: 'Moradia urbana tradicional em alvenaria britânica com 2 quartos e jardim compacto.',
+  },
+  {
+    id: 'house_apartment',
+    name: 'Apartamento Urbano',
+    tier: 'Urbano',
+    constructionCostGBP: 1100,
+    estimatedMarketValueGBP: 1750,
+    suggestedRentGBP: 105,
+    description: 'Unidade residencial moderna em área central, ideal para locação rápida a cidadãos.',
+  },
+  {
+    id: 'house_suburban',
+    name: 'Residência Suburbana',
+    tier: 'Suburbano',
+    constructionCostGBP: 1800,
+    estimatedMarketValueGBP: 2800,
+    suggestedRentGBP: 160,
+    description: 'Casa ampla com garagem, quintal privativo e excelente potencial de valorização.',
+  },
+  {
+    id: 'house_mansion',
+    name: 'Mansão / Propriedade de Luxo',
+    tier: 'Luxo',
+    constructionCostGBP: 3800,
+    estimatedMarketValueGBP: 6000,
+    suggestedRentGBP: 340,
+    description: 'Residência de alto padrão com arquitetura clássica, suítes e terreno exclusivo.',
+  },
+];
+
+export const UK_CITY_STREETS: Record<string, string[]> = {
+  // Inglaterra
+  'Westminster & Londres': [
+    'Baker Street',
+    'Abbey Road',
+    "King's Road",
+    'Kensington High Street',
+    'Victoria Street',
+    'Whitehall Gardens',
+  ],
+  'Manchester Central': [
+    'Deansgate',
+    'Market Street',
+    'King Street',
+    'Oxford Road',
+    'Portland Street',
+  ],
+  'Birmingham Sul': [
+    'Broad Street',
+    'New Street',
+    'Colmore Row',
+    'Hagley Road',
+    'Corporation Street',
+  ],
+  'Oxford Leste': [
+    'High Street',
+    'Broad Street',
+    'Cowley Road',
+    "St Giles'",
+    'Banbury Road',
+  ],
+  Liverpool: [
+    'Bold Street',
+    'Penny Lane',
+    'Hope Street',
+    'Albert Dock Promenade',
+    'Castle Street',
+  ],
+  // Escócia
+  'Edimburgo Central': [
+    'Royal Mile',
+    'Princes Street',
+    'George Street',
+    'Queen Street',
+    'Victoria Street',
+  ],
+  'Glasgow Norte': [
+    'Buchanan Street',
+    'Sauchiehall Street',
+    'Byres Road',
+    'Merchant Square',
+    'Bath Street',
+  ],
+  Aberdeen: [
+    'Union Street',
+    'King Street',
+    'Rosemount Viaduct',
+    'Albyn Place',
+    'Belmont Street',
+  ],
+  'Terras Altas': [
+    'High Street',
+    'Ness Walk',
+    'Bridge Street',
+    'Lochside Road',
+    'Glenurquhart Road',
+  ],
+  // País de Gales
+  'Cardiff Central': [
+    'Queen Street',
+    'St Mary Street',
+    'Bute Street',
+    'Cathedral Road',
+    'Mermaid Quay',
+  ],
+  'Swansea Oeste': [
+    'Oxford Street',
+    'Wind Street',
+    'Mumbles Road',
+    'Walter Road',
+    'Uplands Crescent',
+  ],
+  Bangor: [
+    'High Street',
+    'Garth Road',
+    'Deiniol Road',
+    'Menai Avenue',
+    'Ffriddoedd Road',
+  ],
+  Newport: [
+    'Commercial Street',
+    'High Street',
+    'Chepstow Road',
+    'Caerleon Road',
+    'Stow Hill',
+  ],
+  // Irlanda do Norte
+  'Belfast Sul': [
+    'Lisburn Road',
+    'Botanic Avenue',
+    'University Road',
+    'Ormeau Road',
+    'Malone Road',
+  ],
+  'Derry Norte': [
+    'Shipquay Street',
+    'Strand Road',
+    'Foyle Street',
+    'Clarendon Street',
+    'Carlisle Road',
+  ],
+  'Vale do Lagan': [
+    'Bow Street',
+    'Laganbank Road',
+    'Hillsborough Road',
+    'Saintfield Road',
+    'Knockmore Road',
+  ],
+  'Antrim Norte': [
+    'Castle Street',
+    'Main Street',
+    'Coleraine Road',
+    'High Street',
+    'Portrush Road',
+  ],
+};
+
+export function getCitiesForNation(nationId: NationId): string[] {
+  return getNation(nationId).defaultConstituencies;
+}
+
+export function getStreetsForCity(city: string): string[] {
+  return UK_CITY_STREETS[city] || ['High Street', 'Queen Street', 'King Street', 'Station Road', 'Victoria Avenue'];
+}
+
+export function formatUkPropertyLocation(address: string, city: string, nationId: NationId): string {
+  const nationName = getNation(nationId).name;
+  const cleanAddr = address.trim();
+  const cleanCity = city.trim();
+  if (cleanAddr && cleanCity) return `${cleanAddr}, ${cleanCity} · ${nationName}`;
+  if (cleanCity) return `${cleanCity} · ${nationName}`;
+  return nationName;
+}
+
+export function isRealEstateSector(sector?: string | null): boolean {
+  return sector === 'real_estate';
+}
+
 export type UniversityDiscipline =
   | 'direito'
   | 'economia'

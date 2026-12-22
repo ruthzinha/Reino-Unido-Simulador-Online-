@@ -1332,6 +1332,7 @@ export function MoreView({
           companies={companies}
           transactions={transactions}
           incorporationCertificates={incorporationCerts}
+          propertyRentals={propertyRentals}
           isRoyalAdmin={isRoyalAdmin}
           sessionToken={sessionToken}
           onSnapshot={onSnapshot}
@@ -1345,10 +1346,10 @@ export function MoreView({
         const myOwnedIds = me.ownedProperties || [];
         const myRentedListings = propertyRentals.filter((r) => r.tenantId === me.userId);
         const marketRentalListings = propertyRentals.filter(
-          (r) => r.forRent && !r.tenantId && r.ownerId !== me.userId
+          (r) => r.forRent && !r.tenantId && (Boolean(r.ownerCompanyId) || r.ownerId !== me.userId)
         );
         const marketSaleListings = propertyRentals.filter(
-          (r) => r.forSale && (r.salePriceGBP || 0) >= 100 && r.ownerId !== me.userId
+          (r) => r.forSale && (r.salePriceGBP || 0) >= 100 && (Boolean(r.ownerCompanyId) || r.ownerId !== me.userId)
         );
         const activeNationObj = getNation(me.nation);
         const nowTs = Date.now();
@@ -1415,12 +1416,24 @@ export function MoreView({
                 </h4>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {myOwnedIds.map((pid) => {
-                    const p = UK_PROPERTIES_CATALOG.find((item) => item.id === pid);
+                    const catalogMatch = UK_PROPERTIES_CATALOG.find((item) => item.id === pid);
+                    const listing = propertyRentals.find(
+                      (r) => r.ownerId === me.userId && r.propertyId === pid && !r.ownerCompanyId
+                    );
+                    const p = catalogMatch
+                      ? catalogMatch
+                      : listing
+                      ? {
+                          id: listing.propertyId,
+                          name: listing.propertyName,
+                          location: listing.location,
+                          nation: listing.nation,
+                          priceGBP: listing.estimatedValueGBP || listing.salePriceGBP || 1500,
+                          tier: listing.tier,
+                        }
+                      : null;
                     if (!p) return null;
                     const nat = getNation(p.nation);
-                    const listing = propertyRentals.find(
-                      (r) => r.ownerId === me.userId && r.propertyId === p.id
-                    );
                     const isLivingHere = me.residencePropertyId === p.id;
                     const draftPrice =
                       rentPriceDrafts[p.id] ?? String(listing?.rentPriceGBP ?? 50);
@@ -1729,7 +1742,13 @@ export function MoreView({
                           <div className="font-bold text-sm text-white">{r.propertyName}</div>
                           <div className="text-xs text-[var(--ink-soft)]">{r.location}</div>
                           <div className="text-[11px] text-[var(--ink-soft)] mt-1">
-                            Vendedor: <strong className="text-white">{r.ownerName}</strong>
+                            {r.ownerCompanyId ? 'Imobiliária:' : 'Vendedor:'}{' '}
+                            <strong className="text-white">{r.ownerName}</strong>
+                            {r.isCompanyBuilt && (
+                              <span className="ml-1.5 text-[10px] font-semibold text-amber-300">
+                                · Obra Nova
+                              </span>
+                            )}
                           </div>
                         </div>
                         <button
@@ -1775,7 +1794,8 @@ export function MoreView({
                           <div className="font-bold text-sm text-white">{r.propertyName}</div>
                           <div className="text-xs text-[var(--ink-soft)]">{r.location}</div>
                           <div className="text-[11px] text-[var(--ink-soft)] mt-1">
-                            Proprietário: <strong className="text-white">{r.ownerName}</strong> · Ciclo: {intervalDays} dias
+                            {r.ownerCompanyId ? 'Imobiliária:' : 'Proprietário:'}{' '}
+                            <strong className="text-white">{r.ownerName}</strong> · Ciclo: {intervalDays} dias
                           </div>
                         </div>
                         <button

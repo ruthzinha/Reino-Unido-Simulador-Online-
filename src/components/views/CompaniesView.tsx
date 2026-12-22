@@ -18,10 +18,12 @@ import {
   FileSpreadsheet,
   FileText,
   GraduationCap,
+  Home,
   Landmark,
   Layers,
   LineChart,
   Lock,
+  MapPin,
   Percent,
   PieChart,
   Plus,
@@ -30,8 +32,10 @@ import {
   Search,
   Send,
   ShieldCheck,
+  Shuffle,
   Sparkles,
   Store,
+  Tag,
   TrendingDown,
   TrendingUp,
   UserPlus,
@@ -40,11 +44,16 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  RESIDENTIAL_PROJECTS_CATALOG,
   UK_NATIONS,
   formatGBP,
+  formatUkPropertyLocation,
+  getCitiesForNation,
   getNation,
   getParty,
   getSectorLabel,
+  getStreetsForCity,
+  isRealEstateSector,
   type NationId,
 } from '../../data/ukData';
 import type {
@@ -55,17 +64,19 @@ import type {
   CompanySector,
   GameSnapshot,
   IncorporationCertificate,
+  PropertyRentalListing,
   WorldState,
 } from '../../types/game';
 import {
   authorizeCompany,
   authorizeIncorporationCertificate,
   companyAddPartner,
-  companyAssumeGovPlant,
+  companyBuildProperty,
   companyChangeBank,
   companyCreditAction,
   companyCreateRole,
   companyIssueInvoice,
+  companyManageProperty,
   companySaleAction,
   companyStockManage,
   companyTransferCash,
@@ -97,7 +108,7 @@ type SheetActionModal =
   | 'dividendos'
   | 'pedir_credito'
   | 'extrato'
-  | 'planta_governo'
+  | 'construir_imoveis'
   | 'negociar_bolsa'
   | 'acoes_venda'
   | 'emitir_acoes'
@@ -115,6 +126,7 @@ interface CompaniesViewProps {
   companies: Company[];
   transactions: BankTransaction[];
   incorporationCertificates: IncorporationCertificate[];
+  propertyRentals?: PropertyRentalListing[];
   isRoyalAdmin: boolean;
   sessionToken: string | null;
   onSnapshot: (snap: GameSnapshot) => void;
@@ -124,33 +136,6 @@ interface CompaniesViewProps {
     sub?: string
   ) => void;
 }
-
-const GOV_PLANT_CATALOG = [
-  {
-    id: 'plant_energy_north',
-    title: 'Usina de Energia Eólica & Hidrogênio do Norte',
-    sectorLabel: 'Energia & Infraestrutura',
-    bonusNote: 'Concessão pública de geração e fornecimento para rede elétrica britânica.',
-  },
-  {
-    id: 'plant_rail_midlands',
-    title: 'Malha Ferroviária & Logística das Midlands',
-    sectorLabel: 'Transporte & Logística',
-    bonusNote: 'Operação delegada de terminais de carga e corredores regionais.',
-  },
-  {
-    id: 'plant_port_thames',
-    title: 'Terminal Portuário & Aduaneiro do Tâmisa',
-    sectorLabel: 'Comércio Exterior',
-    bonusNote: 'Gestão operacional de embarque, armazenagem e despacho portuário.',
-  },
-  {
-    id: 'plant_tech_govuk',
-    title: 'Centro Nacional de Dados & Infraestrutura Digital',
-    sectorLabel: 'Tecnologia Pública',
-    bonusNote: 'Hospedagem soberana de sistemas administrativos e redes estatais.',
-  },
-];
 
 function SparkLine({ points }: { points: number[] }) {
   const safe = points.length >= 2 ? points : [points[0] || 10, points[0] || 10];
@@ -187,6 +172,7 @@ export function CompaniesView({
   companies,
   transactions,
   incorporationCertificates,
+  propertyRentals = [],
   isRoyalAdmin,
   sessionToken,
   onSnapshot,
@@ -316,8 +302,19 @@ export function CompaniesView({
   const [addPartnerPct, setAddPartnerPct] = useState('15');
   const [addPartnerSearch, setAddPartnerSearch] = useState('');
 
-  // Planta do Governo draft
-  const [plantTenderBid, setPlantTenderBid] = useState('5000');
+  // Construção de Imóveis (exclusivo para Imobiliária & Construção Civil)
+  const [buildProjectId, setBuildProjectId] = useState(RESIDENTIAL_PROJECTS_CATALOG[0].id);
+  const [buildNation, setBuildNation] = useState<NationId>(me.nation || 'england');
+  const [buildCity, setBuildCity] = useState(() => getCitiesForNation(me.nation || 'england')[0] || '');
+  const [buildStreet, setBuildStreet] = useState(() => {
+    const firstCity = getCitiesForNation(me.nation || 'england')[0] || '';
+    return getStreetsForCity(firstCity)[0] || '';
+  });
+  const [buildNumber, setBuildNumber] = useState('14');
+  const [buildCustomName, setBuildCustomName] = useState('');
+  const [propSaleDrafts, setPropSaleDrafts] = useState<Record<string, string>>({});
+  const [propRentDrafts, setPropRentDrafts] = useState<Record<string, string>>({});
+  const [propIntervalDrafts, setPropIntervalDrafts] = useState<Record<string, string>>({});
 
   const selectedCompany = useMemo(
     () => (activeCompId ? companies.find((c) => c.id === activeCompId) || null : null),
@@ -332,6 +329,13 @@ export function CompaniesView({
       setIpoTicker(selectedCompany.ticker || selectedCompany.name.replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase() || 'UKC');
       setSharesOfferInput(String(selectedCompany.availableShares || 0));
       setSelectedBankId(selectedCompany.bankId || '');
+      const compNat = selectedCompany.nation || 'england';
+      const firstCity = getCitiesForNation(compNat)[0] || '';
+      setBuildNation(compNat);
+      setBuildCity(firstCity);
+      setBuildStreet(getStreetsForCity(firstCity)[0] || '');
+      setBuildNumber(String(Math.floor(Math.random() * 180) + 1));
+      setBuildCustomName('');
     }
   }, [selectedCompany?.id]);
 
@@ -1383,122 +1387,509 @@ export function CompaniesView({
           </div>
         )}
 
-        {activeAction === 'planta_governo' && (
-          <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/55 p-4 space-y-3 text-xs">
-            <div className="flex items-center justify-between">
-              <div className="font-bold text-sm text-[#f5d77a]">Assumir Planta do Governo & Licitações</div>
-              <button type="button" onClick={() => setActiveAction(null)} className="text-slate-400 hover:text-white">
-                Fechar
-              </button>
-            </div>
-            {openTenders.length > 0 && (
-              <div className="space-y-2">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-amber-200">
-                  Licitações Abertas por 10 Downing Street ({openTenders.length})
-                </div>
-                {openTenders.map((t) => (
-                  <div key={t.id} className="p-3 rounded-xl bg-[#0f172a] border border-white/10 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-white">{t.title}</span>
-                      <span className="font-mono-num text-emerald-300 font-bold">Teto: {formatGBP(t.budgetGBP)}</span>
-                    </div>
-                    <p className="text-slate-300 text-[11px]">{t.description}</p>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="number"
-                        min={100}
-                        max={t.budgetGBP}
-                        value={plantTenderBid}
-                        onChange={(e) => setPlantTenderBid(e.target.value)}
-                        className="w-32 px-2.5 py-1.5 rounded-lg bg-[#0a1128] border border-[#d4af37]/35 text-white font-mono-num"
-                      />
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={async () => {
-                          setBusy(true);
-                          try {
-                            const next = await companyAssumeGovPlant(
-                              comp.id,
-                              {
-                                plantId: `tender_${t.id}`,
-                                plantTitle: t.title,
-                                tenderId: t.id,
-                                bidGBP: Number(plantTenderBid) || Math.round(t.budgetGBP * 0.85),
-                              },
-                              sessionToken
-                            );
-                            onSnapshot(next);
-                            setActiveAction(null);
-                            onNotify(`Proposta enviada e concessão vinculada para "${t.title}"!`);
-                          } catch (err) {
-                            onNotify(err instanceof Error ? err.message : 'Erro ao assumir licitação.');
-                          } finally {
-                            setBusy(false);
-                          }
-                        }}
-                        className="px-3 py-1.5 rounded-lg bg-[#d4af37] text-[#0a1128] font-bold"
-                      >
-                        Assumir & Enviar Lance
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+        {activeAction === 'construir_imoveis' && isRealEstateSector(comp.sector) && (() => {
+          const selectedProject =
+            RESIDENTIAL_PROJECTS_CATALOG.find((p) => p.id === buildProjectId) ||
+            RESIDENTIAL_PROJECTS_CATALOG[0];
+          const citiesForNation = getCitiesForNation(buildNation);
+          const safeCity = citiesForNation.includes(buildCity) ? buildCity : citiesForNation[0] || '';
+          const streetsForCity = getStreetsForCity(safeCity);
+          const safeStreet = streetsForCity.includes(buildStreet) ? buildStreet : streetsForCity[0] || '';
+          const fullAddress = `${buildNumber.trim() ? `${buildNumber.trim()} ` : ''}${safeStreet}`.trim();
+          const locationPreview = formatUkPropertyLocation(fullAddress, safeCity, buildNation);
+          const profitMarginGBP = selectedProject.estimatedMarketValueGBP - selectedProject.constructionCostGBP;
+          const profitMarginPct = Math.round((profitMarginGBP / selectedProject.constructionCostGBP) * 100);
+          const hasCash = (comp.cashGBP || 0) >= selectedProject.constructionCostGBP;
+          const companyBuiltProps = propertyRentals.filter((r) => r.ownerCompanyId === comp.id);
+          const nowTs = Date.now();
 
-            <div className="space-y-2">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-sky-200">
-                Plantas Estatais Disponíveis para Concessão Privada
+          return (
+            <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/55 p-4 sm:p-5 space-y-5 text-xs">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-widest text-[#d4af37]">
+                    Incorporação &amp; Construção Civil
+                  </div>
+                  <div className="font-display text-lg font-bold text-white">
+                    Construir Imóveis Habitacionais
+                  </div>
+                  <p className="text-[11px] text-slate-300 mt-0.5">
+                    Escolha o projeto, a região, a cidade e o endereço. O custo da obra é debitado do caixa da empresa e o imóvel entra imediatamente no patrimônio da imobiliária.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveAction(null)}
+                  className="text-slate-400 hover:text-white text-xs shrink-0"
+                >
+                  Fechar
+                </button>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {GOV_PLANT_CATALOG.map((pl) => {
-                  const assumed = comp.govPlantId === pl.id;
-                  return (
-                    <div
-                      key={pl.id}
-                      className="p-3 rounded-xl bg-[#0f172a] border border-white/10 flex flex-col justify-between gap-2"
-                    >
-                      <div>
-                        <div className="font-bold text-white">{pl.title}</div>
-                        <div className="text-[10px] text-[#d4af37] font-semibold mt-0.5">{pl.sectorLabel}</div>
-                        <p className="text-[11px] text-slate-300 mt-1">{pl.bonusNote}</p>
-                      </div>
+
+              {/* 1. Seleção do Projeto Residencial */}
+              <div className="space-y-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-sky-200">
+                  1. Projeto Habitacional
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {RESIDENTIAL_PROJECTS_CATALOG.map((proj) => {
+                    const active = buildProjectId === proj.id;
+                    const margin = proj.estimatedMarketValueGBP - proj.constructionCostGBP;
+                    const pct = Math.round((margin / proj.constructionCostGBP) * 100);
+                    return (
                       <button
+                        key={proj.id}
                         type="button"
-                        disabled={busy || assumed}
-                        onClick={async () => {
-                          setBusy(true);
-                          try {
-                            const next = await companyAssumeGovPlant(
-                              comp.id,
-                              { plantId: pl.id, plantTitle: pl.title },
-                              sessionToken
-                            );
-                            onSnapshot(next);
-                            setActiveAction(null);
-                            onNotify(`Sua empresa assumiu a planta "${pl.title}"!`);
-                          } catch (err) {
-                            onNotify(err instanceof Error ? err.message : 'Erro ao assumir planta.');
-                          } finally {
-                            setBusy(false);
-                          }
-                        }}
-                        className={`w-full py-1.5 rounded-lg font-bold ${
-                          assumed
-                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
-                            : 'bg-[#d4af37] hover:bg-[#f5d77a] text-[#0a1128]'
+                        onClick={() => setBuildProjectId(proj.id)}
+                        className={`text-left p-3.5 rounded-xl border transition-all space-y-2 ${
+                          active
+                            ? 'bg-[#13214a] border-[#d4af37] shadow-lg'
+                            : 'bg-[#0f172a] border-white/10 hover:border-[#d4af37]/45'
                         }`}
                       >
-                        {assumed ? 'Planta Ativa nesta Empresa' : 'Assumir Planta do Governo'}
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="font-bold text-sm text-white">{proj.name}</div>
+                            <div className="text-[10px] font-semibold uppercase text-[#d4af37]">
+                              Padrão {proj.tier}
+                            </div>
+                          </div>
+                          {active && <CheckCircle2 className="w-4 h-4 text-[#d4af37] shrink-0" />}
+                        </div>
+                        <p className="text-[11px] text-slate-300 leading-relaxed">{proj.description}</p>
+                        <div className="grid grid-cols-3 gap-1.5 pt-1 font-mono-num text-[11px]">
+                          <div className="p-2 rounded-lg bg-[#0a1128] border border-white/10">
+                            <div className="text-[9px] text-slate-400">Custo</div>
+                            <div className="font-bold text-rose-300">{formatGBP(proj.constructionCostGBP)}</div>
+                          </div>
+                          <div className="p-2 rounded-lg bg-[#0a1128] border border-white/10">
+                            <div className="text-[9px] text-slate-400">Mercado</div>
+                            <div className="font-bold text-emerald-300">{formatGBP(proj.estimatedMarketValueGBP)}</div>
+                          </div>
+                          <div className="p-2 rounded-lg bg-[#0a1128] border border-white/10">
+                            <div className="text-[9px] text-slate-400">Margem</div>
+                            <div className="font-bold text-[#f5d77a]">+{pct}%</div>
+                          </div>
+                        </div>
                       </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 2. Localização em Cascata: Região -> Cidade -> Endereço */}
+              <div className="space-y-3 p-4 rounded-xl bg-[#0f172a] border border-white/10">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-200">
+                  <MapPin className="w-3.5 h-3.5 text-[#d4af37]" />
+                  <span>2. Localização e Endereço do Imóvel</span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="space-y-1">
+                    <span className="text-[11px] text-slate-300 font-semibold">Nação / Região</span>
+                    <select
+                      value={buildNation}
+                      onChange={(e) => {
+                        const nextNat = e.target.value as NationId;
+                        const nextCities = getCitiesForNation(nextNat);
+                        const nextCity = nextCities[0] || '';
+                        setBuildNation(nextNat);
+                        setBuildCity(nextCity);
+                        setBuildStreet(getStreetsForCity(nextCity)[0] || '');
+                      }}
+                      className="w-full px-3 py-2 rounded-xl bg-[#0a1128] border border-[#d4af37]/35 text-white text-xs"
+                    >
+                      {UK_NATIONS.map((n) => (
+                        <option key={n.id} value={n.id}>
+                          {n.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="text-[11px] text-slate-300 font-semibold">Cidade</span>
+                    <select
+                      value={safeCity}
+                      onChange={(e) => {
+                        const nextCity = e.target.value;
+                        setBuildCity(nextCity);
+                        setBuildStreet(getStreetsForCity(nextCity)[0] || '');
+                      }}
+                      className="w-full px-3 py-2 rounded-xl bg-[#0a1128] border border-[#d4af37]/35 text-white text-xs"
+                    >
+                      {citiesForNation.map((city) => (
+                        <option key={city} value={city}>
+                          {city}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                  <label className="sm:col-span-6 space-y-1">
+                    <span className="text-[11px] text-slate-300 font-semibold">Rua / Avenida</span>
+                    <select
+                      value={safeStreet}
+                      onChange={(e) => setBuildStreet(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-[#0a1128] border border-[#d4af37]/35 text-white text-xs"
+                    >
+                      {streetsForCity.map((st) => (
+                        <option key={st} value={st}>
+                          {st}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="sm:col-span-3 space-y-1">
+                    <span className="text-[11px] text-slate-300 font-semibold">Número</span>
+                    <input
+                      type="text"
+                      maxLength={12}
+                      value={buildNumber}
+                      onChange={(e) => setBuildNumber(e.target.value.replace(/[^0-9A-Za-z-]/g, ''))}
+                      placeholder="Ex: 14"
+                      className="w-full px-3 py-2 rounded-xl bg-[#0a1128] border border-[#d4af37]/35 text-white text-xs font-mono-num"
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const pickStreet =
+                        streetsForCity[Math.floor(Math.random() * streetsForCity.length)] || safeStreet;
+                      const pickNum = String(Math.floor(Math.random() * 240) + 1);
+                      setBuildStreet(pickStreet);
+                      setBuildNumber(pickNum);
+                    }}
+                    className="sm:col-span-3 py-2 px-3 rounded-xl bg-[#162b5c] hover:bg-[#1e3a7a] border border-[#d4af37]/35 text-[#f5d77a] font-bold inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Shuffle className="w-3.5 h-3.5" />
+                    <span>Gerar endereço</span>
+                  </button>
+                </div>
+
+                <label className="block space-y-1">
+                  <span className="text-[11px] text-slate-300 font-semibold">
+                    Nome do Empreendimento / Casa (opcional)
+                  </span>
+                  <input
+                    type="text"
+                    maxLength={100}
+                    value={buildCustomName}
+                    onChange={(e) => setBuildCustomName(e.target.value)}
+                    placeholder={`${selectedProject.name} — ${fullAddress}`}
+                    className="w-full px-3 py-2 rounded-xl bg-[#0a1128] border border-white/15 text-white text-xs"
+                  />
+                </label>
+
+                <div className="p-3 rounded-xl bg-[#0a1128] border border-[#d4af37]/25 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className="text-slate-400">Endereço oficial no mercado:</span>
+                  <strong className="text-white">{locationPreview}</strong>
+                </div>
+              </div>
+
+              {/* 3. Resumo Financeiro e Confirmação */}
+              <div className="p-4 rounded-xl bg-[#0f172a] border border-[#d4af37]/35 space-y-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono-num">
+                  <div>
+                    <div className="text-[10px] text-slate-400">Caixa da Empresa</div>
+                    <div className={`font-bold text-sm ${hasCash ? 'text-white' : 'text-rose-300'}`}>
+                      {formatGBP(comp.cashGBP || 0)}
                     </div>
-                  );
-                })}
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-slate-400">Custo da Obra</div>
+                    <div className="font-bold text-sm text-rose-300">
+                      {formatGBP(selectedProject.constructionCostGBP)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-slate-400">Valor Estimado</div>
+                    <div className="font-bold text-sm text-emerald-300">
+                      {formatGBP(selectedProject.estimatedMarketValueGBP)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-slate-400">Margem Potencial</div>
+                    <div className="font-bold text-sm text-[#f5d77a]">
+                      +{formatGBP(profitMarginGBP)} ({profitMarginPct}%)
+                    </div>
+                  </div>
+                </div>
+
+                {!hasCash && (
+                  <div className="text-[11px] text-rose-300 font-semibold">
+                    Caixa insuficiente na empresa para iniciar esta obra. Deposite fundos na aba Dinheiro.
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  disabled={busy || !hasCash || !fullAddress}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      const next = await companyBuildProperty(
+                        comp.id,
+                        {
+                          projectId: selectedProject.id,
+                          nation: buildNation,
+                          city: safeCity,
+                          address: fullAddress,
+                          customName: buildCustomName.trim() || undefined,
+                        },
+                        sessionToken
+                      );
+                      onSnapshot(next);
+                      setBuildCustomName('');
+                      setBuildNumber(String(Math.floor(Math.random() * 240) + 1));
+                      onNotify(`Imóvel "${selectedProject.name}" construído em ${safeCity} e adicionado ao patrimônio da imobiliária!`);
+                    } catch (err) {
+                      onNotify(err instanceof Error ? err.message : 'Erro ao construir imóvel.');
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  className="w-full py-2.5 rounded-xl bg-[#d4af37] hover:bg-[#f5d77a] disabled:opacity-45 text-[#0a1128] font-bold text-xs transition-colors"
+                >
+                  Confirmar Obra e Pagar {formatGBP(selectedProject.constructionCostGBP)} do Caixa
+                </button>
+              </div>
+
+              {/* 4. Imóveis Construídos pela Imobiliária (Venda / Aluguel) */}
+              <div className="space-y-2.5 pt-2 border-t border-white/10">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#d4af37] flex items-center gap-1.5">
+                    <Tag className="w-3.5 h-3.5" />
+                    <span>Imóveis da Imobiliária ({companyBuiltProps.length})</span>
+                  </div>
+                  {onNavigate && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('more', 'properties')}
+                      className="text-[11px] text-sky-300 hover:text-sky-200 font-semibold"
+                    >
+                      Ver no Mercado Imobiliário →
+                    </button>
+                  )}
+                </div>
+
+                {companyBuiltProps.length === 0 ? (
+                  <div className="p-4 rounded-xl bg-[#0f172a] border border-white/10 text-[11px] text-slate-400">
+                    Nenhum imóvel construído em estoque no momento. Inicie sua primeira obra acima para anunciar à venda ou para aluguel.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {companyBuiltProps.map((prop) => {
+                      const saleDraft =
+                        propSaleDrafts[prop.id] ??
+                        String(prop.salePriceGBP || prop.estimatedValueGBP || 1500);
+                      const parsedSale = Math.max(100, Math.round(Number(saleDraft) || 1500));
+                      const rentDraft =
+                        propRentDrafts[prop.id] ?? String(prop.rentPriceGBP || 100);
+                      const parsedRent = Math.max(10, Math.round(Number(rentDraft) || 100));
+                      const intDraft =
+                        propIntervalDrafts[prop.id] ?? String(prop.rentIntervalDays || 20);
+                      const parsedInt = Math.max(1, Math.min(365, Math.round(Number(intDraft) || 20)));
+                      const intervalDays = Math.max(1, prop.rentIntervalDays || 20);
+                      const lastCharged = prop.lastRentChargedAt || prop.rentedAt || 0;
+                      const msRemaining = Math.max(0, lastCharged + intervalDays * 86_400_000 - nowTs);
+                      const daysRemaining = Math.ceil(msRemaining / 86_400_000);
+                      const canCharge = Boolean(prop.tenantId && msRemaining <= 0);
+
+                      return (
+                        <div
+                          key={prop.id}
+                          className="p-3.5 rounded-xl bg-[#0f172a] border border-[#d4af37]/25 space-y-3"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                              <div className="text-[10px] font-bold uppercase text-[#d4af37]">
+                                {getNation(prop.nation).name} · Padrão {prop.tier}
+                              </div>
+                              <div className="font-bold text-sm text-white">{prop.propertyName}</div>
+                              <div className="text-[11px] text-slate-400">{prop.location}</div>
+                            </div>
+                            <div className="text-right font-mono-num text-[11px]">
+                              {prop.constructionCostGBP ? (
+                                <div className="text-slate-400">
+                                  Custo: <strong className="text-slate-200">{formatGBP(prop.constructionCostGBP)}</strong>
+                                </div>
+                              ) : null}
+                              {prop.estimatedValueGBP ? (
+                                <div className="text-emerald-300 font-bold">
+                                  Estimado: {formatGBP(prop.estimatedValueGBP)}
+                                </div>
+                              ) : null}
+                            </div>
+                          </div>
+
+                          {/* Controle de Venda */}
+                          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
+                            <span className="text-[11px] text-slate-300 font-semibold min-w-[60px]">
+                              Venda:
+                            </span>
+                            <input
+                              type="number"
+                              min={100}
+                              max={50000000}
+                              value={saleDraft}
+                              onChange={(e) =>
+                                setPropSaleDrafts((prev) => ({ ...prev, [prop.id]: e.target.value }))
+                              }
+                              className="w-28 px-2.5 py-1.5 rounded-lg bg-[#0a1128] border border-white/15 font-mono-num text-white text-xs"
+                            />
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={async () => {
+                                setBusy(true);
+                                try {
+                                  const next = await companyManageProperty(
+                                    comp.id,
+                                    prop.id,
+                                    { mode: 'sale', forSale: !prop.forSale, salePriceGBP: parsedSale },
+                                    sessionToken
+                                  );
+                                  onSnapshot(next);
+                                  onNotify(
+                                    !prop.forSale
+                                      ? `Imóvel anunciado à venda por ${formatGBP(parsedSale)}!`
+                                      : 'Imóvel retirado da venda.'
+                                  );
+                                } catch (err) {
+                                  onNotify(err instanceof Error ? err.message : 'Erro ao atualizar venda.');
+                                } finally {
+                                  setBusy(false);
+                                }
+                              }}
+                              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold ${
+                                prop.forSale
+                                  ? 'bg-rose-600/85 hover:bg-rose-600 text-white'
+                                  : 'bg-[#d4af37] hover:bg-[#f5d77a] text-[#0a1128]'
+                              }`}
+                            >
+                              {prop.forSale ? 'Retirar da Venda' : 'Colocar à Venda'}
+                            </button>
+                            {prop.forSale && (
+                              <span className="text-[10px] font-bold text-emerald-300">
+                                Anunciado por {formatGBP(prop.salePriceGBP || parsedSale)}
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Controle de Aluguel */}
+                          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
+                            <span className="text-[11px] text-slate-300 font-semibold min-w-[60px]">
+                              Aluguel:
+                            </span>
+                            <input
+                              type="number"
+                              min={10}
+                              max={1000000}
+                              value={rentDraft}
+                              onChange={(e) =>
+                                setPropRentDrafts((prev) => ({ ...prev, [prop.id]: e.target.value }))
+                              }
+                              className="w-24 px-2 py-1.5 rounded-lg bg-[#0a1128] border border-white/15 font-mono-num text-white text-xs"
+                            />
+                            <input
+                              type="number"
+                              min={1}
+                              max={365}
+                              value={intDraft}
+                              onChange={(e) =>
+                                setPropIntervalDrafts((prev) => ({ ...prev, [prop.id]: e.target.value }))
+                              }
+                              title="Ciclo em dias"
+                              className="w-16 px-2 py-1.5 rounded-lg bg-[#0a1128] border border-white/15 font-mono-num text-white text-xs"
+                            />
+                            <span className="text-[10px] text-slate-400">dias</span>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={async () => {
+                                setBusy(true);
+                                try {
+                                  const next = await companyManageProperty(
+                                    comp.id,
+                                    prop.id,
+                                    {
+                                      mode: 'rent',
+                                      forRent: !prop.forRent,
+                                      rentPriceGBP: parsedRent,
+                                      rentIntervalDays: parsedInt,
+                                    },
+                                    sessionToken
+                                  );
+                                  onSnapshot(next);
+                                  onNotify(
+                                    !prop.forRent
+                                      ? `Imóvel anunciado para aluguel (${formatGBP(parsedRent)} / ${parsedInt}d)!`
+                                      : 'Imóvel removido do aluguel.'
+                                  );
+                                } catch (err) {
+                                  onNotify(err instanceof Error ? err.message : 'Erro ao atualizar aluguel.');
+                                } finally {
+                                  setBusy(false);
+                                }
+                              }}
+                              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold ${
+                                prop.forRent
+                                  ? 'bg-rose-600/85 hover:bg-rose-600 text-white'
+                                  : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                              }`}
+                            >
+                              {prop.forRent ? 'Remover do Aluguel' : 'Colocar para Alugar'}
+                            </button>
+                          </div>
+
+                          {prop.tenantId && (
+                            <div className="p-2.5 rounded-lg bg-[#0a1128] border border-sky-400/30 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                              <span className="text-sky-200">
+                                Inquilino: <strong className="text-white">{prop.tenantName}</strong>{' '}
+                                {canCharge
+                                  ? '· Cobrança liberada!'
+                                  : `· Próxima em ${daysRemaining} dia(s)`}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={busy || !canCharge}
+                                onClick={async () => {
+                                  setBusy(true);
+                                  try {
+                                    const next = await companyManageProperty(
+                                      comp.id,
+                                      prop.id,
+                                      { mode: 'charge_rent' },
+                                      sessionToken
+                                    );
+                                    onSnapshot(next);
+                                    onNotify(`Aluguel de ${formatGBP(prop.rentPriceGBP)} creditado no caixa da imobiliária!`);
+                                  } catch (err) {
+                                    onNotify(err instanceof Error ? err.message : 'Erro ao cobrar aluguel.');
+                                  } finally {
+                                    setBusy(false);
+                                  }
+                                }}
+                                className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white font-bold"
+                              >
+                                Cobrar Aluguel
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* ============================================================== */}
         {/* ABA A) VISÃO GERAL                                             */}
@@ -1543,16 +1934,18 @@ export function CompaniesView({
                   <span className="text-xs font-bold text-white leading-tight">Emitir nota</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => toggleAction('planta_governo')}
-                  className={gridBtnCls}
-                >
-                  <div className={gridIconCls}>
-                    <Factory className="w-5 h-5" />
-                  </div>
-                  <span className="text-xs font-bold text-white leading-tight">Assumir planta do governo</span>
-                </button>
+                {isRealEstateSector(comp.sector) && (
+                  <button
+                    type="button"
+                    onClick={() => toggleAction('construir_imoveis')}
+                    className={gridBtnCls}
+                  >
+                    <div className={gridIconCls}>
+                      <Home className="w-5 h-5" />
+                    </div>
+                    <span className="text-xs font-bold text-white leading-tight">Construir Imóveis</span>
+                  </button>
+                )}
 
                 <button
                   type="button"

@@ -213,6 +213,8 @@ import {
   fsCompanyAddPartner,
   fsCompanyCreditAction,
   fsCompanyAssumeGovPlant,
+  fsCompanyBuildProperty,
+  fsCompanyManageProperty,
   fsCreateBarExam,
   fsCloseBarExam,
   fsSubmitBarExamAttempt,
@@ -1186,6 +1188,38 @@ export function companyAssumeGovPlant(
 ): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsCompanyAssumeGovPlant(compId, payload);
   return apiRequest<GameSnapshot>(`/api/companies/${compId}/gov-plant`, 'POST', token, payload);
+}
+
+export function companyBuildProperty(
+  compId: string,
+  payload: {
+    projectId: string;
+    nation: NationId;
+    city: string;
+    address: string;
+    customName?: string;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCompanyBuildProperty(compId, payload);
+  return apiRequest<GameSnapshot>(`/api/companies/${compId}/build-property`, 'POST', token, payload);
+}
+
+export function companyManageProperty(
+  compId: string,
+  listingId: string,
+  payload: {
+    mode: 'sale' | 'rent' | 'charge_rent';
+    forSale?: boolean;
+    salePriceGBP?: number;
+    forRent?: boolean;
+    rentPriceGBP?: number;
+    rentIntervalDays?: number;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCompanyManageProperty(compId, listingId, payload);
+  return apiRequest<GameSnapshot>(`/api/companies/${compId}/properties/${listingId}`, 'POST', token, payload);
 }
 
 export function companySaleAction(
