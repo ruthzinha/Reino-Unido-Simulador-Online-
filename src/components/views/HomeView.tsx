@@ -67,6 +67,10 @@ interface HomeViewProps {
     tab: 'home' | 'comms' | 'powers' | 'elections' | 'gazette' | 'more',
     sub?: string
   ) => void;
+  onQuickAccessNavigate?: (
+    tab: 'home' | 'comms' | 'powers' | 'elections' | 'gazette' | 'more',
+    sub?: string
+  ) => void;
   onOpenProfile: (citizen: Citizen) => void;
   onOpenTutorial: () => void;
   onVoteBill: (bill: Bill, choice: 'aye' | 'no' | 'abstain') => Promise<void>;
@@ -89,6 +93,7 @@ export function HomeView({
   seasonalPreviewMode = 'auto',
   onSnapshot,
   onNavigate,
+  onQuickAccessNavigate,
   onOpenProfile,
   onOpenTutorial,
   onVoteBill,
@@ -314,55 +319,56 @@ export function HomeView({
     });
   }
 
-  // Colorful Quick Access Icon Grid
+  // Colorful Quick Access Icon Grid (never highlights bottom nav tabs)
+  const openQuickAccess = onQuickAccessNavigate || onNavigate;
   const quickIcons = [
     {
       label: 'Gazeta Oficial',
       icon: Newspaper,
       colorClass: 'from-sky-500 to-blue-600 shadow-sky-900/40',
-      onClick: () => onNavigate('gazette'),
+      onClick: () => openQuickAccess('gazette'),
     },
     {
       label: 'Urnas',
       icon: Vote,
       colorClass: 'from-emerald-500 to-teal-600 shadow-emerald-900/40',
-      onClick: () => onNavigate('elections'),
+      onClick: () => openQuickAccess('elections'),
     },
     {
       label: 'Bolsa Londres',
       icon: LineChart,
       colorClass: 'from-violet-500 to-purple-600 shadow-purple-900/40',
-      onClick: () => onNavigate('more', 'stock_exchange'),
+      onClick: () => openQuickAccess('more', 'stock_exchange'),
     },
     {
       label: 'Empresas',
       icon: Building2,
       colorClass: 'from-amber-500 to-orange-600 shadow-orange-900/40',
-      onClick: () => onNavigate('more', 'companies'),
+      onClick: () => openQuickAccess('more', 'companies'),
     },
     {
       label: 'Leis',
       icon: ScrollText,
       colorClass: 'from-indigo-500 to-blue-700 shadow-indigo-900/40',
-      onClick: () => onNavigate('powers', 'commons'),
+      onClick: () => openQuickAccess('powers', 'commons'),
     },
     {
       label: 'Justiça',
       icon: Gavel,
       colorClass: 'from-rose-500 to-red-700 shadow-rose-900/40',
-      onClick: () => onNavigate('powers', 'judiciary'),
+      onClick: () => openQuickAccess('powers', 'judiciary'),
     },
     {
       label: 'Banco (£)',
       icon: Coins,
       colorClass: 'from-emerald-600 to-green-700 shadow-emerald-900/40',
-      onClick: () => onNavigate('more', 'bank'),
+      onClick: () => openQuickAccess('more', 'bank'),
     },
     {
       label: 'Meu Partido',
       icon: Flag,
       colorClass: 'from-amber-500 to-yellow-600 shadow-amber-900/40',
-      onClick: () => onNavigate('more', 'parties'),
+      onClick: () => openQuickAccess('more', 'parties'),
     },
   ];
 

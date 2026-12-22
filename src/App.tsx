@@ -108,6 +108,7 @@ function ReinoUnidoApp() {
   const [subTarget, setSubTarget] = useState<string | undefined>(undefined);
   const [navHistory, setNavHistory] = useState<{ tab: MainTab; sub?: string }[]>([]);
   const [hideGlobalBack, setHideGlobalBack] = useState(false);
+  const [fromQuickAccess, setFromQuickAccess] = useState(false);
   const [clock, setClock] = useState(londonTimeNow());
   const [darkMode, setDarkMode] = useState(false);
   const [citizenPreviewMode, setCitizenPreviewMode] = useState(false);
@@ -716,8 +717,23 @@ function ReinoUnidoApp() {
     }
     setNavHistory([]);
     setHideGlobalBack(false);
+    setFromQuickAccess(false);
     setSubTarget(undefined);
     setTab(nextTab);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function navigateFromQuickAccess(nextTab: MainTab, sub?: string) {
+    if (firebaseReady && snapshotRef.current?.currentUser?.userId) {
+      recordUserLastAccess(snapshotRef.current.currentUser.userId);
+    }
+    const resolvedTab: MainTab = nextTab === 'comms' && sub === 'gazette' ? 'gazette' : nextTab;
+    const resolvedSub = nextTab === 'comms' && sub === 'gazette' ? undefined : sub;
+    setHideGlobalBack(false);
+    setFromQuickAccess(true);
+    setNavHistory((prev) => [...prev.slice(-29), { tab: 'home', sub: undefined }]);
+    setSubTarget(resolvedSub);
+    setTab(resolvedTab);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -734,6 +750,7 @@ function ReinoUnidoApp() {
     setHideGlobalBack(false);
     if (resolvedTab !== 'more' && !resolvedSub) {
       setNavHistory([]);
+      setFromQuickAccess(false);
     } else {
       setNavHistory((prev) => [...prev.slice(-29), { tab, sub: subTarget }]);
     }
@@ -749,9 +766,13 @@ function ReinoUnidoApp() {
       setNavHistory((prev) => prev.slice(0, -1));
       setSubTarget(target.sub);
       setTab(target.tab);
+      if (target.tab === 'home' || (!target.sub && target.tab !== 'more') || (target.tab === 'more' && target.sub === 'hub')) {
+        setFromQuickAccess(false);
+      }
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
+    setFromQuickAccess(false);
     if (tab === 'more' && subTarget && subTarget !== 'hub') {
       setSubTarget('hub');
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1102,7 +1123,7 @@ function ReinoUnidoApp() {
                 type="button"
                 onClick={() => navigateToRoot(item.id as MainTab)}
                 className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
-                  tab === item.id
+                  !fromQuickAccess && tab === item.id
                     ? 'border-[#E0AE49] text-white font-bold'
                     : 'border-transparent text-blue-100/75 hover:text-white'
                 }`}
@@ -1318,6 +1339,7 @@ function ReinoUnidoApp() {
             seasonalPreviewMode={isRoyalAdmin ? seasonalPreviewMode : 'auto'}
             onSnapshot={applySnapshot}
             onNavigate={navigateTo}
+            onQuickAccessNavigate={navigateFromQuickAccess}
             onOpenProfile={(c) => setProfileModalCitizen(c)}
             onOpenTutorial={() => setTutorialOpen(true)}
             onVoteBill={handleVoteBill}
@@ -1457,7 +1479,7 @@ function ReinoUnidoApp() {
           { id: 'gazette', label: 'Gazeta', icon: ScrollText },
           { id: 'more', label: 'Mais', icon: Menu },
         ].map((item) => {
-          const isActive = tab === item.id;
+          const isActive = !fromQuickAccess && tab === item.id;
           const Icon = item.icon;
           return (
             <button

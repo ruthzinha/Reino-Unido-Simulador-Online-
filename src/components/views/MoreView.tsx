@@ -120,6 +120,7 @@ import { ProfileDocumentsSection, type ProfileCredentialsTab } from '../ProfileD
 import { OfficialCertificateModal, UkIdentityCard } from '../UkIdentityCard';
 import { CitizenAvatar, CrownSvg, GiftBoxSvg, RoyalCoatOfArmsSvg, VectorAvatarIcon } from '../UkSymbols';
 import { BankingView } from './BankingView';
+import { StockExchangeView } from './StockExchangeView';
 import { CompaniesView } from './CompaniesView';
 import { PartyView } from './PartyView';
 import { RoyalAdminView } from './RoyalAdminView';
@@ -1237,16 +1238,29 @@ export function MoreView({
         </div>
       )}
 
-      {/* SISTEMA BANCÁRIO & INVESTIMENTOS (TEMPO REAL EM PORTUGUÊS) */}
-      {(sub === 'bank' || sub === 'stock_exchange') && (
+      {/* SISTEMA BANCÁRIO PESSOAL */}
+      {sub === 'bank' && (
         <BankingView
-          initialTab={sub === 'stock_exchange' ? 'investir' : 'minha_conta'}
+          initialTab="minha_conta"
           world={world}
           me={me}
           citizens={citizens}
           companies={companies}
           transactions={transactions}
           isRoyalAdmin={isRoyalAdmin}
+          sessionToken={sessionToken}
+          onSnapshot={onSnapshot}
+          onSubScreenActive={onHideGlobalBack}
+          onNotify={onNotify}
+        />
+      )}
+
+      {/* BOLSA DE VALORES DE LONDRES (LSE) */}
+      {sub === 'stock_exchange' && (
+        <StockExchangeView
+          world={world}
+          me={me}
+          companies={companies}
           sessionToken={sessionToken}
           onSnapshot={onSnapshot}
           onSubScreenActive={onHideGlobalBack}
