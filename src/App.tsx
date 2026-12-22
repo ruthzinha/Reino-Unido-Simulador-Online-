@@ -107,6 +107,7 @@ function ReinoUnidoApp() {
   const [tab, setTab] = useState<MainTab>('home');
   const [subTarget, setSubTarget] = useState<string | undefined>(undefined);
   const [navHistory, setNavHistory] = useState<{ tab: MainTab; sub?: string }[]>([]);
+  const [hideGlobalBack, setHideGlobalBack] = useState(false);
   const [clock, setClock] = useState(londonTimeNow());
   const [darkMode, setDarkMode] = useState(false);
   const [citizenPreviewMode, setCitizenPreviewMode] = useState(false);
@@ -709,6 +710,17 @@ function ReinoUnidoApp() {
       )
     : [];
 
+  function navigateToRoot(nextTab: MainTab) {
+    if (firebaseReady && snapshotRef.current?.currentUser?.userId) {
+      recordUserLastAccess(snapshotRef.current.currentUser.userId);
+    }
+    setNavHistory([]);
+    setHideGlobalBack(false);
+    setSubTarget(undefined);
+    setTab(nextTab);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   function navigateTo(nextTab: MainTab, sub?: string) {
     if (firebaseReady && snapshotRef.current?.currentUser?.userId) {
       recordUserLastAccess(snapshotRef.current.currentUser.userId);
@@ -719,13 +731,19 @@ function ReinoUnidoApp() {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
-    setNavHistory((prev) => [...prev.slice(-29), { tab, sub: subTarget }]);
+    setHideGlobalBack(false);
+    if (resolvedTab !== 'more' && !resolvedSub) {
+      setNavHistory([]);
+    } else {
+      setNavHistory((prev) => [...prev.slice(-29), { tab, sub: subTarget }]);
+    }
     setSubTarget(resolvedSub);
     setTab(resolvedTab);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function navigateBack() {
+    setHideGlobalBack(false);
     if (navHistory.length > 0) {
       const target = navHistory[navHistory.length - 1];
       setNavHistory((prev) => prev.slice(0, -1));
@@ -1053,7 +1071,7 @@ function ReinoUnidoApp() {
           {/* Zone 1: Round Seal + Wordmark + London Clock */}
           <button
             type="button"
-            onClick={() => navigateTo('home')}
+            onClick={() => navigateToRoot('home')}
             className="flex items-center gap-2 text-left whitespace-nowrap shrink-0"
           >
             <div className="w-8 h-8 rounded-full bg-[#012169] border border-amber-300/60 flex items-center justify-center overflow-hidden shadow-xs">
@@ -1082,7 +1100,7 @@ function ReinoUnidoApp() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => navigateTo(item.id as MainTab)}
+                onClick={() => navigateToRoot(item.id as MainTab)}
                 className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
                   tab === item.id
                     ? 'border-[#E0AE49] text-white font-bold'
@@ -1271,7 +1289,7 @@ function ReinoUnidoApp() {
 
       {/* Main Content */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 pb-28 md:pb-10">
-        {(navHistory.length > 0 || (tab === 'more' && Boolean(subTarget) && subTarget !== 'hub') || tab !== 'home') && (
+        {tab === 'more' && Boolean(subTarget) && subTarget !== 'hub' && !hideGlobalBack && (
           <div className="mb-4 flex items-center justify-between">
             <button
               type="button"
@@ -1420,6 +1438,7 @@ function ReinoUnidoApp() {
             onOpenTutorial={() => setTutorialOpen(true)}
             onClaimGift={handleClaimGift}
             onNavigate={navigateTo}
+            onHideGlobalBack={setHideGlobalBack}
             onNotify={showToast}
           />
         )}
@@ -1444,7 +1463,7 @@ function ReinoUnidoApp() {
             <button
               key={item.id}
               type="button"
-              onClick={() => navigateTo(item.id as MainTab)}
+              onClick={() => navigateToRoot(item.id as MainTab)}
               aria-current={isActive ? 'page' : undefined}
               className={`relative min-h-[54px] px-1 py-1.5 flex flex-col items-center justify-center gap-1 transition-all whitespace-nowrap ${
                 isActive

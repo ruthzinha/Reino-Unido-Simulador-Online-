@@ -156,6 +156,7 @@ interface MoreViewProps {
   onOpenTutorial: () => void;
   onClaimGift: (giftKey: string, label: string, rewardGBP: number) => Promise<void>;
   onNavigate?: (tab: 'home' | 'comms' | 'powers' | 'elections' | 'gazette' | 'more', sub?: string) => void;
+  onHideGlobalBack?: (hide: boolean) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -205,6 +206,7 @@ export function MoreView({
   onOpenTutorial,
   onClaimGift,
   onNavigate,
+  onHideGlobalBack,
   onNotify,
 }: MoreViewProps) {
   const validSubs = new Set<MoreSub>([
@@ -1247,6 +1249,7 @@ export function MoreView({
           isRoyalAdmin={isRoyalAdmin}
           sessionToken={sessionToken}
           onSnapshot={onSnapshot}
+          onSubScreenActive={onHideGlobalBack}
           onNotify={onNotify}
         />
       )}
