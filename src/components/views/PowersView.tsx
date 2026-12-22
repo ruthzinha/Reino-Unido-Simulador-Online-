@@ -4208,6 +4208,7 @@ export function PowersView({
             me={me}
             world={world}
             citizens={citizens}
+            bills={bills}
             isRoyalAdmin={isRoyalAdmin}
             isPresident={world.speakerCommonsUserId === me.userId}
             isVicePresident={world.viceSpeakerCommonsUserId === me.userId}
@@ -4221,6 +4222,7 @@ export function PowersView({
                 : 'Cidadão Observador'
             }
             queueButtonLabel="Pedir a Palavra"
+            onSnapshot={onSnapshot}
             onNotify={onNotify}
           />
             </>
@@ -4623,6 +4625,7 @@ export function PowersView({
             me={me}
             world={world}
             citizens={citizens}
+            bills={bills}
             isRoyalAdmin={isRoyalAdmin}
             isPresident={world.lordSpeakerUserId === me.userId}
             isVicePresident={world.viceLordSpeakerUserId === me.userId}
@@ -4636,6 +4639,7 @@ export function PowersView({
                 : 'Cidadão'
             }
             queueButtonLabel="Pedir a Palavra"
+            onSnapshot={onSnapshot}
             onNotify={onNotify}
           />
             </>

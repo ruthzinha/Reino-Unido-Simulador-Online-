@@ -1,14 +1,41 @@
 import React, { useMemo, useState } from 'react';
-import { Crown, FileText, Landmark, Newspaper, ScrollText, Search, ShieldCheck, Users } from 'lucide-react';
+import {
+  ClipboardList,
+  Clock,
+  Crown,
+  FileText,
+  Gavel,
+  Landmark,
+  Newspaper,
+  ScrollText,
+  Search,
+  ShieldCheck,
+  UserCheck,
+  Users,
+} from 'lucide-react';
 import { OFFICIAL_JOURNAL_POWERS, UK_ASSETS } from '../../data/ukData';
-import type { Citizen, GameSnapshot, GazetteEntry, WorldState } from '../../types/game';
+import type {
+  Citizen,
+  GameSnapshot,
+  GazetteEntry,
+  PlenaryInstitutionId,
+  WorldState,
+} from '../../types/game';
 import { publishGazette } from '../../services/worldService';
 import { formatRelativeTime } from '../../utils/citizenOffices';
 import { isCitizenCurrentlyImprisoned } from '../../utils/moderation';
+import {
+  PLENARY_INSTITUTIONS,
+  formatLondonDate,
+  formatLondonTime,
+  formatVoteChoiceLabel,
+  getPlenaryInstitutionMeta,
+  resolveMinutesInstitutionId,
+} from '../../utils/plenaryHelpers';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
 import { RoyalCoatOfArmsSvg } from '../UkSymbols';
 
-export type GazetteFilterId = 'all' | 'atos_reais' | 'leis' | 'nomeacoes' | 'cidadania';
+export type GazetteFilterId = 'all' | 'atos_reais' | 'leis' | 'nomeacoes' | 'cidadania' | 'atas';
 
 interface GazetteViewProps {
   world: WorldState;
@@ -30,6 +57,7 @@ const GAZETTE_FILTERS: {
   { id: 'leis', label: 'Leis', icon: ScrollText },
   { id: 'nomeacoes', label: 'Nomeações', icon: Landmark },
   { id: 'cidadania', label: 'Cidadania', icon: Users },
+  { id: 'atas', label: 'Atas', icon: ClipboardList },
 ];
 
 export function matchesGazetteFilter(entry: GazetteEntry, filter: GazetteFilterId): boolean {
@@ -85,6 +113,7 @@ export function GazetteView({
   onNotify,
 }: GazetteViewProps) {
   const [filter, setFilter] = useState<GazetteFilterId>('all');
+  const [selectedInstitution, setSelectedInstitution] = useState<PlenaryInstitutionId>('commons');
   const [searchTerm, setSearchTerm] = useState('');
   const [gazTitle, setGazTitle] = useState('');
   const [gazBody, setGazBody] = useState('');
@@ -160,6 +189,49 @@ export function GazetteView({
     });
   }, [gazette, filter, searchTerm]);
 
+  const allSessionMinutes = useMemo(() => {
+    return (world.sessionMinutes || [])
+      .slice()
+      .sort((a, b) => (b.closedAt || b.createdAt || 0) - (a.closedAt || a.createdAt || 0));
+  }, [world.sessionMinutes]);
+
+  const minutesCountByInstitution = useMemo(() => {
+    const map: Record<PlenaryInstitutionId, number> = {
+      commons: 0,
+      lords: 0,
+      scotland: 0,
+      wales: 0,
+      northern_ireland: 0,
+      supreme_court: 0,
+      electoral_commission: 0,
+    };
+    for (const m of allSessionMinutes) {
+      const instId = resolveMinutesInstitutionId(m);
+      if (instId) map[instId] = (map[instId] || 0) + 1;
+    }
+    return map;
+  }, [allSessionMinutes]);
+
+  const filteredMinutes = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return allSessionMinutes.filter((m) => {
+      if (resolveMinutesInstitutionId(m) !== selectedInstitution) return false;
+      if (!q) return true;
+      const hay = [
+        m.title,
+        m.institutionName || m.houseLabel,
+        m.presidedByName || m.presidingName,
+        m.scheduledDate,
+        ...(m.attendees || []),
+        ...(m.agendaSummary || []),
+        ...(m.deliberations || []).map((d) => `${d.itemNumber || ''} ${d.title} ${d.resultLabel}`),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [allSessionMinutes, selectedInstitution, searchTerm]);
+
   const filterCounts = useMemo(() => {
     const counts: Record<GazetteFilterId, number> = {
       all: gazette.length,
@@ -167,6 +239,7 @@ export function GazetteView({
       leis: 0,
       nomeacoes: 0,
       cidadania: 0,
+      atas: allSessionMinutes.length,
     };
     for (const g of gazette) {
       if (matchesGazetteFilter(g, 'atos_reais')) counts.atos_reais += 1;
@@ -175,7 +248,7 @@ export function GazetteView({
       if (matchesGazetteFilter(g, 'cidadania')) counts.cidadania += 1;
     }
     return counts;
-  }, [gazette]);
+  }, [gazette, allSessionMinutes.length]);
 
   async function handlePublishGazette(e: React.FormEvent) {
     e.preventDefault();
@@ -276,19 +349,251 @@ export function GazetteView({
               })}
             </div>
 
+            {filter === 'atas' && (
+              <div className="pt-2 border-t border-[var(--line)] space-y-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                  Selecione a Instituição (Atas separadas por órgão)
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {PLENARY_INSTITUTIONS.map((inst) => {
+                    const active = selectedInstitution === inst.id;
+                    const count = minutesCountByInstitution[inst.id] || 0;
+                    return (
+                      <button
+                        key={inst.id}
+                        type="button"
+                        onClick={() => setSelectedInstitution(inst.id)}
+                        className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border inline-flex items-center gap-1.5 transition-colors ${
+                          active
+                            ? 'bg-[#081736] text-amber-300 border-amber-400/70 shadow-xs'
+                            : 'bg-[var(--paper-2)] text-[var(--ink-soft)] border-[var(--line)] hover:text-white'
+                        }`}
+                      >
+                        {inst.mode === 'judicial' ? (
+                          <Gavel className="w-3 h-3 shrink-0" />
+                        ) : (
+                          <Landmark className="w-3 h-3 shrink-0" />
+                        )}
+                        <span>{inst.shortLabel}</span>
+                        <span
+                          className={`font-mono-num text-[10px] px-1.5 py-0.5 rounded ${
+                            active ? 'bg-amber-400/20 text-amber-200' : 'bg-black/25 text-blue-100/75'
+                          }`}
+                        >
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="relative">
               <Search className="w-4 h-4 text-[var(--ink-soft)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Buscar atos, leis, nomeações ou cidadãos na Gazeta Oficial..."
+                placeholder={
+                  filter === 'atas'
+                    ? `Buscar nas atas de ${getPlenaryInstitutionMeta(selectedInstitution).label}...`
+                    : 'Buscar atos, leis, nomeações ou cidadãos na Gazeta Oficial...'
+                }
                 className="w-full min-h-[42px] pl-9 pr-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper-2)] text-xs text-white placeholder:text-blue-100/45"
               />
             </div>
           </div>
 
-          {/* Lista de Publicações */}
+          {/* Lista de Publicações ou Atas por Instituição */}
+          {filter === 'atas' ? (
+            <div className="space-y-3">
+              {filteredMinutes.length === 0 ? (
+                <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-8 text-center space-y-2">
+                  <ClipboardList className="w-8 h-8 text-amber-300/70 mx-auto" />
+                  <div className="font-display text-base font-bold text-white">
+                    Nenhuma ata registrada para {getPlenaryInstitutionMeta(selectedInstitution).label}
+                  </div>
+                  <p className="text-xs text-[var(--ink-soft)] max-w-md mx-auto">
+                    As atas são geradas e publicadas automaticamente apenas quando uma sessão plenária desta instituição é encerrada com presença registrada e quórum mínimo atingido.
+                  </p>
+                </div>
+              ) : (
+                filteredMinutes.map((m) => {
+                  const instMeta = getPlenaryInstitutionMeta(selectedInstitution);
+                  const dateLabel =
+                    m.scheduledDate || formatLondonDate(m.openedAt || m.createdAt);
+                  const openTime =
+                    m.openedTimeLondon ||
+                    (m.openedAt ? formatLondonTime(m.openedAt) : null);
+                  const closeTime =
+                    m.closedTimeLondon ||
+                    (m.closedAt ? formatLondonTime(m.closedAt) : null);
+                  const presidingOfficer = m.presidedByName || m.presidingName;
+                  const presidingRole = m.presidedByRole || 'Presidência da Sessão';
+                  const attendanceItems = m.attendanceList || [];
+                  const legacyAttendees = m.attendees || [];
+                  const deliberations = m.deliberations || [];
+                  const legacyAgenda = m.agendaSummary || [];
+
+                  return (
+                    <article
+                      key={m.id}
+                      className="bg-[var(--card)] border border-amber-400/25 rounded-2xl overflow-hidden shadow-xs"
+                    >
+                      {/* Cabeçalho Oficial */}
+                      <div className="bg-gradient-to-r from-[#081736] to-[#10295B] px-4 sm:px-5 py-3.5 border-b border-amber-400/25 space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                          <span className="font-bold uppercase tracking-wider text-amber-300 inline-flex items-center gap-1.5">
+                            {instMeta.mode === 'judicial' ? (
+                              <Gavel className="w-3.5 h-3.5" />
+                            ) : (
+                              <Landmark className="w-3.5 h-3.5" />
+                            )}
+                            {m.institutionName || m.houseLabel || instMeta.label}
+                          </span>
+                          <span className="font-mono-num text-blue-100/85 inline-flex items-center gap-1">
+                            <Clock className="w-3 h-3 text-amber-300" />
+                            {dateLabel}
+                            {openTime && closeTime
+                              ? ` · ${openTime}–${closeTime} (Londres)`
+                              : m.scheduledTime
+                              ? ` · ${m.scheduledTime}`
+                              : ''}
+                          </span>
+                        </div>
+                        <h2 className="font-display text-base sm:text-lg font-bold text-white leading-snug">
+                          {m.title}
+                        </h2>
+                      </div>
+
+                      <div className="p-4 sm:p-5 space-y-4">
+                        {/* Presidência da Sessão */}
+                        <div className="p-3 rounded-xl bg-[var(--paper-2)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <Crown className="w-4 h-4 text-amber-300 shrink-0" />
+                            <div className="text-xs">
+                              <span className="text-[var(--ink-soft)]">Presidência da Sessão: </span>
+                              <strong className="text-white">{presidingOfficer}</strong>
+                              <span className="text-amber-300 font-semibold"> · {presidingRole}</span>
+                            </div>
+                          </div>
+                          {typeof m.totalActiveMembers === 'number' && typeof m.minQuorum === 'number' && (
+                            <span className="font-mono-num text-[11px] font-bold text-emerald-300">
+                              Quórum: {attendanceItems.length || legacyAttendees.length}/{m.totalActiveMembers} (mín. {m.minQuorum})
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Lista de Presença */}
+                        <div className="space-y-1.5">
+                          <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                            <UserCheck className="w-3.5 h-3.5" />
+                            <span>
+                              Lista de Presença ({attendanceItems.length || legacyAttendees.length})
+                            </span>
+                          </div>
+                          {attendanceItems.length > 0 ? (
+                            <div className="flex flex-wrap gap-1.5">
+                              {attendanceItems.map((a) => (
+                                <span
+                                  key={a.userId}
+                                  className="px-2.5 py-1 rounded-lg bg-[var(--paper-2)] border border-[var(--line)] text-[11px] text-slate-200"
+                                >
+                                  <strong className="text-white">{a.name}</strong>
+                                  <span className="text-[var(--ink-soft)]"> · {a.role}</span>
+                                </span>
+                              ))}
+                            </div>
+                          ) : legacyAttendees.length > 0 ? (
+                            <p className="text-xs text-blue-100/85">
+                              {legacyAttendees.join(', ')}
+                            </p>
+                          ) : (
+                            <p className="text-xs text-[var(--ink-soft)]">Sem registro nominal.</p>
+                          )}
+                        </div>
+
+                        {/* Deliberações */}
+                        <div className="space-y-2">
+                          <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                            <ClipboardList className="w-3.5 h-3.5" />
+                            <span>Deliberações ({deliberations.length || legacyAgenda.length})</span>
+                          </div>
+                          {deliberations.length > 0 ? (
+                            <div className="space-y-2">
+                              {deliberations.map((d) => (
+                                <div
+                                  key={d.id}
+                                  className="p-3 rounded-xl bg-[var(--paper-2)] border border-[var(--line)] space-y-2"
+                                >
+                                  <div className="flex flex-wrap items-start justify-between gap-2">
+                                    <div className="min-w-0">
+                                      {d.itemNumber && (
+                                        <span className="font-mono-num text-[10px] font-bold text-amber-300 mr-1.5">
+                                          {d.itemNumber}
+                                        </span>
+                                      )}
+                                      <span className="text-xs font-bold text-white">{d.title}</span>
+                                    </div>
+                                    <span
+                                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold border shrink-0 ${
+                                        d.approved
+                                          ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-300'
+                                          : 'bg-rose-500/15 border-rose-400/45 text-rose-300'
+                                      }`}
+                                    >
+                                      {d.resultLabel}
+                                    </span>
+                                  </div>
+
+                                  <div className="font-mono-num text-[11px] text-blue-100/85">
+                                    {d.mode === 'judicial'
+                                      ? `Deferir: ${d.yesOrGrantCount} · Indeferir: ${d.noOrDenyCount} · Abst./Imp.: ${d.abstainCount}`
+                                      : `Sim: ${d.yesOrGrantCount} · Não: ${d.noOrDenyCount} · Abstenções: ${d.abstainCount}`}
+                                  </div>
+
+                                  {d.nominalVotes && d.nominalVotes.length > 0 && (
+                                    <div className="flex flex-wrap gap-1.5 pt-1 border-t border-white/10">
+                                      {d.nominalVotes.map((v) => (
+                                        <span
+                                          key={v.userId}
+                                          className="px-2 py-0.5 rounded bg-black/25 border border-white/10 text-[10px] text-slate-200"
+                                        >
+                                          <strong className="text-white">{v.name}:</strong>{' '}
+                                          {formatVoteChoiceLabel(v.choice, d.mode)}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          ) : legacyAgenda.length > 0 ? (
+                            <ul className="space-y-1 text-xs text-blue-100/85 list-disc pl-4">
+                              {legacyAgenda.map((item, idx) => (
+                                <li key={idx}>{item}</li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p className="text-xs text-[var(--ink-soft)]">
+                              Sessão realizada com quórum regimental, sem deliberações votadas na ordem do dia.
+                            </p>
+                          )}
+                        </div>
+
+                        <AttachmentBadges
+                          docUrl={m.docUrl}
+                          pdfName={m.pdfName}
+                          pdfDataUrl={m.pdfDataUrl}
+                        />
+                      </div>
+                    </article>
+                  );
+                })
+              )}
+            </div>
+          ) : (
           <div className="space-y-3">
             {filteredEntries.length === 0 ? (
               <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-8 text-center space-y-2">
@@ -343,6 +648,7 @@ export function GazetteView({
               })
             )}
           </div>
+          )}
         </div>
 
         {/* Painel de Publicação Oficial (somente autoridades autorizadas) */}

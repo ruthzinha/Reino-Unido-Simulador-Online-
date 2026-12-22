@@ -1284,6 +1284,8 @@ export function JudiciaryOrgansPanel({
             me={me}
             world={world}
             citizens={citizens}
+            courtCases={courtCases}
+            elections={elections}
             isRoyalAdmin={isRoyalAdmin}
             isPresident={world.supremeCourtPresidentId === me.userId}
             isVicePresident={world.supremeCourtVicePresidentId === me.userId}
@@ -1299,6 +1301,7 @@ export function JudiciaryOrgansPanel({
                 : 'Cidadão Observador'
             }
             queueButtonLabel="Solicitar Sustentação Oral"
+            onSnapshot={onSnapshot}
             onNotify={onNotify}
           />
 
@@ -2230,6 +2233,8 @@ export function JudiciaryOrgansPanel({
             me={me}
             world={world}
             citizens={citizens}
+            courtCases={courtCases}
+            elections={elections}
             isRoyalAdmin={isRoyalAdmin}
             isPresident={world.electoralCommissionPresidentId === me.userId}
             isVicePresident={world.electoralCommissionVicePresidentId === me.userId}
@@ -2245,6 +2250,7 @@ export function JudiciaryOrgansPanel({
                 : 'Cidadão Observador'
             }
             queueButtonLabel="Solicitar Sustentação Oral"
+            onSnapshot={onSnapshot}
             onNotify={onNotify}
           />
 

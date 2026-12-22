@@ -93,6 +93,9 @@ import type {
   OpenContract,
   ParliamentaryCPI,
   PartyRecord,
+  PlenaryActiveVote,
+  PlenaryDeliberationRecord,
+  PlenaryInstitutionId,
   PoliceInquiry,
   PostAuthorProfileType,
   PropertyRentalListing,
@@ -14017,6 +14020,169 @@ export async function fsBanCitizenPermanently(
   return buildUpdatedSnapshot({
     world: nextWorld,
     citizens: nextCitizens,
+  });
+}
+
+export async function fsFinalizePlenaryDeliberation(params: {
+  institutionId: PlenaryInstitutionId;
+  institutionName: string;
+  activeVote: PlenaryActiveVote;
+  deliberation: PlenaryDeliberationRecord;
+}): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const { institutionId, institutionName, activeVote, deliberation } = params;
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const now = Date.now();
+
+  if (activeVote.itemType === 'bill' && activeVote.itemId) {
+    const bill = (snap.bills || []).find((b) => b.id === activeVote.itemId);
+    if (!bill) throw new Error('Proposição legislativa não encontrada.');
+
+    const nextStatus: Bill['status'] = deliberation.approved
+      ? institutionId === 'commons' && (bill.nationScope === 'uk' || bill.nationScope === 'england')
+        ? 'lords_review'
+        : 'awaiting_royal_assent'
+      : 'rejected';
+
+    const nextChamber: Bill['chamber'] =
+      nextStatus === 'lords_review' ? 'lords' : bill.chamber;
+
+    const mappedNominal: BillNominalVote[] = deliberation.nominalVotes.map((v) => ({
+      userId: v.userId,
+      nome: v.name,
+      party: v.party || '',
+      choice:
+        v.choice === 'yes' || v.choice === 'grant'
+          ? 'aye'
+          : v.choice === 'no' || v.choice === 'deny'
+          ? 'no'
+          : 'abstain',
+      votedAt: v.votedAt,
+    }));
+
+    const existingNominal = (bill.nominalVotes || []).filter(
+      (ev) => !mappedNominal.some((mv) => mv.userId === ev.userId)
+    );
+    const combinedNominal = [...existingNominal, ...mappedNominal];
+    const yesVotes = combinedNominal.filter((v) => v.choice === 'aye').length;
+    const noVotes = combinedNominal.filter((v) => v.choice === 'no').length;
+    const abstainVotes = combinedNominal.filter((v) => v.choice === 'abstain').length;
+    const votedBy = Array.from(new Set(combinedNominal.map((v) => v.userId)));
+
+    await firestoreMod.updateDoc(firestoreMod.doc(db, 'leis', bill.id), {
+      status: nextStatus,
+      chamber: nextChamber,
+      yesVotes,
+      noVotes,
+      abstainVotes,
+      votedBy,
+      nominalVotes: combinedNominal,
+      updatedAtMs: now,
+      updatedAt: firestoreMod.serverTimestamp(),
+    });
+
+    const nextBills = (snap.bills || []).map((b) =>
+      b.id === bill.id
+        ? {
+            ...b,
+            status: nextStatus,
+            chamber: nextChamber,
+            yesVotes,
+            noVotes,
+            abstainVotes,
+            votedBy,
+            nominalVotes: combinedNominal,
+            updatedAt: now,
+          }
+        : b
+    );
+    return buildUpdatedSnapshot({ bills: nextBills });
+  }
+
+  if (activeVote.itemType === 'court_case' && activeVote.itemId) {
+    const list = await getExtrasArray<CourtCase>('courtCases');
+    const targetCase = list.find((c) => c.id === activeVote.itemId);
+    if (!targetCase) throw new Error('Processo judicial não encontrado.');
+
+    const tie = deliberation.yesOrGrantCount === deliberation.noOrDenyCount;
+    const nextStatus: CourtCase['status'] = tie ? 'hearing' : 'ruled';
+    const rulingText = `${deliberation.resultLabel} em sessão plenária (${institutionName}) — Placar: ${deliberation.yesOrGrantCount} Deferir / ${deliberation.noOrDenyCount} Indeferir / ${deliberation.abstainCount} Abstenções.`.slice(
+      0,
+      500
+    );
+
+    const nextCases = list.map((c) =>
+      c.id === targetCase.id
+        ? {
+            ...c,
+            status: nextStatus,
+            ruling: rulingText,
+            judgeName: `${institutionName} (Plenário)`,
+            updatedAt: now,
+          }
+        : c
+    );
+    await setExtrasArray('courtCases', nextCases);
+    return buildUpdatedSnapshot({ courtCases: nextCases });
+  }
+
+  if (
+    activeVote.itemType === 'election_candidate' &&
+    activeVote.electionId &&
+    activeVote.candidateUserId
+  ) {
+    const elRef = firestoreMod.doc(db, 'eleicoes', activeVote.electionId);
+    const elSnap = await firestoreMod.getDoc(elRef);
+    if (!elSnap.exists()) throw new Error('Eleição não encontrada.');
+    const elData = elSnap.data() as Election;
+    const tie = deliberation.yesOrGrantCount === deliberation.noOrDenyCount;
+    if (!tie) {
+      const candStatus: ElectionCandidate['status'] = deliberation.approved ? 'approved' : 'rejected';
+      const reason = `Decisão colegiada em plenário (${institutionName}): ${deliberation.yesOrGrantCount} Deferir / ${deliberation.noOrDenyCount} Indeferir / ${deliberation.abstainCount} Abstenções.`;
+      const nextCandidates = (elData.candidates || []).map((cand) =>
+        cand.userId === activeVote.candidateUserId
+          ? {
+              ...cand,
+              status: candStatus,
+              judgmentReason: reason,
+              judgedBy: me.politicalName,
+              judgedAt: now,
+            }
+          : cand
+      );
+      await firestoreMod.updateDoc(elRef, {
+        candidates: nextCandidates,
+        updatedAtMs: now,
+        updatedAt: firestoreMod.serverTimestamp(),
+      });
+      const nextElections = (snap.elections || []).map((el) =>
+        el.id === activeVote.electionId ? { ...el, candidates: nextCandidates, updatedAt: now } : el
+      );
+      return buildUpdatedSnapshot({ elections: nextElections });
+    }
+  }
+
+  return snap;
+}
+
+export async function fsPublishPlenaryMinutes(
+  minutesItem: SessionMinutes
+): Promise<GameSnapshot> {
+  const { snap } = requireSnapshotAndMe();
+  const currentMinutes = snap.world.sessionMinutes || [];
+  const nextMinutes = [minutesItem, ...currentMinutes].slice(0, 100);
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    {
+      sessionMinutes: nextMinutes,
+      updatedAtMs: Date.now(),
+      updatedAt: firestoreMod.serverTimestamp(),
+    },
+    { merge: true }
+  );
+  return buildUpdatedSnapshot({
+    world: { ...snap.world, sessionMinutes: nextMinutes },
   });
 }
 

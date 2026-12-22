@@ -507,6 +507,7 @@ export function DevolvedLegislaturePanel({
           me={me}
           world={world}
           citizens={citizens}
+          bills={bills}
           isRoyalAdmin={isRoyalAdmin}
           isPresident={natState.presidingOfficerId === me.userId}
           isVicePresident={natState.vicePresidingOfficerId === me.userId}
@@ -520,6 +521,7 @@ export function DevolvedLegislaturePanel({
               : `Cidadão (${nat.name})`
           }
           queueButtonLabel="Pedir a Palavra"
+          onSnapshot={onSnapshot}
           onNotify={onNotify}
         />
       )}

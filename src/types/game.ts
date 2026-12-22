@@ -353,12 +353,24 @@ export interface SessionMinutes {
   sessionId: string;
   house: LegislativeHouseId;
   houseLabel: string;
+  institutionId?: PlenaryInstitutionId;
+  institutionName?: string;
   title: string;
   scheduledDate: string;
   scheduledTime: string;
+  openedAt?: number;
+  closedAt?: number;
+  openedTimeLondon?: string;
+  closedTimeLondon?: string;
   presidingName: string;
+  presidedByName?: string;
+  presidedByRole?: string;
+  totalActiveMembers?: number;
+  minQuorum?: number;
   attendees: string[];
+  attendanceList?: PlenaryAttendanceRecord[];
   agendaSummary: string[];
+  deliberations?: PlenaryDeliberationRecord[];
   docUrl?: string;
   pdfName?: string;
   pdfDataUrl?: string;
@@ -1589,12 +1601,79 @@ export interface PlenaryMessage {
   createdAt: number;
 }
 
+export interface PlenaryMember {
+  userId: string;
+  name: string;
+  role: string;
+  party?: string;
+}
+
+export interface PlenaryAttendanceRecord {
+  userId: string;
+  name: string;
+  role: string;
+  party?: string;
+  registeredAt: number;
+}
+
+export type PlenaryVoteChoice = 'yes' | 'no' | 'abstain' | 'grant' | 'deny';
+
+export interface PlenaryNominalVoteRecord {
+  userId: string;
+  name: string;
+  role: string;
+  party?: string;
+  choice: PlenaryVoteChoice;
+  votedAt: number;
+}
+
+export type PlenaryAgendaItemType = 'bill' | 'court_case' | 'election_candidate' | 'custom';
+
+export interface PlenaryActiveVote {
+  id: string;
+  itemType: PlenaryAgendaItemType;
+  itemId?: string;
+  electionId?: string;
+  candidateUserId?: string;
+  itemNumber?: string;
+  title: string;
+  summary?: string;
+  mode: 'legislative' | 'judicial';
+  openedAt: number;
+  openedById: string;
+  openedByName: string;
+  votes: PlenaryNominalVoteRecord[];
+}
+
+export interface PlenaryDeliberationRecord {
+  id: string;
+  itemType: PlenaryAgendaItemType;
+  itemId?: string;
+  itemNumber?: string;
+  title: string;
+  mode: 'legislative' | 'judicial';
+  yesOrGrantCount: number;
+  noOrDenyCount: number;
+  abstainCount: number;
+  resultLabel: string;
+  approved: boolean;
+  nominalVotes: PlenaryNominalVoteRecord[];
+  closedAt: number;
+}
+
 export interface LivePlenarySession {
   institutionId: PlenaryInstitutionId;
   title: string;
   customName?: string;
   isOpen: boolean;
   activeTopic?: string;
+  openedAt?: number;
+  presidedById?: string;
+  presidedByName?: string;
+  presidedByRole?: string;
+  attendance?: PlenaryAttendanceRecord[];
+  activeVote?: PlenaryActiveVote | null;
+  deliberations?: PlenaryDeliberationRecord[];
   speakers: PlenarySpeaker[];
   queue: PlenaryQueueItem[];
   messages: PlenaryMessage[];

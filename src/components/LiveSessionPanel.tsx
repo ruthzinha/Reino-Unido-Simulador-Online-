@@ -22,23 +22,68 @@ import {
   Wifi,
   RefreshCw,
   ShieldAlert,
+  Lock,
+  UserCheck,
+  Vote,
+  ClipboardList,
+  Scale,
+  ScrollText,
 } from 'lucide-react';
 import type {
+  Bill,
   Citizen,
+  CourtCase,
+  Election,
+  GameSnapshot,
+  LegislativeHouseId,
   LivePlenarySession,
+  PlenaryActiveVote,
+  PlenaryAttendanceRecord,
+  PlenaryDeliberationRecord,
   PlenaryInstitutionId,
   PlenaryMessage,
+  PlenaryNominalVoteRecord,
   PlenaryQueueItem,
   PlenarySpeaker,
+  PlenaryVoteChoice,
+  SessionMinutes,
   WorldState,
 } from '../types/game';
 import { CitizenAvatar } from './UkSymbols';
 import { UK_MINISTRIES, REGIONAL_MINISTRIES, getNation, type DevolvedNationId } from '../data/ukData';
 import { getActiveBundleOrThrow } from '../services/firestoreSync';
+import { fsFinalizePlenaryDeliberation, fsPublishPlenaryMinutes } from '../services/firestoreActions';
 import { getCitizenOffices } from '../utils/citizenOffices';
 import { isCitizenCurrentlyImprisoned } from '../utils/moderation';
+import {
+  computeDeliberationOutcome,
+  computeMinQuorum,
+  formatLondonDate,
+  formatLondonTime,
+  formatVoteChoiceLabel,
+  getActiveInstitutionMembers,
+  getEligibleBillsForHouse,
+  getEligibleJudicialItems,
+  isJudicialPlenary,
+} from '../utils/plenaryHelpers';
 import { useVoice } from '../contexts/VoiceContext';
 import { ChatMessageText } from './ChatMessageText';
+
+function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
 
 interface LiveSessionPanelProps {
   institutionId: PlenaryInstitutionId;
@@ -46,11 +91,15 @@ interface LiveSessionPanelProps {
   me: Citizen;
   world: WorldState;
   citizens?: Citizen[];
+  bills?: Bill[];
+  courtCases?: CourtCase[];
+  elections?: Election[];
   isRoyalAdmin: boolean;
   isPresident: boolean;
   isVicePresident: boolean;
   userRoleTitle: string;
   queueButtonLabel?: string;
+  onSnapshot?: (snap: GameSnapshot) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -306,16 +355,21 @@ export function LiveSessionPanel({
   me,
   world,
   citizens = [],
+  bills = [],
+  courtCases = [],
+  elections = [],
   isRoyalAdmin,
   isPresident,
   isVicePresident,
   userRoleTitle,
   queueButtonLabel,
+  onSnapshot,
   onNotify,
 }: LiveSessionPanelProps) {
   const canModerate = Boolean(isPresident || isVicePresident || isRoyalAdmin || me.isRoyalty);
   const canEditPlenaryName = canModerate;
-  const isJudicial = institutionId === 'supreme_court' || institutionId === 'electoral_commission';
+  const isJudicial = isJudicialPlenary(institutionId);
+  const plenaryMode: 'legislative' | 'judicial' = isJudicial ? 'judicial' : 'legislative';
   const effectiveQueueLabel =
     queueButtonLabel || (isJudicial ? 'Solicitar Sustentação Oral' : 'Pedir a Palavra');
 
@@ -325,6 +379,9 @@ export function LiveSessionPanel({
     customName: '',
     isOpen: false,
     activeTopic: DEFAULT_TOPICS[institutionId],
+    attendance: [],
+    activeVote: null,
+    deliberations: [],
     speakers: [],
     queue: [],
     messages: [],
@@ -339,9 +396,42 @@ export function LiveSessionPanel({
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
   const [showQueuePanel, setShowQueuePanel] = useState(false);
+  const [showAttendanceList, setShowAttendanceList] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [voteBusy, setVoteBusy] = useState(false);
 
   const chatBottomRef = useRef<HTMLDivElement | null>(null);
+
+  const activeMembers = useMemo(
+    () => getActiveInstitutionMembers(institutionId, world, citizens),
+    [institutionId, world, citizens]
+  );
+  const totalActiveMembers = activeMembers.length;
+  const minQuorum = computeMinQuorum(totalActiveMembers);
+  const attendanceList = useMemo(() => session.attendance || [], [session.attendance]);
+  const quorumMet = attendanceList.length >= minQuorum && attendanceList.length > 0;
+  const isActiveMember = useMemo(
+    () =>
+      activeMembers.some((m) => m.userId === me.userId) ||
+      Boolean(isPresident || isVicePresident),
+    [activeMembers, me.userId, isPresident, isVicePresident]
+  );
+  const hasRegisteredAttendance = useMemo(
+    () => attendanceList.some((a) => a.userId === me.userId),
+    [attendanceList, me.userId]
+  );
+  const eligibleBills = useMemo(
+    () => getEligibleBillsForHouse(institutionId, bills),
+    [institutionId, bills]
+  );
+  const eligibleJudicialItems = useMemo(
+    () => getEligibleJudicialItems(institutionId, courtCases, elections),
+    [institutionId, courtCases, elections]
+  );
+  const myActiveVoteRecord = useMemo(
+    () => session.activeVote?.votes.find((v) => v.userId === me.userId) || null,
+    [session.activeVote, me.userId]
+  );
 
   const mySpeakerSlot = useMemo(
     () => session.speakers.find((s) => s.userId === me.userId),
@@ -423,6 +513,9 @@ export function LiveSessionPanel({
               ...prev,
               ...data,
               institutionId,
+              attendance: Array.isArray(data.attendance) ? data.attendance : [],
+              activeVote: data.activeVote && typeof data.activeVote === 'object' ? data.activeVote : null,
+              deliberations: Array.isArray(data.deliberations) ? data.deliberations : [],
               speakers: Array.isArray(data.speakers) ? data.speakers : [],
               queue: Array.isArray(data.queue) ? data.queue : [],
               messages: Array.isArray(data.messages) ? data.messages.slice(-50) : [],
@@ -441,6 +534,9 @@ export function LiveSessionPanel({
           const parsed = JSON.parse(saved) as LivePlenarySession;
           setSession({
             ...parsed,
+            attendance: Array.isArray(parsed.attendance) ? parsed.attendance : [],
+            activeVote: parsed.activeVote || null,
+            deliberations: Array.isArray(parsed.deliberations) ? parsed.deliberations : [],
             messages: Array.isArray(parsed.messages) ? parsed.messages.slice(-50) : [],
           });
         } catch {
@@ -462,22 +558,20 @@ export function LiveSessionPanel({
         const docRef = firestoreMod.doc(db, 'extras', `plenary_${institutionId}`);
         await firestoreMod.runTransaction(db, async (tx) => {
           const snapDoc = await tx.get(docRef);
-          const base: LivePlenarySession = snapDoc.exists()
+          const raw = snapDoc.exists() ? (snapDoc.data() as Partial<LivePlenarySession>) : null;
+          const base: LivePlenarySession = raw
             ? {
                 institutionId,
                 title: `Plenário & Sessão ao Vivo · ${institutionName}`,
                 isOpen: true,
                 activeTopic: DEFAULT_TOPICS[institutionId],
-                ...(snapDoc.data() as Partial<LivePlenarySession>),
-                speakers: Array.isArray((snapDoc.data() as Partial<LivePlenarySession>)?.speakers)
-                  ? (snapDoc.data() as Partial<LivePlenarySession>).speakers!
-                  : [],
-                queue: Array.isArray((snapDoc.data() as Partial<LivePlenarySession>)?.queue)
-                  ? (snapDoc.data() as Partial<LivePlenarySession>).queue!
-                  : [],
-                messages: Array.isArray((snapDoc.data() as Partial<LivePlenarySession>)?.messages)
-                  ? (snapDoc.data() as Partial<LivePlenarySession>).messages!.slice(-50)
-                  : [],
+                ...raw,
+                attendance: Array.isArray(raw.attendance) ? raw.attendance : [],
+                activeVote: raw.activeVote && typeof raw.activeVote === 'object' ? raw.activeVote : null,
+                deliberations: Array.isArray(raw.deliberations) ? raw.deliberations : [],
+                speakers: Array.isArray(raw.speakers) ? raw.speakers : [],
+                queue: Array.isArray(raw.queue) ? raw.queue : [],
+                messages: Array.isArray(raw.messages) ? raw.messages.slice(-50) : [],
                 updatedAt: Date.now(),
               }
             : sessionRef.current;
@@ -485,7 +579,7 @@ export function LiveSessionPanel({
           const next = updater(base);
           setSession(next);
           tx.set(docRef, {
-            ...next,
+            ...stripUndefinedDeep(next),
             updatedAt: firestoreMod.serverTimestamp(),
           });
         });
@@ -698,20 +792,265 @@ export function LiveSessionPanel({
     onNotify('Inscrição removida da fila pela Mesa.');
   };
 
-  // Moderation: Toggle Session Open / Recess
+  // Attendance Registration (active members only)
+  const handleRegisterAttendance = async () => {
+    if (!session.isOpen) return;
+    if (isMeImprisoned) {
+      onNotify('Você está detido(a) na Penitenciária de Sua Majestade e não pode registrar presença.');
+      return;
+    }
+    if (!isActiveMember) {
+      onNotify('Apenas membros ativos desta instituição podem registrar presença na sessão.');
+      return;
+    }
+    if (hasRegisteredAttendance) return;
+
+    const record: PlenaryAttendanceRecord = {
+      userId: me.userId,
+      name: me.politicalName,
+      role: myCurrentBadge.label,
+      party: me.party || '',
+      registeredAt: Date.now(),
+    };
+    await persistSession((prev) => {
+      const current = prev.attendance || [];
+      if (current.some((a) => a.userId === me.userId)) return prev;
+      return {
+        ...prev,
+        attendance: [...current, record],
+      };
+    });
+    onNotify('Presença registrada com sucesso nesta sessão plenária!');
+  };
+
+  // Open Voting on an Agenda Item (strictly quorum-locked)
+  const handleOpenVote = async (item: Omit<PlenaryActiveVote, 'id' | 'openedAt' | 'openedById' | 'openedByName' | 'votes'>) => {
+    if (!canModerate || !session.isOpen) return;
+    if (!quorumMet) {
+      onNotify(
+        `Quórum mínimo não atingido (${attendanceList.length}/${minQuorum}). Registrem presença para liberar a votação.`
+      );
+      return;
+    }
+    if (session.activeVote) {
+      onNotify('Já existe uma votação aberta. Encerre-a antes de iniciar outra.');
+      return;
+    }
+    const newVote: PlenaryActiveVote = {
+      ...item,
+      id: `vote_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      openedAt: Date.now(),
+      openedById: me.userId,
+      openedByName: me.politicalName,
+      votes: [],
+    };
+    await persistSession((prev) => ({
+      ...prev,
+      activeTopic: item.itemNumber ? `${item.itemNumber} — ${item.title}` : item.title,
+      activeVote: newVote,
+    }));
+    setEditingTopic(false);
+    onNotify(
+      item.mode === 'judicial'
+        ? `Julgamento colegiado aberto: ${item.title}`
+        : `Votação plenária aberta: ${item.title}`
+    );
+  };
+
+  // Cast Nominal Vote (only members with registered attendance)
+  const handleCastPlenaryVote = async (choice: PlenaryVoteChoice) => {
+    if (!session.isOpen || !session.activeVote || voteBusy) return;
+    if (isMeImprisoned) {
+      onNotify('Você está detido(a) e não pode votar.');
+      return;
+    }
+    if (!hasRegisteredAttendance) {
+      onNotify('Apenas membros com presença registrada nesta sessão podem votar.');
+      return;
+    }
+    setVoteBusy(true);
+    try {
+      const entry: PlenaryNominalVoteRecord = {
+        userId: me.userId,
+        name: me.politicalName,
+        role: myCurrentBadge.label,
+        party: me.party || '',
+        choice,
+        votedAt: Date.now(),
+      };
+      await persistSession((prev) => {
+        if (!prev.activeVote) return prev;
+        const filtered = (prev.activeVote.votes || []).filter((v) => v.userId !== me.userId);
+        return {
+          ...prev,
+          activeVote: {
+            ...prev.activeVote,
+            votes: [...filtered, entry],
+          },
+        };
+      });
+      onNotify(`Voto registrado: ${formatVoteChoiceLabel(choice, session.activeVote.mode)}.`);
+    } finally {
+      setVoteBusy(false);
+    }
+  };
+
+  // Close Voting & Sync Real Result to Bill / CourtCase / Election Candidate
+  const handleCloseVote = async () => {
+    if (!canModerate || !session.activeVote || voteBusy) return;
+    const activeVote = session.activeVote;
+    setVoteBusy(true);
+    try {
+      const outcome = computeDeliberationOutcome(activeVote);
+      const deliberation: PlenaryDeliberationRecord = {
+        id: `delib_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        itemType: activeVote.itemType,
+        ...(activeVote.itemId ? { itemId: activeVote.itemId } : {}),
+        ...(activeVote.itemNumber ? { itemNumber: activeVote.itemNumber } : {}),
+        title: activeVote.title,
+        mode: activeVote.mode,
+        yesOrGrantCount: outcome.yesOrGrantCount,
+        noOrDenyCount: outcome.noOrDenyCount,
+        abstainCount: outcome.abstainCount,
+        resultLabel: outcome.resultLabel,
+        approved: outcome.approved,
+        nominalVotes: activeVote.votes || [],
+        closedAt: Date.now(),
+      };
+
+      if (activeVote.itemType !== 'custom') {
+        try {
+          const nextSnap = await fsFinalizePlenaryDeliberation({
+            institutionId,
+            institutionName,
+            activeVote,
+            deliberation,
+          });
+          if (onSnapshot) onSnapshot(nextSnap);
+        } catch (err) {
+          onNotify(
+            err instanceof Error
+              ? `Votação encerrada no plenário, mas houve aviso ao atualizar o processo: ${err.message}`
+              : 'Votação encerrada no plenário.'
+          );
+        }
+      }
+
+      await persistSession((prev) => ({
+        ...prev,
+        activeVote: null,
+        deliberations: [...(prev.deliberations || []), deliberation],
+      }));
+      onNotify(`Votação encerrada! Resultado oficial: ${deliberation.resultLabel}.`);
+    } finally {
+      setVoteBusy(false);
+    }
+  };
+
+  // Moderation: Open / Close Plenary Session (with automatic Ata publication if quorum met)
   const handleToggleSessionStatus = async () => {
     if (!canModerate) return;
     const nextOpen = !session.isOpen;
-    if (!nextOpen && isThisRoomVoiceActive) {
+    if (nextOpen) {
+      const openedAt = Date.now();
+      await persistSession((prev) => ({
+        ...prev,
+        isOpen: true,
+        openedAt,
+        presidedById: me.userId,
+        presidedByName: me.politicalName,
+        presidedByRole: myCurrentBadge.label,
+        attendance: [],
+        activeVote: null,
+        deliberations: [],
+      }));
+      onNotify('Sessão Plenária aberta oficialmente! Os membros já podem registrar presença.');
+      return;
+    }
+
+    // Closing session
+    if (isThisRoomVoiceActive) {
       stopLocalMicrophone();
     }
+
+    const closedAt = Date.now();
+    const currentSession = sessionRef.current;
+    const finalAttendance = currentSession.attendance || [];
+    const finalDeliberations = currentSession.deliberations || [];
+    const openedAtMs = typeof currentSession.openedAt === 'number' && currentSession.openedAt > 0
+      ? currentSession.openedAt
+      : closedAt;
+    const hadQuorum = finalAttendance.length > 0 && finalAttendance.length >= minQuorum;
+
+    if (hadQuorum) {
+      const houseMap: Record<PlenaryInstitutionId, LegislativeHouseId> = {
+        commons: 'commons',
+        lords: 'lords',
+        scotland: 'scotland',
+        wales: 'wales',
+        northern_ireland: 'northern_ireland',
+        supreme_court: 'commons',
+        electoral_commission: 'commons',
+      };
+      const openedTimeLondon = formatLondonTime(openedAtMs);
+      const closedTimeLondon = formatLondonTime(closedAt);
+      const londonDate = formatLondonDate(openedAtMs);
+
+      const minutesItem: SessionMinutes = {
+        id: `ata_${institutionId}_${closedAt}_${Math.random().toString(36).slice(2, 6)}`,
+        sessionId: `plenary_${institutionId}_${openedAtMs}`,
+        house: houseMap[institutionId],
+        houseLabel: institutionName,
+        institutionId,
+        institutionName,
+        title: `Ata da Sessão Plenária — ${institutionName}`,
+        scheduledDate: londonDate,
+        scheduledTime: `${openedTimeLondon}–${closedTimeLondon} (Londres)`,
+        openedAt: openedAtMs,
+        closedAt,
+        openedTimeLondon,
+        closedTimeLondon,
+        presidingName: currentSession.presidedByName || me.politicalName,
+        presidedByName: currentSession.presidedByName || me.politicalName,
+        presidedByRole: currentSession.presidedByRole || myCurrentBadge.label,
+        totalActiveMembers,
+        minQuorum,
+        attendees: finalAttendance.map((a) => `${a.name} (${a.role})`),
+        attendanceList: finalAttendance,
+        agendaSummary: finalDeliberations.map(
+          (d) =>
+            `${d.itemNumber ? `${d.itemNumber} — ` : ''}${d.title}: ${d.resultLabel} (${d.yesOrGrantCount}/${d.noOrDenyCount}/${d.abstainCount})`
+        ),
+        deliberations: finalDeliberations,
+        createdAt: closedAt,
+      };
+
+      try {
+        const nextSnap = await fsPublishPlenaryMinutes(minutesItem);
+        if (onSnapshot) onSnapshot(nextSnap);
+        onNotify(`Sessão encerrada! Ata oficial de ${institutionName} publicada na Gazeta Real.`);
+      } catch (err) {
+        onNotify(
+          err instanceof Error
+            ? `Sessão encerrada, mas erro ao publicar Ata: ${err.message}`
+            : 'Sessão encerrada.'
+        );
+      }
+    } else {
+      onNotify(
+        `Sessão encerrada sem ata publicada (presenças: ${finalAttendance.length}/${minQuorum} necessários para quórum).`
+      );
+    }
+
     await persistSession((prev) => ({
       ...prev,
-      isOpen: nextOpen,
-      speakers: nextOpen ? prev.speakers : [],
-      queue: nextOpen ? prev.queue : [],
+      isOpen: false,
+      activeVote: null,
+      attendance: [],
+      deliberations: [],
+      speakers: [],
+      queue: [],
     }));
-    onNotify(nextOpen ? 'Sessão Plenária aberta oficialmente!' : 'Sessão Plenária suspensa em recesso.');
   };
 
   // Moderation: Save topic
@@ -928,7 +1267,7 @@ export function LiveSessionPanel({
                       : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs'
                   }`}
                 >
-                  {session.isOpen ? 'Suspender Sessão' : 'Abrir Sessão Plenária'}
+                  {session.isOpen ? 'Encerrar Sessão' : 'Abrir Sessão Plenária'}
                 </button>
                 <button
                   type="button"
@@ -950,19 +1289,38 @@ export function LiveSessionPanel({
           </div>
         </div>
 
-        {/* Pauta Banner */}
+        {/* Pauta Banner & Dynamic Agenda Selector */}
         {editingTopic && canModerate ? (
-          <div className="p-3 rounded-xl bg-slate-900 border border-amber-400/30 space-y-2">
-            <label className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-              Definir Pauta da Sessão
-            </label>
-            <div className="flex gap-2">
+          <div className="p-3.5 rounded-xl bg-slate-900 border border-amber-400/35 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                {isJudicial ? <Scale className="w-3.5 h-3.5" /> : <ScrollText className="w-3.5 h-3.5" />}
+                <span>
+                  {isJudicial
+                    ? 'Pauta da Justiça — Processos & Impugnações'
+                    : 'Pauta Legislativa — Proposições da Casa'}
+                </span>
+              </div>
+              {!quorumMet && session.isOpen && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/40 text-[10px] font-bold text-amber-200">
+                  <Lock className="w-3 h-3" />
+                  Votação bloqueada ({attendanceList.length}/{minQuorum})
+                </span>
+              )}
+            </div>
+
+            {/* Free-text topic editor */}
+            <div className="flex flex-wrap gap-2">
               <input
                 type="text"
                 value={topicDraft}
                 onChange={(e) => setTopicDraft(e.target.value)}
-                placeholder="Ex: Julgamento da Ação Constitucional #12 ou Votação do Orçamento..."
-                className="flex-1 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
+                placeholder={
+                  isJudicial
+                    ? 'Ex: Julgamento colegiado de revisão constitucional ou impugnação eleitoral...'
+                    : 'Ex: Ordem do dia, projeto de lei, moção ou decreto em apreciação...'
+                }
+                className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
               />
               <button
                 type="button"
@@ -971,14 +1329,166 @@ export function LiveSessionPanel({
               >
                 Salvar Pauta
               </button>
+              {session.isOpen && topicDraft.trim() && (
+                <button
+                  type="button"
+                  disabled={!quorumMet || Boolean(session.activeVote)}
+                  onClick={() =>
+                    handleOpenVote({
+                      itemType: 'custom',
+                      title: topicDraft.trim(),
+                      mode: plenaryMode,
+                    })
+                  }
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+                  title={
+                    !quorumMet
+                      ? `Quórum mínimo necessário: ${minQuorum} presentes`
+                      : 'Abrir votação para esta pauta'
+                  }
+                >
+                  {quorumMet ? <Vote className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+                  <span>Abrir Votação</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setEditingTopic(false)}
                 className="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-xs"
               >
-                Cancelar
+                Fechar
               </button>
             </div>
+
+            {/* Real Registered Items List */}
+            {!isJudicial ? (
+              <div className="space-y-2 pt-1 border-t border-slate-800">
+                <div className="text-[11px] font-bold text-slate-300">
+                  Proposições aguardando apreciação ({eligibleBills.length})
+                </div>
+                {eligibleBills.length === 0 ? (
+                  <p className="text-[11px] text-slate-500">
+                    Nenhuma proposição legislativa aguardando deliberação nesta Casa no momento.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                    {eligibleBills.map((bill) => (
+                      <div
+                        key={bill.id}
+                        className="p-2.5 rounded-xl bg-slate-950/85 border border-slate-800 flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span className="font-mono-num font-bold text-amber-300">
+                              {bill.number}
+                            </span>
+                            <span className="font-bold text-white truncate">{bill.title}</span>
+                          </div>
+                          <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                            {bill.summary}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!session.isOpen || !quorumMet || Boolean(session.activeVote)}
+                          onClick={() =>
+                            handleOpenVote({
+                              itemType: 'bill',
+                              itemId: bill.id,
+                              itemNumber: bill.number,
+                              title: bill.title,
+                              summary: bill.summary,
+                              mode: 'legislative',
+                            })
+                          }
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-white text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 transition-colors"
+                          title={
+                            !session.isOpen
+                              ? 'Abra a sessão primeiro'
+                              : !quorumMet
+                              ? `Aguardando quórum mínimo (${attendanceList.length}/${minQuorum})`
+                              : 'Abrir votação desta proposição'
+                          }
+                        >
+                          {quorumMet && session.isOpen ? (
+                            <Vote className="w-3.5 h-3.5" />
+                          ) : (
+                            <Lock className="w-3.5 h-3.5" />
+                          )}
+                          <span>Abrir Votação</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2 pt-1 border-t border-slate-800">
+                <div className="text-[11px] font-bold text-slate-300">
+                  Processos e matérias sob competência do órgão ({eligibleJudicialItems.length})
+                </div>
+                {eligibleJudicialItems.length === 0 ? (
+                  <p className="text-[11px] text-slate-500">
+                    Nenhum processo, impugnação ou registro pendente de julgamento colegiado no momento.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                    {eligibleJudicialItems.map((item) => (
+                      <div
+                        key={item.key}
+                        className="p-2.5 rounded-xl bg-slate-950/85 border border-slate-800 flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span className="font-mono-num font-bold text-amber-300">
+                              {item.itemNumber}
+                            </span>
+                            <span className="text-[10px] text-sky-300 font-semibold">
+                              · {item.categoryLabel}
+                            </span>
+                            <span className="font-bold text-white truncate">{item.title}</span>
+                          </div>
+                          <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                            {item.summary}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!session.isOpen || !quorumMet || Boolean(session.activeVote)}
+                          onClick={() =>
+                            handleOpenVote({
+                              itemType: item.itemType,
+                              itemId: item.itemId,
+                              electionId: item.electionId,
+                              candidateUserId: item.candidateUserId,
+                              itemNumber: item.itemNumber,
+                              title: item.title,
+                              summary: item.summary,
+                              mode: 'judicial',
+                            })
+                          }
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-white text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 transition-colors"
+                          title={
+                            !session.isOpen
+                              ? 'Abra a sessão primeiro'
+                              : !quorumMet
+                              ? `Aguardando quórum mínimo (${attendanceList.length}/${minQuorum})`
+                              : 'Abrir julgamento colegiado'
+                          }
+                        >
+                          {quorumMet && session.isOpen ? (
+                            <Gavel className="w-3.5 h-3.5" />
+                          ) : (
+                            <Lock className="w-3.5 h-3.5" />
+                          )}
+                          <span>Abrir Votação</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           <div className="px-3 py-2 rounded-xl bg-slate-900/60 border border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
@@ -1054,6 +1564,250 @@ export function LiveSessionPanel({
           )}
         </div>
       ) : (
+      <>
+      {/* 0. BARRA DE PRESENÇA, QUÓRUM & VOTAÇÃO EM PLENÁRIO */}
+      <div className="bg-[#081736]/90 border-b border-amber-400/20 px-3 sm:px-5 py-3 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950/75 border border-slate-700 text-xs font-mono-num font-bold text-white">
+              <Users className="w-3.5 h-3.5 text-amber-300" />
+              Presentes: {attendanceList.length}/{totalActiveMembers || 0}
+            </span>
+            <span
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                quorumMet
+                  ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-300'
+                  : 'bg-amber-500/15 border-amber-400/45 text-amber-200'
+              }`}
+            >
+              {quorumMet ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+              {quorumMet
+                ? `Quórum Atingido (mín. ${minQuorum})`
+                : `Aguardando Quórum (mín. ${minQuorum})`}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowAttendanceList((v) => !v)}
+              className="text-[11px] font-semibold text-blue-200 hover:text-amber-300 underline underline-offset-2 transition-colors"
+            >
+              {showAttendanceList ? 'Ocultar lista' : 'Ver lista de presença'}
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {isActiveMember && !isMeImprisoned && (
+              hasRegisteredAttendance ? (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-xs font-bold">
+                  <UserCheck className="w-3.5 h-3.5" />
+                  Presença Registrada
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleRegisterAttendance}
+                  className="px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition-colors"
+                >
+                  <UserCheck className="w-3.5 h-3.5" />
+                  <span>Registrar Presença</span>
+                </button>
+              )
+            )}
+          </div>
+        </div>
+
+        {showAttendanceList && (
+          <div className="p-2.5 rounded-xl bg-slate-950/75 border border-slate-800 space-y-1.5">
+            <div className="text-[11px] font-bold text-amber-300">
+              Membros presentes nesta sessão ({attendanceList.length})
+            </div>
+            {attendanceList.length === 0 ? (
+              <p className="text-[11px] text-slate-500">
+                Nenhum membro registrou presença ainda. Sem quórum mínimo, nenhuma votação pode ser aberta e nenhuma ata será publicada.
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {attendanceList.map((a) => (
+                  <span
+                    key={a.userId}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900 border border-slate-700 text-[11px] text-slate-200"
+                  >
+                    <span className="font-bold text-white">{a.name}</span>
+                    <span className="text-slate-400">· {a.role}</span>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Active Voting Box */}
+        {session.activeVote && (() => {
+          const av = session.activeVote;
+          const tally = computeDeliberationOutcome(av);
+          const posLabel = av.mode === 'judicial' ? 'Deferir / Procedente' : 'Votar Sim (Aprovar)';
+          const negLabel = av.mode === 'judicial' ? 'Indeferir / Improcedente' : 'Votar Não (Rejeitar)';
+          const absLabel = av.mode === 'judicial' ? 'Abster-se / Impedido' : 'Abster-se';
+          const posChoice: PlenaryVoteChoice = av.mode === 'judicial' ? 'grant' : 'yes';
+          const negChoice: PlenaryVoteChoice = av.mode === 'judicial' ? 'deny' : 'no';
+
+          return (
+            <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-950/95 border border-amber-400/50 space-y-3 shadow-lg">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                    {av.mode === 'judicial' ? (
+                      <Gavel className="w-3.5 h-3.5" />
+                    ) : (
+                      <Vote className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {av.mode === 'judicial' ? 'Votação Colegiada em Curso' : 'Votação Plenária em Curso'}
+                    </span>
+                    {av.itemNumber && (
+                      <span className="font-mono-num text-white">{av.itemNumber}</span>
+                    )}
+                  </div>
+                  <h4 className="font-display text-sm sm:text-base font-bold text-white mt-0.5">
+                    {av.title}
+                  </h4>
+                  {av.summary && (
+                    <p className="text-[11px] text-slate-300 mt-0.5 line-clamp-2">{av.summary}</p>
+                  )}
+                </div>
+                {canModerate && (
+                  <button
+                    type="button"
+                    disabled={voteBusy}
+                    onClick={handleCloseVote}
+                    className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shrink-0 disabled:opacity-50 transition-colors"
+                  >
+                    Encerrar Votação
+                  </button>
+                )}
+              </div>
+
+              {/* Live Scoreboard */}
+              <div className="grid grid-cols-3 gap-2">
+                <div className="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-center">
+                  <div className="text-[10px] font-semibold text-emerald-300">
+                    {av.mode === 'judicial' ? 'Deferir' : 'Sim'}
+                  </div>
+                  <div className="font-mono-num text-lg font-bold text-white">
+                    {tally.yesOrGrantCount}
+                  </div>
+                </div>
+                <div className="p-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-center">
+                  <div className="text-[10px] font-semibold text-rose-300">
+                    {av.mode === 'judicial' ? 'Indeferir' : 'Não'}
+                  </div>
+                  <div className="font-mono-num text-lg font-bold text-white">
+                    {tally.noOrDenyCount}
+                  </div>
+                </div>
+                <div className="p-2 rounded-xl bg-slate-800/80 border border-slate-700 text-center">
+                  <div className="text-[10px] font-semibold text-slate-300">
+                    {av.mode === 'judicial' ? 'Abst./Imp.' : 'Abstenção'}
+                  </div>
+                  <div className="font-mono-num text-lg font-bold text-white">
+                    {tally.abstainCount}
+                  </div>
+                </div>
+              </div>
+
+              {/* Voting Buttons (restricted to members with registered attendance) */}
+              {hasRegisteredAttendance ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={voteBusy}
+                    onClick={() => handleCastPlenaryVote(posChoice)}
+                    className={`flex-1 min-w-[130px] px-3 py-2 rounded-xl text-xs font-bold border transition-colors ${
+                      myActiveVoteRecord?.choice === posChoice
+                        ? 'bg-emerald-500 text-slate-950 border-emerald-300'
+                        : 'bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-200 border-emerald-500/45'
+                    }`}
+                  >
+                    {posLabel}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={voteBusy}
+                    onClick={() => handleCastPlenaryVote(negChoice)}
+                    className={`flex-1 min-w-[130px] px-3 py-2 rounded-xl text-xs font-bold border transition-colors ${
+                      myActiveVoteRecord?.choice === negChoice
+                        ? 'bg-rose-500 text-white border-rose-300'
+                        : 'bg-rose-600/20 hover:bg-rose-600/35 text-rose-200 border-rose-500/45'
+                    }`}
+                  >
+                    {negLabel}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={voteBusy}
+                    onClick={() => handleCastPlenaryVote('abstain')}
+                    className={`flex-1 min-w-[120px] px-3 py-2 rounded-xl text-xs font-bold border transition-colors ${
+                      myActiveVoteRecord?.choice === 'abstain'
+                        ? 'bg-slate-200 text-slate-950 border-white'
+                        : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-600'
+                    }`}
+                  >
+                    {absLabel}
+                  </button>
+                </div>
+              ) : (
+                <div className="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-400/35 text-[11px] text-amber-200 flex items-center gap-2">
+                  <Lock className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {isActiveMember
+                      ? 'Registre sua presença nesta sessão para liberar seu voto nominal.'
+                      : 'Apenas membros ativos com presença registrada nesta sessão podem votar.'}
+                  </span>
+                </div>
+              )}
+
+              {av.votes.length > 0 && (
+                <div className="pt-2 border-t border-slate-800 flex flex-wrap gap-1.5 text-[10px]">
+                  {av.votes.map((v) => (
+                    <span
+                      key={v.userId}
+                      className="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-200"
+                    >
+                      <strong className="text-white">{getShortDisplayName(v.name)}:</strong>{' '}
+                      {formatVoteChoiceLabel(v.choice, av.mode)}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
+        {/* Session Deliberations Completed So Far */}
+        {(session.deliberations || []).length > 0 && (
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-300">
+              <ClipboardList className="w-3.5 h-3.5" />
+              <span>Deliberações registradas nesta sessão ({session.deliberations!.length})</span>
+            </div>
+            <div className="space-y-1">
+              {session.deliberations!.map((d) => (
+                <div
+                  key={d.id}
+                  className="px-3 py-1.5 rounded-lg bg-slate-950/70 border border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                >
+                  <span className="text-slate-100 font-semibold truncate">
+                    {d.itemNumber ? `${d.itemNumber} — ` : ''}{d.title}
+                  </span>
+                  <span className="font-mono-num text-amber-200 shrink-0">
+                    {d.resultLabel} ({d.yesOrGrantCount}/{d.noOrDenyCount}/{d.abstainCount})
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
       <div className="bg-slate-900/80 border-b border-slate-800 px-3 sm:px-5 py-3 space-y-2.5">
         <div className="grid grid-cols-4 gap-2 sm:gap-3">
           {[1, 2, 3, 4].map((slotNumber) => {
@@ -1360,6 +2114,7 @@ export function LiveSessionPanel({
           </div>
         )}
       </div>
+      </>
       )}
 
       {/* 3. CHAT DE TEXTO CONECTADO LOGO ABAIXO — OCULTO ENQUANTO EM RECESSO / SUSPENSA */}

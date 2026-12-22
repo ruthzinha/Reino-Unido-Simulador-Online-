@@ -335,10 +335,8 @@ export function PartyView({
                 className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] overflow-hidden flex flex-col justify-between shadow-sm"
               >
                 <div>
-                  <div className="px-4 pt-4 pb-1 flex items-center justify-center bg-gradient-to-b from-white/[0.04] to-transparent">
-                    <PartyLogoBadge code={p.code} className="w-full max-w-[275px] h-auto rounded-xl shadow-lg" />
-                  </div>
-                  <div className="px-5 pt-3 pb-4 space-y-3 text-xs">
+                  <PartyLogoBadge code={p.code} variant="banner" />
+                  <div className="px-4 pt-3 pb-3 space-y-2.5 text-xs">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-300">
@@ -387,7 +385,7 @@ export function PartyView({
                   </div>
                 </div>
 
-                <div className="px-5 pb-5">
+                <div className="px-4 pb-4">
                   <button
                     type="button"
                     disabled={busy || isMonarch || isRegionalRestricted}
@@ -1181,10 +1179,8 @@ export function PartyView({
                   key={p.code}
                   className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] overflow-hidden text-xs"
                 >
-                  <div className="px-4 pt-4 pb-1 flex items-center justify-center bg-gradient-to-b from-white/[0.04] to-transparent">
-                    <PartyLogoBadge code={p.code} className="w-full max-w-[230px] h-auto rounded-xl shadow-md" />
-                  </div>
-                  <div className="px-5 pt-3 pb-5 space-y-3">
+                  <PartyLogoBadge code={p.code} variant="banner" />
+                  <div className="px-4 pt-3 pb-4 space-y-2.5">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="text-[11px] font-semibold text-slate-400">
