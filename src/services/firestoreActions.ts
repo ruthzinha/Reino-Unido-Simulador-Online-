@@ -22,6 +22,7 @@ import {
   getPartyCodeOrLabel,
   getSectorLabel,
   isDevolvedNationId,
+  isMonarchCitizen,
   isPeerageTitle,
   isRealEstateSector,
   isRoyalExclusiveTitle,
@@ -1780,7 +1781,7 @@ export async function fsJudgeElectionCandidate(
 export async function fsRegisterAsCandidate(electionId: string, manifesto: string): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
   assertNotImprisoned(me);
-  if (me.isRoyalty) throw new Error('A Família Real não concorre a cargos eletivos.');
+  if (isMonarchCitizen(me)) throw new Error('O Monarca permanece suprapartidário e não concorre a cargos eletivos.');
   const elec = snap.elections?.find((e) => e.id === electionId);
   if (!elec) throw new Error('Eleição não encontrada.');
   if (elec.status !== 'candidacy') throw new Error('Período de candidaturas encerrado.');
@@ -7147,7 +7148,7 @@ export async function fsCoalitionRespond(proposalId: string, accept: boolean): P
 // Party System (Affiliation, Mesa Diretora, Alliances)
 export async function fsPartyAffiliate(partyCode: string): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
-  if (me.isRoyalty) throw new Error('A Família Real permanece suprapartidária.');
+  if (isMonarchCitizen(me)) throw new Error('O Monarca permanece suprapartidário e não pode se filiar a legendas políticas.');
   const targetParty = UK_PARTIES.find((p) => p.code === partyCode);
   if (!targetParty) throw new Error('Partido inválido.');
 

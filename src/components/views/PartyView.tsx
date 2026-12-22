@@ -14,7 +14,7 @@ import {
   Vote,
   XCircle,
 } from 'lucide-react';
-import { UK_PARTIES, getNation, getParty, isUnaffiliatedParty, type UKParty } from '../../data/ukData';
+import { UK_PARTIES, getNation, getParty, isMonarchCitizen, isUnaffiliatedParty, type UKParty } from '../../data/ukData';
 import type { Citizen, GameSnapshot, PartyRecord, WorldState } from '../../types/game';
 import {
   affiliateParty,
@@ -26,6 +26,7 @@ import {
   votePartyBoard,
 } from '../../services/worldService';
 import { getCitizenActivityDetails } from '../../utils/citizenOffices';
+import { PartyLogoBadge } from '../PartyLogoBadge';
 import { CitizenAvatar } from '../UkSymbols';
 
 type PartyInternalTab = 'visao_geral' | 'filiados' | 'mesa' | 'aliancas' | 'outros';
@@ -57,6 +58,7 @@ export function PartyView({
   const [busy, setBusy] = useState(false);
 
   const isAffiliated = !isUnaffiliatedParty(me.party);
+  const isMonarch = isMonarchCitizen(me);
   const myParty: UKParty = useMemo(() => getParty(me.party), [me.party]);
 
   // Ao se filiar, abre automaticamente na aba Visão Geral do painel interno "Meu Partido"
@@ -283,10 +285,10 @@ export function PartyView({
             </div>
           </div>
 
-          {me.isRoyalty && (
+          {isMonarch && (
             <div className="p-3 rounded-xl bg-amber-500/10 border border-[#d4af37]/35 text-xs text-amber-200 flex items-center gap-2">
               <Lock className="w-4 h-4 text-[#d4af37] shrink-0" />
-              <span>A Família Real permanece suprapartidária e não pode se filiar a legendas políticas.</span>
+              <span>O Monarca permanece suprapartidário e não pode se filiar a legendas políticas.</span>
             </div>
           )}
         </div>
@@ -333,11 +335,10 @@ export function PartyView({
                 className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] overflow-hidden flex flex-col justify-between shadow-sm"
               >
                 <div>
-                  <div
-                    className="h-2.5 w-full"
-                    style={{ backgroundColor: p.color }}
-                  />
-                  <div className="p-5 space-y-3 text-xs">
+                  <div className="px-4 pt-4 pb-1 flex items-center justify-center bg-gradient-to-b from-white/[0.04] to-transparent">
+                    <PartyLogoBadge code={p.code} className="w-full max-w-[275px] h-auto rounded-xl shadow-lg" />
+                  </div>
+                  <div className="px-5 pt-3 pb-4 space-y-3 text-xs">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-300">
@@ -389,7 +390,7 @@ export function PartyView({
                 <div className="px-5 pb-5">
                   <button
                     type="button"
-                    disabled={busy || me.isRoyalty || isRegionalRestricted}
+                    disabled={busy || isMonarch || isRegionalRestricted}
                     onClick={() => handleAffiliate(p.code)}
                     className="w-full py-2.5 px-4 rounded-xl bg-[#d4af37] hover:bg-amber-400 disabled:opacity-45 disabled:hover:bg-[#d4af37] text-[#0b1120] text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors"
                   >
@@ -443,13 +444,8 @@ export function PartyView({
       <div className="rounded-2xl border border-[#d4af37]/35 bg-gradient-to-br from-[#081736] via-[#0b1120] to-[#0f1f44] overflow-hidden shadow-lg">
         <div className="h-2.5 w-full" style={{ backgroundColor: myParty.color }} />
         <div className="p-5 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div
-              className="w-12 h-12 rounded-2xl border border-[#d4af37]/50 flex items-center justify-center font-display font-bold text-white text-base shadow-md shrink-0"
-              style={{ backgroundColor: myParty.color }}
-            >
-              {myParty.code}
-            </div>
+          <div className="flex flex-wrap items-center gap-4 min-w-0">
+            <PartyLogoBadge code={myParty.code} className="w-[180px] sm:w-[210px] h-auto rounded-xl shadow-md shrink-0" />
             <div className="min-w-0">
               <div className="text-[11px] font-bold uppercase tracking-wider text-[#d4af37]">
                 Meu Partido · {myParty.scope === 'union' ? 'Legenda da União' : `Regional (${getNation(myParty.nationScope).name})`}
@@ -1185,8 +1181,10 @@ export function PartyView({
                   key={p.code}
                   className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] overflow-hidden text-xs"
                 >
-                  <div className="h-2 w-full" style={{ backgroundColor: p.color }} />
-                  <div className="p-5 space-y-3">
+                  <div className="px-4 pt-4 pb-1 flex items-center justify-center bg-gradient-to-b from-white/[0.04] to-transparent">
+                    <PartyLogoBadge code={p.code} className="w-full max-w-[230px] h-auto rounded-xl shadow-md" />
+                  </div>
+                  <div className="px-5 pt-3 pb-5 space-y-3">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="text-[11px] font-semibold text-slate-400">

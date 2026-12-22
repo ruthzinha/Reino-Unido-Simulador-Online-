@@ -25,6 +25,7 @@ import {
   getNation,
   getParty,
   getPartyCodeOrLabel,
+  isMonarchCitizen,
   isPeerageTitle,
   isUnaffiliatedParty,
   type NationId,
@@ -1159,7 +1160,7 @@ export function ElectionsView({
                   </div>
                 )}
 
-              {activeElection.status === 'candidacy' && !isRoyalAdmin && !alreadyCandidate && (
+              {activeElection.status === 'candidacy' && !isMonarchCitizen(me) && !alreadyCandidate && (
                 candidacyBlockReason ? (
                   <div className="p-4 rounded-2xl bg-rose-500/15 border border-rose-400/40 text-rose-100 text-xs flex items-start gap-2.5">
                     <ShieldAlert className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" />
@@ -1191,9 +1192,9 @@ export function ElectionsView({
                 )
               )}
 
-              {isRoyalAdmin && activeElection.status === 'candidacy' && (
+              {isMonarchCitizen(me) && activeElection.status === 'candidacy' && (
                 <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-100 text-xs">
-                  A Família Real não concorre a cargos eletivos — outros jogadores devem se candidatar antes de abrir as urnas.
+                  O Monarca permanece suprapartidário e não concorre a cargos eletivos — outros jogadores devem se candidatar antes de abrir as urnas.
                 </div>
               )}
 

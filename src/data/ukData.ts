@@ -58,32 +58,46 @@ export function getPartyCodeOrLabel(code?: string | null): string {
   return isUnaffiliatedParty(code) ? 'Sem partido' : String(code);
 }
 
+export function isMonarchCitizen(
+  citizen?: {
+    isRoyalty?: boolean;
+    royalHouseRole?: string | null;
+    royalTitle?: string | null;
+  } | null
+): boolean {
+  if (!citizen?.isRoyalty) return false;
+  const role = (citizen.royalHouseRole || '').toLowerCase();
+  if (
+    role &&
+    !role.includes('monarca') &&
+    !role.includes('soberan') &&
+    !role.includes('rei') &&
+    !role.includes('rainha') &&
+    !role.includes('regente')
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export function canPartyRunInScope(partyCode: string | undefined, nationScope: 'uk' | NationId): { ok: boolean; reason?: string } {
   const party = getParty(partyCode);
   if (party.code === 'IND' || party.scope === 'neutral') {
     return { ok: true };
   }
   if (nationScope === 'uk') {
-    if (party.scope !== 'union') {
-      return {
-        ok: false,
-        reason: `O ${party.shortName} é um partido regional (${getNation(party.nationScope).name}) e só pode disputar eleições regionais.`,
-      };
-    }
+    // Tanto partidos da União (LAB, CON, LD, REF, GRN) quanto regionais (SNP, PC, DUP, SF)
+    // podem disputar eleições gerais para a Câmara dos Comuns do Reino Unido.
     return { ok: true };
   }
   if (party.scope === 'regional' && party.nationScope !== nationScope) {
     return {
       ok: false,
-      reason: `O ${party.shortName} atua apenas em ${getNation(party.nationScope).name} e não pode concorrer em ${getNation(nationScope).name}.`,
+      reason: `O ${party.shortName} atua apenas em ${getNation(party.nationScope).name} (além do Parlamento do Reino Unido) e não pode concorrer em ${getNation(nationScope).name}.`,
     };
   }
-  if (party.scope === 'union') {
-    return {
-      ok: false,
-      reason: `O ${party.shortName} é um partido da União e disputa eleições do Parlamento do Reino Unido (ou atua via aliança regional).`,
-    };
-  }
+  // Partidos da União (LAB, CON, LD, REF, GRN) também disputam parlamentos regionais
+  // (a checagem de residência em fsRegisterAsCandidate garante que o candidato concorra na sua própria nação).
   return { ok: true };
 }
 
