@@ -58,10 +58,47 @@ export function buildDefaultPublicUniversities(now = Date.now()): Company[] {
   });
 }
 
+export function buildNsiStateInstitution(now = Date.now()): Company {
+  return {
+    id: 'comp_nsi_public_savings',
+    companyNumber: 'RU-000NS&I',
+    name: 'Poupança e Investimentos Nacionais (NS&I)',
+    sector: 'bank',
+    isStateOwned: true,
+    isPublicSavingsInstitution: true,
+    authorized: true,
+    cashGBP: 100000,
+    capitalGBP: 100000,
+    savingsInterestRatePct: 4.25,
+    totalShares: 0,
+    availableShares: 0,
+    sharePriceGBP: 0,
+    clients: [],
+    employees: [],
+    ownerId: 'system',
+    ownerName: 'Tesouro Nacional',
+    nation: 'england',
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
 export function ensurePublicUniversitiesInList(companies: Company[]): Company[] {
   const defaults = buildDefaultPublicUniversities();
+  const nsiDef = buildNsiStateInstitution();
   const byId = new Map(companies.map((c) => [c.id, c]));
   const result = companies.map((c) => {
+    if (c.id === nsiDef.id) {
+      return {
+        ...nsiDef,
+        ...c,
+        isStateOwned: true,
+        isPublicSavingsInstitution: true,
+        authorized: true,
+        savingsInterestRatePct: c.savingsInterestRatePct ?? nsiDef.savingsInterestRatePct,
+        clients: Array.isArray(c.clients) ? c.clients : [],
+      };
+    }
     const def = defaults.find((d) => d.id === c.id);
     if (!def) return c;
     return {
@@ -82,6 +119,9 @@ export function ensurePublicUniversitiesInList(companies: Company[]): Company[] 
     if (!byId.has(def.id)) {
       result.push(def);
     }
+  }
+  if (!byId.has(nsiDef.id)) {
+    result.push(nsiDef);
   }
   return result;
 }

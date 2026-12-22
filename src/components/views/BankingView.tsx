@@ -135,6 +135,7 @@ export function BankingView({
   const [activeTab, setActiveTab] = useState<BankingTabId>(initialTab);
   const [busy, setBusy] = useState(false);
   const [copiedValue, setCopiedValue] = useState<string | null>(null);
+  const [minhaContaSub, setMinhaContaSub] = useState<'overview' | 'transfer' | 'keys' | 'savings'>('overview');
 
   // Cartão Realista & Conta Poupança
   const [selectedCardBankId, setSelectedCardBankId] = useState<string>('');
@@ -720,68 +721,73 @@ export function BankingView({
 
   return (
     <div className="space-y-5">
-      {/* Cabeçalho Institucional Soberano */}
-      <div className="rounded-2xl border border-[#d4af37]/30 bg-gradient-to-br from-[#0b1120] via-[#081736] to-[#0b1120] overflow-hidden shadow-lg">
-        <div className="relative h-28 sm:h-36 overflow-hidden">
-          <img
-            src={UK_ASSETS.bankEngland}
-            alt="Banco da Inglaterra"
-            className="w-full h-full object-cover brightness-[0.62]"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0b1120] via-[#0b1120]/55 to-black/30" />
-          <div className="absolute bottom-3 left-4 right-4 flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <div className="text-[10px] font-bold uppercase tracking-widest text-[#d4af37]">
-                Sistema Financeiro Nacional · Libra Esterlina (£)
-              </div>
-              <h2 className="font-display text-xl sm:text-2xl font-bold text-white mt-0.5">
-                Banco Central &amp; Rede Bancária
-              </h2>
-            </div>
-            <div className="text-right">
-              <div className="text-[10px] uppercase tracking-wider text-slate-300">
-                Saldo Disponível
-              </div>
-              <div className="font-mono-num text-xl sm:text-2xl font-bold text-[#d4af37]">
-                {formatGBP(me.balanceGBP)}
-              </div>
-            </div>
+      {/* Cabeçalho Pessoal Limpo */}
+      <div className="rounded-2xl border border-[#d4af37]/30 bg-gradient-to-br from-[#0b1120] via-[#081736] to-[#0b1120] p-4 sm:p-5 shadow-lg flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div className="text-[10px] font-bold uppercase tracking-widest text-[#d4af37]">
+            Conta Pessoal · Libra Esterlina (£)
+          </div>
+          <h2 className="font-display text-xl sm:text-2xl font-bold text-white mt-0.5">
+            {me.politicalName}
+          </h2>
+          <div className="text-xs text-slate-300 mt-0.5">
+            Conta Principal: <strong className="text-[#d4af37]">{primaryBankAccount?.bankName || 'Nenhuma'}</strong> ({primaryBankAccount?.accountNumber || 'Pendente'})
           </div>
         </div>
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="text-right">
+            <div className="text-[10px] uppercase tracking-wider text-slate-300">
+              Saldo Disponível
+            </div>
+            <div className="font-mono-num text-xl sm:text-2xl font-bold text-[#d4af37]">
+              {formatGBP(me.balanceGBP)}
+            </div>
+          </div>
+          {myBankAccounts.length > 1 && (
+            <div className="flex flex-col gap-1">
+              <span className="text-[10px] text-slate-400">Definir Principal:</span>
+              <select
+                value={primaryBankAccount?.id || ''}
+                onChange={(e) => handleSetPrimaryAccount(e.target.value)}
+                className="px-2.5 py-1 rounded-xl bg-[#081736] border border-[#d4af37]/40 text-xs font-bold text-white"
+              >
+                {myBankAccounts.map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.bankName} ({acc.accountNumber}) {acc.isPrimary ? '★' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+      </div>
 
-        {/* Barra de indicadores essenciais */}
-        <div className="px-4 py-3 grid grid-cols-2 sm:grid-cols-5 gap-3 border-t border-white/10 bg-[#0b1120]/80 text-xs">
-          <div>
-            <div className="text-[10px] text-slate-400">Taxa Básica de Juros</div>
-            <div className="font-mono-num font-bold text-white mt-0.5">
-              {world.bankRate.toFixed(2)}% a.a.
-            </div>
+      {/* Resumo Rápido */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="p-3 rounded-xl bg-[#0b1120] border border-[#d4af37]/25 text-xs">
+          <div className="text-[10px] text-slate-400">Conta Poupança</div>
+          <div className="font-mono-num font-bold text-emerald-300 mt-0.5">
+            {me.savingsAccount?.opened
+              ? formatGBPExact(me.savingsAccount.balanceGBP || 0)
+              : 'Não aberta'}
           </div>
-          <div>
-            <div className="text-[10px] text-slate-400">Conta Poupança</div>
-            <div className="font-mono-num font-bold text-emerald-300 mt-0.5">
-              {me.savingsAccount?.opened
-                ? formatGBPExact(me.savingsAccount.balanceGBP || 0)
-                : 'Não aberta'}
-            </div>
+        </div>
+        <div className="p-3 rounded-xl bg-[#0b1120] border border-[#d4af37]/25 text-xs">
+          <div className="text-[10px] text-slate-400">Títulos do Tesouro</div>
+          <div className="font-mono-num font-bold text-sky-300 mt-0.5">
+            {formatGBP(me.savingsGBP || 0)}
           </div>
-          <div>
-            <div className="text-[10px] text-slate-400">Títulos do Tesouro</div>
-            <div className="font-mono-num font-bold text-sky-300 mt-0.5">
-              {formatGBP(me.savingsGBP || 0)}
-            </div>
+        </div>
+        <div className="p-3 rounded-xl bg-[#0b1120] border border-[#d4af37]/25 text-xs">
+          <div className="text-[10px] text-slate-400">Dívida de Empréstimo</div>
+          <div className="font-mono-num font-bold text-rose-300 mt-0.5">
+            {formatGBP(me.loanGBP || 0)}
           </div>
-          <div>
-            <div className="text-[10px] text-slate-400">Dívida de Empréstimo</div>
-            <div className="font-mono-num font-bold text-rose-300 mt-0.5">
-              {formatGBP(me.loanGBP || 0)}
-            </div>
-          </div>
-          <div>
-            <div className="text-[10px] text-slate-400">Pontuação de Crédito</div>
-            <div className="font-mono-num font-bold text-[#d4af37] mt-0.5">
-              {me.creditScore} pts
-            </div>
+        </div>
+        <div className="p-3 rounded-xl bg-[#0b1120] border border-[#d4af37]/25 text-xs">
+          <div className="text-[10px] text-slate-400">Pontuação de Crédito</div>
+          <div className="font-mono-num font-bold text-[#d4af37] mt-0.5">
+            {me.creditScore} pts
           </div>
         </div>
       </div>

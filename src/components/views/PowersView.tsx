@@ -91,6 +91,7 @@ import { getGenderedMinistryTitle } from '../../utils/gender';
 import { formatLegalDocumentText } from '../../utils/legalDocument';
 import { getOfficeMandateInfo } from '../../utils/mandates';
 import { getSabatinaDiplomaRequirement, hasRequiredUniversityDiploma } from '../../utils/universityHelpers';
+import { getCitizenCommercialAccounts } from '../../utils/banking';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
 import { HemicycleBar } from '../HemicycleBar';
 import { InstitutionInternalElectionBanner } from '../InternalElectionPanel';
@@ -179,6 +180,7 @@ const SALARY_OFFICES: { key: string; label: string; defaultGBP: number }[] = [
   { key: 'lords', label: 'Pares dos Lordes', defaultGBP: 350 },
   { key: 'supremeCourt', label: 'Juízes da Suprema Corte', defaultGBP: 650 },
   { key: 'centralBank', label: 'Diretoria do Banco Central', defaultGBP: 600 },
+  { key: 'nsiDirector', label: 'Diretor(a)-Geral da NS&I', defaultGBP: 550 },
   { key: 'electoralCommission', label: 'Comissão Eleitoral', defaultGBP: 450 },
   { key: 'cps', label: 'Promotoria da Coroa', defaultGBP: 450 },
   { key: 'scotlandYard', label: 'Polícia Metropolitana', defaultGBP: 450 },
@@ -2573,6 +2575,40 @@ export function PowersView({
                   ))}
                 </div>
               )}
+            </div>
+
+            {/* Painel de Supervisão de Clientes do Sistema Financeiro */}
+            <div className="pt-3 border-t border-[var(--line)] space-y-3">
+              <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
+                <Landmark className="w-4 h-4" />
+                <span>Supervisão de Clientes e Contas Bancárias (Sistema Financeiro)</span>
+              </div>
+              <p className="text-[11px] text-[var(--ink-soft)]">
+                Monitoramento em tempo real dos correntistas, saldos e chaves instantâneas dos bancos comerciais e NS&amp;I.
+              </p>
+              <div className="max-h-64 overflow-y-auto space-y-2 pr-1">
+                {citizens.map((cit) => {
+                  const accs = getCitizenCommercialAccounts(cit, companies);
+                  if (accs.length === 0 && (!cit.balanceGBP || cit.balanceGBP <= 0)) return null;
+                  return (
+                    <div key={cit.userId} className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex items-center justify-between gap-3 text-xs">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <CitizenAvatar avatarUrl={cit.avatarUrl} avatar={cit.avatar} name={cit.politicalName} sizeClass="w-8 h-8" textClass="text-xs" roundedClass="rounded-lg" />
+                        <div className="min-w-0">
+                          <div className="font-bold text-white truncate">{cit.politicalName}</div>
+                          <div className="text-[10px] text-[var(--ink-soft)] truncate">
+                            Contas: {accs.map(a => a.bankName).join(', ') || 'Nenhuma conta corrente'} · Chaves: {(cit.instantKeys || []).length}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-right font-mono-num shrink-0">
+                        <div className="font-bold text-[#d4af37]">{formatGBP(cit.balanceGBP || 0)}</div>
+                        <div className="text-[10px] text-emerald-300">Poupança: {formatGBP(cit.savingsAccount?.balanceGBP || 0)}</div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Sabatinas Econômicas & Estatais */}

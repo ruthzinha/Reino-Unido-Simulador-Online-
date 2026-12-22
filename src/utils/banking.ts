@@ -28,8 +28,12 @@ export function isBrokerageCompany(c: Pick<Company, 'sector' | 'name'>): boolean
   return false;
 }
 
-export function isCommercialBankCompany(c: Pick<Company, 'sector' | 'name'>): boolean {
-  return c.sector === 'bank' && !isBrokerageCompany(c);
+export function isNsICompany(c: Pick<Company, 'id' | 'isPublicSavingsInstitution' | 'name'>): boolean {
+  return Boolean(c.isPublicSavingsInstitution || c.id === 'comp_nsi_public_savings' || /\bns&i\b/i.test(c.name || ''));
+}
+
+export function isCommercialBankCompany(c: Pick<Company, 'sector' | 'name' | 'isPublicSavingsInstitution' | 'id'>): boolean {
+  return c.sector === 'bank' && !isBrokerageCompany(c) && !isNsICompany(c);
 }
 
 export function generateBranchCode(seed?: string): string {

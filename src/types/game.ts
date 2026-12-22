@@ -1221,6 +1221,7 @@ export interface Company {
   ownerName: string;
   isStateOwned?: boolean;
   isPublicUniversity?: boolean;
+  isPublicSavingsInstitution?: boolean;
   logoUrl?: string;
   coverUrl?: string;
   presidentId?: string | null;
