@@ -1264,6 +1264,7 @@ export interface Company {
   regulationUpdatedAt?: number;
   regulationUpdatedBy?: string;
   clients?: string[];
+  totalClientes?: number;
   employees?: CompanyEmployee[];
   courses?: UniversityCourse[];
   serviceLogs?: CompanyServiceLog[];

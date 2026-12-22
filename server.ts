@@ -554,6 +554,10 @@ interface StoredCompany {
   ownerId: string;
   ownerName: string;
   isStateOwned?: boolean;
+  isPublicSavingsInstitution?: boolean;
+  totalClientes?: number;
+  logoUrl?: string;
+  bankLicenseStatus?: 'licensed' | 'suspended';
   isPublicUniversity?: boolean;
   presidentId?: string | null;
   presidentName?: string | null;
@@ -571,6 +575,8 @@ interface StoredCompany {
   priceHistory?: { day: number; price: number; ts: number }[];
   commissionPct?: number;
   openingFeeGBP?: number;
+  transferFeeGBP?: number;
+  loanInterestRatePct?: number;
   savingsInterestRatePct?: number;
   windsorCash5000Applied?: boolean;
   universityEnrollmentFeeGBP?: number;
@@ -1070,10 +1076,75 @@ function buildDefaultPublicUniversitiesServer(now = Date.now()): StoredCompany[]
   }));
 }
 
+const NSI_COMPANY_ID_SERVER = 'comp_nsi_public_savings';
+const NSI_OFFICIAL_NAME_SERVER = 'Poupança e Investimentos Nacionais (NS&I)';
+const NSI_OFFICIAL_LOGO_SERVER = '/assets/aistudio/image_7a9e07ca_56c9a566.jpg';
+
+function buildNsiStateInstitutionServer(): StoredCompany {
+  const now = Date.now();
+  return {
+    id: NSI_COMPANY_ID_SERVER,
+    name: NSI_OFFICIAL_NAME_SERVER,
+    sector: 'bank',
+    nation: 'england',
+    ownerId: 'system_uk_treasury',
+    ownerName: 'Tesouro Nacional',
+    isStateOwned: true,
+    isPublicSavingsInstitution: true,
+    logoUrl: NSI_OFFICIAL_LOGO_SERVER,
+    companyNumber: 'CRN-NSI-0001',
+    authorized: true,
+    ticker: '',
+    cashGBP: 50000,
+    capitalGBP: 50000,
+    totalShares: 0,
+    availableShares: 0,
+    sharePriceGBP: 0,
+    ipoActive: false,
+    bankLicenseStatus: 'licensed',
+    savingsInterestRatePct: 4.25,
+    openingFeeGBP: 0,
+    transferFeeGBP: 0,
+    loanInterestRatePct: 0,
+    clients: [],
+    totalClientes: 0,
+    shareholders: {},
+    priceHistory: [],
+    employees: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
 function ensurePublicUniversitiesServer(companies: StoredCompany[]): StoredCompany[] {
   const defs = buildDefaultPublicUniversitiesServer();
+  const nsiDef = buildNsiStateInstitutionServer();
   const byId = new Map(companies.map((c) => [c.id, c]));
   const next = companies.map((c) => {
+    if (c.id === NSI_COMPANY_ID_SERVER || c.isPublicSavingsInstitution) {
+      return {
+        ...nsiDef,
+        ...c,
+        id: NSI_COMPANY_ID_SERVER,
+        name: NSI_OFFICIAL_NAME_SERVER,
+        ownerName: 'Tesouro Nacional',
+        isStateOwned: true,
+        isPublicSavingsInstitution: true,
+        authorized: true,
+        logoUrl: c.logoUrl || NSI_OFFICIAL_LOGO_SERVER,
+        ipoActive: false,
+        totalShares: 0,
+        availableShares: 0,
+        sharePriceGBP: 0,
+        savingsInterestRatePct:
+          typeof c.savingsInterestRatePct === 'number' && c.savingsInterestRatePct > 0
+            ? c.savingsInterestRatePct
+            : 4.25,
+        totalClientes: Math.max(0, Number(c.totalClientes ?? (c.clients || []).length) || 0),
+        clients: Array.isArray(c.clients) ? c.clients : [],
+        employees: Array.isArray(c.employees) ? c.employees : [],
+      };
+    }
     const def = defs.find((d) => d.id === c.id);
     if (!def) return c;
     return {
@@ -1092,6 +1163,9 @@ function ensurePublicUniversitiesServer(companies: StoredCompany[]): StoredCompa
   });
   for (const d of defs) {
     if (!byId.has(d.id)) next.push(d);
+  }
+  if (!next.some((c) => c.id === NSI_COMPANY_ID_SERVER || c.isPublicSavingsInstitution)) {
+    next.push(nsiDef);
   }
   return next;
 }
@@ -6472,6 +6546,12 @@ async function startServer() {
       res.status(404).json({ error: 'Banco ou instituição financeira não encontrada.' });
       return;
     }
+    if (bank.id === NSI_COMPANY_ID_SERVER || bank.isPublicSavingsInstitution) {
+      res.status(400).json({
+        error: 'A Poupança e Investimentos Nacionais (NS&I) não oferece Conta Corrente nem Cartão de Débito.',
+      });
+      return;
+    }
     const existingAccounts = getServerBankAccounts(me);
     if (existingAccounts.some((a) => a.bankId === bank.id)) {
       res.status(400).json({ error: 'Você já possui uma conta aberta neste banco.' });
@@ -6500,13 +6580,50 @@ async function startServer() {
     me.bankAccountNumber = primaryAcc.accountNumber;
     me.brokerageId = primaryAcc.bankId;
     bank.cashGBP = (bank.cashGBP || 0) + fee;
-    bank.clients = Array.from(new Set([...(bank.clients || []), me.userId]));
+    const prevClients = Array.isArray(bank.clients) ? bank.clients : [];
+    const wasClient = prevClients.includes(me.userId);
+    bank.clients = Array.from(new Set([...prevClients, me.userId]));
+    if (!wasClient) {
+      bank.totalClientes = Math.max(0, Number(bank.totalClientes ?? prevClients.length) || 0) + 1;
+    }
     commitAndBroadcast();
     res.json(buildUserSnapshot(me));
   };
 
   app.post('/api/banks/:compId/open-account', handleOpenBankAccount);
   app.post('/api/brokerage/:compId/open-account', handleOpenBankAccount);
+
+  app.post('/api/banks/close-account', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    const accountId = cleanStr(req.body?.accountId, 80);
+    const accounts = getServerBankAccounts(me);
+    const target = accounts.find((a) => a.id === accountId || a.bankId === accountId);
+    if (!target) {
+      res.status(404).json({ error: 'Conta corrente não encontrada.' });
+      return;
+    }
+    const remaining = accounts.filter((a) => a.id !== target.id && a.bankId !== target.bankId);
+    const nextPrimary = remaining.find((a) => a.isPrimary) || remaining[0] || null;
+    me.bankAccounts = remaining.map((a) => ({
+      ...a,
+      isPrimary: Boolean(nextPrimary && a.id === nextPrimary.id),
+    }));
+    me.bankId = nextPrimary?.bankId || '';
+    me.bankName = nextPrimary?.bankName || '';
+    me.bankAccountNumber = nextPrimary?.accountNumber || '';
+    const hasSavingsAtBank = Boolean(me.savingsAccount?.opened && me.savingsAccount.bankId === target.bankId);
+    const bank = dbState.companies.find((c) => c.id === target.bankId);
+    if (bank && !hasSavingsAtBank) {
+      const prevClients = Array.isArray(bank.clients) ? bank.clients : [];
+      if (prevClients.includes(me.userId)) {
+        bank.clients = prevClients.filter((id) => id !== me.userId);
+        bank.totalClientes = Math.max(0, (Number(bank.totalClientes ?? prevClients.length) || 1) - 1);
+      }
+    }
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
 
   app.post('/api/banks/primary', (req: Request, res: Response) => {
     const me = requireAuth(req, res);
@@ -7631,25 +7748,61 @@ async function startServer() {
       return;
     }
     const bankId = cleanStr(req.body?.bankId, 80);
-    const bank = dbState.companies.find((c) => c.id === bankId && c.authorized && c.sector === 'bank');
+    dbState.companies = ensurePublicUniversitiesServer(dbState.companies);
+    const bank = dbState.companies.find(
+      (c) =>
+        c.id === bankId &&
+        (c.id === NSI_COMPANY_ID_SERVER || c.isPublicSavingsInstitution || (c.authorized && c.sector === 'bank'))
+    );
     if (!bank) {
-      res.status(404).json({ error: 'Banco Comercial autorizado não encontrado.' });
+      res.status(404).json({ error: 'Instituição financeira autorizada não encontrada.' });
       return;
     }
+    const isNsi = bank.id === NSI_COMPANY_ID_SERVER || Boolean(bank.isPublicSavingsInstitution);
     const now = Date.now();
     me.savingsAccount = {
       opened: true,
       bankId: bank.id,
       bankName: bank.name,
-      accountNumber: `P-${String(Math.floor(100000 + Math.random() * 899999))}`,
+      accountNumber: `${isNsi ? 'NSI' : 'P'}-${String(Math.floor(100000 + Math.random() * 899999))}`,
       balanceGBP: 0,
       totalYieldGBP: 0,
-      interestRatePct: bank.savingsInterestRatePct || 4.0,
+      interestRatePct: bank.savingsInterestRatePct || (isNsi ? 4.25 : 4.0),
       openedAt: now,
       lastYieldAt: now,
     };
-    bank.clients = Array.from(new Set([...(bank.clients || []), me.userId]));
+    const prevClients = Array.isArray(bank.clients) ? bank.clients : [];
+    const wasClient = prevClients.includes(me.userId);
+    bank.clients = Array.from(new Set([...prevClients, me.userId]));
+    if (!wasClient) {
+      bank.totalClientes = Math.max(0, Number(bank.totalClientes ?? prevClients.length) || 0) + 1;
+    }
     me.updatedAt = now;
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
+  app.post('/api/banks/savings/close', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    if (!me.savingsAccount?.opened) {
+      res.status(400).json({ error: 'Você não possui uma Conta Poupança aberta.' });
+      return;
+    }
+    const bankId = me.savingsAccount.bankId;
+    const refund = Math.round((me.savingsAccount.balanceGBP || 0) * 100) / 100;
+    me.balanceGBP = Math.round((me.balanceGBP + refund) * 100) / 100;
+    me.savingsAccount = undefined;
+    const hasCheckingAtBank = getServerBankAccounts(me).some((a) => a.bankId === bankId);
+    const bank = dbState.companies.find((c) => c.id === bankId);
+    if (bank && !hasCheckingAtBank) {
+      const prevClients = Array.isArray(bank.clients) ? bank.clients : [];
+      if (prevClients.includes(me.userId)) {
+        bank.clients = prevClients.filter((id) => id !== me.userId);
+        bank.totalClientes = Math.max(0, (Number(bank.totalClientes ?? prevClients.length) || 1) - 1);
+      }
+    }
+    me.updatedAt = Date.now();
     commitAndBroadcast();
     res.json(buildUserSnapshot(me));
   });

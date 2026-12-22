@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownLeft,
+  ArrowLeft,
   ArrowUpRight,
   Banknote,
   Building2,
@@ -42,6 +43,8 @@ import {
   bankLoanAction,
   centralBankAuditCommercialBank,
   centralBankToggleBankLicense,
+  closeBankAccount,
+  closeSavingsAccount,
   configureBankParameters,
   createInstantKey,
   deleteInstantKey,
@@ -58,16 +61,21 @@ import {
   updateBrokerageFees,
 } from '../../services/worldService';
 import {
+  NSI_OFFICIAL_LOGO_URL,
+  NSI_OFFICIAL_NAME,
   SAVINGS_YIELD_INTERVAL_MS,
   formatCardExpiry,
+  formatClientCountLabel,
   formatGBPExact,
   formatLondonDateTime,
   generateCardNumberBlocks,
   getCitizenCommercialAccounts,
   getCitizenInstantKeys,
   getInstantKeyTypeLabel,
+  getInstitutionClientCount,
   isBrokerageCompany,
   isCommercialBankCompany,
+  isNsICompany,
   resolveTransferRecipient,
 } from '../../utils/banking';
 import { formatRelativeTime } from '../../utils/citizenOffices';
@@ -136,6 +144,8 @@ export function BankingView({
   const [busy, setBusy] = useState(false);
   const [copiedValue, setCopiedValue] = useState<string | null>(null);
   const [minhaContaSub, setMinhaContaSub] = useState<'overview' | 'transfer' | 'keys' | 'savings'>('overview');
+  const [confirmCloseAccId, setConfirmCloseAccId] = useState<string | null>(null);
+  const [confirmCloseSavings, setConfirmCloseSavings] = useState(false);
 
   // Cartão Realista & Conta Poupança
   const [selectedCardBankId, setSelectedCardBankId] = useState<string>('');
@@ -189,8 +199,13 @@ export function BankingView({
   );
 
   const commercialBanks = useMemo(
-    () => authorizedCompanies.filter((c) => isCommercialBankCompany(c)),
+    () => authorizedCompanies.filter((c) => isCommercialBankCompany(c) && !isNsICompany(c)),
     [authorizedCompanies]
+  );
+
+  const nsiInstitution = useMemo(
+    () => companies.find((c) => isNsICompany(c)) || null,
+    [companies]
   );
 
   const brokerages = useMemo(
@@ -221,10 +236,10 @@ export function BankingView({
   const myInstantKeys = useMemo(() => getCitizenInstantKeys(me), [me]);
 
   useEffect(() => {
-    if (!savingsBankId && commercialBanks.length > 0) {
-      setSavingsBankId(primaryBankAccount?.bankId || commercialBanks[0].id);
+    if (!savingsBankId && (nsiInstitution || commercialBanks.length > 0)) {
+      setSavingsBankId(nsiInstitution?.id || primaryBankAccount?.bankId || commercialBanks[0].id);
     }
-  }, [savingsBankId, commercialBanks, primaryBankAccount?.bankId]);
+  }, [savingsBankId, nsiInstitution, commercialBanks, primaryBankAccount?.bankId]);
 
   useEffect(() => {
     const sa = me.savingsAccount;
@@ -478,6 +493,20 @@ export function BankingView({
     }
   }
 
+  async function handleCloseCommercialBank(accountId: string) {
+    setBusy(true);
+    try {
+      const next = await closeBankAccount(accountId, sessionToken);
+      onSnapshot(next);
+      setConfirmCloseAccId(null);
+      onNotify('Conta corrente encerrada com sucesso.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao encerrar conta corrente.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleOpenBrokerage(brokerId: string) {
     setBusy(true);
     try {
@@ -491,18 +520,33 @@ export function BankingView({
     }
   }
 
-  async function handleOpenSavingsAccount() {
-    if (!savingsBankId) {
-      onNotify('Selecione um Banco Comercial para abrir sua Conta Poupança.');
+  async function handleOpenSavingsAccount(targetBankId?: string) {
+    const bankToOpen = targetBankId || savingsBankId;
+    if (!bankToOpen) {
+      onNotify('Selecione a Poupança e Investimentos Nacionais (NS&I) ou um Banco Comercial.');
       return;
     }
     setBusy(true);
     try {
-      const next = await openSavingsAccount(savingsBankId, sessionToken);
+      const next = await openSavingsAccount(bankToOpen, sessionToken);
       onSnapshot(next);
       onNotify('Conta Poupança aberta com sucesso! Seus depósitos já rendem periodicamente.');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao abrir Conta Poupança.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCloseSavingsAccount() {
+    setBusy(true);
+    try {
+      const next = await closeSavingsAccount(sessionToken);
+      onSnapshot(next);
+      setConfirmCloseSavings(false);
+      onNotify('Conta Poupança encerrada e saldo resgatado para a sua Conta Corrente.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao encerrar Conta Poupança.');
     } finally {
       setBusy(false);
     }
@@ -800,7 +844,10 @@ export function BankingView({
             <button
               key={tab.id}
               type="button"
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => {
+                setActiveTab(tab.id);
+                if (tab.id === 'minha_conta') setMinhaContaSub('overview');
+              }}
               className={`shrink-0 whitespace-nowrap px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
                 active
                   ? 'bg-[#d4af37] text-[#0b1120] shadow-sm'
@@ -825,9 +872,24 @@ export function BankingView({
       {/* 1. ABA MINHA CONTA */}
       {activeTab === 'minha_conta' && (
         <div className="space-y-5">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            {/* Cartão Realista + Conta Poupança + Chaves Instantâneas */}
-            <div className="lg:col-span-6 space-y-5">
+          {minhaContaSub !== 'overview' && (
+            <button
+              type="button"
+              onClick={() => {
+                setMinhaContaSub('overview');
+                setConfirmCloseSavings(false);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#081736] hover:bg-[#102657] border border-[#d4af37]/35 text-xs font-bold text-[#d4af37] transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Voltar</span>
+            </button>
+          )}
+
+          {minhaContaSub === 'overview' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              {/* Cartão Realista + 3 Atalhos Rápidos */}
+              <div className="lg:col-span-6 space-y-4">
               {/* NOVO CARTÃO REALISTA + DADOS DA CONTA */}
               <div className="rounded-2xl border border-[#d4af37]/30 bg-[#0b1120] p-4 sm:p-5 space-y-4">
                 {myBankAccounts.length > 1 && (
@@ -1127,16 +1189,125 @@ export function BankingView({
                 )}
               </div>
 
-              {/* CONTA POUPANÇA FUNCIONAL (SALDO SEPARADO + DEPÓSITO/RESGATE + RENDIMENTO AUTOMÁTICO) */}
-              {(() => {
+              {/* 3 Ações Rápidas */}
+              <div className="grid grid-cols-3 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setMinhaContaSub('transfer')}
+                  className="flex flex-col items-center justify-center gap-1.5 p-3.5 rounded-2xl bg-[#0b1120] hover:bg-[#081736] border border-[#d4af37]/30 hover:border-[#d4af37]/70 transition-all group"
+                >
+                  <div className="w-9 h-9 rounded-xl bg-[#d4af37]/15 border border-[#d4af37]/40 flex items-center justify-center text-[#d4af37] group-hover:scale-105 transition-transform">
+                    <Send className="w-4 h-4" />
+                  </div>
+                  <span className="text-xs font-bold text-white whitespace-nowrap">Transferir</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMinhaContaSub('keys')}
+                  className="flex flex-col items-center justify-center gap-1.5 p-3.5 rounded-2xl bg-[#0b1120] hover:bg-[#081736] border border-[#d4af37]/30 hover:border-[#d4af37]/70 transition-all group"
+                >
+                  <div className="w-9 h-9 rounded-xl bg-[#d4af37]/15 border border-[#d4af37]/40 flex items-center justify-center text-[#d4af37] group-hover:scale-105 transition-transform">
+                    <KeyRound className="w-4 h-4" />
+                  </div>
+                  <span className="text-xs font-bold text-white whitespace-nowrap">Minhas Chaves</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMinhaContaSub('savings')}
+                  className="flex flex-col items-center justify-center gap-1.5 p-3.5 rounded-2xl bg-[#0b1120] hover:bg-[#081736] border border-[#d4af37]/30 hover:border-[#d4af37]/70 transition-all group"
+                >
+                  <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center text-emerald-300 group-hover:scale-105 transition-transform">
+                    <PiggyBank className="w-4 h-4" />
+                  </div>
+                  <span className="text-xs font-bold text-white whitespace-nowrap">Poupança</span>
+                </button>
+              </div>
+              </div>
+
+              {/* Últimos 3 Lançamentos */}
+              <div className="lg:col-span-6">
+                <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-3 h-full">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <History className="w-4 h-4 text-[#d4af37]" />
+                      <h3 className="font-display text-base font-bold text-white">
+                        Últimos 3 Lançamentos
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('extrato')}
+                      className="text-xs font-bold text-[#d4af37] hover:underline whitespace-nowrap"
+                    >
+                      Ver histórico completo
+                    </button>
+                  </div>
+
+                  {myTransactions.length === 0 ? (
+                    <p className="text-xs text-slate-400 py-2">
+                      Nenhuma movimentação registrada na sua conta até o momento.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {myTransactions.slice(0, 3).map((tx) => {
+                        const isIn = tx.toId === me.userId && tx.fromId !== me.userId;
+                        return (
+                          <div
+                            key={tx.id}
+                            className="p-3 rounded-xl bg-[#081736]/80 border border-white/10 flex items-center justify-between gap-3 text-xs"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div
+                                className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                                  isIn
+                                    ? 'bg-emerald-500/15 text-emerald-300'
+                                    : 'bg-rose-500/15 text-rose-300'
+                                }`}
+                              >
+                                {isIn ? (
+                                  <ArrowDownLeft className="w-4 h-4" />
+                                ) : (
+                                  <ArrowUpRight className="w-4 h-4" />
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="font-semibold text-white truncate">{tx.description}</div>
+                                <div className="text-[10px] text-slate-400 truncate">
+                                  {isIn ? `De: ${tx.fromName}` : `Para: ${tx.toName}`} ·{' '}
+                                  {formatLondonDateTime(tx.createdAt)}
+                                </div>
+                              </div>
+                            </div>
+                            <div
+                              className={`font-mono-num font-bold shrink-0 ${
+                                isIn ? 'text-emerald-300' : 'text-rose-300'
+                              }`}
+                            >
+                              {isIn ? `+${formatGBP(tx.amountGBP)}` : `-${formatGBP(tx.amountGBP)}`}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* SUB-TELA: CONTA POUPANÇA (NS&I ESTATAL + BANCOS COMERCIAIS) */}
+          {minhaContaSub === 'savings' && (() => {
                 const sa = me.savingsAccount;
+                const linkedIsNsi = Boolean(sa?.bankId && nsiInstitution && sa.bankId === nsiInstitution.id);
                 const linkedBank = sa?.bankId
-                  ? commercialBanks.find((b) => b.id === sa.bankId) || null
+                  ? linkedIsNsi
+                    ? nsiInstitution
+                    : commercialBanks.find((b) => b.id === sa.bankId) || null
                   : null;
                 const effectiveRate =
                   typeof linkedBank?.savingsInterestRatePct === 'number' && linkedBank.savingsInterestRatePct > 0
                     ? linkedBank.savingsInterestRatePct
-                    : sa?.interestRatePct || 4.0;
+                    : sa?.interestRatePct || 4.25;
                 const nextYieldMs = sa?.opened
                   ? Math.max(0, (sa.lastYieldAt || sa.openedAt) + SAVINGS_YIELD_INTERVAL_MS - nowTickMs)
                   : 0;
@@ -1146,65 +1317,112 @@ export function BankingView({
                   sa?.balanceGBP && sa.balanceGBP > 0
                     ? `${String(minsLeft).padStart(2, '0')}:${String(secsLeft).padStart(2, '0')}`
                     : 'Aguardando depósito';
+                const nsiRate = nsiInstitution?.savingsInterestRatePct ?? 4.25;
 
                 return (
-                  <div className="rounded-2xl border border-[#d4af37]/30 bg-[#0b1120] p-5 space-y-4">
+                  <div className="rounded-2xl border border-[#d4af37]/30 bg-[#0b1120] p-5 space-y-5 max-w-2xl">
                     <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <div className="flex items-center gap-1.5 text-xs font-bold text-[#d4af37]">
-                          <PiggyBank className="w-4 h-4" />
-                          <span>Conta Poupança</span>
+                      <div className="flex items-center gap-3 min-w-0">
+                        {linkedIsNsi && (
+                          <img
+                            src={nsiInstitution?.logoUrl || NSI_OFFICIAL_LOGO_URL}
+                            alt={NSI_OFFICIAL_NAME}
+                            className="w-11 h-11 rounded-xl object-cover border border-[#d4af37]/50 shrink-0"
+                          />
+                        )}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 text-sm font-bold text-[#d4af37]">
+                            <PiggyBank className="w-4 h-4" />
+                            <span>Conta Poupança</span>
+                          </div>
+                          <p className="text-[11px] text-slate-400 mt-0.5">
+                            {sa?.opened
+                              ? `${sa.bankName} · Conta ${sa.accountNumber}${linkedIsNsi ? ' · Garantia 100% do Tesouro Nacional' : ' · Saldo separado da conta corrente'}`
+                              : 'Escolha entre a Poupança Estatal (NS&I) com garantia 100% do Tesouro Nacional ou um Banco Comercial privado.'}
+                          </p>
                         </div>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                          {sa?.opened
-                            ? `${sa.bankName} · Conta ${sa.accountNumber} · Saldo separado da conta corrente`
-                            : 'Reserva remunerada com saldo separado da conta corrente e rendimento automático periódico.'}
-                        </p>
                       </div>
                       {sa?.opened && (
                         <div className="text-right font-mono-num">
-                          <div className="text-[10px] text-slate-400">Taxa da Poupança</div>
-                          <div className="text-xs font-bold text-emerald-300">
-                            {effectiveRate.toFixed(1)}% a.a.
+                          <div className="text-[10px] text-slate-400">Taxa Anual</div>
+                          <div className="text-sm font-bold text-emerald-300">
+                            {effectiveRate.toFixed(2)}% a.a.
                           </div>
                         </div>
                       )}
                     </div>
 
                     {!sa?.opened ? (
-                      <div className="space-y-3">
-                        {commercialBanks.length === 0 ? (
-                          <div className="p-3.5 rounded-xl bg-[#081736]/60 border border-white/10 text-xs text-slate-300">
-                            Nenhum Banco Comercial autorizado disponível no momento para abertura de Conta Poupança.
-                          </div>
-                        ) : (
-                          <>
-                            <div>
-                              <label className="block text-[11px] text-slate-400 mb-1">
-                                Escolha o Banco Comercial para sua Poupança
-                              </label>
-                              <select
-                                value={savingsBankId}
-                                onChange={(e) => setSavingsBankId(e.target.value)}
-                                className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#081736] text-xs text-white"
-                              >
-                                {commercialBanks.map((bk) => (
-                                  <option key={bk.id} value={bk.id}>
-                                    {bk.name} — Rendimento {(bk.savingsInterestRatePct ?? 4.0).toFixed(1)}% a.a. (Abertura Gratuita)
-                                  </option>
-                                ))}
-                              </select>
+                      <div className="space-y-4">
+                        {nsiInstitution && (
+                          <div className="p-4 rounded-2xl bg-gradient-to-br from-[#081736] to-[#0f1f42] border border-[#d4af37]/45 space-y-3">
+                            <div className="flex items-start gap-3">
+                              <img
+                                src={nsiInstitution.logoUrl || NSI_OFFICIAL_LOGO_URL}
+                                alt={NSI_OFFICIAL_NAME}
+                                className="w-14 h-14 rounded-xl object-cover border border-[#d4af37]/60 shrink-0"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
+                                  Instituição Estatal · Garantia 100% do Tesouro
+                                </div>
+                                <div className="font-display text-base font-bold text-white leading-tight mt-0.5">
+                                  {NSI_OFFICIAL_NAME}
+                                </div>
+                                <div className="text-[11px] text-slate-300 mt-1">
+                                  Rendimento: <strong className="font-mono-num text-emerald-300">{nsiRate.toFixed(2)}% a.a.</strong> · Abertura gratuita · {formatClientCountLabel(getInstitutionClientCount(nsiInstitution))}
+                                </div>
+                              </div>
                             </div>
                             <button
                               type="button"
-                              disabled={busy || !savingsBankId}
-                              onClick={handleOpenSavingsAccount}
+                              disabled={busy}
+                              onClick={() => handleOpenSavingsAccount(nsiInstitution.id)}
                               className="w-full py-2.5 rounded-xl bg-[#d4af37] hover:bg-amber-400 disabled:opacity-45 text-[#0b1120] text-xs font-bold flex items-center justify-center gap-1.5"
                             >
                               <PiggyBank className="w-4 h-4" />
-                              <span>Abrir Conta Poupança</span>
+                              <span>Abrir Poupança Estatal no NS&amp;I</span>
                             </button>
-                          </>
+                          </div>
+                        )}
+
+                        {commercialBanks.length > 0 && (
+                          <div className="space-y-2.5 pt-2 border-t border-white/10">
+                            <label className="block text-[11px] font-semibold text-slate-300">
+                              Ou escolha um Banco Comercial privado:
+                            </label>
+                            <select
+                              value={savingsBankId}
+                              onChange={(e) => setSavingsBankId(e.target.value)}
+                              className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#081736] text-xs text-white"
+                            >
+                              {nsiInstitution && (
+                                <option value={nsiInstitution.id}>
+                                  {NSI_OFFICIAL_NAME} — {nsiRate.toFixed(2)}% a.a. (Estatal · Garantia do Tesouro)
+                                </option>
+                              )}
+                              {commercialBanks.map((bk) => (
+                                <option key={bk.id} value={bk.id}>
+                                  {bk.name} — Rendimento {(bk.savingsInterestRatePct ?? 4.0).toFixed(2)}% a.a. (Banco Comercial)
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              disabled={busy || !savingsBankId}
+                              onClick={() => handleOpenSavingsAccount(savingsBankId)}
+                              className="w-full py-2.5 rounded-xl bg-[#081736] hover:bg-[#102657] border border-[#d4af37]/40 disabled:opacity-45 text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                            >
+                              <PiggyBank className="w-4 h-4 text-[#d4af37]" />
+                              <span>Abrir Conta Poupança na Instituição Selecionada</span>
+                            </button>
+                          </div>
+                        )}
+
+                        {!nsiInstitution && commercialBanks.length === 0 && (
+                          <div className="p-3.5 rounded-xl bg-[#081736]/60 border border-white/10 text-xs text-slate-300">
+                            Nenhuma instituição disponível no momento para abertura de Conta Poupança.
+                          </div>
                         )}
                       </div>
                     ) : (
@@ -1281,14 +1499,47 @@ export function BankingView({
                             </button>
                           </div>
                         </div>
+
+                        <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                          {!confirmCloseSavings ? (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => setConfirmCloseSavings(true)}
+                              className="text-rose-300 hover:text-rose-200 font-semibold"
+                            >
+                              Encerrar Conta Poupança (resgata todo o saldo)
+                            </button>
+                          ) : (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-rose-200">Confirmar encerramento e resgate integral?</span>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={handleCloseSavingsAccount}
+                                className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold"
+                              >
+                                Sim, encerrar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmCloseSavings(false)}
+                                className="px-3 py-1 rounded-lg bg-white/10 text-slate-200 font-bold"
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </div>
                     )}
                   </div>
                 );
               })()}
 
-              {/* Gerenciamento de Chave Instantânea (£) — SEM E-mail */}
-              <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-4">
+          {/* SUB-TELA: CHAVES INSTANTÂNEAS (£) */}
+          {minhaContaSub === 'keys' && (
+              <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-4 max-w-2xl">
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <div className="flex items-center gap-1.5 text-xs font-bold text-[#d4af37]">
@@ -1392,13 +1643,13 @@ export function BankingView({
                   </div>
                 )}
               </div>
-            </div>
+          )}
 
-            {/* Transferência Instantânea + Últimos 3 Lançamentos */}
-            <div className="lg:col-span-6 space-y-5">
+          {/* SUB-TELA: TRANSFERÊNCIA INSTANTÂNEA */}
+          {minhaContaSub === 'transfer' && (
               <form
                 onSubmit={handleTransferSubmit}
-                className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-3.5"
+                className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-3.5 max-w-2xl"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
@@ -1496,79 +1747,11 @@ export function BankingView({
                   Enviar Transferência Instantânea
                 </button>
               </form>
-
-              {/* Últimos 3 Lançamentos */}
-              <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <History className="w-4 h-4 text-[#d4af37]" />
-                    <h3 className="font-display text-base font-bold text-white">
-                      Últimos 3 Lançamentos
-                    </h3>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('extrato')}
-                    className="text-xs font-bold text-[#d4af37] hover:underline whitespace-nowrap"
-                  >
-                    Ver histórico completo
-                  </button>
-                </div>
-
-                {myTransactions.length === 0 ? (
-                  <p className="text-xs text-slate-400 py-2">
-                    Nenhuma movimentação registrada na sua conta até o momento.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {myTransactions.slice(0, 3).map((tx) => {
-                      const isIn = tx.toId === me.userId && tx.fromId !== me.userId;
-                      return (
-                        <div
-                          key={tx.id}
-                          className="p-3 rounded-xl bg-[#081736]/80 border border-white/10 flex items-center justify-between gap-3 text-xs"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div
-                              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                                isIn
-                                  ? 'bg-emerald-500/15 text-emerald-300'
-                                  : 'bg-rose-500/15 text-rose-300'
-                              }`}
-                            >
-                              {isIn ? (
-                                <ArrowDownLeft className="w-4 h-4" />
-                              ) : (
-                                <ArrowUpRight className="w-4 h-4" />
-                              )}
-                            </div>
-                            <div className="min-w-0">
-                              <div className="font-semibold text-white truncate">{tx.description}</div>
-                              <div className="text-[10px] text-slate-400 truncate">
-                                {isIn ? `De: ${tx.fromName}` : `Para: ${tx.toName}`} ·{' '}
-                                {formatLondonDateTime(tx.createdAt)}
-                              </div>
-                            </div>
-                          </div>
-                          <div
-                            className={`font-mono-num font-bold shrink-0 ${
-                              isIn ? 'text-emerald-300' : 'text-rose-300'
-                            }`}
-                          >
-                            {isIn ? `+${formatGBP(tx.amountGBP)}` : `-${formatGBP(tx.amountGBP)}`}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
+          )}
         </div>
       )}
 
-      {/* 2. ABA BANCOS (APENAS BANCOS COMERCIAIS) */}
+      {/* 2. ABA BANCOS (BANCOS COMERCIAIS + INSTITUIÇÃO PÚBLICA DE POUPANÇA NS&I) */}
       {activeTab === 'bancos' && (
         <div className="space-y-5">
           {myBankAccounts.length > 0 && (
@@ -1580,43 +1763,129 @@ export function BankingView({
                 </h3>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                {myBankAccounts.map((acc) => (
-                  <div
-                    key={acc.id}
-                    className={`p-4 rounded-xl border flex flex-col justify-between gap-3 text-xs ${
-                      acc.isPrimary
-                        ? 'bg-[#081736] border-[#d4af37]/60'
-                        : 'bg-[#081736]/60 border-white/10'
-                    }`}
-                  >
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-sm text-white truncate">{acc.bankName}</span>
-                        {acc.isPrimary && (
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37] shrink-0">
-                            Principal
-                          </span>
+                {myBankAccounts.map((acc) => {
+                  const isConfirming = confirmCloseAccId === acc.id;
+                  return (
+                    <div
+                      key={acc.id}
+                      className={`p-4 rounded-xl border flex flex-col justify-between gap-3 text-xs ${
+                        acc.isPrimary
+                          ? 'bg-[#081736] border-[#d4af37]/60'
+                          : 'bg-[#081736]/60 border-white/10'
+                      }`}
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-sm text-white truncate">{acc.bankName}</span>
+                          {acc.isPrimary && (
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37] shrink-0">
+                              Principal
+                            </span>
+                          )}
+                        </div>
+                        <div className="font-mono-num text-[11px] text-slate-300">
+                          Agência: <strong className="text-white">{acc.branchCode}</strong>
+                        </div>
+                        <div className="font-mono-num text-[11px] text-slate-300">
+                          Conta: <strong className="text-white">{acc.accountNumber}</strong>
+                        </div>
+                      </div>
+                      <div className="space-y-2">
+                        {!acc.isPrimary && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleSetPrimaryAccount(acc.id)}
+                            className="w-full py-2 rounded-xl bg-[#d4af37] hover:bg-amber-400 text-[#0b1120] font-bold text-xs"
+                          >
+                            Definir como Conta Principal
+                          </button>
+                        )}
+                        {!isConfirming ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setConfirmCloseAccId(acc.id)}
+                            className="w-full py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 font-semibold text-[11px]"
+                          >
+                            Encerrar Conta
+                          </button>
+                        ) : (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleCloseCommercialBank(acc.id)}
+                              className="flex-1 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-[11px]"
+                            >
+                              Confirmar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmCloseAccId(null)}
+                              className="flex-1 py-1.5 rounded-lg bg-white/10 text-slate-200 font-bold text-[11px]"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
                         )}
                       </div>
-                      <div className="font-mono-num text-[11px] text-slate-300">
-                        Agência: <strong className="text-white">{acc.branchCode}</strong>
-                      </div>
-                      <div className="font-mono-num text-[11px] text-slate-300">
-                        Conta: <strong className="text-white">{acc.accountNumber}</strong>
-                      </div>
                     </div>
-                    {!acc.isPrimary && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => handleSetPrimaryAccount(acc.id)}
-                        className="w-full py-2 rounded-xl bg-[#d4af37] hover:bg-amber-400 text-[#0b1120] font-bold text-xs"
-                      >
-                        Definir como Conta Principal
-                      </button>
-                    )}
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Seção Separada: Instituição Pública de Poupança (NS&I) */}
+          {nsiInstitution && (
+            <div className="rounded-2xl border border-[#d4af37]/45 bg-gradient-to-br from-[#0b1120] via-[#081736] to-[#0b1120] p-5 space-y-4">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#d4af37]">
+                <ShieldCheck className="w-4 h-4" />
+                <span>Instituição Pública de Poupança</span>
+              </div>
+              <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+                <img
+                  src={nsiInstitution.logoUrl || NSI_OFFICIAL_LOGO_URL}
+                  alt={NSI_OFFICIAL_NAME}
+                  className="w-20 h-20 rounded-2xl object-cover border-2 border-[#d4af37]/60 shrink-0 shadow-md"
+                />
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <h3 className="font-display text-lg sm:text-xl font-bold text-white leading-tight">
+                    {NSI_OFFICIAL_NAME}
+                  </h3>
+                  <p className="text-xs text-slate-300">
+                    Instituição estatal vinculada ao <strong>Tesouro Nacional</strong> com garantia integral de 100% dos depósitos em Poupança.
+                    {' '}Diretor(a)-Executivo(a): <strong className="text-white">{nsiInstitution.presidentName || 'Cargo Vago'}</strong>.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-300 font-mono-num">
+                    <span>
+                      Rendimento anual: <strong className="text-emerald-300">{(nsiInstitution.savingsInterestRatePct ?? 4.25).toFixed(2)}% a.a.</strong>
+                    </span>
+                    <span>
+                      {formatClientCountLabel(getInstitutionClientCount(nsiInstitution))}
+                    </span>
                   </div>
-                ))}
+                  <p className="text-[11px] text-amber-200/90">
+                    Observação: o NS&amp;I não oferece Conta Corrente nem Cartão de Débito — atua exclusivamente com Poupança Estatal.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSavingsBankId(nsiInstitution.id);
+                    setActiveTab('minha_conta');
+                    setMinhaContaSub('savings');
+                  }}
+                  className="px-4 py-2.5 rounded-xl bg-[#d4af37] hover:bg-amber-400 text-[#0b1120] text-xs font-bold whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5"
+                >
+                  <PiggyBank className="w-4 h-4" />
+                  <span>
+                    {me.savingsAccount?.opened && me.savingsAccount.bankId === nsiInstitution.id
+                      ? 'Gerenciar Poupança NS&I'
+                      : 'Abrir Poupança NS&I'}
+                  </span>
+                </button>
               </div>
             </div>
           )}
@@ -1642,25 +1911,39 @@ export function BankingView({
                 {commercialBanks.map((bk) => {
                   const alreadyOpened = myBankAccounts.some((a) => a.bankId === bk.id);
                   const isSuspended = bk.bankLicenseStatus === 'suspended';
+                  const clientCount = getInstitutionClientCount(bk);
                   return (
                     <div
                       key={bk.id}
                       className="rounded-2xl border border-white/12 bg-[#081736]/80 p-5 space-y-4 text-xs"
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
-                            {bk.isStateOwned ? 'Banco Comercial Estatal' : 'Banco Comercial Autorizado'}
-                          </div>
-                          <h4 className="font-display text-lg font-bold text-white mt-0.5">
-                            {bk.name}
-                          </h4>
-                          <div className="text-[11px] text-slate-400 mt-0.5">
-                            Gestor: {bk.ownerName} · {(bk.clients || []).length} correntista(s)
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-start gap-3 min-w-0">
+                          {bk.logoUrl ? (
+                            <img
+                              src={bk.logoUrl}
+                              alt={bk.name}
+                              className="w-12 h-12 rounded-xl object-cover border border-[#d4af37]/40 shrink-0"
+                            />
+                          ) : (
+                            <div className="w-12 h-12 rounded-xl bg-[#0b1120] border border-[#d4af37]/30 flex items-center justify-center text-[#d4af37] shrink-0">
+                              <Landmark className="w-5 h-5" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
+                              {bk.isStateOwned ? 'Banco Comercial Estatal' : 'Banco Comercial Autorizado'}
+                            </div>
+                            <h4 className="font-display text-lg font-bold text-white mt-0.5 truncate">
+                              {bk.name}
+                            </h4>
+                            <div className="text-[11px] text-slate-400 mt-0.5">
+                              Gestor: {bk.ownerName} · {formatClientCountLabel(clientCount)}
+                            </div>
                           </div>
                         </div>
                         {isSuspended && (
-                          <span className="text-[10px] font-bold uppercase text-rose-300">
+                          <span className="text-[10px] font-bold uppercase text-rose-300 shrink-0">
                             Licença Suspensa
                           </span>
                         )}
@@ -1676,7 +1959,7 @@ export function BankingView({
                         <div className="p-2.5 rounded-xl bg-[#0b1120] border border-white/10">
                           <div className="text-[10px] text-slate-400">Poupança</div>
                           <div className="font-bold text-emerald-300 mt-0.5">
-                            {(bk.savingsInterestRatePct ?? 4.0).toFixed(1)}%
+                            {(bk.savingsInterestRatePct ?? 4.0).toFixed(2)}%
                           </div>
                         </div>
                         <div className="p-2.5 rounded-xl bg-[#0b1120] border border-white/10">

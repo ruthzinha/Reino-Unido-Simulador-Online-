@@ -1152,14 +1152,29 @@ function assembleSnapshotFromSlices(
   if (freshNotifs.length < allNotifs.length) {
     persistExpiredNotificationsCleanupIfNeeded(freshNotifs);
   }
+  const bankCountsDoc = slices.extras.get('bank_client_counts') as { counts?: Record<string, number> } | undefined;
+  const bankClientCountsMap =
+    bankCountsDoc && typeof bankCountsDoc.counts === 'object' && bankCountsDoc.counts
+      ? bankCountsDoc.counts
+      : {};
   const rawCompanies = getExtra<Company>('companies').map((c) => {
     const normalizedSector =
       (c.sector as string) === 'energy' ? ('real_estate' as Company['sector']) : c.sector;
     const isWindsorToFix =
       /banco\s*windsor/i.test(c.name || '') && !c.windsorCash5000Applied;
+    const countedVal = bankClientCountsMap[c.id];
+    const resolvedTotalClientes =
+      typeof countedVal === 'number' && Number.isFinite(countedVal)
+        ? Math.max(0, Math.round(countedVal))
+        : typeof c.totalClientes === 'number' && Number.isFinite(c.totalClientes)
+        ? Math.max(0, Math.round(c.totalClientes))
+        : Array.isArray(c.clients)
+        ? c.clients.length
+        : 0;
     return {
       ...c,
       sector: normalizedSector,
+      totalClientes: resolvedTotalClientes,
       ...(isWindsorToFix
         ? {
             cashGBP: 5000,
@@ -1172,7 +1187,13 @@ function assembleSnapshotFromSlices(
   if (getExtra<Company>('companies').some((c) => /banco\s*windsor/i.test(c.name || '') && !c.windsorCash5000Applied)) {
     persistWindsorCashAdjustmentIfNeeded(getExtra<Company>('companies'));
   }
-  const companies = ensurePublicUniversitiesInList(rawCompanies);
+  const companies = ensurePublicUniversitiesInList(rawCompanies).map((c) => {
+    const countedVal = bankClientCountsMap[c.id];
+    if (typeof countedVal === 'number' && Number.isFinite(countedVal)) {
+      return { ...c, totalClientes: Math.max(0, Math.round(countedVal)) };
+    }
+    return c;
+  });
 
   const plenaryIds: PlenaryInstitutionId[] = [
     'commons',

@@ -4,6 +4,11 @@ import {
   type UniversityDiscipline,
 } from '../data/ukData';
 import type { Citizen, Company, UniversityDiploma, WorldState } from '../types/game';
+import {
+  NSI_COMPANY_ID,
+  NSI_OFFICIAL_LOGO_URL,
+  NSI_OFFICIAL_NAME,
+} from './banking';
 
 export function buildDefaultPublicUniversities(now = Date.now()): Company[] {
   return PUBLIC_UNIVERSITIES_UK.map((uni) => {
@@ -60,12 +65,13 @@ export function buildDefaultPublicUniversities(now = Date.now()): Company[] {
 
 export function buildNsiStateInstitution(now = Date.now()): Company {
   return {
-    id: 'comp_nsi_public_savings',
+    id: NSI_COMPANY_ID,
     companyNumber: 'RU-000NS&I',
-    name: 'Poupança e Investimentos Nacionais (NS&I)',
+    name: NSI_OFFICIAL_NAME,
     sector: 'bank',
     isStateOwned: true,
     isPublicSavingsInstitution: true,
+    logoUrl: NSI_OFFICIAL_LOGO_URL,
     authorized: true,
     cashGBP: 100000,
     capitalGBP: 100000,
@@ -74,6 +80,7 @@ export function buildNsiStateInstitution(now = Date.now()): Company {
     availableShares: 0,
     sharePriceGBP: 0,
     clients: [],
+    totalClientes: 0,
     employees: [],
     ownerId: 'system',
     ownerName: 'Tesouro Nacional',
@@ -92,11 +99,20 @@ export function ensurePublicUniversitiesInList(companies: Company[]): Company[] 
       return {
         ...nsiDef,
         ...c,
+        name: NSI_OFFICIAL_NAME,
+        ownerName: 'Tesouro Nacional',
         isStateOwned: true,
         isPublicSavingsInstitution: true,
         authorized: true,
+        logoUrl: c.logoUrl && c.logoUrl.trim() ? c.logoUrl : NSI_OFFICIAL_LOGO_URL,
         savingsInterestRatePct: c.savingsInterestRatePct ?? nsiDef.savingsInterestRatePct,
         clients: Array.isArray(c.clients) ? c.clients : [],
+        totalClientes:
+          typeof c.totalClientes === 'number' && Number.isFinite(c.totalClientes)
+            ? Math.max(0, Math.round(c.totalClientes))
+            : Array.isArray(c.clients)
+            ? c.clients.length
+            : 0,
       };
     }
     const def = defaults.find((d) => d.id === c.id);

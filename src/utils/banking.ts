@@ -28,12 +28,28 @@ export function isBrokerageCompany(c: Pick<Company, 'sector' | 'name'>): boolean
   return false;
 }
 
+export const NSI_COMPANY_ID = 'comp_nsi_public_savings';
+export const NSI_OFFICIAL_NAME = 'Poupança e Investimentos Nacionais (NS&I)';
+export const NSI_OFFICIAL_LOGO_URL = '/assets/aistudio/image_7a9e07ca_56c9a566.jpg';
+
 export function isNsICompany(c: Pick<Company, 'id' | 'isPublicSavingsInstitution' | 'name'>): boolean {
-  return Boolean(c.isPublicSavingsInstitution || c.id === 'comp_nsi_public_savings' || /\bns&i\b/i.test(c.name || ''));
+  return Boolean(c.isPublicSavingsInstitution || c.id === NSI_COMPANY_ID || /\bns&i\b/i.test(c.name || ''));
 }
 
 export function isCommercialBankCompany(c: Pick<Company, 'sector' | 'name' | 'isPublicSavingsInstitution' | 'id'>): boolean {
   return c.sector === 'bank' && !isBrokerageCompany(c) && !isNsICompany(c);
+}
+
+export function getInstitutionClientCount(c: Pick<Company, 'totalClientes' | 'clients'>): number {
+  if (typeof c.totalClientes === 'number' && Number.isFinite(c.totalClientes) && c.totalClientes >= 0) {
+    return Math.round(c.totalClientes);
+  }
+  return Array.isArray(c.clients) ? c.clients.length : 0;
+}
+
+export function formatClientCountLabel(count: number): string {
+  const safe = Math.max(0, Math.round(count || 0));
+  return `${safe} ${safe === 1 ? 'cliente' : 'clientes'}`;
 }
 
 export function generateBranchCode(seed?: string): string {

@@ -115,6 +115,8 @@ import {
   fsNotarySurname,
   fsCreateInstantKey,
   fsDeleteInstantKey,
+  fsCloseBankAccount,
+  fsCloseSavingsAccount,
   fsOpenBankAccount,
   fsOpenBrokerageAccount,
   fsOpenPoliceInquiry,
@@ -1211,6 +1213,11 @@ export function openBankAccount(compId: string, token?: string | null): Promise<
   return apiRequest<GameSnapshot>(`/api/banks/${compId}/open-account`, 'POST', token, {});
 }
 
+export function closeBankAccount(accountId: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCloseBankAccount(accountId);
+  return apiRequest<GameSnapshot>('/api/banks/close-account', 'POST', token, { accountId });
+}
+
 export function setPrimaryBankAccount(accountId: string, token?: string | null): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsSetPrimaryBankAccount(accountId);
   return apiRequest<GameSnapshot>('/api/banks/primary', 'POST', token, { accountId });
@@ -1219,6 +1226,11 @@ export function setPrimaryBankAccount(accountId: string, token?: string | null):
 export function openSavingsAccount(bankId: string, token?: string | null): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsOpenSavingsAccount(bankId);
   return apiRequest<GameSnapshot>('/api/banks/savings/open', 'POST', token, { bankId });
+}
+
+export function closeSavingsAccount(token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCloseSavingsAccount();
+  return apiRequest<GameSnapshot>('/api/banks/savings/close', 'POST', token, {});
 }
 
 export function moveBankSavings(

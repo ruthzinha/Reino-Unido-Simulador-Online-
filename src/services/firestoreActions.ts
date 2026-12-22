@@ -151,6 +151,7 @@ import {
   getCitizenInstantKeys,
   isBrokerageCompany,
   isCommercialBankCompany,
+  isNsICompany,
   normalizeLookupKey,
   resolveTransferRecipient,
   roundGBP2,
@@ -366,6 +367,25 @@ async function setExtrasArray<T>(key: string, items: T[]): Promise<void> {
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `extras/${key}`);
+  }
+}
+
+async function adjustBankTotalClientes(bankId: string, delta: 1 | -1): Promise<void> {
+  if (!bankId) return;
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  try {
+    await firestoreMod.setDoc(
+      firestoreMod.doc(db, 'extras', 'bank_client_counts'),
+      {
+        counts: {
+          [bankId]: firestoreMod.increment(delta),
+        },
+        updatedAt: firestoreMod.serverTimestamp(),
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'extras/bank_client_counts');
   }
 }
 
@@ -4527,17 +4547,25 @@ export async function fsOpenBankAccount(compId: string): Promise<GameSnapshot> {
     bankAccounts: nextAccounts,
     updatedAt: firestoreMod.serverTimestamp(),
   });
+  const wasAlreadyClient = (bank.clients || []).includes(me.userId);
+  const nextTotalClientes = wasAlreadyClient
+    ? Math.max(0, bank.totalClientes ?? (bank.clients || []).length)
+    : Math.max(0, bank.totalClientes ?? (bank.clients || []).length) + 1;
   const nextList = list.map((c) =>
     c.id === bank.id
       ? {
           ...c,
           cashGBP: (c.cashGBP || 0) + fee,
           clients: Array.from(new Set([...(c.clients || []), me.userId])),
+          totalClientes: nextTotalClientes,
           updatedAt: Date.now(),
         }
       : c
   );
   await setExtrasArray('companies', nextList);
+  if (!wasAlreadyClient) {
+    await adjustBankTotalClientes(bank.id, 1);
+  }
 
   let visibleTx = snap.transactions || [];
   if (fee > 0) {
@@ -4662,6 +4690,64 @@ export async function fsSetPrimaryBankAccount(accountId: string): Promise<GameSn
   return buildUpdatedSnapshot({
     currentUser: updatedMe,
     citizens: (snap.citizens || []).map((c) => (c.userId === me.userId ? updatedMe : c)),
+  });
+}
+
+export async function fsCloseBankAccount(accountId: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const rawList = await getExtrasArray<Company>('companies');
+  const list = ensurePublicUniversitiesInList(rawList);
+  const accounts = getCitizenBankAccounts(me, list);
+  const target = accounts.find((a) => a.id === accountId || a.bankId === accountId);
+  if (!target) throw new Error('Conta bancária não encontrada.');
+  const remaining = accounts.filter((a) => a.id !== target.id);
+  const nextPrimary = remaining.find((a) => a.isPrimary) || remaining[0] || null;
+  const normalizedRemaining = remaining.map((a) => ({
+    ...a,
+    isPrimary: nextPrimary ? a.id === nextPrimary.id : false,
+  }));
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const updatedMe: Citizen = {
+    ...me,
+    bankId: nextPrimary?.bankId || '',
+    bankName: nextPrimary?.bankName || '',
+    bankAccountNumber: nextPrimary?.accountNumber || '',
+    bankAccounts: normalizedRemaining,
+  };
+  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
+    bankId: updatedMe.bankId,
+    bankName: updatedMe.bankName,
+    bankAccountNumber: updatedMe.bankAccountNumber,
+    bankAccounts: normalizedRemaining,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+
+  const stillHasSavingsAtBank = Boolean(me.savingsAccount?.opened && me.savingsAccount.bankId === target.bankId);
+  let nextList = list;
+  if (!stillHasSavingsAtBank) {
+    const bank = list.find((c) => c.id === target.bankId);
+    const wasClient = Boolean(bank && (bank.clients || []).includes(me.userId));
+    nextList = list.map((c) =>
+      c.id === target.bankId
+        ? {
+            ...c,
+            clients: (c.clients || []).filter((uid) => uid !== me.userId),
+            totalClientes: Math.max(0, (c.totalClientes ?? (c.clients || []).length) - (wasClient ? 1 : 0)),
+            updatedAt: Date.now(),
+          }
+        : c
+    );
+    await setExtrasArray('companies', nextList);
+    if (wasClient) {
+      await adjustBankTotalClientes(target.bankId, -1);
+    }
+  }
+
+  return buildUpdatedSnapshot({
+    currentUser: updatedMe,
+    citizens: (snap.citizens || []).map((c) => (c.userId === me.userId ? updatedMe : c)),
+    companies: nextList,
   });
 }
 
@@ -5819,23 +5905,32 @@ export async function fsOpenSavingsAccount(bankId: string): Promise<GameSnapshot
   if (me.savingsAccount?.opened) {
     throw new Error('Você já possui uma Conta Poupança aberta.');
   }
-  const list = await getExtrasArray<Company>('companies');
-  const bank = list.find((c) => c.id === bankId && c.authorized && isCommercialBankCompany(c));
+  const rawList = await getExtrasArray<Company>('companies');
+  const list = ensurePublicUniversitiesInList(rawList);
+  const bank = list.find(
+    (c) => c.id === bankId && c.authorized && (isCommercialBankCompany(c) || isNsICompany(c))
+  );
   if (!bank) {
-    throw new Error('Banco Comercial autorizado não encontrado para abertura da Conta Poupança.');
+    throw new Error('Instituição financeira ou NS&I não encontrada para abertura da Conta Poupança.');
   }
-  if (bank.bankLicenseStatus === 'suspended') {
+  if (!isNsICompany(bank) && bank.bankLicenseStatus === 'suspended') {
     throw new Error('As operações deste banco estão temporariamente suspensas pelo Banco da Inglaterra.');
   }
 
   const now = Date.now();
   const existingAccounts = getCitizenBankAccounts(me, list);
   const matchedAcc = existingAccounts.find((a) => a.bankId === bank.id);
-  const branchCode = matchedAcc?.branchCode || generateBranchCode(`${bank.id}_${me.userId}_poup`);
-  const accountNumber = `P-${generateAccountDigits(`${bank.id}_${me.userId}_poup_${now}`).slice(0, 6)}`;
+  const branchCode = isNsICompany(bank)
+    ? '00-00-01'
+    : matchedAcc?.branchCode || generateBranchCode(`${bank.id}_${me.userId}_poup`);
+  const accountNumber = isNsICompany(bank)
+    ? `NSI-${generateAccountDigits(`${bank.id}_${me.userId}_poup_${now}`).slice(0, 6)}`
+    : `P-${generateAccountDigits(`${bank.id}_${me.userId}_poup_${now}`).slice(0, 6)}`;
   const interestRatePct =
     typeof bank.savingsInterestRatePct === 'number' && bank.savingsInterestRatePct > 0
       ? bank.savingsInterestRatePct
+      : isNsICompany(bank)
+      ? 4.25
       : 4.0;
 
   const savingsAccount: BankSavingsAccount = {
@@ -5857,22 +5952,118 @@ export async function fsOpenSavingsAccount(bankId: string): Promise<GameSnapshot
     updatedAt: firestoreMod.serverTimestamp(),
   });
 
+  const wasAlreadyClient = (bank.clients || []).includes(me.userId);
+  const nextTotalClientes = wasAlreadyClient
+    ? Math.max(0, bank.totalClientes ?? (bank.clients || []).length)
+    : Math.max(0, bank.totalClientes ?? (bank.clients || []).length) + 1;
   const nextList = list.map((c) =>
     c.id === bank.id
       ? {
           ...c,
           clients: Array.from(new Set([...(c.clients || []), me.userId])),
+          totalClientes: nextTotalClientes,
           updatedAt: now,
         }
       : c
   );
   await setExtrasArray('companies', nextList);
+  if (!wasAlreadyClient) {
+    await adjustBankTotalClientes(bank.id, 1);
+  }
 
   const updatedMe: Citizen = { ...me, savingsAccount };
   return buildUpdatedSnapshot({
     currentUser: updatedMe,
     citizens: (snap.citizens || []).map((c) => (c.userId === me.userId ? updatedMe : c)),
     companies: nextList,
+  });
+}
+
+export async function fsCloseSavingsAccount(): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const sa = me.savingsAccount;
+  if (!sa || !sa.opened) {
+    throw new Error('Você não possui Conta Poupança aberta.');
+  }
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const userSnap = await firestoreMod.getDoc(firestoreMod.doc(db, 'jogadores', me.userId));
+  const rawUser = userSnap.exists() ? (userSnap.data() as Partial<Citizen>) : {};
+  const freshChecking =
+    typeof rawUser.balanceGBP === 'number' && Number.isFinite(rawUser.balanceGBP)
+      ? rawUser.balanceGBP
+      : me.balanceGBP;
+  const freshSa: BankSavingsAccount =
+    rawUser.savingsAccount && rawUser.savingsAccount.opened ? rawUser.savingsAccount : sa;
+
+  const refundGBP = roundGBP2(Math.max(0, freshSa.balanceGBP || 0));
+  const nextChecking = roundGBP2(freshChecking + refundGBP);
+  const closedSa: BankSavingsAccount = {
+    ...freshSa,
+    opened: false,
+    balanceGBP: 0,
+  };
+
+  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
+    balanceGBP: nextChecking,
+    savingsAccount: closedSa,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+
+  const rawList = await getExtrasArray<Company>('companies');
+  const list = ensurePublicUniversitiesInList(rawList);
+  const hasCheckingAtBank = getCitizenBankAccounts(me, list).some((a) => a.bankId === freshSa.bankId);
+  let nextList = list;
+  if (!hasCheckingAtBank) {
+    const bank = list.find((c) => c.id === freshSa.bankId);
+    const wasClient = Boolean(bank && (bank.clients || []).includes(me.userId));
+    nextList = list.map((c) =>
+      c.id === freshSa.bankId
+        ? {
+            ...c,
+            clients: (c.clients || []).filter((uid) => uid !== me.userId),
+            totalClientes: Math.max(0, (c.totalClientes ?? (c.clients || []).length) - (wasClient ? 1 : 0)),
+            updatedAt: Date.now(),
+          }
+        : c
+    );
+    await setExtrasArray('companies', nextList);
+    if (wasClient) {
+      await adjustBankTotalClientes(freshSa.bankId, -1);
+    }
+  }
+
+  let visibleTx = snap.transactions || [];
+  if (refundGBP > 0) {
+    const txList = await getExtrasArray<BankTransaction>('transactions');
+    const refundTx: BankTransaction = {
+      id: genId('tx'),
+      fromId: freshSa.bankId,
+      fromName: `${freshSa.bankName} (Poupança)`,
+      toId: me.userId,
+      toName: me.politicalName,
+      amountGBP: refundGBP,
+      category: 'savings',
+      description: `Encerramento e resgate integral da Conta Poupança — ${freshSa.bankName}`,
+      claimed: true,
+      createdAt: Date.now(),
+    };
+    const nextTx = [refundTx, ...txList].slice(0, 150);
+    await setExtrasArray('transactions', nextTx);
+    visibleTx = nextTx.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId);
+  }
+
+  const updatedMe: Citizen = {
+    ...me,
+    balanceGBP: nextChecking,
+    savingsAccount: closedSa,
+  };
+  return buildUpdatedSnapshot({
+    currentUser: updatedMe,
+    citizens: (snap.citizens || []).map((c) => (c.userId === me.userId ? updatedMe : c)),
+    companies: nextList,
+    transactions: visibleTx,
   });
 }
 
@@ -6110,14 +6301,17 @@ export async function fsConfigureBankParameters(
     commissionPct?: number;
   }
 ): Promise<GameSnapshot> {
-  const { me } = requireSnapshotAndMe();
-  const list = await getExtrasArray<Company>('companies');
+  const { snap, me } = requireSnapshotAndMe();
+  const rawList = await getExtrasArray<Company>('companies');
+  const list = ensurePublicUniversitiesInList(rawList);
   const bank = list.find((c) => c.id === bankId);
-  if (!bank) throw new Error('Banco não encontrado.');
+  if (!bank) throw new Error('Banco ou instituição financeira não encontrada.');
   const isOwner = bank.ownerId === me.userId;
   const isPres = bank.presidentId === me.userId;
-  if (!isOwner && !isPres && !me.isRoyalty) {
-    throw new Error('Apenas o proprietário ou presidente do banco pode configurar suas taxas.');
+  const isNsiExecAuthorized =
+    isNsICompany(bank) && (snap.world.pmUserId === me.userId || isPres || me.isRoyalty);
+  if (!isOwner && !isPres && !me.isRoyalty && !isNsiExecAuthorized) {
+    throw new Error('Apenas o proprietário, diretor-executivo ou administrador pode configurar as taxas.');
   }
 
   const updatedBank: Company = {
@@ -6128,8 +6322,8 @@ export async function fsConfigureBankParameters(
         : (bank.loanInterestRatePct ?? 8.5),
     savingsInterestRatePct:
       typeof params.savingsInterestRatePct === 'number'
-        ? Math.max(0.1, Math.min(25, Math.round(params.savingsInterestRatePct * 10) / 10))
-        : (bank.savingsInterestRatePct ?? 4.0),
+        ? Math.max(0.1, Math.min(25, Math.round(params.savingsInterestRatePct * 100) / 100))
+        : (bank.savingsInterestRatePct ?? (isNsICompany(bank) ? 4.25 : 4.0)),
     transferFeeGBP:
       typeof params.transferFeeGBP === 'number'
         ? Math.max(0, Math.min(100, Math.round(params.transferFeeGBP)))
@@ -6624,7 +6818,8 @@ export async function fsVoteSabatina(sabId: string, approve: boolean): Promise<G
       } else if (s.organ === 'auditOffice' && !(world.auditOffice || []).some((j) => j.userId === s.userId)) {
         world.auditOffice = [...(world.auditOffice || []), seat];
       } else if (s.organ === 'stateCompanyPresident' && s.companyId) {
-        const comps = await getExtrasArray<Company>('companies');
+        const rawComps = await getExtrasArray<Company>('companies');
+        const comps = ensurePublicUniversitiesInList(rawComps);
         updatedCompanies = comps.map((c) =>
           c.id === s.companyId ? { ...c, presidentId: s.userId, presidentName: s.nome, updatedAt: Date.now() } : c
         );

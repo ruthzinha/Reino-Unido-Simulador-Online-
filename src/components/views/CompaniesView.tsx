@@ -80,7 +80,7 @@ import {
   updateCompanyMedia,
   updateCompanySharesOffer,
 } from '../../services/worldService';
-import { isCommercialBankCompany } from '../../utils/banking';
+import { NSI_OFFICIAL_LOGO_URL, isCommercialBankCompany, isNsICompany } from '../../utils/banking';
 import { resizeImageToDataUrl } from '../../utils/imageUpload';
 import { formatDateTimePtBR } from '../../utils/moderation';
 import { CitizenAvatar } from '../UkSymbols';
@@ -495,9 +495,9 @@ export function CompaniesView({
         className="w-full text-left rounded-2xl bg-[#0a1128] hover:bg-[#101c3d] border border-[#d4af37]/35 hover:border-[#d4af37]/75 p-4 transition-all shadow-sm group"
       >
         <div className="flex items-start gap-3.5">
-          {c.logoUrl ? (
+          {c.logoUrl || isNsICompany(c) ? (
             <img
-              src={c.logoUrl}
+              src={c.logoUrl || NSI_OFFICIAL_LOGO_URL}
               alt={c.name}
               className="w-14 h-14 rounded-xl object-cover border border-[#d4af37]/50 shrink-0"
             />
@@ -515,19 +515,25 @@ export function CompaniesView({
                 </span>
               )}
               <span className="px-2 py-0.5 rounded bg-blue-500/20 border border-blue-400/30 text-sky-200 text-[10px] font-semibold">
-                {getSectorLabel(c.sector)}
+                {isNsICompany(c) ? 'Instituição Pública de Poupança' : getSectorLabel(c.sector)}
               </span>
               <span className="px-2 py-0.5 rounded bg-white/10 border border-white/15 text-slate-200 text-[10px] font-medium">
                 {nationInfo.name}
               </span>
               <span
                 className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                  isOpenCap
-                    ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
-                    : 'bg-amber-500/10 border-amber-400/30 text-amber-200'
+                  isNsICompany(c)
+                    ? 'bg-[#d4af37]/15 border-[#d4af37]/45 text-[#f5d77a]'
+                    : isOpenCap
+                      ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                      : 'bg-amber-500/10 border-amber-400/30 text-amber-200'
                 }`}
               >
-                {isOpenCap ? 'Capital Aberto (PLC)' : 'Capital Fechado'}
+                {isNsICompany(c)
+                  ? 'Garantia 100% do Tesouro'
+                  : isOpenCap
+                    ? 'Capital Aberto (PLC)'
+                    : 'Capital Fechado'}
               </span>
             </div>
 
@@ -698,9 +704,9 @@ export function CompaniesView({
           <div className="flex flex-col sm:flex-row sm:items-center gap-4">
             {/* Logo quadrada + ícone dourado de câmera para alterar foto */}
             <div className="relative w-20 h-20 shrink-0">
-              {comp.logoUrl ? (
+              {comp.logoUrl || isNsICompany(comp) ? (
                 <img
-                  src={comp.logoUrl}
+                  src={comp.logoUrl || NSI_OFFICIAL_LOGO_URL}
                   alt={comp.name}
                   className="w-20 h-20 rounded-2xl object-cover border-2 border-[#d4af37]/60 shadow-md"
                 />
@@ -741,19 +747,25 @@ export function CompaniesView({
                   </span>
                 )}
                 <span className="px-2.5 py-0.5 rounded-md bg-blue-500/20 border border-blue-400/35 text-sky-200 text-[10px] font-bold">
-                  {getSectorLabel(comp.sector)}
+                  {isNsICompany(comp) ? 'Instituição Pública de Poupança' : getSectorLabel(comp.sector)}
                 </span>
                 <span className="px-2.5 py-0.5 rounded-md bg-white/10 border border-white/15 text-slate-200 text-[10px] font-semibold">
                   {nationInfo.name}
                 </span>
                 <span
                   className={`px-2.5 py-0.5 rounded-md border text-[10px] font-bold ${
-                    isOpenCapital
-                      ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-300'
-                      : 'bg-amber-500/15 border-[#d4af37]/40 text-amber-200'
+                    isNsICompany(comp)
+                      ? 'bg-[#d4af37]/15 border-[#d4af37]/45 text-[#f5d77a]'
+                      : isOpenCapital
+                        ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-300'
+                        : 'bg-amber-500/15 border-[#d4af37]/40 text-amber-200'
                   }`}
                 >
-                  {isOpenCapital ? 'Capital Aberto (PLC)' : 'Capital Fechado'}
+                  {isNsICompany(comp)
+                    ? 'Garantia 100% do Tesouro'
+                    : isOpenCapital
+                      ? 'Capital Aberto (PLC)'
+                      : 'Capital Fechado'}
                 </span>
                 <span className="px-2.5 py-0.5 rounded-md bg-black/40 border border-[#d4af37]/30 text-[#f5d77a] text-[10px] font-mono-num font-bold">
                   {comp.companyNumber}
@@ -766,9 +778,11 @@ export function CompaniesView({
 
               <div className="flex flex-wrap items-center gap-3 text-xs text-slate-300">
                 <span>
-                  {comp.isStateOwned
-                    ? `Presidência: ${comp.presidentName || 'A indicar'}`
-                    : `Proprietário: ${comp.ownerName}`}
+                  {isNsICompany(comp)
+                    ? `Diretor(a)-Executivo(a): ${comp.presidentName || 'Cargo Vago'} · Vinculada ao Tesouro Nacional`
+                    : comp.isStateOwned
+                      ? `Presidência: ${comp.presidentName || 'A indicar'}`
+                      : `Proprietário: ${comp.ownerName}`}
                 </span>
                 {comp.govPlantTitle && (
                   <span className="inline-flex items-center gap-1 text-amber-200">
