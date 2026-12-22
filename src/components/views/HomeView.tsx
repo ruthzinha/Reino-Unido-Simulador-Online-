@@ -174,7 +174,7 @@ export function HomeView({
   const openTenders = (world.tenders || []).filter((t) => t.status === 'open');
 
   const myBillsCount = bills.filter((b) => b.authorId === me.userId).length;
-  const totalWealth = me.balanceGBP + me.savingsGBP;
+  const totalWealth = (me.balanceGBP || 0) + (me.savingsGBP || 0) + (me.savingsAccount?.balanceGBP || 0);
 
   // "Sua vez" — immediate player & state action queue
   const urgentTasks: {

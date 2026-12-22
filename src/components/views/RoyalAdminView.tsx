@@ -133,7 +133,7 @@ export function RoyalAdminView({
 
   const [monarchName, setMonarchName] = useState(world.monarchName);
   const [crownSpeech, setCrownSpeech] = useState(world.crownSpeech || '');
-  const [feeInput, setFeeInput] = useState(String(world.companyFoundationFeeGBP || 500));
+  const [feeInput, setFeeInput] = useState(String(world.companyFoundationFeeGBP || 5000));
 
   const [targetCitizenUid, setTargetCitizenUid] = useState(citizens[0]?.userId || '');
   const [selectedRoyalTitle, setSelectedRoyalTitle] = useState(ROYAL_TITLES[1]);
@@ -554,7 +554,7 @@ export function RoyalAdminView({
     setBusy(true);
     try {
       const next = await royalUpdateWorld(
-        { companyFoundationFeeGBP: Number(feeInput) || 500 },
+        { companyFoundationFeeGBP: Number(feeInput) || 5000 },
         sessionToken
       );
       onSnapshot(next);

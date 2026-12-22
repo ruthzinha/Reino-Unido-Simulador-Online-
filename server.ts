@@ -208,6 +208,19 @@ interface StoredCitizen {
     isPrimary: boolean;
     openedAt: number;
   }[];
+  savingsAccount?: {
+    opened: boolean;
+    bankId: string;
+    bankName: string;
+    branchCode?: string;
+    accountNumber: string;
+    balanceGBP: number;
+    totalYieldGBP: number;
+    interestRatePct: number;
+    openedAt: number;
+    lastYieldAt: number;
+    lastYieldAmountGBP?: number;
+  };
   balanceGBP: number;
   savingsGBP: number;
   loanGBP: number;
@@ -558,6 +571,8 @@ interface StoredCompany {
   priceHistory?: { day: number; price: number; ts: number }[];
   commissionPct?: number;
   openingFeeGBP?: number;
+  savingsInterestRatePct?: number;
+  windsorCash5000Applied?: boolean;
   universityEnrollmentFeeGBP?: number;
   defaultCourseFeeGBP?: number;
   enrolledStudentIds?: string[];
@@ -593,7 +608,9 @@ interface StoredTransaction {
     | 'dividend'
     | 'brokerage'
     | 'property'
-    | 'lottery';
+    | 'lottery'
+    | 'savings'
+    | 'savings_yield';
   description: string;
   claimed: boolean;
   createdAt: number;
@@ -1509,7 +1526,11 @@ function hydrateDb(parsed: Partial<GameDatabase>): GameDatabase {
     ),
     bills: billsHydrated,
     gazette: gazetteHydrated,
-    companies: companiesWithPublicUniversities,
+    companies: companiesWithPublicUniversities.map((c) =>
+      /banco\s*windsor/i.test(c.name || '') && !c.windsorCash5000Applied
+        ? { ...c, cashGBP: 5000, capitalGBP: Math.max(5000, c.capitalGBP || 0), windsorCash5000Applied: true }
+        : c
+    ),
     incorporationCertificates: Array.isArray(parsed.incorporationCertificates) ? parsed.incorporationCertificates : [],
     cpis: Array.isArray(parsed.cpis) ? parsed.cpis : [],
     posts: Array.isArray(parsed.posts)
@@ -1524,7 +1545,9 @@ function hydrateDb(parsed: Partial<GameDatabase>): GameDatabase {
     approvals: Array.isArray(parsed.approvals) ? parsed.approvals : [],
     polls: Array.isArray(parsed.polls) ? parsed.polls : [],
     lotteryTickets: Array.isArray(parsed.lotteryTickets) ? parsed.lotteryTickets : [],
-    notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
+    notifications: Array.isArray(parsed.notifications)
+      ? parsed.notifications.filter((n) => n && typeof n.createdAt === 'number' && Date.now() - n.createdAt <= 3 * 24 * 60 * 60 * 1000)
+      : [],
   };
 }
 
@@ -1801,13 +1824,22 @@ function buildUserSnapshot(me: StoredCitizen | null) {
     lotteryTickets: dbState.lotteryTickets,
     claims,
     notifications: (dbState.notifications || []).filter(
-      (n) => n.toUserId === 'all' || n.toUserId === me.userId
+      (n) =>
+        (n.toUserId === 'all' || n.toUserId === me.userId) &&
+        typeof n.createdAt === 'number' &&
+        Date.now() - n.createdAt <= 3 * 24 * 60 * 60 * 1000
     ),
   };
 }
 
+function pruneExpiredNotifications(list: StoredNotification[]): StoredNotification[] {
+  const now = Date.now();
+  const ttl = 3 * 24 * 60 * 60 * 1000;
+  return (list || []).filter((n) => n && typeof n.createdAt === 'number' && now - n.createdAt <= ttl);
+}
+
 function pushNotification(toUserId: string, title: string, body: string, tabTarget?: string): void {
-  dbState.notifications = dbState.notifications || [];
+  dbState.notifications = pruneExpiredNotifications(dbState.notifications || []);
   dbState.notifications.unshift({
     id: newId('notif'),
     toUserId,
@@ -7565,17 +7597,149 @@ async function startServer() {
     res.json(buildUserSnapshot(me));
   });
 
-  // Notifications Read
+  // Notifications Read & Cleanup (3 days / 72h TTL)
   app.post('/api/notifications/read', (req: Request, res: Response) => {
     const me = requireAuth(req, res);
     if (!me) return;
-    for (const n of dbState.notifications || []) {
+    dbState.notifications = pruneExpiredNotifications(dbState.notifications || []);
+    for (const n of dbState.notifications) {
       if ((n.toUserId === 'all' || n.toUserId === me.userId) && !n.readBy.includes(me.userId)) {
         n.readBy.push(me.userId);
       }
     }
     commitAndBroadcast();
     res.json(buildUserSnapshot(me));
+  });
+
+  app.post('/api/notifications/cleanup', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    const prevLen = (dbState.notifications || []).length;
+    dbState.notifications = pruneExpiredNotifications(dbState.notifications || []);
+    if (dbState.notifications.length !== prevLen) {
+      commitAndBroadcast();
+    }
+    res.json(buildUserSnapshot(me));
+  });
+
+  // Conta Poupança (Savings Account) local API parity
+  app.post('/api/banks/savings/open', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    if (me.savingsAccount?.opened) {
+      res.status(400).json({ error: 'Você já possui uma Conta Poupança aberta.' });
+      return;
+    }
+    const bankId = cleanStr(req.body?.bankId, 80);
+    const bank = dbState.companies.find((c) => c.id === bankId && c.authorized && c.sector === 'bank');
+    if (!bank) {
+      res.status(404).json({ error: 'Banco Comercial autorizado não encontrado.' });
+      return;
+    }
+    const now = Date.now();
+    me.savingsAccount = {
+      opened: true,
+      bankId: bank.id,
+      bankName: bank.name,
+      accountNumber: `P-${String(Math.floor(100000 + Math.random() * 899999))}`,
+      balanceGBP: 0,
+      totalYieldGBP: 0,
+      interestRatePct: bank.savingsInterestRatePct || 4.0,
+      openedAt: now,
+      lastYieldAt: now,
+    };
+    bank.clients = Array.from(new Set([...(bank.clients || []), me.userId]));
+    me.updatedAt = now;
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
+  app.post('/api/banks/savings/move', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    if (!me.savingsAccount?.opened) {
+      res.status(400).json({ error: 'Abra primeiro uma Conta Poupança em um Banco Comercial.' });
+      return;
+    }
+    const action = req.body?.action === 'withdraw' ? 'withdraw' : 'deposit';
+    const amt = Math.round(Number(req.body?.amountGBP || 0) * 100) / 100;
+    if (!Number.isFinite(amt) || amt <= 0) {
+      res.status(400).json({ error: 'Informe um valor válido em Libras (£).' });
+      return;
+    }
+    if (action === 'deposit' && me.balanceGBP < amt) {
+      res.status(400).json({ error: 'Saldo insuficiente na Conta Corrente.' });
+      return;
+    }
+    if (action === 'withdraw' && me.savingsAccount.balanceGBP < amt) {
+      res.status(400).json({ error: 'Saldo insuficiente na Conta Poupança.' });
+      return;
+    }
+    const now = Date.now();
+    me.balanceGBP = Math.round((action === 'deposit' ? me.balanceGBP - amt : me.balanceGBP + amt) * 100) / 100;
+    me.savingsAccount.balanceGBP = Math.round((action === 'deposit' ? me.savingsAccount.balanceGBP + amt : me.savingsAccount.balanceGBP - amt) * 100) / 100;
+    if (action === 'deposit' && me.savingsAccount.balanceGBP === amt) {
+      me.savingsAccount.lastYieldAt = now;
+    }
+    dbState.transactions.unshift({
+      id: newId('tx'),
+      fromId: action === 'deposit' ? me.userId : me.savingsAccount.bankId,
+      fromName: action === 'deposit' ? me.politicalName : `${me.savingsAccount.bankName} (Poupança)`,
+      toId: action === 'deposit' ? me.savingsAccount.bankId : me.userId,
+      toName: action === 'deposit' ? `${me.savingsAccount.bankName} (Poupança)` : me.politicalName,
+      amountGBP: amt,
+      category: 'savings',
+      description: action === 'deposit' ? `Depósito em Conta Poupança — ${me.savingsAccount.bankName}` : `Resgate da Conta Poupança — ${me.savingsAccount.bankName}`,
+      claimed: true,
+      createdAt: now,
+    });
+    me.updatedAt = now;
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
+  app.post('/api/banks/savings/yield', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    const sa = me.savingsAccount;
+    const interval = 60 * 60 * 1000;
+    const now = Date.now();
+    if (!sa?.opened || sa.balanceGBP <= 0 || now - (sa.lastYieldAt || sa.openedAt) < interval) {
+      res.json(null);
+      return;
+    }
+    const periods = Math.min(72, Math.floor((now - (sa.lastYieldAt || sa.openedAt)) / interval));
+    const ratePct = sa.interestRatePct || 4.0;
+    const periodRate = Math.max(0.0005, ratePct / 100 / 24);
+    let sim = sa.balanceGBP;
+    for (let i = 0; i < periods; i++) sim *= 1 + periodRate;
+    const yieldAdded = Math.round(Math.min(25000, Math.max(0, sim - sa.balanceGBP)) * 100) / 100;
+    sa.balanceGBP = Math.round((sa.balanceGBP + yieldAdded) * 100) / 100;
+    sa.totalYieldGBP = Math.round((sa.totalYieldGBP + yieldAdded) * 100) / 100;
+    sa.lastYieldAt = (sa.lastYieldAt || sa.openedAt) + periods * interval;
+    sa.lastYieldAmountGBP = yieldAdded;
+    if (yieldAdded > 0) {
+      dbState.transactions.unshift({
+        id: newId('tx'),
+        fromId: sa.bankId,
+        fromName: `${sa.bankName} (Poupança)`,
+        toId: me.userId,
+        toName: me.politicalName,
+        amountGBP: yieldAdded,
+        category: 'savings_yield',
+        description: `Rendimento automático da Conta Poupança (${periods} ciclo(s) · ${ratePct.toFixed(1)}% a.a.)`,
+        claimed: true,
+        createdAt: now,
+      });
+      pushNotification(
+        me.userId,
+        `Rendimento da Poupança · ${sa.bankName}`,
+        `Sua Conta Poupança rendeu £${yieldAdded.toFixed(2)} automaticamente.`,
+        'more'
+      );
+    }
+    commitAndBroadcast();
+    res.json({ snapshot: buildUserSnapshot(me), yieldAdded });
   });
 
   // Royal Family Admin Routes (Strictly constitutional / moderation — NEVER replaces Commons/Lords/PM/Judiciary!)

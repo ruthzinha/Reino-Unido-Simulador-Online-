@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Ban, Bell, BookOpen, Eye, Home, Landmark, Lock, Mail, Menu, MessageSquare, Moon, Plus, ScrollText, Search, ShieldAlert, Sun, Vote, X } from 'lucide-react';
+import { ArrowLeft, Ban, Bell, BookOpen, Eye, Home, Landmark, Lock, Mail, Menu, MessageSquare, Moon, Plus, ScrollText, Search, ShieldAlert, Sun, Vote, X } from 'lucide-react';
 import { SOCIAL_NETWORK_NAME, formatGBP, getLoadingDurationMs, londonTimeNow, type SeasonalPreviewMode } from './data/ukData';
 import type { Bill, Citizen, GameSnapshot, PlenaryInstitutionId } from './types/game';
 import {
@@ -21,8 +21,10 @@ import {
   fsCheckEmailBanned,
 } from './services/firestoreActions';
 import {
+  applySavingsYield,
   checkPlayerApproval,
   claimChristmasGift,
+  cleanupExpiredNotifications,
   fetchWorldState,
   logoutSession,
   markNotificationsRead,
@@ -35,6 +37,11 @@ import { getRedirectResult, onAuthStateChanged, signInAnonymously, signOut } fro
 import { recoverAndDeduplicatePlayer } from './services/playerRecovery';
 import { formatRelativeTime } from './utils/citizenOffices';
 import { listDmThreadsForUser } from './utils/dmChannel';
+import {
+  SAVINGS_YIELD_INTERVAL_MS,
+  filterFreshNotifications,
+  formatGBPExact,
+} from './utils/banking';
 import {
   formatDateTimePtBR,
   formatRemainingCountdown,
@@ -99,6 +106,7 @@ function ReinoUnidoApp() {
 
   const [tab, setTab] = useState<MainTab>('home');
   const [subTarget, setSubTarget] = useState<string | undefined>(undefined);
+  const [navHistory, setNavHistory] = useState<{ tab: MainTab; sub?: string }[]>([]);
   const [clock, setClock] = useState(londonTimeNow());
   const [darkMode, setDarkMode] = useState(false);
   const [citizenPreviewMode, setCitizenPreviewMode] = useState(false);
@@ -475,6 +483,64 @@ function ReinoUnidoApp() {
       });
   }, [firebaseReady, activeCitizen, nowMs, refreshState]);
 
+  // Limpeza automática de notificações com mais de 3 dias (72h) e rendimento automático da Conta Poupança
+  const savingsYieldLockRef = useRef(false);
+  const notifCleanupLockRef = useRef(false);
+  useEffect(() => {
+    if (!activeCitizen) return;
+    let cancelled = false;
+
+    const runBackgroundMaintenance = async () => {
+      // 1. Limpeza de notificações expiradas (> 72 horas) no banco de dados
+      if (!notifCleanupLockRef.current) {
+        notifCleanupLockRef.current = true;
+        try {
+          const cleaned = await cleanupExpiredNotifications(tokenRef.current);
+          if (!cancelled && cleaned) {
+            setSnapshot(cleaned);
+          }
+        } catch {
+          // ignore transient error
+        } finally {
+          notifCleanupLockRef.current = false;
+        }
+      }
+
+      // 2. Rendimento automático periódico da Conta Poupança
+      const sa = snapshotRef.current?.currentUser?.savingsAccount;
+      if (
+        sa?.opened &&
+        sa.balanceGBP > 0 &&
+        Date.now() - (sa.lastYieldAt || sa.openedAt) >= SAVINGS_YIELD_INTERVAL_MS &&
+        !savingsYieldLockRef.current
+      ) {
+        savingsYieldLockRef.current = true;
+        try {
+          const res = await applySavingsYield(tokenRef.current);
+          if (!cancelled && res) {
+            setSnapshot(res.snapshot);
+            if (res.yieldAdded > 0) {
+              showToast(`Rendimento automático da Conta Poupança: +${formatGBPExact(res.yieldAdded)}!`);
+            }
+          }
+        } catch {
+          // ignore transient error
+        } finally {
+          savingsYieldLockRef.current = false;
+        }
+      }
+    };
+
+    void runBackgroundMaintenance();
+    const timer = setInterval(() => {
+      void runBackgroundMaintenance();
+    }, 60 * 1000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [activeCitizen?.userId, firebaseReady]);
+
   // Real-time Firestore multiplayer subscription when Firebase is configured
   const prevApprovalRef = useRef<string | null>(null);
   const seenIncomingTxIdsRef = useRef<Set<string> | null>(null);
@@ -611,7 +677,11 @@ function ReinoUnidoApp() {
   const polls = snapshot?.polls || [];
   const lotteryTickets = snapshot?.lotteryTickets || [];
   const claims = snapshot?.claims || [];
-  const notifications = snapshot?.notifications || [];
+  const rawNotifications = snapshot?.notifications || [];
+  const notifications = useMemo(
+    () => filterFreshNotifications(rawNotifications),
+    [rawNotifications]
+  );
 
   const isRealRoyalOwner = Boolean(me?.isRoyalty);
   const isRoyalAdmin = isRealRoyalOwner && !citizenPreviewMode;
@@ -643,15 +713,37 @@ function ReinoUnidoApp() {
     if (firebaseReady && snapshotRef.current?.currentUser?.userId) {
       recordUserLastAccess(snapshotRef.current.currentUser.userId);
     }
-    if (nextTab === 'comms' && sub === 'gazette') {
-      setSubTarget(undefined);
-      setTab('gazette');
+    const resolvedTab: MainTab = nextTab === 'comms' && sub === 'gazette' ? 'gazette' : nextTab;
+    const resolvedSub = nextTab === 'comms' && sub === 'gazette' ? undefined : sub;
+    if (resolvedTab === tab && resolvedSub === subTarget) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
-    setSubTarget(sub);
-    setTab(nextTab);
+    setNavHistory((prev) => [...prev.slice(-29), { tab, sub: subTarget }]);
+    setSubTarget(resolvedSub);
+    setTab(resolvedTab);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function navigateBack() {
+    if (navHistory.length > 0) {
+      const target = navHistory[navHistory.length - 1];
+      setNavHistory((prev) => prev.slice(0, -1));
+      setSubTarget(target.sub);
+      setTab(target.tab);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (tab === 'more' && subTarget && subTarget !== 'hub') {
+      setSubTarget('hub');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (tab !== 'home') {
+      setSubTarget(undefined);
+      setTab('home');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   }
 
   function handleReturnToPlenary(instId: PlenaryInstitutionId) {
@@ -738,6 +830,12 @@ function ReinoUnidoApp() {
 
   async function handleOpenNotifications() {
     setNotificationsOpen(true);
+    try {
+      const cleaned = await cleanupExpiredNotifications(sessionToken);
+      if (cleaned) applySnapshot(cleaned);
+    } catch {
+      // ignore cleanup error
+    }
     if (unreadNotifs > 0) {
       try {
         const next = await markNotificationsRead(sessionToken);
@@ -1173,6 +1271,18 @@ function ReinoUnidoApp() {
 
       {/* Main Content */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 pb-28 md:pb-10">
+        {(navHistory.length > 0 || (tab === 'more' && Boolean(subTarget) && subTarget !== 'hub') || tab !== 'home') && (
+          <div className="mb-4 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={navigateBack}
+              className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-[#0a1128] hover:bg-[#132248] border border-[#d4af37]/60 text-[#d4af37] hover:text-[#f5d77a] text-xs font-bold shadow-sm transition-all"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Voltar</span>
+            </button>
+          </div>
+        )}
         {tab === 'home' && (
           <HomeView
             world={world}
@@ -1309,6 +1419,7 @@ function ReinoUnidoApp() {
             onTogglePreviewMode={() => setCitizenPreviewMode((v) => !v)}
             onOpenTutorial={() => setTutorialOpen(true)}
             onClaimGift={handleClaimGift}
+            onNavigate={navigateTo}
             onNotify={showToast}
           />
         )}

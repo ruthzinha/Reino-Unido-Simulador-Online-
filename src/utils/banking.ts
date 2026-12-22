@@ -212,3 +212,60 @@ export function formatLondonDateTime(timestampMs?: number): string {
     return new Date(ms).toLocaleString('pt-BR');
   }
 }
+
+export const NOTIFICATION_TTL_MS = 3 * 24 * 60 * 60 * 1000; // 72 horas (3 dias)
+export const SAVINGS_YIELD_INTERVAL_MS = 60 * 60 * 1000; // 1 hora por ciclo de rendimento automático
+
+export function roundGBP2(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(value * 100) / 100;
+}
+
+export function formatGBPExact(amount: number): string {
+  const safe = Number.isFinite(amount) ? amount : 0;
+  const hasCents = Math.abs(safe - Math.round(safe)) >= 0.005;
+  return new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'GBP',
+    minimumFractionDigits: hasCents ? 2 : 0,
+    maximumFractionDigits: hasCents ? 2 : 0,
+  }).format(safe);
+}
+
+export function generateCardNumberBlocks(seed: string): [string, string, string, string] {
+  const h1 = hashStringDeterministic(`card_b1_${seed}`);
+  const h2 = hashStringDeterministic(`card_b2_${seed}`);
+  const h3 = hashStringDeterministic(`card_b3_${seed}`);
+  const h4 = hashStringDeterministic(`card_b4_${seed}`);
+  const b1 = `4${String(100 + (h1 % 899)).padStart(3, '0')}`;
+  const b2 = String(1000 + (h2 % 8999)).padStart(4, '0');
+  const b3 = String(1000 + (h3 % 8999)).padStart(4, '0');
+  const b4 = String(1000 + (h4 % 8999)).padStart(4, '0');
+  return [b1, b2, b3, b4];
+}
+
+export function formatCardExpiry(openedAtMs?: number): string {
+  const base = typeof openedAtMs === 'number' && openedAtMs > 0 ? new Date(openedAtMs) : new Date();
+  const mm = String(base.getMonth() + 1).padStart(2, '0');
+  const yy = String((base.getFullYear() + 5) % 100).padStart(2, '0');
+  return `${mm}/${yy}`;
+}
+
+export function filterFreshNotifications<T extends { createdAt?: unknown }>(
+  list: T[],
+  nowMs = Date.now()
+): T[] {
+  return (list || []).filter((item) => {
+    if (!item) return false;
+    const raw = item.createdAt;
+    let ms = 0;
+    if (typeof raw === 'number' && Number.isFinite(raw)) {
+      ms = raw;
+    } else if (raw && typeof (raw as { toMillis?: () => number }).toMillis === 'function') {
+      ms = (raw as { toMillis: () => number }).toMillis();
+    }
+    if (!ms || ms <= 0) return false;
+    return nowMs - ms <= NOTIFICATION_TTL_MS;
+  });
+}
+

@@ -27,10 +27,8 @@ import {
   Trash2,
   User,
   Users,
-  XCircle,
 } from 'lucide-react';
 import {
-  COMPANY_SECTORS,
   INSTITUTION_CAPACITIES,
   UK_ASSETS,
   UK_AVATARS,
@@ -55,9 +53,6 @@ import type {
   ChristmasClaim,
   Citizen,
   Company,
-  CompanyLegalType,
-  CompanyPartner,
-  CompanySector,
   GameSnapshot,
   GazetteEntry,
   LotteryTicket,
@@ -70,26 +65,16 @@ import type {
 import {
   affiliateParty,
   appointNotaryStaff,
-  authorizeCompany,
   buyListedProperty,
   buyProperty,
   chargePropertyRent,
-  companySaleAction,
-  createCompany,
   createFictionalPerson,
-  requestIncorporationCertificate,
-  authorizeIncorporationCertificate,
   createNotaryDoc,
   createOpinionPoll,
   deleteFictionalPerson,
   deleteMyAccount,
-  depositCompanyCash,
-  distributeCompanyDividends,
   divorceCivilMarriage,
-  executeCompanyAction,
-  launchCompanyIPO,
   leaveRentedProperty,
-  manageCompanyEmployee,
   managePropertyRental,
   managePropertySale,
   moveIntoProperty,
@@ -104,8 +89,6 @@ import {
   respondMarriage,
   respondSibling,
   submitApprovalRating,
-  submitTenderProposal,
-  updateCompanySharesOffer,
   updateMyProfile,
   updateNotaryFees,
   voteOpinionPoll,
@@ -137,6 +120,7 @@ import { ProfileDocumentsSection, type ProfileCredentialsTab } from '../ProfileD
 import { OfficialCertificateModal, UkIdentityCard } from '../UkIdentityCard';
 import { CitizenAvatar, CrownSvg, GiftBoxSvg, RoyalCoatOfArmsSvg, VectorAvatarIcon } from '../UkSymbols';
 import { BankingView } from './BankingView';
+import { CompaniesView } from './CompaniesView';
 import { PartyView } from './PartyView';
 import { RoyalAdminView } from './RoyalAdminView';
 import { UniversitiesPanel } from './UniversitiesPanel';
@@ -171,6 +155,7 @@ interface MoreViewProps {
   onTogglePreviewMode: () => void;
   onOpenTutorial: () => void;
   onClaimGift: (giftKey: string, label: string, rewardGBP: number) => Promise<void>;
+  onNavigate?: (tab: 'home' | 'comms' | 'powers' | 'elections' | 'gazette' | 'more', sub?: string) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -219,6 +204,7 @@ export function MoreView({
   onTogglePreviewMode,
   onOpenTutorial,
   onClaimGift,
+  onNavigate,
   onNotify,
 }: MoreViewProps) {
   const validSubs = new Set<MoreSub>([
@@ -236,6 +222,9 @@ export function MoreView({
     'profile',
     'royal_admin',
   ]);
+  const selectedCompanyId = initialSub?.startsWith('companies:')
+    ? initialSub.slice('companies:'.length)
+    : undefined;
   const resolvedInitialSub: MoreSub =
     initialSub === 'oxford'
       ? 'education'
@@ -243,6 +232,8 @@ export function MoreView({
       ? 'profile'
       : initialSub === 'royal_admin' && !isRoyalAdmin
       ? 'hub'
+      : initialSub?.startsWith('companies:')
+      ? 'companies'
       : validSubs.has(initialSub as MoreSub)
       ? (initialSub as MoreSub)
       : 'hub';
@@ -252,6 +243,13 @@ export function MoreView({
       setSub('hub');
     }
   }, [sub, isRoyalAdmin]);
+  function goSub(nextSub: MoreSub) {
+    if (onNavigate) {
+      onNavigate('more', nextSub);
+    } else {
+      setSub(nextSub);
+    }
+  }
   const [searchQuery, setSearchQuery] = useState('');
 
   // Properties, Rentals & Sales state
@@ -262,40 +260,7 @@ export function MoreView({
   // Lottery state
   const [lotNums, setLotNums] = useState<number[]>([3, 7, 14]);
 
-  // Companies & Universities state
-  const [compName, setCompName] = useState('');
-  const [compLegalType, setCompLegalType] = useState<CompanyLegalType>('ltda');
-  const [founderPct, setFounderPct] = useState('100');
-  const [partnerRows, setPartnerRows] = useState<CompanyPartner[]>([]);
-  const [partnerSearch, setPartnerSearch] = useState('');
-  const [partnerPickUid, setPartnerPickUid] = useState('');
-  const [partnerPickPct, setPartnerPickPct] = useState('25');
-  const [compSector, setCompSector] = useState<CompanySector>('bank');
-  const [certSector, setCertSector] = useState<CompanySector>('real_estate');
-  const [selectedCertId, setSelectedCertId] = useState('');
-  const [expandedCompId, setExpandedCompId] = useState<string | null>(null);
   const incorporationCerts = snapshot?.incorporationCertificates || [];
-  const myCerts = incorporationCerts.filter((c) => c.userId === me.userId);
-  const myApprovedCerts = myCerts.filter((c) => c.status === 'approved');
-  const pendingCerts = incorporationCerts.filter((c) => c.status === 'pending');
-  const isTradeMinister = world.cabinet?.trade?.userId === me.userId;
-  const canAuthorizeCerts = isTradeMinister || me.isRoyalty;
-  const [cashDrafts, setCashDrafts] = useState<Record<string, string>>({});
-  const [divDrafts, setDivDrafts] = useState<Record<string, string>>({});
-  const [saleDrafts, setSaleDrafts] = useState<Record<string, string>>({});
-  const [sharesOfferDrafts, setSharesOfferDrafts] = useState<Record<string, string>>({});
-  const [ipoDrafts, setIpoDrafts] = useState<
-    Record<string, { ticker: string; total: string; price: string; sale: string }>
-  >({});
-  const [hireDrafts, setHireDrafts] = useState<
-    Record<string, { uid: string; role: string; salary: string }>
-  >({});
-  const [tenderBidDrafts, setTenderBidDrafts] = useState<
-    Record<string, { compId: string; bid: string; note: string }>
-  >({});
-  const [serviceActionDrafts, setServiceActionDrafts] = useState<
-    Record<string, { title: string; amount: string }>
-  >({});
 
   // Notary & Civil Registry state
   const [notarySubTab, setNotarySubTab] = useState<'civil' | 'gestao'>('civil');
@@ -440,7 +405,6 @@ export function MoreView({
   const todayClaimKeys = new Set(claims.filter((c) => c.day === world.day).map((c) => c.giftKey));
 
   const isPM = world.pmUserId === me.userId && !isRoyalAdmin;
-  const foundationFee = world.companyFoundationFeeGBP || 500;
   const myOffices = getCitizenOffices(me, world);
   const resignableOffices = getResignableOffices(me, world, companies);
 
@@ -448,12 +412,8 @@ export function MoreView({
     () => companies.filter((c) => c.authorized),
     [companies]
   );
-  const pendingCompanies = useMemo(
-    () => companies.filter((c) => !c.authorized && !c.rejected),
-    [companies]
-  );
   const listedCompanies = useMemo(
-    () => authorizedCompanies.filter((c) => c.ipoActive || c.ticker),
+    () => authorizedCompanies.filter((c) => Boolean(c.ipoActive)),
     [authorizedCompanies]
   );
   const commercialBanks = useMemo(
@@ -473,17 +433,6 @@ export function MoreView({
   const propertyRentals: PropertyRentalListing[] = useMemo(
     () => (Array.isArray(snapshot?.propertyRentals) ? snapshot.propertyRentals : []),
     [snapshot?.propertyRentals]
-  );
-  const myOwnedAuthorizedCompanies = useMemo(
-    () => authorizedCompanies.filter((c) => c.ownerId === me.userId),
-    [authorizedCompanies, me.userId]
-  );
-  const myEmployedCompanies = useMemo(
-    () =>
-      authorizedCompanies.filter(
-        (c) => c.ownerId !== me.userId && (c.employees || []).some((e) => e.userId === me.userId)
-      ),
-    [authorizedCompanies, me.userId]
   );
   const openTenders = (world.tenders || []).filter((t) => t.status === 'open');
 
@@ -651,29 +600,6 @@ export function MoreView({
       );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao atualizar filiação partidária.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleExecuteCompanyAction(compId: string, presetTitle?: string, presetAmount?: number) {
-    const draft = serviceActionDrafts[compId] || { title: '', amount: '120' };
-    const title = (presetTitle || draft.title).trim();
-    const amt = presetAmount ?? (Number(draft.amount) || 0);
-    if (!title) {
-      onNotify('Informe o nome do serviço ou operação da empresa.');
-      return;
-    }
-    setBusy(true);
-    try {
-      const next = await executeCompanyAction(compId, title, amt, sessionToken);
-      onSnapshot(next);
-      if (!presetTitle) {
-        setServiceActionDrafts((p) => ({ ...p, [compId]: { title: '', amount: draft.amount } }));
-      }
-      onNotify(`Operação "${title}" registrada com sucesso!`);
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao executar operação empresarial.');
     } finally {
       setBusy(false);
     }
@@ -893,247 +819,6 @@ export function MoreView({
       onNotify('Bilhete da Loteria Real registrado!');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro na aposta.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleRequestCert(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      const next = await requestIncorporationCertificate(certSector, sessionToken);
-      onSnapshot(next);
-      onNotify('Solicitação de Certificado de Incorporação enviada à Companies House (£150)!');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao solicitar certificado.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleAuthorizeCert(certId: string, decision: 'approve' | 'reject') {
-    setBusy(true);
-    try {
-      const next = await authorizeIncorporationCertificate(certId, decision, sessionToken);
-      onSnapshot(next);
-      onNotify(decision === 'approve' ? 'Certificado de Incorporação aprovado!' : 'Certificado recusado e taxa estornada.');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao autorizar certificado.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleCreateCompany(e: React.FormEvent) {
-    e.preventDefault();
-    if (!compName.trim() || !selectedCertId) {
-      onNotify('Informe o nome da empresa e selecione um Certificado Oficial de Registro Empresarial aprovado.');
-      return;
-    }
-    const cleanFounderPct = Math.max(0, Math.min(100, Math.round((Number(founderPct) || 0) * 100) / 100));
-    const allPartners: CompanyPartner[] = [
-      ...(cleanFounderPct > 0
-        ? [{ userId: me.userId, name: me.politicalName, percentage: cleanFounderPct }]
-        : []),
-      ...partnerRows,
-    ];
-    const sumPct = Math.round(allPartners.reduce((s, p) => s + Number(p.percentage || 0), 0) * 100) / 100;
-    if (Math.abs(sumPct - 100) > 0.05) {
-      onNotify(`A soma do Quadro Societário deve ser exatamente 100% (atual: ${sumPct}%).`);
-      return;
-    }
-    setBusy(true);
-    try {
-      const next = await createCompany(compName, selectedCertId, sessionToken, {
-        legalType: compLegalType,
-        partners: allPartners,
-      });
-      onSnapshot(next);
-      setCompName('');
-      setSelectedCertId('');
-      setCompLegalType('ltda');
-      setFounderPct('100');
-      setPartnerRows([]);
-      setPartnerSearch('');
-      setPartnerPickUid('');
-      onNotify('Empresa registrada com sucesso na Junta Comercial do Reino Unido!');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao fundar empresa.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleAuthorizeComp(compId: string, decision: 'approve' | 'reject') {
-    setBusy(true);
-    try {
-      const next = await authorizeCompany(compId, decision, sessionToken);
-      onSnapshot(next);
-      onNotify(decision === 'approve' ? 'Alvará concedido!' : 'Registro recusado e taxa estornada.');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao autorizar.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleDepositCash(compId: string) {
-    const amt = Number(cashDrafts[compId] || 0);
-    if (amt <= 0) return;
-    setBusy(true);
-    try {
-      const next = await depositCompanyCash(compId, amt, sessionToken);
-      onSnapshot(next);
-      setCashDrafts((p) => ({ ...p, [compId]: '' }));
-      onNotify(`Aporte de ${formatGBP(amt)} no caixa realizado!`);
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro no aporte.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleLaunchIPO(compId: string) {
-    const d = ipoDrafts[compId] || { ticker: '', total: '100', price: '10', sale: '40' };
-    setBusy(true);
-    try {
-      const next = await launchCompanyIPO(
-        compId,
-        {
-          ticker: d.ticker,
-          totalShares: Number(d.total),
-          initialPriceGBP: Number(d.price),
-          sharesForSale: Number(d.sale),
-        },
-        sessionToken
-      );
-      onSnapshot(next);
-      onNotify('Abertura de capital registrada na Bolsa de Valores de Londres!');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao abrir capital.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleUpdateSharesOffer(compId: string) {
-    const shares = Number(sharesOfferDrafts[compId]);
-    if (!Number.isFinite(shares) || shares < 0) return;
-    setBusy(true);
-    try {
-      const next = await updateCompanySharesOffer(compId, shares, sessionToken);
-      onSnapshot(next);
-      onNotify('Oferta de ações na Bolsa atualizada!');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao atualizar ações.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleDividends(compId: string) {
-    const amt = Number(divDrafts[compId] || 0);
-    if (amt <= 0) return;
-    setBusy(true);
-    try {
-      const next = await distributeCompanyDividends(compId, amt, sessionToken);
-      onSnapshot(next);
-      setDivDrafts((p) => ({ ...p, [compId]: '' }));
-      onNotify('Dividendos distribuídos proporcionalmente nas contas bancárias dos sócios e acionistas!');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao pagar dividendos.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleHireEmployee(compId: string) {
-    const d = hireDrafts[compId];
-    if (!d?.uid || !Number(d.salary)) return;
-    setBusy(true);
-    try {
-      const next = await manageCompanyEmployee(
-        compId,
-        { action: 'hire', userId: d.uid, role: d.role || 'Analista', salaryGBP: Number(d.salary) },
-        sessionToken
-      );
-      onSnapshot(next);
-      onNotify('Funcionário contratado!');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro na contratação.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handlePayroll(compId: string) {
-    setBusy(true);
-    try {
-      const next = await manageCompanyEmployee(compId, { action: 'payroll' }, sessionToken);
-      onSnapshot(next);
-      onNotify('Folha salarial paga com sucesso!');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao pagar folha.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleFireEmployee(compId: string, uid: string) {
-    setBusy(true);
-    try {
-      const next = await manageCompanyEmployee(
-        compId,
-        { action: 'fire', userId: uid },
-        sessionToken
-      );
-      onSnapshot(next);
-      onNotify('Colaborador desligado.');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao desligar.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleCompanySale(
-    compId: string,
-    action: 'list' | 'unlist' | 'buy',
-    priceGBP?: number
-  ) {
-    setBusy(true);
-    try {
-      const next = await companySaleAction(compId, { action, priceGBP }, sessionToken);
-      onSnapshot(next);
-      onNotify(
-        action === 'buy'
-          ? 'Empresa adquirida! Você agora é o novo proprietário.'
-          : action === 'list'
-          ? 'Empresa colocada à venda!'
-          : 'Anúncio de venda removido.'
-      );
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro na operação de venda.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleSubmitTenderBid(tenderId: string) {
-    const d = tenderBidDrafts[tenderId];
-    if (!d?.compId || !Number(d.bid)) return;
-    setBusy(true);
-    try {
-      const next = await submitTenderProposal(
-        tenderId,
-        { companyId: d.compId, bidGBP: Number(d.bid), note: d.note || '' },
-        sessionToken
-      );
-      onSnapshot(next);
-      onNotify('Proposta enviada para a licitação pública!');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao enviar proposta.');
     } finally {
       setBusy(false);
     }
@@ -1455,20 +1140,6 @@ export function MoreView({
 
   return (
     <div className="space-y-5">
-      {/* Back button when inside any sub-module */}
-      {sub !== 'hub' && (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => setSub('hub')}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[var(--card)] border border-[var(--line)] hover:bg-[var(--paper-2)] text-xs font-bold shadow-xs"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Voltar à Central Mais</span>
-          </button>
-        </div>
-      )}
-
       {/* HUB DIRECTORY (6 Governa Blocks) */}
       {sub === 'hub' && (
         <div className="space-y-6">
@@ -1495,7 +1166,7 @@ export function MoreView({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setSub('profile')}
+                onClick={() => goSub('profile')}
                 className="px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold"
               >
                 Meu Perfil
@@ -1541,7 +1212,7 @@ export function MoreView({
                         type="button"
                         onClick={() => {
                           if (item.id === 'tutorial') onOpenTutorial();
-                          else setSub(item.id);
+                          else goSub(item.id);
                         }}
                         className="text-left p-4 rounded-2xl bg-[var(--card)] border border-[var(--line)] hover:border-[#D4AF37]/70 hover:shadow-sm transition-all flex items-center gap-3.5 group"
                       >
@@ -1634,965 +1305,22 @@ export function MoreView({
         </div>
       )}
 
-      {/* EMPRESAS, GESTÃO, IPO & LICITAÇÕES */}
+      {/* EMPRESAS DO REINO UNIDO (MINHAS EMPRESAS, TODAS AS EMPRESAS, JUNTA COMERCIAL & FICHAS) */}
       {sub === 'companies' && (
-        <div className="space-y-5">
-          <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h3 className="font-display text-lg font-bold flex items-center gap-2">
-                        <Building2 className="w-5 h-5 text-amber-400" /> Junta Comercial do Reino Unido
-                      </h3>
-                      <p className="text-xs text-[var(--ink-soft)] mt-0.5">
-                        Antes de fundar uma empresa, solicite o Certificado Oficial de Registro Empresarial (Taxa: £150) escolhendo o setor obrigatório. Após aprovação do(a) Secretário(a) de Negócios &amp; Habitação, o número CRN é emitido para constituir a companhia.
-                      </p>
-                    </div>
-                  </div>
-
-                  {canAuthorizeCerts && pendingCerts.length > 0 && (
-                    <div className="p-4 rounded-xl bg-amber-500/15 border border-amber-400/40 space-y-3">
-                      <div className="text-xs font-bold text-amber-200">
-                        Certificados Oficiais Aguardando Aprovação ({pendingCerts.length})
-                      </div>
-                      <div className="space-y-2">
-                        {pendingCerts.map((cert) => (
-                          <div key={cert.id} className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-2 text-xs">
-                            <div>
-                              <div className="font-bold text-sm font-mono-num">{cert.crn} — {cert.userName}</div>
-                              <div className="text-[var(--ink-soft)]">
-                                Setor: {getSectorLabel(cert.sector)} · Solicitado em {new Date(cert.createdAt).toLocaleDateString()}
-                              </div>
-                            </div>
-                            <div className="flex gap-2">
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => handleAuthorizeCert(cert.id, 'approve')}
-                                className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold flex items-center gap-1"
-                              >
-                                <CheckCircle2 className="w-3.5 h-3.5" /> Aprovar (CRN)
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => handleAuthorizeCert(cert.id, 'reject')}
-                                className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-bold flex items-center gap-1"
-                              >
-                                <XCircle className="w-3.5 h-3.5" /> Rejeitar & Estornar (£150)
-                              </button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <form onSubmit={handleRequestCert} className="p-4 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-3">
-                      <div className="font-bold text-sm">Solicitar Certificado Oficial de Registro Empresarial</div>
-                      <p className="text-[11px] text-[var(--ink-soft)]">
-                        Custo de emissão: <strong>£150</strong>. Setores disponíveis: Habitação (Imobiliária), Mídia e Comunicação (Jornal), Banco Comercial, Corretora de Valores, Área Jurídica (Escritório de Advocacia), Educação Superior (Universidade).
-                      </p>
-                      <div>
-                        <label className="text-[11px] text-[var(--ink-soft)] block mb-1">Setor Obrigatório</label>
-                        <select
-                          value={certSector}
-                          onChange={(e) => setCertSector(e.target.value as CompanySector)}
-                          className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper-2)] text-xs font-bold"
-                        >
-                          <option value="real_estate">Habitação (Imobiliária)</option>
-                          <option value="media">Mídia e Comunicação (Jornal)</option>
-                          <option value="bank">Banco Comercial</option>
-                          <option value="brokerage">Corretora de Valores &amp; Investimentos</option>
-                          <option value="law_firm">Área Jurídica (Escritório de Advocacia)</option>
-                          <option value="education">Educação Superior (Universidade)</option>
-                        </select>
-                      </div>
-                      <button
-                        type="submit"
-                        disabled={busy}
-                        className="w-full py-2.5 rounded-xl bg-[#012169] hover:bg-[#13388A] text-white text-xs font-bold disabled:opacity-50"
-                      >
-                        Solicitar Certificado na Companies House (£150)
-                      </button>
-                    </form>
-
-                    <div className="p-4 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-3">
-                      <div className="font-bold text-sm">Meus Certificados de Incorporação ({myCerts.length})</div>
-                      {myCerts.length === 0 ? (
-                        <p className="text-xs text-[var(--ink-soft)]">Você não possui certificados solicitados.</p>
-                      ) : (
-                        <div className="space-y-2 max-h-48 overflow-y-auto">
-                          {myCerts.map((cert) => (
-                            <div key={cert.id} className="p-2.5 rounded-lg bg-[var(--card)] border border-[var(--line)] text-xs flex items-center justify-between">
-                              <div>
-                                <div className="font-mono-num font-bold text-amber-300">{cert.crn}</div>
-                                <div className="text-[var(--ink-soft)]">{getSectorLabel(cert.sector)}</div>
-                              </div>
-                              <div>
-                                {cert.status === 'approved' && (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[10px] font-bold">
-                                    <CheckCircle2 className="w-3 h-3" />
-                                    <span>Aprovado</span>
-                                  </span>
-                                )}
-                                {cert.status === 'used' && (
-                                  <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-200 text-[10px] font-bold">
-                                    Utilizado · {cert.companyName || 'Empresa Fundada'}
-                                  </span>
-                                )}
-                                {cert.status === 'pending' && (
-                                  <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-200 text-[10px] font-bold">
-                                    Em Análise
-                                  </span>
-                                )}
-                                {cert.status === 'rejected' && (
-                                  <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-200 text-[10px] font-bold">
-                                    Recusado (Estornado)
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                  <form onSubmit={handleCreateCompany} className="lg:col-span-4 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 h-fit">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                          Junta Comercial do Reino Unido
-                        </div>
-                        <h3 className="font-display text-lg font-bold">Fundar Empresa</h3>
-                      </div>
-                      <span className="font-mono-num text-xs font-bold text-amber-300">
-                        Taxa: {formatGBP(foundationFee)}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-[var(--ink-soft)]">
-                      Emita o Certificado Oficial de Registro Empresarial com Natureza Jurídica e Quadro Societário (soma obrigatória de 100%).
-                    </p>
-                    <input
-                      type="text"
-                      required
-                      value={compName}
-                      onChange={(e) => setCompName(e.target.value)}
-                      placeholder="Nome da Companhia / Jornal / Banco"
-                      className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                    />
-                    <div>
-                      <label className="text-[11px] text-[var(--ink-soft)] block mb-1">
-                        Natureza Jurídica
-                      </label>
-                      <select
-                        value={compLegalType}
-                        onChange={(e) => setCompLegalType(e.target.value as CompanyLegalType)}
-                        className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs font-bold"
-                      >
-                        <option value="ltda">Sociedade Limitada (Capital Fechado)</option>
-                        <option value="sa">Sociedade Anônima (Capital Aberto)</option>
-                      </select>
-                      <p className="text-[10px] text-[var(--ink-soft)] mt-1">
-                        {compLegalType === 'sa'
-                          ? 'Habilitada para abrir capital (IPO) na Bolsa de Valores de Londres.'
-                          : 'Empresa privada com 1 ou mais sócios, sem negociação na Bolsa.'}
-                      </p>
-                    </div>
-                    <div>
-                      <label className="text-[11px] text-[var(--ink-soft)] block mb-1">Certificado Oficial Aprovado</label>
-                      {myApprovedCerts.length === 0 ? (
-                        <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-[11px] text-amber-200">
-                          Nenhum certificado aprovado. Solicite na Junta Comercial acima.
-                        </div>
-                      ) : (
-                        <select
-                          value={selectedCertId}
-                          onChange={(e) => setSelectedCertId(e.target.value)}
-                          required
-                          className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs font-bold"
-                        >
-                          <option value="">Selecione o Certificado / CRN...</option>
-                          {myApprovedCerts.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.crn} — {getSectorLabel(c.sector)}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                    </div>
-
-                    {/* Quadro Societário */}
-                    <div className="p-3 rounded-xl bg-[var(--paper-2)] border border-[var(--line)] space-y-2 text-xs">
-                      {(() => {
-                        const fPct = Math.max(0, Math.min(100, Number(founderPct) || 0));
-                        const totalPct = Math.round((fPct + partnerRows.reduce((s, p) => s + Number(p.percentage || 0), 0)) * 100) / 100;
-                        const pctValid = Math.abs(totalPct - 100) <= 0.05;
-                        const availableCitizens = citizens.filter((ct) => {
-                          if (ct.userId === me.userId) return false;
-                          if (partnerRows.some((p) => p.userId === ct.userId)) return false;
-                          if (!partnerSearch.trim()) return true;
-                          return ct.politicalName.toLowerCase().includes(partnerSearch.trim().toLowerCase());
-                        });
-                        return (
-                          <>
-                            <div className="flex items-center justify-between">
-                              <span className="font-bold text-amber-300">Quadro Societário</span>
-                              <span className={`font-mono-num text-[11px] font-bold ${pctValid ? 'text-emerald-300' : 'text-rose-300'}`}>
-                                Total: {totalPct}% / 100%
-                              </span>
-                            </div>
-                            <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[var(--paper)] border border-[var(--line)]">
-                              <span className="truncate text-[11px]">
-                                <strong>{me.politicalName}</strong> (Fundador)
-                              </span>
-                              <div className="flex items-center gap-1 shrink-0">
-                                <input
-                                  type="number"
-                                  min={0}
-                                  max={100}
-                                  value={founderPct}
-                                  onChange={(e) => setFounderPct(e.target.value)}
-                                  className="w-16 px-2 py-1 rounded bg-[var(--card)] border border-[var(--line)] font-mono-num text-[11px] text-right"
-                                />
-                                <span className="text-[11px] text-[var(--ink-soft)]">%</span>
-                              </div>
-                            </div>
-
-                            {partnerRows.map((p) => (
-                              <div key={p.userId} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[var(--paper)] border border-[var(--line)]">
-                                <span className="truncate text-[11px]">{p.name}</span>
-                                <div className="flex items-center gap-1.5 shrink-0">
-                                  <input
-                                    type="number"
-                                    min={1}
-                                    max={99}
-                                    value={String(p.percentage)}
-                                    onChange={(e) => {
-                                      const v = Math.max(0, Math.min(100, Number(e.target.value) || 0));
-                                      setPartnerRows((prev) =>
-                                        prev.map((row) =>
-                                          row.userId === p.userId ? { ...row, percentage: v } : row
-                                        )
-                                      );
-                                    }}
-                                    className="w-14 px-1.5 py-1 rounded bg-[var(--card)] border border-[var(--line)] font-mono-num text-[11px] text-right"
-                                  />
-                                  <span className="text-[11px] text-[var(--ink-soft)]">%</span>
-                                  <button
-                                    type="button"
-                                    onClick={() => setPartnerRows((prev) => prev.filter((row) => row.userId !== p.userId))}
-                                    className="text-rose-400 hover:text-rose-300 font-bold text-xs px-1"
-                                    title="Remover sócio"
-                                  >
-                                    ×
-                                  </button>
-                                </div>
-                              </div>
-                            ))}
-
-                            <div className="space-y-1.5 pt-1 border-t border-[var(--line)]">
-                              <input
-                                type="text"
-                                value={partnerSearch}
-                                onChange={(e) => setPartnerSearch(e.target.value)}
-                                placeholder="Buscar sócio no diretório..."
-                                className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] text-[11px]"
-                              />
-                              <div className="flex gap-1.5">
-                                <select
-                                  value={partnerPickUid}
-                                  onChange={(e) => setPartnerPickUid(e.target.value)}
-                                  className="flex-1 min-w-0 px-2 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] text-[11px]"
-                                >
-                                  <option value="">Adicionar sócio...</option>
-                                  {availableCitizens.slice(0, 40).map((ct) => (
-                                    <option key={ct.userId} value={ct.userId}>
-                                      {ct.politicalName}
-                                    </option>
-                                  ))}
-                                </select>
-                                <input
-                                  type="number"
-                                  min={1}
-                                  max={99}
-                                  value={partnerPickPct}
-                                  onChange={(e) => setPartnerPickPct(e.target.value)}
-                                  placeholder="%"
-                                  className="w-14 px-2 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] font-mono-num text-[11px]"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const target = citizens.find((ct) => ct.userId === partnerPickUid);
-                                    const pct = Math.max(1, Math.min(99, Math.round((Number(partnerPickPct) || 0) * 100) / 100));
-                                    if (!target || pct <= 0) return;
-                                    setPartnerRows((prev) => [
-                                      ...prev,
-                                      { userId: target.userId, name: target.politicalName, percentage: pct },
-                                    ]);
-                                    setFounderPct((cur) => String(Math.max(0, Math.round(((Number(cur) || 0) - pct) * 100) / 100)));
-                                    setPartnerPickUid('');
-                                  }}
-                                  className="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-[11px] shrink-0"
-                                >
-                                  + Sócio
-                                </button>
-                              </div>
-                            </div>
-                          </>
-                        );
-                      })()}
-                    </div>
-
-                    <button
-                      type="submit"
-                      disabled={busy || myApprovedCerts.length === 0 || !selectedCertId}
-                      className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold disabled:opacity-45"
-                    >
-                      Fundar Empresa ({formatGBP(foundationFee)})
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setSub('stock_exchange')}
-                      className="w-full py-2 rounded-xl border border-emerald-400/40 text-emerald-300 text-xs font-bold hover:bg-emerald-500/15"
-                    >
-                      Ir para Bolsa de Londres →
-                    </button>
-                  </form>
-
-                  {/* Authorized Companies Cards + Owner Management Sheet */}
-                  <div className="lg:col-span-8 space-y-4">
-                    <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
-                <h3 className="font-display text-lg font-bold">
-                  Registro Comercial do Reino Unido ({authorizedCompanies.length})
-                </h3>
-                {authorizedCompanies.length === 0 ? (
-                  <p className="text-xs text-[var(--ink-soft)]">Nenhuma empresa autorizada ainda.</p>
-                ) : (
-                  <div className="space-y-3">
-                    {authorizedCompanies.map((c) => {
-                      const isOwner = c.ownerId === me.userId || c.presidentId === me.userId || me.isRoyalty;
-                      const expanded = expandedCompId === c.id;
-                      const ipoDraft = ipoDrafts[c.id] || {
-                        ticker: c.ticker || c.name.slice(0, 4).toUpperCase(),
-                        total: String(c.totalShares || 100),
-                        price: String(c.sharePriceGBP || 10),
-                        sale: '40',
-                      };
-                      const hireDraft = hireDrafts[c.id] || {
-                        uid: citizens.find((ct) => ct.userId !== me.userId)?.userId || '',
-                        role: 'Diretor Executivo',
-                        salary: '80',
-                      };
-
-                      return (
-                        <div key={c.id} className="rounded-2xl bg-[var(--paper)] border border-[var(--line)] overflow-hidden">
-                          <div className="p-4 flex flex-wrap items-center justify-between gap-3">
-                            <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-mono-num text-[11px] text-amber-300 font-bold">
-                                  {c.ticker || c.companyNumber}
-                                </span>
-                                <span className="px-2 py-0.5 rounded bg-blue-500/20 text-sky-200 text-[10px] font-bold">
-                                  {getSectorLabel(c.sector)}
-                                </span>
-                                {c.isPublicUniversity ? (
-                                  <span className="px-2 py-0.5 rounded bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold">
-                                    Instituição Pública
-                                  </span>
-                                ) : c.isStateOwned ? (
-                                  <span className="px-2 py-0.5 rounded bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold">
-                                    Empresa Estatal
-                                  </span>
-                                ) : null}
-                                <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/30 text-amber-200 text-[10px] font-bold">
-                                  {c.legalType === 'sa' ? 'Sociedade Anônima (S.A.)' : 'Sociedade Limitada (Ltda.)'}
-                                </span>
-                                {c.ipoActive && (
-                                  <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[10px] font-bold">
-                                    Na Bolsa de Londres
-                                  </span>
-                                )}
-                                {c.forSalePriceGBP ? (
-                                  <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-200 text-[10px] font-bold">
-                                    À Venda: {formatGBP(c.forSalePriceGBP)}
-                                  </span>
-                                ) : null}
-                              </div>
-                              <div className="font-bold text-base mt-1">{c.name}</div>
-                              <div className="text-xs text-[var(--ink-soft)]">
-                                {c.isStateOwned
-                                  ? `Presidência: ${c.presidentName || 'A indicar via Sabatina'}`
-                                  : `Proprietário: ${c.ownerName}`}{' '}
-                                · Caixa: <strong className="font-mono-num text-emerald-300">{formatGBP(c.cashGBP || 0)}</strong> · {(c.employees || []).length} funcionário(s)
-                              </div>
-                              {Array.isArray(c.partners) && c.partners.length > 0 && (
-                                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] text-blue-100/85">
-                                  <span className="font-bold text-amber-300">Quadro Societário:</span>
-                                  {c.partners.map((p) => (
-                                    <span
-                                      key={p.userId}
-                                      className="px-1.5 py-0.5 rounded bg-white/5 border border-white/10"
-                                    >
-                                      {p.name}: <strong className="font-mono-num">{p.percentage}%</strong>
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-
-                            <div className="flex items-center gap-2 shrink-0">
-                              {c.forSalePriceGBP && !isOwner && (
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => handleCompanySale(c.id, 'buy')}
-                                  className="px-3 py-1.5 rounded-xl bg-amber-400 text-slate-950 text-xs font-bold"
-                                >
-                                  Comprar Empresa
-                                </button>
-                              )}
-                              {isOwner && (
-                                <button
-                                  type="button"
-                                  onClick={() => setExpandedCompId(expanded ? null : c.id)}
-                                  className="px-3 py-1.5 rounded-xl bg-[#012169] hover:bg-[#13388A] text-white text-xs font-bold"
-                                >
-                                  {expanded ? 'Fechar Gestão' : 'Gerenciar'}
-                                </button>
-                              )}
-                            </div>
-                          </div>
-
-                          {isOwner && expanded && (
-                            <div className="p-4 border-t border-[var(--line)] bg-[var(--card)] space-y-4 text-xs">
-                              {/* Cash & Dividends */}
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                <div className="p-3 rounded-xl bg-[var(--paper-2)] space-y-2">
-                                  <div className="font-bold text-emerald-300">Aporte de Caixa</div>
-                                  <div className="flex gap-2">
-                                    <input
-                                      type="number"
-                                      min={10}
-                                      value={cashDrafts[c.id] || ''}
-                                      onChange={(e) => setCashDrafts((p) => ({ ...p, [c.id]: e.target.value }))}
-                                      placeholder="Valor £"
-                                      className="flex-1 px-2.5 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] font-mono-num"
-                                    />
-                                    <button
-                                      type="button"
-                                      disabled={busy}
-                                      onClick={() => handleDepositCash(c.id)}
-                                      className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold"
-                                    >
-                                      Aportar
-                                    </button>
-                                  </div>
-                                </div>
-
-                                <div className="p-3 rounded-xl bg-[var(--paper-2)] space-y-2">
-                                  <div className="font-bold text-amber-300">Distribuir Dividendos</div>
-                                  <div className="flex gap-2">
-                                    <input
-                                      type="number"
-                                      min={10}
-                                      value={divDrafts[c.id] || ''}
-                                      onChange={(e) => setDivDrafts((p) => ({ ...p, [c.id]: e.target.value }))}
-                                      placeholder="Total £"
-                                      className="flex-1 px-2.5 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] font-mono-num"
-                                    />
-                                    <button
-                                      type="button"
-                                      disabled={busy}
-                                      onClick={() => handleDividends(c.id)}
-                                      className="px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 font-bold"
-                                    >
-                                      Pagar
-                                    </button>
-                                  </div>
-                                </div>
-                              </div>
-
-                              {/* IPO or Edit Shares Offer — restrito a Sociedade Anônima (Capital Aberto) ou Admin */}
-                              {!c.ipoActive ? (
-                                c.legalType === 'sa' || me.isRoyalty ? (
-                                <div className="p-3 rounded-xl bg-[var(--paper-2)] space-y-2">
-                                  <div className="font-bold text-sky-300">Abrir Capital na Bolsa de Valores</div>
-                                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                                    <input
-                                      type="text"
-                                      maxLength={5}
-                                      value={ipoDraft.ticker}
-                                      onChange={(e) =>
-                                        setIpoDrafts((p) => ({
-                                          ...p,
-                                          [c.id]: { ...ipoDraft, ticker: e.target.value.toUpperCase() },
-                                        }))
-                                      }
-                                      placeholder="Código (ex: ALBA)"
-                                      className="px-2.5 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] font-mono-num"
-                                    />
-                                    <input
-                                      type="number"
-                                      min={10}
-                                      value={ipoDraft.total}
-                                      onChange={(e) =>
-                                        setIpoDrafts((p) => ({
-                                          ...p,
-                                          [c.id]: { ...ipoDraft, total: e.target.value },
-                                        }))
-                                      }
-                                      placeholder="Total ações"
-                                      className="px-2.5 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] font-mono-num"
-                                    />
-                                    <input
-                                      type="number"
-                                      min={1}
-                                      value={ipoDraft.price}
-                                      onChange={(e) =>
-                                        setIpoDrafts((p) => ({
-                                          ...p,
-                                          [c.id]: { ...ipoDraft, price: e.target.value },
-                                        }))
-                                      }
-                                      placeholder="Preço £"
-                                      className="px-2.5 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] font-mono-num"
-                                    />
-                                    <input
-                                      type="number"
-                                      min={1}
-                                      value={ipoDraft.sale}
-                                      onChange={(e) =>
-                                        setIpoDrafts((p) => ({
-                                          ...p,
-                                          [c.id]: { ...ipoDraft, sale: e.target.value },
-                                        }))
-                                      }
-                                      placeholder="À venda"
-                                      className="px-2.5 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] font-mono-num"
-                                    />
-                                  </div>
-                                  <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={() => handleLaunchIPO(c.id)}
-                                    className="px-4 py-1.5 rounded-lg bg-emerald-600 text-white font-bold"
-                                  >
-                                    Lançar Ações na Bolsa
-                                  </button>
-                                </div>
-                                ) : (
-                                <div className="p-3 rounded-xl bg-[var(--paper-2)] border border-[var(--line)] text-[11px] text-[var(--ink-soft)]">
-                                  <strong className="text-amber-300">Sociedade Limitada (Capital Fechado):</strong> apenas empresas constituídas como <strong>Sociedade Anônima (Capital Aberto)</strong> podem abrir capital na Bolsa de Valores de Londres.
-                                </div>
-                                )
-                              ) : (
-                                <div className="p-3 rounded-xl bg-[var(--paper-2)] flex flex-wrap items-center justify-between gap-2">
-                                  <span>
-                                    Ações à venda na Bolsa: <strong className="font-mono-num">{c.availableShares}</strong>
-                                  </span>
-                                  <div className="flex gap-2">
-                                    <input
-                                      type="number"
-                                      min={0}
-                                      value={sharesOfferDrafts[c.id] ?? String(c.availableShares)}
-                                      onChange={(e) => setSharesOfferDrafts((p) => ({ ...p, [c.id]: e.target.value }))}
-                                      className="w-24 px-2.5 py-1 rounded-lg bg-[var(--paper)] border border-[var(--line)] font-mono-num"
-                                    />
-                                    <button
-                                      type="button"
-                                      disabled={busy}
-                                      onClick={() => handleUpdateSharesOffer(c.id)}
-                                      className="px-3 py-1 rounded-lg bg-sky-600 text-white font-bold"
-                                    >
-                                      Atualizar Oferta
-                                    </button>
-                                  </div>
-                                </div>
-                              )}
-
-                              {/* Employees & Payroll */}
-                              <div className="p-3 rounded-xl bg-[var(--paper-2)] space-y-2">
-                                <div className="flex items-center justify-between">
-                                  <span className="font-bold">Equipe & Folha Salarial</span>
-                                  {(c.employees || []).length > 0 && (
-                                    <button
-                                      type="button"
-                                      disabled={busy}
-                                      onClick={() => handlePayroll(c.id)}
-                                      className="px-3 py-1 rounded-lg bg-indigo-600 text-white font-bold"
-                                    >
-                                      Pagar Folha
-                                    </button>
-                                  )}
-                                </div>
-                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                                  <select
-                                    value={hireDraft.uid}
-                                    onChange={(e) =>
-                                      setHireDrafts((p) => ({
-                                        ...p,
-                                        [c.id]: { ...hireDraft, uid: e.target.value },
-                                      }))
-                                    }
-                                    className="px-2.5 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)]"
-                                  >
-                                    {citizens.map((ct) => (
-                                      <option key={ct.userId} value={ct.userId}>
-                                        {ct.politicalName}
-                                      </option>
-                                    ))}
-                                  </select>
-                                  <input
-                                    type="text"
-                                    value={hireDraft.role}
-                                    onChange={(e) =>
-                                      setHireDrafts((p) => ({
-                                        ...p,
-                                        [c.id]: { ...hireDraft, role: e.target.value },
-                                      }))
-                                    }
-                                    placeholder="Cargo"
-                                    className="px-2.5 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)]"
-                                  />
-                                  <div className="flex gap-1.5">
-                                    <input
-                                      type="number"
-                                      min={10}
-                                      value={hireDraft.salary}
-                                      onChange={(e) =>
-                                        setHireDrafts((p) => ({
-                                          ...p,
-                                          [c.id]: { ...hireDraft, salary: e.target.value },
-                                        }))
-                                      }
-                                      placeholder="Salário £"
-                                      className="w-24 px-2.5 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] font-mono-num"
-                                    />
-                                    <button
-                                      type="button"
-                                      disabled={busy}
-                                      onClick={() => handleHireEmployee(c.id)}
-                                      className="flex-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white font-bold"
-                                    >
-                                      Contratar
-                                    </button>
-                                  </div>
-                                </div>
-                                {(c.employees || []).map((emp) => (
-                                  <div key={emp.userId} className="flex items-center justify-between pt-1">
-                                    <span>
-                                      {emp.nome} · {emp.role} (<span className="font-mono-num">{formatGBP(emp.salaryGBP)}</span>)
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleFireEmployee(c.id, emp.userId)}
-                                      className="text-rose-300 hover:underline"
-                                    >
-                                      Desligar
-                                    </button>
-                                  </div>
-                                ))}
-                              </div>
-
-                                <div className="p-3 rounded-xl bg-[var(--paper-2)] flex flex-wrap items-center justify-between gap-2">
-                                  <span className="font-bold">Venda da Empresa</span>
-                                  {c.forSalePriceGBP ? (
-                                    <button
-                                      type="button"
-                                      disabled={busy}
-                                      onClick={() => handleCompanySale(c.id, 'unlist')}
-                                      className="px-3 py-1 rounded-lg bg-rose-600 text-white font-bold"
-                                    >
-                                      Retirar da Venda ({formatGBP(c.forSalePriceGBP)})
-                                    </button>
-                                  ) : (
-                                    <div className="flex gap-2">
-                                      <input
-                                        type="number"
-                                        min={100}
-                                        value={saleDrafts[c.id] || ''}
-                                        onChange={(e) => setSaleDrafts((p) => ({ ...p, [c.id]: e.target.value }))}
-                                        placeholder="Preço £"
-                                        className="w-28 px-2.5 py-1 rounded-lg bg-[var(--paper)] border border-[var(--line)] font-mono-num"
-                                      />
-                                      <button
-                                        type="button"
-                                        disabled={busy}
-                                        onClick={() => handleCompanySale(c.id, 'list', Number(saleDrafts[c.id] || 1000))}
-                                        className="px-3 py-1 rounded-lg bg-amber-400 text-slate-950 font-bold"
-                                      >
-                                        Anunciar Venda
-                                      </button>
-                                    </div>
-                                  )}
-                                </div>
-
-                                {/* Sector Operational Functions */}
-                                {(() => {
-                                  const actDraft = serviceActionDrafts[c.id] || { title: '', amount: '120' };
-                                  const sectorPresetMap: Partial<Record<CompanySector, { label: string; amount: number }>> = {
-                                    real_estate: { label: 'Incorporação & Venda de Imóvel', amount: 240 },
-                                    bank: { label: 'Operação de Crédito & Câmbio', amount: 220 },
-                                    law_firm: { label: 'Parecer Jurídico & Defesa', amount: 200 },
-                                    polling: { label: 'Enquete & Pesquisa Contratada', amount: 160 },
-                                    media: { label: 'Venda de Edição & Anúncios', amount: 150 },
-                                    education: { label: 'Aula Inaugural & Taxa Acadêmica', amount: 140 },
-                                    finance: { label: 'Consultoria Financeira', amount: 180 },
-                                    brokerage: { label: 'Corretagem Institucional', amount: 220 },
-                                    tech: { label: 'Contrato Comercial', amount: 190 },
-                                  };
-                                  const preset = sectorPresetMap[c.sector] || { label: 'Serviço Comercial', amount: 150 };
-                                  return (
-                                    <div className="p-3 rounded-xl bg-[var(--paper-2)] space-y-2.5">
-                                      <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <span className="font-bold text-cyan-300">
-                                          Operações do Setor ({getSectorLabel(c.sector)})
-                                        </span>
-                                        <div className="flex flex-wrap gap-1.5">
-                                          <button
-                                            type="button"
-                                            disabled={busy}
-                                            onClick={() => handleExecuteCompanyAction(c.id, preset.label, preset.amount)}
-                                            className="px-2.5 py-1 rounded-lg bg-cyan-600 text-white font-bold text-[11px]"
-                                          >
-                                            {preset.label} (+{formatGBP(preset.amount)})
-                                          </button>
-                                          {c.sector === 'education' && (
-                                            <button
-                                              type="button"
-                                              onClick={() => setSub('education')}
-                                              className="px-2.5 py-1 rounded-lg border border-indigo-400/50 text-indigo-200 font-bold text-[11px]"
-                                            >
-                                              Gerir Cursos em Universidades →
-                                            </button>
-                                          )}
-                                        </div>
-                                      </div>
-
-                                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                                        <input
-                                          type="text"
-                                          value={actDraft.title}
-                                          onChange={(e) =>
-                                            setServiceActionDrafts((p) => ({
-                                              ...p,
-                                              [c.id]: { ...actDraft, title: e.target.value },
-                                            }))
-                                          }
-                                          placeholder="Serviço / operação executada..."
-                                          className="sm:col-span-2 px-2.5 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)]"
-                                        />
-                                        <div className="flex gap-1.5">
-                                          <input
-                                            type="number"
-                                            min={10}
-                                            value={actDraft.amount}
-                                            onChange={(e) =>
-                                              setServiceActionDrafts((p) => ({
-                                                ...p,
-                                                [c.id]: { ...actDraft, amount: e.target.value },
-                                              }))
-                                            }
-                                            placeholder="Receita £"
-                                            className="w-24 px-2.5 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] font-mono-num"
-                                          />
-                                          <button
-                                            type="button"
-                                            disabled={busy}
-                                            onClick={() => handleExecuteCompanyAction(c.id)}
-                                            className="flex-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white font-bold"
-                                          >
-                                            Faturar
-                                          </button>
-                                        </div>
-                                      </div>
-
-                                      {(c.serviceLogs || []).length > 0 && (
-                                        <div className="pt-1.5 border-t border-[var(--line)] space-y-1 max-h-28 overflow-y-auto text-[11px]">
-                                          {(c.serviceLogs || []).slice(0, 5).map((log) => (
-                                            <div key={log.id} className="flex justify-between gap-2 text-[var(--ink-soft)]">
-                                              <span className="truncate">{log.title} · {log.actorName}</span>
-                                              <span className="font-mono-num text-emerald-300 shrink-0">+{formatGBP(log.amountGBP)}</span>
-                                            </div>
-                                          ))}
-                                        </div>
-                                      )}
-                                    </div>
-                                  );
-                                })()}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                {/* Companies where the player is an employee */}
-                {myEmployedCompanies.length > 0 && (
-                  <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
-                    <h3 className="font-display text-lg font-bold">
-                      Empresas onde sou Funcionário(a) ({myEmployedCompanies.length})
-                    </h3>
-                    <div className="space-y-3">
-                      {myEmployedCompanies.map((c) => {
-                        const myJob = (c.employees || []).find((e) => e.userId === me.userId);
-                        const actDraft = serviceActionDrafts[c.id] || { title: '', amount: '100' };
-                        return (
-                          <div key={c.id} className="p-4 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-2.5 text-xs">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div>
-                                <span className="font-bold text-sm">{c.name}</span>{' '}
-                                <span className="text-sky-300">· {getSectorLabel(c.sector)}</span>
-                                <div className="text-[11px] text-[var(--ink-soft)]">
-                                  Seu cargo: <strong>{myJob?.role || 'Colaborador'}</strong> · Salário: {formatGBP(myJob?.salaryGBP || 0)}
-                                </div>
-                              </div>
-                              {c.sector === 'education' && (
-                                <button
-                                  type="button"
-                                  onClick={() => setSub('education')}
-                                  className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-bold"
-                                >
-                                  Criar Cursos em Universidades →
-                                </button>
-                              )}
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                              <input
-                                type="text"
-                                value={actDraft.title}
-                                onChange={(e) =>
-                                  setServiceActionDrafts((p) => ({
-                                    ...p,
-                                    [c.id]: { ...actDraft, title: e.target.value },
-                                  }))
-                                }
-                                placeholder="Registrar atendimento / matéria / operação..."
-                                className="sm:col-span-2 px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--line)]"
-                              />
-                              <div className="flex gap-1.5">
-                                <input
-                                  type="number"
-                                  min={10}
-                                  value={actDraft.amount}
-                                  onChange={(e) =>
-                                    setServiceActionDrafts((p) => ({
-                                      ...p,
-                                      [c.id]: { ...actDraft, amount: e.target.value },
-                                    }))
-                                  }
-                                  className="w-24 px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--line)] font-mono-num"
-                                />
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => handleExecuteCompanyAction(c.id)}
-                                  className="flex-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white font-bold"
-                                >
-                                  Executar
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-              {/* Public Tenders (Licitações Públicas) */}
-              <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
-                <div className="flex items-center gap-2">
-                  <Briefcase className="w-5 h-5 text-amber-300" />
-                  <h3 className="font-display text-lg font-bold">
-                    Licitações Públicas Abertas ({openTenders.length})
-                  </h3>
-                </div>
-                {openTenders.length === 0 ? (
-                  <p className="text-xs text-[var(--ink-soft)]">
-                    Nenhuma licitação aberta por 10 Downing Street no momento.
-                  </p>
-                ) : (
-                  <div className="space-y-3">
-                    {openTenders.map((t) => {
-                      const draft = tenderBidDrafts[t.id] || {
-                        compId: myOwnedAuthorizedCompanies[0]?.id || '',
-                        bid: String(Math.round(t.budgetGBP * 0.85)),
-                        note: '',
-                      };
-                      return (
-                        <div key={t.id} className="p-4 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2 text-xs">
-                          <div className="flex items-center justify-between">
-                            <span className="font-bold text-sm">{t.title}</span>
-                            <span className="font-mono-num font-bold text-emerald-300">
-                              Teto: {formatGBP(t.budgetGBP)}
-                            </span>
-                          </div>
-                          <p className="text-[var(--ink-soft)]">{t.description}</p>
-                          <div className="text-[11px] text-amber-200">
-                            Propostas enviadas: {t.proposals.length}
-                          </div>
-
-                          {myOwnedAuthorizedCompanies.length > 0 && (
-                            <div className="pt-2 border-t border-[var(--line)] grid grid-cols-1 sm:grid-cols-3 gap-2">
-                              <select
-                                value={draft.compId}
-                                onChange={(e) =>
-                                  setTenderBidDrafts((p) => ({
-                                    ...p,
-                                    [t.id]: { ...draft, compId: e.target.value },
-                                  }))
-                                }
-                                className="px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--line)]"
-                              >
-                                {myOwnedAuthorizedCompanies.map((mc) => (
-                                  <option key={mc.id} value={mc.id}>
-                                    {mc.name}
-                                  </option>
-                                ))}
-                              </select>
-                              <input
-                                type="number"
-                                min={1}
-                                max={t.budgetGBP}
-                                value={draft.bid}
-                                onChange={(e) =>
-                                  setTenderBidDrafts((p) => ({
-                                    ...p,
-                                    [t.id]: { ...draft, bid: e.target.value },
-                                  }))
-                                }
-                                placeholder="Lance £"
-                                className="px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--line)] font-mono-num"
-                              />
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => handleSubmitTenderBid(t.id)}
-                                className="px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 font-bold"
-                              >
-                                Enviar Proposta
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
+        <CompaniesView
+          selectedCompanyId={selectedCompanyId}
+          world={world}
+          me={me}
+          citizens={citizens}
+          companies={companies}
+          transactions={transactions}
+          incorporationCertificates={incorporationCerts}
+          isRoyalAdmin={isRoyalAdmin}
+          sessionToken={sessionToken}
+          onSnapshot={onSnapshot}
+          onNotify={onNotify}
+          onNavigate={onNavigate}
+        />
       )}
 
       {/* IMÓVEIS, MORADIA, VENDA & ALUGUÉIS */}
@@ -2653,7 +1381,7 @@ export function MoreView({
                   </div>
                   <button
                     type="button"
-                    onClick={() => setSub('bank')}
+                    onClick={() => goSub('bank')}
                     className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 border border-[var(--line)] text-[11px] font-bold text-white whitespace-nowrap shrink-0"
                   >
                     {primaryBankAccount ? 'Gerenciar Banco' : 'Definir Conta'}
@@ -4536,7 +3264,7 @@ export function MoreView({
           sessionToken={sessionToken}
           onSnapshot={onSnapshot}
           onNotify={onNotify}
-          onOpenCompanies={() => setSub('companies')}
+          onOpenCompanies={() => goSub('companies')}
         />
       )}
 
@@ -4628,7 +3356,7 @@ export function MoreView({
                     </p>
                     <button
                       type="button"
-                      onClick={() => setSub('companies')}
+                      onClick={() => goSub('companies')}
                       className="w-full py-2 rounded-xl border border-amber-400/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-200 text-xs font-bold"
                     >
                       Gerenciar ou Fundar Instituto de Pesquisa →
@@ -5058,7 +3786,7 @@ export function MoreView({
                 )}
               </div>
               <div className="font-mono-num text-amber-200 font-semibold">
-                {formatGBP((liveMe.balanceGBP || 0) + (liveMe.savingsGBP || 0))} · {liveMe.popularity} pts
+                {formatGBP((liveMe.balanceGBP || 0) + (liveMe.savingsGBP || 0) + (liveMe.savingsAccount?.balanceGBP || 0))} · {liveMe.popularity} pts
               </div>
             </div>
 
@@ -5229,7 +3957,7 @@ export function MoreView({
                         )}
                         <button
                           type="button"
-                          onClick={() => setSub('parties')}
+                          onClick={() => goSub('parties')}
                           className="text-sky-300 font-bold hover:underline"
                         >
                           Partidos →
@@ -5334,7 +4062,7 @@ export function MoreView({
                       onClick={() => {
                         setNotarySubTab('civil');
                         setNotaryCivilSection('atos');
-                        setSub('notary');
+                        goSub('notary');
                       }}
                       className="px-3 py-1.5 rounded-lg bg-[#012169] text-white text-[11px] font-bold"
                     >

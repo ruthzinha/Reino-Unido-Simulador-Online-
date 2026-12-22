@@ -6,13 +6,17 @@ import {
   Building2,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   CreditCard,
+  Eye,
+  EyeOff,
   History,
   KeyRound,
   Landmark,
   LineChart,
   Lock,
+  PiggyBank,
   Plus,
   Send,
   ShieldAlert,
@@ -34,15 +38,18 @@ import type {
   WorldState,
 } from '../../types/game';
 import {
+  applySavingsYield,
   bankLoanAction,
   centralBankAuditCommercialBank,
   centralBankToggleBankLicense,
   configureBankParameters,
   createInstantKey,
   deleteInstantKey,
+  moveBankSavings,
   moveSavingsGilts,
   openBankAccount,
   openBrokerageAccount,
+  openSavingsAccount,
   requestBankLoan,
   reviewBankLoanRequest,
   sendBankTransfer,
@@ -51,7 +58,11 @@ import {
   updateBrokerageFees,
 } from '../../services/worldService';
 import {
+  SAVINGS_YIELD_INTERVAL_MS,
+  formatCardExpiry,
+  formatGBPExact,
   formatLondonDateTime,
+  generateCardNumberBlocks,
   getCitizenCommercialAccounts,
   getCitizenInstantKeys,
   getInstantKeyTypeLabel,
@@ -125,6 +136,13 @@ export function BankingView({
   const [busy, setBusy] = useState(false);
   const [copiedValue, setCopiedValue] = useState<string | null>(null);
 
+  // Cartão Realista & Conta Poupança
+  const [selectedCardBankId, setSelectedCardBankId] = useState<string>('');
+  const [showCardNumber, setShowCardNumber] = useState(false);
+  const [savingsBankId, setSavingsBankId] = useState<string>('');
+  const [savingsAmount, setSavingsAmount] = useState('100');
+  const [nowTickMs, setNowTickMs] = useState(() => Date.now());
+
   // Transferência Instantânea (exclusiva por Chave Instantânea)
   const [transferTargetInput, setTransferTargetInput] = useState('');
   const [transferAmount, setTransferAmount] = useState('100');
@@ -157,6 +175,12 @@ export function BankingView({
     setActiveTab(initialTab);
   }, [initialTab]);
 
+  useEffect(() => {
+    if (!me.savingsAccount?.opened) return;
+    const id = setInterval(() => setNowTickMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [me.savingsAccount?.opened]);
+
   // Separação estrita: Bancos Comerciais vs Corretoras de Valores
   const authorizedCompanies = useMemo(
     () => companies.filter((c) => c.authorized),
@@ -179,7 +203,7 @@ export function BankingView({
   );
 
   const listedCompanies = useMemo(
-    () => authorizedCompanies.filter((c) => c.ipoActive || c.ticker),
+    () => authorizedCompanies.filter((c) => Boolean(c.ipoActive)),
     [authorizedCompanies]
   );
 
@@ -188,7 +212,49 @@ export function BankingView({
     [me, companies]
   );
   const primaryBankAccount = myBankAccounts.find((a) => a.isPrimary) || myBankAccounts[0] || null;
+  const activeCardAccount =
+    myBankAccounts.find((a) => a.bankId === selectedCardBankId) || primaryBankAccount;
+  const activeCardBank = activeCardAccount
+    ? commercialBanks.find((b) => b.id === activeCardAccount.bankId) || null
+    : null;
   const myInstantKeys = useMemo(() => getCitizenInstantKeys(me), [me]);
+
+  useEffect(() => {
+    if (!savingsBankId && commercialBanks.length > 0) {
+      setSavingsBankId(primaryBankAccount?.bankId || commercialBanks[0].id);
+    }
+  }, [savingsBankId, commercialBanks, primaryBankAccount?.bankId]);
+
+  useEffect(() => {
+    const sa = me.savingsAccount;
+    if (!sa?.opened || sa.balanceGBP <= 0) return;
+    const elapsed = nowTickMs - (sa.lastYieldAt || sa.openedAt);
+    if (elapsed < SAVINGS_YIELD_INTERVAL_MS || busy) return;
+    let cancelled = false;
+    void applySavingsYield(sessionToken)
+      .then((res) => {
+        if (!cancelled && res) {
+          onSnapshot(res.snapshot);
+          if (res.yieldAdded > 0) {
+            onNotify(`Rendimento automático da Conta Poupança: +${formatGBPExact(res.yieldAdded)}!`);
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    me.savingsAccount?.opened,
+    me.savingsAccount?.balanceGBP,
+    me.savingsAccount?.lastYieldAt,
+    me.savingsAccount?.openedAt,
+    nowTickMs,
+    busy,
+    sessionToken,
+    onSnapshot,
+    onNotify,
+  ]);
 
   const myBrokerage = useMemo(() => {
     if (me.brokerageId) {
@@ -424,6 +490,45 @@ export function BankingView({
     }
   }
 
+  async function handleOpenSavingsAccount() {
+    if (!savingsBankId) {
+      onNotify('Selecione um Banco Comercial para abrir sua Conta Poupança.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const next = await openSavingsAccount(savingsBankId, sessionToken);
+      onSnapshot(next);
+      onNotify('Conta Poupança aberta com sucesso! Seus depósitos já rendem periodicamente.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao abrir Conta Poupança.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleMoveSavings(action: 'deposit' | 'withdraw') {
+    const amt = Number(savingsAmount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      onNotify('Informe um valor válido em Libras (£).');
+      return;
+    }
+    setBusy(true);
+    try {
+      const next = await moveBankSavings(action, amt, sessionToken);
+      onSnapshot(next);
+      onNotify(
+        action === 'deposit'
+          ? `Depósito de ${formatGBPExact(amt)} transferido para sua Conta Poupança!`
+          : `Resgate de ${formatGBPExact(amt)} creditado na sua Conta Corrente!`
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao movimentar Conta Poupança.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleGilts(delta: number) {
     if (!Number.isFinite(delta) || delta === 0) return;
     setBusy(true);
@@ -645,7 +750,7 @@ export function BankingView({
         </div>
 
         {/* Barra de indicadores essenciais */}
-        <div className="px-4 py-3 grid grid-cols-2 sm:grid-cols-4 gap-3 border-t border-white/10 bg-[#0b1120]/80 text-xs">
+        <div className="px-4 py-3 grid grid-cols-2 sm:grid-cols-5 gap-3 border-t border-white/10 bg-[#0b1120]/80 text-xs">
           <div>
             <div className="text-[10px] text-slate-400">Taxa Básica de Juros</div>
             <div className="font-mono-num font-bold text-white mt-0.5">
@@ -653,8 +758,16 @@ export function BankingView({
             </div>
           </div>
           <div>
-            <div className="text-[10px] text-slate-400">Títulos do Tesouro</div>
+            <div className="text-[10px] text-slate-400">Conta Poupança</div>
             <div className="font-mono-num font-bold text-emerald-300 mt-0.5">
+              {me.savingsAccount?.opened
+                ? formatGBPExact(me.savingsAccount.balanceGBP || 0)
+                : 'Não aberta'}
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] text-slate-400">Títulos do Tesouro</div>
+            <div className="font-mono-num font-bold text-sky-300 mt-0.5">
               {formatGBP(me.savingsGBP || 0)}
             </div>
           </div>
@@ -707,48 +820,261 @@ export function BankingView({
       {activeTab === 'minha_conta' && (
         <div className="space-y-5">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            {/* Cartão da Conta Bancária + Chaves Instantâneas */}
+            {/* Cartão Realista + Conta Poupança + Chaves Instantâneas */}
             <div className="lg:col-span-6 space-y-5">
-              <div className="rounded-2xl border border-[#d4af37]/40 bg-gradient-to-br from-[#081736] via-[#0b1120] to-[#0f1f44] p-5 space-y-4 shadow-md">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="text-[10px] font-bold uppercase tracking-widest text-[#d4af37]">
-                      Cartão da Conta Bancária
+              {/* NOVO CARTÃO REALISTA + DADOS DA CONTA */}
+              <div className="rounded-2xl border border-[#d4af37]/30 bg-[#0b1120] p-4 sm:p-5 space-y-4">
+                {myBankAccounts.length > 1 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-slate-300">
+                      Cartão do Banco:
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {myBankAccounts.map((acc) => {
+                        const selected = activeCardAccount?.bankId === acc.bankId;
+                        return (
+                          <button
+                            key={acc.id}
+                            type="button"
+                            onClick={() => setSelectedCardBankId(acc.bankId)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 ${
+                              selected
+                                ? 'bg-[#d4af37] text-[#0b1120]'
+                                : 'bg-[#081736] text-slate-300 hover:text-white border border-white/10'
+                            }`}
+                          >
+                            {acc.bankName}
+                          </button>
+                        );
+                      })}
                     </div>
-                    <h3 className="font-display text-lg font-bold text-white mt-0.5">
-                      {primaryBankAccount ? primaryBankAccount.bankName : 'Conta Corrente Pendente'}
-                    </h3>
                   </div>
-                  <div className="w-10 h-10 rounded-xl bg-[#d4af37]/15 border border-[#d4af37]/40 flex items-center justify-center text-[#d4af37]">
-                    <CreditCard className="w-5 h-5" />
-                  </div>
-                </div>
+                )}
 
-                <div>
-                  <div className="text-[11px] text-slate-400">Saldo Disponível em Libras</div>
-                  <div className="font-mono-num text-3xl font-bold text-white mt-0.5">
-                    {formatGBP(me.balanceGBP)}
-                  </div>
-                </div>
+                {(() => {
+                  const cardSeed = `${me.userId}_${activeCardAccount?.bankId || 'sem_banco'}_${activeCardAccount?.accountNumber || '00000000'}`;
+                  const [b1, b2, b3, b4] = generateCardNumberBlocks(cardSeed);
+                  const expiryLabel = formatCardExpiry(activeCardAccount?.openedAt || me.createdAt);
+                  const fullCardNum = `${b1} ${b2} ${b3} ${b4}`;
+                  return (
+                    <div className="relative rounded-2xl overflow-hidden border border-[#d4af37]/55 bg-gradient-to-br from-[#060b18] via-[#0f1f42] to-[#081022] p-5 sm:p-6 shadow-[0_18px_40px_-14px_rgba(0,0,0,0.85)] select-none">
+                      {/* Textura metálica escovada e reflexo especular sutil */}
+                      <div
+                        className="pointer-events-none absolute inset-0 opacity-30"
+                        style={{
+                          backgroundImage:
+                            'repeating-linear-gradient(125deg, rgba(255,255,255,0.03) 0px, rgba(255,255,255,0.03) 1px, transparent 1px, transparent 4px)',
+                        }}
+                      />
+                      <div className="pointer-events-none absolute -top-24 -right-16 w-60 h-60 rounded-full bg-[#d4af37]/12 blur-2xl" />
+                      <div className="pointer-events-none absolute -bottom-24 -left-16 w-56 h-56 rounded-full bg-sky-400/10 blur-2xl" />
 
-                {primaryBankAccount ? (
-                  <div className="grid grid-cols-2 gap-3 pt-3 border-t border-white/10">
-                    <div className="p-3 rounded-xl bg-[#0b1120]/70 border border-white/10 flex items-center justify-between gap-2">
+                      <div className="relative z-10 flex flex-col justify-between gap-6 min-h-[196px]">
+                        {/* Topo do Cartão: Nome & Brasão do Banco Correspondente */}
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#d4af37]/30 to-[#081736] border border-[#d4af37]/60 flex items-center justify-center shrink-0 overflow-hidden shadow-inner">
+                              {activeCardBank?.logoUrl ? (
+                                <img
+                                  src={activeCardBank.logoUrl}
+                                  alt={activeCardAccount?.bankName || 'Brasão do Banco'}
+                                  className="w-full h-full object-cover"
+                                  referrerPolicy="no-referrer"
+                                />
+                              ) : (
+                                <svg
+                                  viewBox="0 0 32 32"
+                                  className="w-6 h-6 text-[#f5d77a]"
+                                  fill="none"
+                                  aria-hidden="true"
+                                >
+                                  <path
+                                    d="M16 3L27 7.5V15.5C27 22.1 22.3 27.6 16 29.5C9.7 27.6 5 22.1 5 15.5V7.5L16 3Z"
+                                    stroke="currentColor"
+                                    strokeWidth="1.8"
+                                    fill="rgba(212,175,55,0.16)"
+                                  />
+                                  <path
+                                    d="M10.5 14.5L12.5 11L16 13.5L19.5 11L21.5 14.5V19H10.5V14.5Z"
+                                    fill="currentColor"
+                                  />
+                                </svg>
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#f5d77a]">
+                                Reino Unido · Libra Esterlina
+                              </div>
+                              <div className="font-display text-base sm:text-lg font-bold text-white truncate leading-tight">
+                                {activeCardAccount ? activeCardAccount.bankName : 'Conta Corrente Pendente'}
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Bandeira Metálica */}
+                          <div className="flex flex-col items-end shrink-0">
+                            <div className="flex items-center -space-x-2">
+                              <span className="w-6 h-6 rounded-full bg-gradient-to-br from-[#f6e29c] to-[#b8860b] opacity-90 border border-[#f5d77a]/40" />
+                              <span className="w-6 h-6 rounded-full bg-gradient-to-br from-slate-200/85 to-slate-500/85 opacity-80 border border-white/30" />
+                            </div>
+                            <span className="text-[9px] font-bold uppercase tracking-widest text-slate-300 mt-1">
+                              Débito
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Chip Dourado + Contactless */}
+                        <div className="flex items-center justify-between gap-4">
+                          <div className="flex items-center gap-3">
+                            {/* Chip Dourado Realista */}
+                            <div className="relative w-12 h-9 rounded-lg bg-gradient-to-br from-[#f8e7a6] via-[#d4af37] to-[#8c6712] border border-[#fef3c7]/60 shadow-md overflow-hidden">
+                              <svg
+                                viewBox="0 0 48 36"
+                                className="w-full h-full opacity-70"
+                                fill="none"
+                                aria-hidden="true"
+                              >
+                                <rect x="1" y="1" width="46" height="34" rx="5" stroke="#5c4106" strokeWidth="1" />
+                                <line x1="16" y1="1" x2="16" y2="35" stroke="#5c4106" strokeWidth="1" />
+                                <line x1="32" y1="1" x2="32" y2="35" stroke="#5c4106" strokeWidth="1" />
+                                <line x1="1" y1="12" x2="16" y2="12" stroke="#5c4106" strokeWidth="1" />
+                                <line x1="1" y1="24" x2="16" y2="24" stroke="#5c4106" strokeWidth="1" />
+                                <line x1="32" y1="12" x2="47" y2="12" stroke="#5c4106" strokeWidth="1" />
+                                <line x1="32" y1="24" x2="47" y2="24" stroke="#5c4106" strokeWidth="1" />
+                                <rect x="16" y="10" width="16" height="16" rx="3" stroke="#5c4106" strokeWidth="1" />
+                              </svg>
+                            </div>
+
+                            {/* Ícone Contactless (NFC) */}
+                            <svg
+                              viewBox="0 0 28 28"
+                              className="w-6 h-6 text-slate-200/85"
+                              fill="none"
+                              aria-label="Aproximação sem contato"
+                            >
+                              <path
+                                d="M7.5 18.5C9.2 15.8 9.2 12.2 7.5 9.5"
+                                stroke="currentColor"
+                                strokeWidth="1.9"
+                                strokeLinecap="round"
+                              />
+                              <path
+                                d="M11.5 20.5C14 16.5 14 11.5 11.5 7.5"
+                                stroke="currentColor"
+                                strokeWidth="1.9"
+                                strokeLinecap="round"
+                              />
+                              <path
+                                d="M15.5 22.5C19 17.2 19 10.8 15.5 5.5"
+                                stroke="currentColor"
+                                strokeWidth="1.9"
+                                strokeLinecap="round"
+                              />
+                              <path
+                                d="M19.5 24.5C24 17.8 24 10.2 19.5 3.5"
+                                stroke="currentColor"
+                                strokeWidth="1.9"
+                                strokeLinecap="round"
+                              />
+                            </svg>
+                          </div>
+
+                          <div className="text-right">
+                            <div className="text-[9px] uppercase tracking-widest text-slate-400">
+                              Conta Corrente
+                            </div>
+                            <div className="font-mono-num text-sm sm:text-base font-bold text-[#f5d77a]">
+                              {formatGBPExact(me.balanceGBP)}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Número em 4 Blocos com Ocultar / Mostrar */}
+                        <div className="space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="font-mono-num text-base sm:text-lg font-bold tracking-[0.16em] text-white tabular-nums">
+                              {showCardNumber
+                                ? `${b1}  ${b2}  ${b3}  ${b4}`
+                                : `••••  ••••  ••••  ${b4}`}
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setShowCardNumber((v) => !v)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-bold text-slate-100 transition-colors whitespace-nowrap shrink-0"
+                              >
+                                {showCardNumber ? (
+                                  <>
+                                    <EyeOff className="w-3.5 h-3.5 text-[#d4af37]" />
+                                    <span>Ocultar</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Eye className="w-3.5 h-3.5 text-[#d4af37]" />
+                                    <span>Mostrar</span>
+                                  </>
+                                )}
+                              </button>
+                              {showCardNumber && (
+                                <button
+                                  type="button"
+                                  onClick={() => copyText(fullCardNum, 'Número do Cartão')}
+                                  className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200"
+                                  title="Copiar Número do Cartão"
+                                >
+                                  {copiedValue === fullCardNum ? (
+                                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                  ) : (
+                                    <Copy className="w-3.5 h-3.5" />
+                                  )}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Titular & Validade */}
+                          <div className="flex items-end justify-between gap-4 pt-2 border-t border-white/10">
+                            <div className="min-w-0">
+                              <div className="text-[9px] uppercase tracking-[0.18em] text-slate-400">
+                                Titular
+                              </div>
+                              <div className="font-mono-num text-xs sm:text-sm font-bold tracking-wider text-slate-100 truncate">
+                                {me.politicalName.toUpperCase()}
+                              </div>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <div className="text-[9px] uppercase tracking-[0.18em] text-slate-400">
+                                Validade
+                              </div>
+                              <div className="font-mono-num text-xs sm:text-sm font-bold text-[#f5d77a]">
+                                {expiryLabel}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {activeCardAccount ? (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="p-3 rounded-xl bg-[#081736]/80 border border-white/10 flex items-center justify-between gap-2">
                       <div>
                         <div className="text-[10px] text-slate-400 uppercase tracking-wider">
                           Código da Agência
                         </div>
                         <div className="font-mono-num text-sm font-bold text-[#d4af37] mt-0.5">
-                          {primaryBankAccount.branchCode}
+                          {activeCardAccount.branchCode}
                         </div>
                       </div>
                       <button
                         type="button"
-                        onClick={() => copyText(primaryBankAccount.branchCode || '', 'Código da Agência')}
+                        onClick={() => copyText(activeCardAccount.branchCode || '', 'Código da Agência')}
                         className="p-1.5 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white"
                         title="Copiar Código da Agência"
                       >
-                        {copiedValue === primaryBankAccount.branchCode ? (
+                        {copiedValue === activeCardAccount.branchCode ? (
                           <Check className="w-3.5 h-3.5 text-emerald-400" />
                         ) : (
                           <Copy className="w-3.5 h-3.5" />
@@ -756,22 +1082,22 @@ export function BankingView({
                       </button>
                     </div>
 
-                    <div className="p-3 rounded-xl bg-[#0b1120]/70 border border-white/10 flex items-center justify-between gap-2">
+                    <div className="p-3 rounded-xl bg-[#081736]/80 border border-white/10 flex items-center justify-between gap-2">
                       <div>
                         <div className="text-[10px] text-slate-400 uppercase tracking-wider">
                           Número da Conta
                         </div>
                         <div className="font-mono-num text-sm font-bold text-white mt-0.5">
-                          {primaryBankAccount.accountNumber}
+                          {activeCardAccount.accountNumber}
                         </div>
                       </div>
                       <button
                         type="button"
-                        onClick={() => copyText(primaryBankAccount.accountNumber, 'Número da Conta')}
+                        onClick={() => copyText(activeCardAccount.accountNumber, 'Número da Conta')}
                         className="p-1.5 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white"
                         title="Copiar Número da Conta"
                       >
-                        {copiedValue === primaryBankAccount.accountNumber ? (
+                        {copiedValue === activeCardAccount.accountNumber ? (
                           <Check className="w-3.5 h-3.5 text-emerald-400" />
                         ) : (
                           <Copy className="w-3.5 h-3.5" />
@@ -780,9 +1106,9 @@ export function BankingView({
                     </div>
                   </div>
                 ) : (
-                  <div className="p-3.5 rounded-xl bg-[#0b1120]/70 border border-[#d4af37]/30 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div className="p-3.5 rounded-xl bg-[#081736]/75 border border-[#d4af37]/30 flex flex-wrap items-center justify-between gap-3 text-xs">
                     <span className="text-slate-200">
-                      Abra uma conta corrente em um Banco Comercial para emitir seu Código da Agência e Número da Conta.
+                      Abra uma conta corrente em um Banco Comercial para vincular seu cartão oficial.
                     </span>
                     <button
                       type="button"
@@ -794,6 +1120,166 @@ export function BankingView({
                   </div>
                 )}
               </div>
+
+              {/* CONTA POUPANÇA FUNCIONAL (SALDO SEPARADO + DEPÓSITO/RESGATE + RENDIMENTO AUTOMÁTICO) */}
+              {(() => {
+                const sa = me.savingsAccount;
+                const linkedBank = sa?.bankId
+                  ? commercialBanks.find((b) => b.id === sa.bankId) || null
+                  : null;
+                const effectiveRate =
+                  typeof linkedBank?.savingsInterestRatePct === 'number' && linkedBank.savingsInterestRatePct > 0
+                    ? linkedBank.savingsInterestRatePct
+                    : sa?.interestRatePct || 4.0;
+                const nextYieldMs = sa?.opened
+                  ? Math.max(0, (sa.lastYieldAt || sa.openedAt) + SAVINGS_YIELD_INTERVAL_MS - nowTickMs)
+                  : 0;
+                const minsLeft = Math.floor(nextYieldMs / 60000);
+                const secsLeft = Math.floor((nextYieldMs % 60000) / 1000);
+                const countdownText =
+                  sa?.balanceGBP && sa.balanceGBP > 0
+                    ? `${String(minsLeft).padStart(2, '0')}:${String(secsLeft).padStart(2, '0')}`
+                    : 'Aguardando depósito';
+
+                return (
+                  <div className="rounded-2xl border border-[#d4af37]/30 bg-[#0b1120] p-5 space-y-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-[#d4af37]">
+                          <PiggyBank className="w-4 h-4" />
+                          <span>Conta Poupança</span>
+                        </div>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          {sa?.opened
+                            ? `${sa.bankName} · Conta ${sa.accountNumber} · Saldo separado da conta corrente`
+                            : 'Reserva remunerada com saldo separado da conta corrente e rendimento automático periódico.'}
+                        </p>
+                      </div>
+                      {sa?.opened && (
+                        <div className="text-right font-mono-num">
+                          <div className="text-[10px] text-slate-400">Taxa da Poupança</div>
+                          <div className="text-xs font-bold text-emerald-300">
+                            {effectiveRate.toFixed(1)}% a.a.
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {!sa?.opened ? (
+                      <div className="space-y-3">
+                        {commercialBanks.length === 0 ? (
+                          <div className="p-3.5 rounded-xl bg-[#081736]/60 border border-white/10 text-xs text-slate-300">
+                            Nenhum Banco Comercial autorizado disponível no momento para abertura de Conta Poupança.
+                          </div>
+                        ) : (
+                          <>
+                            <div>
+                              <label className="block text-[11px] text-slate-400 mb-1">
+                                Escolha o Banco Comercial para sua Poupança
+                              </label>
+                              <select
+                                value={savingsBankId}
+                                onChange={(e) => setSavingsBankId(e.target.value)}
+                                className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#081736] text-xs text-white"
+                              >
+                                {commercialBanks.map((bk) => (
+                                  <option key={bk.id} value={bk.id}>
+                                    {bk.name} — Rendimento {(bk.savingsInterestRatePct ?? 4.0).toFixed(1)}% a.a. (Abertura Gratuita)
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={busy || !savingsBankId}
+                              onClick={handleOpenSavingsAccount}
+                              className="w-full py-2.5 rounded-xl bg-[#d4af37] hover:bg-amber-400 disabled:opacity-45 text-[#0b1120] text-xs font-bold flex items-center justify-center gap-1.5"
+                            >
+                              <PiggyBank className="w-4 h-4" />
+                              <span>Abrir Conta Poupança</span>
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="space-y-3.5">
+                        <div className="grid grid-cols-2 gap-3">
+                          <div className="p-3.5 rounded-xl bg-[#081736] border border-emerald-400/25">
+                            <div className="text-[10px] text-slate-400">Saldo na Poupança</div>
+                            <div className="font-mono-num text-xl font-bold text-emerald-300 mt-0.5">
+                              {formatGBPExact(sa.balanceGBP || 0)}
+                            </div>
+                          </div>
+                          <div className="p-3.5 rounded-xl bg-[#081736] border border-white/10">
+                            <div className="text-[10px] text-slate-400">Saldo em Conta Corrente</div>
+                            <div className="font-mono-num text-xl font-bold text-white mt-0.5">
+                              {formatGBPExact(me.balanceGBP || 0)}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-[#081736]/70 border border-white/10 text-[11px]">
+                          <div className="flex items-center gap-1.5 text-slate-300">
+                            <Clock className="w-3.5 h-3.5 text-[#d4af37]" />
+                            <span>
+                              Próximo rendimento automático:{' '}
+                              <strong className="font-mono-num text-white">{countdownText}</strong>
+                            </span>
+                          </div>
+                          <div className="font-mono-num text-emerald-300 font-bold">
+                            Rendimentos ganhos: +{formatGBPExact(sa.totalYieldGBP || 0)}
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              type="number"
+                              min={1}
+                              step="1"
+                              value={savingsAmount}
+                              onChange={(e) => setSavingsAmount(e.target.value)}
+                              className="w-32 px-3 py-2 rounded-xl border border-white/15 bg-[#081736] text-xs font-mono-num text-white"
+                              placeholder="Valor (£)"
+                            />
+                            <div className="flex flex-wrap gap-1">
+                              {[50, 100, 500].map((val) => (
+                                <button
+                                  key={val}
+                                  type="button"
+                                  onClick={() => setSavingsAmount(String(val))}
+                                  className="px-2.5 py-2 rounded-lg bg-[#081736] hover:bg-[#102657] border border-white/10 font-mono-num text-[11px] font-bold text-[#d4af37]"
+                                >
+                                  {formatGBP(val)}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              disabled={busy || Number(savingsAmount) <= 0 || me.balanceGBP < Number(savingsAmount)}
+                              onClick={() => handleMoveSavings('deposit')}
+                              className="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white text-xs font-bold whitespace-nowrap"
+                            >
+                              Depositar na Poupança
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy || Number(savingsAmount) <= 0 || (sa.balanceGBP || 0) < Number(savingsAmount)}
+                              onClick={() => handleMoveSavings('withdraw')}
+                              className="py-2.5 px-3 rounded-xl bg-[#081736] hover:bg-[#102657] border border-[#d4af37]/35 disabled:opacity-45 text-white text-xs font-bold whitespace-nowrap"
+                            >
+                              Resgatar para Conta Corrente
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Gerenciamento de Chave Instantânea (£) — SEM E-mail */}
               <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-4">

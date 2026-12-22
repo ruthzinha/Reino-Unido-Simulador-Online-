@@ -35,6 +35,7 @@ import type {
   BankInstantKey,
   BankInstantKeyType,
   BankLoanRequest,
+  BankSavingsAccount,
   BankTransaction,
   Bill,
   BillAmendment,
@@ -47,8 +48,10 @@ import type {
   ChristmasClaim,
   Citizen,
   Company,
+  CompanyInvoice,
   CompanyLegalType,
   CompanyPartner,
+  CompanyRoleTemplate,
   CompanySector,
   IncorporationCertificate,
   MarketFact,
@@ -138,7 +141,10 @@ import {
   getMandateDurations,
 } from '../utils/mandates';
 import {
+  SAVINGS_YIELD_INTERVAL_MS,
   buildInstantKeyValue,
+  filterFreshNotifications,
+  formatGBPExact,
   generateAccountDigits,
   generateBranchCode,
   getCitizenCommercialAccounts,
@@ -147,6 +153,7 @@ import {
   isCommercialBankCompany,
   normalizeLookupKey,
   resolveTransferRecipient,
+  roundGBP2,
 } from '../utils/banking';
 import {
   OperationType,
@@ -376,7 +383,8 @@ async function pushGazetteDoc(entry: GazetteEntry): Promise<void> {
 }
 
 async function pushNotificationDoc(toUserId: string, title: string, body: string, tabTarget?: string): Promise<void> {
-  const list = await getExtrasArray<AppNotification>('notifications');
+  const rawList = await getExtrasArray<AppNotification>('notifications');
+  const list = filterFreshNotifications(rawList);
   list.unshift({
     id: genId('notif'),
     toUserId,
@@ -3912,7 +3920,7 @@ export async function fsAuthorizeIncorporationCertificate(certId: string, decisi
 export async function fsCreateCompany(
   name: string,
   certificateId: string,
-  options?: { legalType?: CompanyLegalType; partners?: CompanyPartner[] }
+  options?: { legalType?: CompanyLegalType; partners?: CompanyPartner[]; nation?: NationId }
 ): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
   const certs = await getExtrasArray<IncorporationCertificate>('incorporation_certificates');
@@ -3924,7 +3932,9 @@ export async function fsCreateCompany(
     throw new Error('Apenas advogados habilitados na Ordem dos Advogados podem abrir Escritório de Advocacia.');
   }
 
-  const legalType: CompanyLegalType = options?.legalType === 'sa' ? 'sa' : 'ltda';
+  // Regra obrigatória: toda empresa recém-fundada nasce como Capital Fechado ('ltda'),
+  // podendo abrir capital (IPO) posteriormente dentro da aba Ações.
+  const legalType: CompanyLegalType = 'ltda';
 
   // Normalize & validate Quadro Societário (partners must sum to 100%)
   const rawPartners = Array.isArray(options?.partners) ? options!.partners : [];
@@ -3955,8 +3965,9 @@ export async function fsCreateCompany(
     normalizedPartners = [{ userId: me.userId, name: me.politicalName, percentage: 100 }];
   }
 
-  const fee = snap.world.companyFoundationFeeGBP || 500;
-  if (me.balanceGBP < fee) throw new Error(`Saldo insuficiente para taxa de fundação da empresa (£${fee}).`);
+  const configuredFee = snap.world.companyFoundationFeeGBP;
+  const fee = configuredFee && configuredFee !== 500 ? configuredFee : 5000;
+  if (me.balanceGBP < fee) throw new Error(`Saldo insuficiente para taxa de fundação da empresa (${formatGBP(fee)}).`);
 
   const { firestoreMod, db } = getActiveBundleOrThrow();
   await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
@@ -3994,6 +4005,11 @@ export async function fsCreateCompany(
     initialShareholders[p.userId] = shareCount;
   });
 
+  const chosenNation: NationId =
+    options?.nation && ['england', 'scotland', 'wales', 'northern_ireland'].includes(options.nation)
+      ? options.nation
+      : me.nation;
+
   const comp: Company = {
     id: compId,
     companyNumber: cert.crn,
@@ -4009,6 +4025,13 @@ export async function fsCreateCompany(
     authorized: true,
     cashGBP: fee,
     capitalGBP: fee,
+    fiscalStatus: 'regular',
+    taxPaidGBP: 0,
+    taxDebtGBP: 0,
+    loanDebtGBP: 0,
+    invoices: [],
+    customRoles: [],
+    ipoActive: false,
     totalShares: initialTotalShares,
     availableShares: 0,
     sharePriceGBP: 10,
@@ -4026,7 +4049,7 @@ export async function fsCreateCompany(
           courses: [],
         }
       : {}),
-    nation: me.nation,
+    nation: chosenNation,
     createdAt: Date.now(),
     updatedAt: Date.now(),
   };
@@ -4061,19 +4084,50 @@ export async function fsLaunchCompanyIPO(
   const idx = list.findIndex((c) => c.id === compId);
   if (idx === -1) throw new Error('Empresa não encontrada.');
   const comp = list[idx];
-  const isAuthorized = comp.ownerId === me.userId || comp.presidentId === me.userId || Boolean(me.isRoyalty);
+  const isAuthorized =
+    comp.ownerId === me.userId ||
+    comp.presidentId === me.userId ||
+    (comp.partners || []).some((p) => p.userId === me.userId) ||
+    Boolean(me.isRoyalty);
   if (!isAuthorized) {
-    throw new Error('Apenas o proprietário, presidente da companhia ou Administrador pode abrir capital na Bolsa.');
-  }
-  const legalType: CompanyLegalType = comp.legalType || 'ltda';
-  if (legalType !== 'sa' && !me.isRoyalty) {
-    throw new Error('Apenas empresas de Sociedade Anônima (Capital Aberto) podem abrir capital na Bolsa de Valores de Londres.');
+    throw new Error('Apenas o proprietário, sócio, presidente da companhia ou Administrador pode abrir capital na Bolsa.');
   }
 
   const ticker = (payload.ticker || comp.name.slice(0, 4)).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'LSE';
   const totalShares = Math.max(10, Math.round(Number(payload.totalShares) || 1000));
   const initialPriceGBP = Math.max(0.5, Math.round((Number(payload.initialPriceGBP) || 10) * 100) / 100);
   const sharesForSale = Math.max(1, Math.min(totalShares, Math.round(Number(payload.sharesForSale) || Math.round(totalShares * 0.4))));
+
+  const cash = Math.max(0, Number(comp.cashGBP) || 0);
+  const ceiling = Math.max(1000, cash * 2);
+  const totalEquityGBP = Math.round(totalShares * initialPriceGBP);
+  if (!me.isRoyalty && totalEquityGBP > ceiling) {
+    throw new Error(
+      `Lastro insuficiente para IPO: o valor total em ações (${formatGBP(totalEquityGBP)}) ultrapassa o teto de ${formatGBP(ceiling)} (2x o caixa atual de ${formatGBP(cash)}). Deposite mais caixa ou ajuste a emissão.`
+    );
+  }
+
+  // Distribui ações não ofertadas ao público proporcionalmente aos sócios atuais
+  const retainedShares = Math.max(0, totalShares - sharesForSale);
+  const partnersList =
+    Array.isArray(comp.partners) && comp.partners.length > 0
+      ? comp.partners
+      : [{ userId: comp.ownerId, name: comp.ownerName, percentage: 100 }];
+  const totalPct = partnersList.reduce((s, p) => s + Number(p.percentage || 0), 0) || 100;
+  const shareholders: Record<string, number> = {};
+  const costBasis: Record<string, number> = { ...(comp.costBasis || {}) };
+  let distributed = 0;
+  partnersList.forEach((p, pIdx) => {
+    const qty =
+      pIdx === partnersList.length - 1
+        ? Math.max(0, retainedShares - distributed)
+        : Math.round((Number(p.percentage || 0) / totalPct) * retainedShares);
+    distributed += qty;
+    if (qty > 0) {
+      shareholders[p.userId] = qty;
+      if (!costBasis[p.userId]) costBasis[p.userId] = initialPriceGBP;
+    }
+  });
 
   const nextComp: Company = {
     ...comp,
@@ -4083,6 +4137,8 @@ export async function fsLaunchCompanyIPO(
     totalShares,
     availableShares: sharesForSale,
     sharePriceGBP: initialPriceGBP,
+    shareholders,
+    costBasis,
     priceHistory: [
       ...(comp.priceHistory || []),
       { day: snap.world.day, price: initialPriceGBP, ts: Date.now() },
@@ -4097,7 +4153,7 @@ export async function fsLaunchCompanyIPO(
     id: genId('mf'),
     compId: comp.id,
     ticker,
-    text: `IPO na Bolsa de Londres: ${comp.name} (${ticker}) estreou a ${formatGBP(initialPriceGBP)}/ação ofertando ${sharesForSale} papéis.`,
+    text: `IPO na Bolsa de Londres: ${comp.name} (${ticker}) abriu capital como PLC a ${formatGBP(initialPriceGBP)}/ação ofertando ${sharesForSale} papéis.`,
     changePct: 0,
     createdAt: Date.now(),
   };
@@ -4803,13 +4859,28 @@ export async function fsSubmitApprovalRating(
 
 export async function fsMarkNotificationsRead(): Promise<GameSnapshot> {
   const { me } = requireSnapshotAndMe();
-  const list = await getExtrasArray<AppNotification>('notifications');
+  const rawList = await getExtrasArray<AppNotification>('notifications');
+  const list = filterFreshNotifications(rawList);
   const next = list.map((n) =>
     n.readBy.includes(me.userId) ? n : { ...n, readBy: [...n.readBy, me.userId] }
   );
   await setExtrasArray('notifications', next);
   return buildUpdatedSnapshot({
     notifications: next.filter((n) => n.toUserId === 'all' || n.toUserId === me.userId),
+  });
+}
+
+export async function fsCleanupExpiredNotifications(): Promise<GameSnapshot | null> {
+  const snap = getLatestFirestoreSnapshot();
+  const me = snap?.currentUser || null;
+  const rawList = await getExtrasArray<AppNotification>('notifications');
+  const freshList = filterFreshNotifications(rawList);
+  if (freshList.length === rawList.length) return null;
+  await setExtrasArray('notifications', freshList);
+  return buildUpdatedSnapshot({
+    notifications: me
+      ? freshList.filter((n) => n.toUserId === 'all' || n.toUserId === me.userId)
+      : [],
   });
 }
 
@@ -5742,6 +5813,249 @@ export async function fsMoveSavingsGilts(deltaSavings: number): Promise<GameSnap
   });
 }
 
+export async function fsOpenSavingsAccount(bankId: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  if (me.savingsAccount?.opened) {
+    throw new Error('Você já possui uma Conta Poupança aberta.');
+  }
+  const list = await getExtrasArray<Company>('companies');
+  const bank = list.find((c) => c.id === bankId && c.authorized && isCommercialBankCompany(c));
+  if (!bank) {
+    throw new Error('Banco Comercial autorizado não encontrado para abertura da Conta Poupança.');
+  }
+  if (bank.bankLicenseStatus === 'suspended') {
+    throw new Error('As operações deste banco estão temporariamente suspensas pelo Banco da Inglaterra.');
+  }
+
+  const now = Date.now();
+  const existingAccounts = getCitizenBankAccounts(me, list);
+  const matchedAcc = existingAccounts.find((a) => a.bankId === bank.id);
+  const branchCode = matchedAcc?.branchCode || generateBranchCode(`${bank.id}_${me.userId}_poup`);
+  const accountNumber = `P-${generateAccountDigits(`${bank.id}_${me.userId}_poup_${now}`).slice(0, 6)}`;
+  const interestRatePct =
+    typeof bank.savingsInterestRatePct === 'number' && bank.savingsInterestRatePct > 0
+      ? bank.savingsInterestRatePct
+      : 4.0;
+
+  const savingsAccount: BankSavingsAccount = {
+    opened: true,
+    bankId: bank.id,
+    bankName: bank.name,
+    branchCode,
+    accountNumber,
+    balanceGBP: 0,
+    totalYieldGBP: 0,
+    interestRatePct,
+    openedAt: now,
+    lastYieldAt: now,
+  };
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
+    savingsAccount,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+
+  const nextList = list.map((c) =>
+    c.id === bank.id
+      ? {
+          ...c,
+          clients: Array.from(new Set([...(c.clients || []), me.userId])),
+          updatedAt: now,
+        }
+      : c
+  );
+  await setExtrasArray('companies', nextList);
+
+  const updatedMe: Citizen = { ...me, savingsAccount };
+  return buildUpdatedSnapshot({
+    currentUser: updatedMe,
+    citizens: (snap.citizens || []).map((c) => (c.userId === me.userId ? updatedMe : c)),
+    companies: nextList,
+  });
+}
+
+export async function fsMoveBankSavings(
+  action: 'deposit' | 'withdraw',
+  amountGBP: number
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const amt = roundGBP2(Number(amountGBP));
+  if (!Number.isFinite(amt) || amt <= 0) {
+    throw new Error('Informe um valor válido em Libras (£).');
+  }
+  const sa = me.savingsAccount;
+  if (!sa || !sa.opened) {
+    throw new Error('Abra primeiro uma Conta Poupança em um Banco Comercial.');
+  }
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const userSnap = await firestoreMod.getDoc(firestoreMod.doc(db, 'jogadores', me.userId));
+  const rawUser = userSnap.exists() ? (userSnap.data() as Partial<Citizen>) : {};
+  const freshChecking =
+    typeof rawUser.balanceGBP === 'number' && Number.isFinite(rawUser.balanceGBP)
+      ? rawUser.balanceGBP
+      : me.balanceGBP;
+  const freshSa: BankSavingsAccount =
+    rawUser.savingsAccount && rawUser.savingsAccount.opened
+      ? rawUser.savingsAccount
+      : sa;
+
+  if (action === 'deposit' && freshChecking < amt) {
+    throw new Error('Saldo insuficiente na Conta Corrente para depositar na Poupança.');
+  }
+  if (action === 'withdraw' && freshSa.balanceGBP < amt) {
+    throw new Error('Saldo insuficiente na Conta Poupança para este resgate.');
+  }
+
+  const now = Date.now();
+  const nextChecking = roundGBP2(
+    action === 'deposit' ? freshChecking - amt : freshChecking + amt
+  );
+  const nextSavingsBal = roundGBP2(
+    action === 'deposit' ? freshSa.balanceGBP + amt : freshSa.balanceGBP - amt
+  );
+  const nextSa: BankSavingsAccount = {
+    ...freshSa,
+    balanceGBP: nextSavingsBal,
+    lastYieldAt: freshSa.balanceGBP <= 0 && action === 'deposit' ? now : (freshSa.lastYieldAt || now),
+  };
+
+  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
+    balanceGBP: nextChecking,
+    savingsAccount: nextSa,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+
+  const txList = await getExtrasArray<BankTransaction>('transactions');
+  const tx: BankTransaction = {
+    id: genId('tx'),
+    fromId: action === 'deposit' ? me.userId : freshSa.bankId,
+    fromName: action === 'deposit' ? me.politicalName : `${freshSa.bankName} (Poupança)`,
+    toId: action === 'deposit' ? freshSa.bankId : me.userId,
+    toName: action === 'deposit' ? `${freshSa.bankName} (Poupança)` : me.politicalName,
+    amountGBP: amt,
+    category: 'savings',
+    description:
+      action === 'deposit'
+        ? `Depósito em Conta Poupança — ${freshSa.bankName}`
+        : `Resgate da Conta Poupança — ${freshSa.bankName}`,
+    claimed: true,
+    createdAt: now,
+  };
+  const nextTx = [tx, ...txList].slice(0, 150);
+  await setExtrasArray('transactions', nextTx);
+
+  const updatedMe: Citizen = {
+    ...me,
+    balanceGBP: nextChecking,
+    savingsAccount: nextSa,
+  };
+  return buildUpdatedSnapshot({
+    currentUser: updatedMe,
+    citizens: (snap.citizens || []).map((c) => (c.userId === me.userId ? updatedMe : c)),
+    transactions: nextTx.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId),
+  });
+}
+
+export async function fsApplySavingsYield(): Promise<{
+  snapshot: GameSnapshot;
+  yieldAdded: number;
+} | null> {
+  const { snap, me } = requireSnapshotAndMe();
+  const sa = me.savingsAccount;
+  if (!sa || !sa.opened || sa.balanceGBP <= 0) return null;
+
+  const now = Date.now();
+  const lastYieldAt = sa.lastYieldAt || sa.openedAt || now;
+  const elapsedMs = now - lastYieldAt;
+  if (elapsedMs < SAVINGS_YIELD_INTERVAL_MS) return null;
+
+  const periods = Math.min(72, Math.floor(elapsedMs / SAVINGS_YIELD_INTERVAL_MS));
+  if (periods <= 0) return null;
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const userSnap = await firestoreMod.getDoc(firestoreMod.doc(db, 'jogadores', me.userId));
+  const rawUser = userSnap.exists() ? (userSnap.data() as Partial<Citizen>) : {};
+  const freshSa: BankSavingsAccount | undefined =
+    rawUser.savingsAccount && rawUser.savingsAccount.opened ? rawUser.savingsAccount : sa;
+  if (!freshSa || freshSa.balanceGBP <= 0) return null;
+
+  const freshLastYield = freshSa.lastYieldAt || freshSa.openedAt || now;
+  const freshPeriods = Math.min(72, Math.floor((now - freshLastYield) / SAVINGS_YIELD_INTERVAL_MS));
+  if (freshPeriods <= 0) return null;
+
+  const companies = await getExtrasArray<Company>('companies');
+  const linkedBank = companies.find((c) => c.id === freshSa.bankId);
+  const effectiveAnnualRate =
+    typeof linkedBank?.savingsInterestRatePct === 'number' && linkedBank.savingsInterestRatePct > 0
+      ? linkedBank.savingsInterestRatePct
+      : freshSa.interestRatePct || 4.0;
+
+  // Taxa periódica por ciclo horário proporcional à taxa configurada no banco
+  const periodRate = Math.max(0.0005, effectiveAnnualRate / 100 / 24);
+  let simBalance = freshSa.balanceGBP;
+  for (let i = 0; i < freshPeriods; i++) {
+    simBalance = simBalance * (1 + periodRate);
+  }
+  const yieldAdded = roundGBP2(Math.min(25000, Math.max(0, simBalance - freshSa.balanceGBP)));
+  const advancedLastYieldAt = freshLastYield + freshPeriods * SAVINGS_YIELD_INTERVAL_MS;
+
+  const nextSa: BankSavingsAccount = {
+    ...freshSa,
+    balanceGBP: roundGBP2(freshSa.balanceGBP + yieldAdded),
+    totalYieldGBP: roundGBP2((freshSa.totalYieldGBP || 0) + yieldAdded),
+    interestRatePct: effectiveAnnualRate,
+    lastYieldAt: advancedLastYieldAt,
+    lastYieldAmountGBP: yieldAdded > 0 ? yieldAdded : freshSa.lastYieldAmountGBP,
+  };
+
+  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
+    savingsAccount: nextSa,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+
+  let visibleTx = snap.transactions || [];
+  if (yieldAdded > 0) {
+    const txList = await getExtrasArray<BankTransaction>('transactions');
+    const yieldTx: BankTransaction = {
+      id: genId('tx'),
+      fromId: freshSa.bankId,
+      fromName: `${freshSa.bankName} (Poupança)`,
+      toId: me.userId,
+      toName: me.politicalName,
+      amountGBP: yieldAdded,
+      category: 'savings_yield',
+      description: `Rendimento automático da Conta Poupança (${freshPeriods} ciclo(s) · ${effectiveAnnualRate.toFixed(1)}% a.a.)`,
+      claimed: true,
+      createdAt: now,
+    };
+    const nextTx = [yieldTx, ...txList].slice(0, 150);
+    await setExtrasArray('transactions', nextTx);
+    visibleTx = nextTx.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId);
+
+    await pushNotificationDoc(
+      me.userId,
+      `Rendimento da Poupança · ${freshSa.bankName}`,
+      `Sua Conta Poupança rendeu ${formatGBPExact(yieldAdded)} automaticamente (${effectiveAnnualRate.toFixed(1)}% a.a.). Novo saldo: ${formatGBPExact(nextSa.balanceGBP)}.`,
+      'more'
+    );
+  }
+
+  const updatedMe: Citizen = {
+    ...me,
+    savingsAccount: nextSa,
+  };
+  const updatedSnap = buildUpdatedSnapshot({
+    currentUser: updatedMe,
+    citizens: (snap.citizens || []).map((c) => (c.userId === me.userId ? updatedMe : c)),
+    transactions: visibleTx,
+  });
+  return { snapshot: updatedSnap, yieldAdded };
+}
+
 export async function fsBankLoanAction(action: 'borrow' | 'repay', amountGBP: number): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
   const amt = Math.round(amountGBP);
@@ -5938,55 +6252,88 @@ export async function fsReviewBankLoanRequest(
 
   if (decision === 'approved') {
     if (nextBankCash < targetReq.amountGBP) {
-      throw new Error(`O banco não possui liquidez em caixa suficiente (£${formatGBP(nextBankCash)}) para liberar este empréstimo de £${formatGBP(targetReq.amountGBP)}.`);
+      throw new Error(`O banco não possui liquidez em caixa suficiente (${formatGBP(nextBankCash)}) para liberar este empréstimo de ${formatGBP(targetReq.amountGBP)}.`);
     }
     nextBankCash -= targetReq.amountGBP;
 
-    const borrowerSnap = await firestoreMod.getDoc(firestoreMod.doc(db, 'jogadores', targetReq.borrowerId));
-    if (!borrowerSnap.exists()) throw new Error('Correntista solicitante não encontrado no cadastro.');
-    const borrowerData = borrowerSnap.data() as Citizen;
-    const newBorrowerBalance = (borrowerData.balanceGBP || 0) + targetReq.amountGBP;
-    const newBorrowerLoan = (borrowerData.loanGBP || 0) + targetReq.amountGBP;
-    const newCreditScore = Math.min(1000, (borrowerData.creditScore || 500) + 15);
+    if (targetReq.borrowerType === 'company' && targetReq.borrowerCompanyId) {
+      const bCompIdx = list.findIndex((c) => c.id === targetReq.borrowerCompanyId);
+      if (bCompIdx === -1) throw new Error('Empresa solicitante não encontrada.');
+      const bComp = list[bCompIdx];
+      list[bCompIdx] = {
+        ...bComp,
+        cashGBP: (bComp.cashGBP || 0) + targetReq.amountGBP,
+        loanDebtGBP: (bComp.loanDebtGBP || 0) + targetReq.amountGBP,
+        updatedAt: Date.now(),
+      };
+      newTx = {
+        id: genId('tx'),
+        fromId: bank.id,
+        fromName: bank.name,
+        toId: bComp.id,
+        toName: bComp.name,
+        amountGBP: targetReq.amountGBP,
+        category: 'loan',
+        description: `Crédito Empresarial Aprovado (${bank.name} · Taxa ${targetReq.interestRatePct}% · ${targetReq.reason})`,
+        claimed: true,
+        createdAt: Date.now(),
+      };
+      const txList = await getExtrasArray<BankTransaction>('transactions');
+      await setExtrasArray('transactions', [newTx, ...txList].slice(0, 150));
 
-    await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', targetReq.borrowerId), {
-      balanceGBP: newBorrowerBalance,
-      loanGBP: newBorrowerLoan,
-      creditScore: newCreditScore,
-      updatedAt: firestoreMod.serverTimestamp(),
-    });
+      await pushNotificationDoc(
+        bComp.ownerId,
+        `Crédito Empresarial Aprovado · ${bank.name}`,
+        `O crédito de ${formatGBP(targetReq.amountGBP)} para ${bComp.name} foi aprovado por ${me.politicalName}! O valor entrou no caixa da empresa.`,
+        'more'
+      );
+    } else {
+      const borrowerSnap = await firestoreMod.getDoc(firestoreMod.doc(db, 'jogadores', targetReq.borrowerId));
+      if (!borrowerSnap.exists()) throw new Error('Correntista solicitante não encontrado no cadastro.');
+      const borrowerData = borrowerSnap.data() as Citizen;
+      const newBorrowerBalance = (borrowerData.balanceGBP || 0) + targetReq.amountGBP;
+      const newBorrowerLoan = (borrowerData.loanGBP || 0) + targetReq.amountGBP;
+      const newCreditScore = Math.min(1000, (borrowerData.creditScore || 500) + 15);
 
-    updatedBorrower = {
-      ...borrowerData,
-      balanceGBP: newBorrowerBalance,
-      loanGBP: newBorrowerLoan,
-      creditScore: newCreditScore,
-    };
-    if (updatedBorrower.userId === me.userId) {
-      updatedMe = updatedBorrower;
+      await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', targetReq.borrowerId), {
+        balanceGBP: newBorrowerBalance,
+        loanGBP: newBorrowerLoan,
+        creditScore: newCreditScore,
+        updatedAt: firestoreMod.serverTimestamp(),
+      });
+
+      updatedBorrower = {
+        ...borrowerData,
+        balanceGBP: newBorrowerBalance,
+        loanGBP: newBorrowerLoan,
+        creditScore: newCreditScore,
+      };
+      if (updatedBorrower.userId === me.userId) {
+        updatedMe = updatedBorrower;
+      }
+
+      newTx = {
+        id: genId('tx'),
+        fromId: bank.id,
+        fromName: bank.name,
+        toId: targetReq.borrowerId,
+        toName: targetReq.borrowerName,
+        amountGBP: targetReq.amountGBP,
+        category: 'loan',
+        description: `Empréstimo Comercial Aprovado (${bank.name} · Taxa ${targetReq.interestRatePct}% · ${targetReq.reason})`,
+        claimed: true,
+        createdAt: Date.now(),
+      };
+      const txList = await getExtrasArray<BankTransaction>('transactions');
+      await setExtrasArray('transactions', [newTx, ...txList].slice(0, 150));
+
+      await pushNotificationDoc(
+        targetReq.borrowerId,
+        `Empréstimo Aprovado · ${bank.name}`,
+        `Seu pedido de empréstimo de £${targetReq.amountGBP} foi aprovado por ${me.politicalName}! Os fundos foram liberados no seu saldo bancário.`,
+        'more'
+      );
     }
-
-    newTx = {
-      id: genId('tx'),
-      fromId: bank.id,
-      fromName: bank.name,
-      toId: targetReq.borrowerId,
-      toName: targetReq.borrowerName,
-      amountGBP: targetReq.amountGBP,
-      category: 'loan',
-      description: `Empréstimo Comercial Aprovado (${bank.name} · Taxa ${targetReq.interestRatePct}% · ${targetReq.reason})`,
-      claimed: true,
-      createdAt: Date.now(),
-    };
-    const txList = await getExtrasArray<BankTransaction>('transactions');
-    await setExtrasArray('transactions', [newTx, ...txList].slice(0, 150));
-
-    await pushNotificationDoc(
-      targetReq.borrowerId,
-      `Empréstimo Aprovado · ${bank.name}`,
-      `Seu pedido de empréstimo de £${targetReq.amountGBP} foi aprovado por ${me.politicalName}! Os fundos foram liberados no seu saldo bancário.`,
-      'more'
-    );
   } else {
     await pushNotificationDoc(
       targetReq.borrowerId,
@@ -11671,12 +12018,15 @@ export async function fsUpdateCompanyMedia(
   patch: { logoUrl?: string; coverUrl?: string }
 ): Promise<GameSnapshot> {
   return fsUpdateCompanyRecord(compId, (comp, _snap, me) => {
-    const isOwner = comp.ownerId === me.userId || comp.presidentId === me.userId;
+    const isOwner =
+      comp.ownerId === me.userId ||
+      comp.presidentId === me.userId ||
+      (comp.partners || []).some((p) => p.userId === me.userId);
     const isEmployeeEditor = (comp.employees || []).some(
       (emp) => emp.userId === me.userId
     );
     if (!me.isRoyalty && !isOwner && !isEmployeeEditor) {
-      throw new Error('Apenas o proprietário, presidente ou equipe autorizada pode atualizar a identidade visual.');
+      throw new Error('Apenas o proprietário, sócio, presidente ou equipe autorizada pode atualizar a identidade visual.');
     }
     return {
       comp: {
@@ -11686,6 +12036,686 @@ export async function fsUpdateCompanyMedia(
       },
     };
   });
+}
+
+function assertCompanyManager(comp: Company, me: Citizen): void {
+  const isAllowed =
+    Boolean(me.isRoyalty) ||
+    comp.ownerId === me.userId ||
+    comp.presidentId === me.userId ||
+    (comp.partners || []).some((p) => p.userId === me.userId);
+  if (!isAllowed) {
+    throw new Error('Apenas o proprietário, sócio ou presidente da empresa pode executar esta ação.');
+  }
+}
+
+export async function fsManageCompanyEmployee(
+  compId: string,
+  payload: { action: 'hire' | 'fire' | 'payroll'; userId?: string; role?: string; salaryGBP?: number }
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const list = await getExtrasArray<Company>('companies');
+  const idx = list.findIndex((c) => c.id === compId);
+  if (idx === -1) throw new Error('Empresa não encontrada.');
+  const comp = list[idx];
+  assertCompanyManager(comp, me);
+
+  const emps = [...(comp.employees || [])];
+  if (payload.action === 'hire') {
+    if (!payload.userId) throw new Error('Selecione o cidadão a contratar.');
+    const cit = (snap.citizens || []).find((x) => x.userId === payload.userId);
+    if (!cit) throw new Error('Cidadão não encontrado.');
+    const salary = Math.max(10, Math.round(Number(payload.salaryGBP) || 100));
+    const role = (payload.role || 'Analista').trim().slice(0, 60) || 'Analista';
+    const existingIdx = emps.findIndex((e) => e.userId === cit.userId);
+    if (existingIdx >= 0) {
+      emps[existingIdx] = { userId: cit.userId, nome: cit.politicalName, role, salaryGBP: salary };
+    } else {
+      emps.push({ userId: cit.userId, nome: cit.politicalName, role, salaryGBP: salary });
+    }
+    const nextComp: Company = { ...comp, employees: emps, updatedAt: Date.now() };
+    const nextList = list.map((c, i) => (i === idx ? nextComp : c));
+    await setExtrasArray('companies', nextList);
+    if (cit.userId !== me.userId) {
+      await pushNotificationDoc(
+        cit.userId,
+        `Contratação · ${comp.name}`,
+        `Você foi contratado(a) como ${role} na empresa ${comp.name} com salário de ${formatGBP(salary)}/mês.`,
+        'more'
+      );
+    }
+    return buildUpdatedSnapshot({ companies: nextList });
+  }
+
+  if (payload.action === 'fire') {
+    if (!payload.userId) throw new Error('Colaborador não especificado.');
+    const nextEmps = emps.filter((e) => e.userId !== payload.userId);
+    const nextComp: Company = { ...comp, employees: nextEmps, updatedAt: Date.now() };
+    const nextList = list.map((c, i) => (i === idx ? nextComp : c));
+    await setExtrasArray('companies', nextList);
+    return buildUpdatedSnapshot({ companies: nextList });
+  }
+
+  // action === 'payroll'
+  if (emps.length === 0) throw new Error('Não há colaboradores contratados para pagar.');
+  const totalPayroll = emps.reduce((sum, e) => sum + Math.max(0, Math.round(Number(e.salaryGBP) || 0)), 0);
+  if (totalPayroll <= 0) throw new Error('Valor total da folha salarial é £0.');
+  if ((comp.cashGBP || 0) < totalPayroll) {
+    throw new Error(
+      `Caixa da empresa insuficiente (${formatGBP(comp.cashGBP || 0)}) para pagar a folha de ${formatGBP(totalPayroll)}.`
+    );
+  }
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const nextCitizens = [...(snap.citizens || [])];
+  const txList = await getExtrasArray<BankTransaction>('transactions');
+  const newTxs: BankTransaction[] = [];
+
+  for (const emp of emps) {
+    const sal = Math.max(0, Math.round(Number(emp.salaryGBP) || 0));
+    if (sal <= 0) continue;
+    const cIdx = nextCitizens.findIndex((c) => c.userId === emp.userId);
+    if (cIdx >= 0) {
+      const targetCit = nextCitizens[cIdx];
+      const nextBal = (targetCit.balanceGBP || 0) + sal;
+      nextCitizens[cIdx] = { ...targetCit, balanceGBP: nextBal };
+      await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', targetCit.userId), {
+        balanceGBP: nextBal,
+        updatedAt: firestoreMod.serverTimestamp(),
+      });
+    }
+    newTxs.push({
+      id: genId('tx'),
+      fromId: comp.id,
+      fromName: comp.name,
+      toId: emp.userId,
+      toName: emp.nome,
+      amountGBP: sal,
+      category: 'salary',
+      description: `Salário pago por ${comp.name} (${emp.role})`,
+      claimed: true,
+      createdAt: Date.now(),
+    });
+    await pushNotificationDoc(
+      emp.userId,
+      `Salário Recebido · ${comp.name}`,
+      `Você recebeu ${formatGBP(sal)} referente ao pagamento da folha salarial de ${comp.name} (${emp.role}).`,
+      'more'
+    );
+  }
+
+  const nextTxList = [...newTxs, ...txList].slice(0, 150);
+  await setExtrasArray('transactions', nextTxList);
+
+  const nextComp: Company = {
+    ...comp,
+    cashGBP: Math.max(0, (comp.cashGBP || 0) - totalPayroll),
+    serviceLogs: [
+      {
+        id: genId('svc'),
+        actorId: me.userId,
+        actorName: me.politicalName,
+        title: `Pagamento de folha salarial (${emps.length} colaborador(es))`,
+        amountGBP: -totalPayroll,
+        createdAt: Date.now(),
+      },
+      ...(comp.serviceLogs || []),
+    ].slice(0, 30),
+    updatedAt: Date.now(),
+  };
+  const nextList = list.map((c, i) => (i === idx ? nextComp : c));
+  await setExtrasArray('companies', nextList);
+
+  return buildUpdatedSnapshot({
+    companies: nextList,
+    citizens: nextCitizens,
+    currentUser: nextCitizens.find((c) => c.userId === me.userId) || me,
+    transactions: nextTxList.filter(
+      (t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId || t.fromId === comp.id || t.toId === comp.id
+    ),
+  });
+}
+
+export async function fsCompanyTransferCash(
+  compId: string,
+  payload: { toUserIdOrKey: string; amountGBP: number; description?: string }
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const amt = Math.round(Number(payload.amountGBP) || 0);
+  if (amt <= 0) throw new Error('Informe um valor válido maior que £0.');
+
+  const list = await getExtrasArray<Company>('companies');
+  const idx = list.findIndex((c) => c.id === compId);
+  if (idx === -1) throw new Error('Empresa não encontrada.');
+  const comp = list[idx];
+  assertCompanyManager(comp, me);
+  if ((comp.cashGBP || 0) < amt) {
+    throw new Error(`Caixa da empresa insuficiente (${formatGBP(comp.cashGBP || 0)}).`);
+  }
+
+  const rawTarget = (payload.toUserIdOrKey || '').trim();
+  if (!rawTarget) throw new Error('Informe o destinatário ou Chave Instantânea (£).');
+
+  const citizens = snap.citizens || [];
+  let targetCitizen = citizens.find((c) => c.userId === rawTarget);
+  if (!targetCitizen) {
+    const norm = rawTarget.toLowerCase();
+    const normNoAt = norm.replace(/^@+/, '');
+    targetCitizen = citizens.find((c) =>
+      (c.instantKeys || []).some((k) => {
+        const kv = (k.value || '').trim().toLowerCase();
+        return kv === norm || kv.replace(/^@+/, '') === normNoAt;
+      }) || (c.handle || '').trim().toLowerCase().replace(/^@+/, '') === normNoAt
+    );
+  }
+  const targetCompany = !targetCitizen
+    ? list.find((c) => c.id === rawTarget || c.companyNumber.toLowerCase() === rawTarget.toLowerCase())
+    : undefined;
+
+  if (!targetCitizen && !targetCompany) {
+    throw new Error('Destinatário não encontrado. Informe um cidadão, Chave Instantânea (£) ou CRN válido.');
+  }
+  if (targetCompany && targetCompany.id === comp.id) {
+    throw new Error('Não é possível transferir para a mesma empresa.');
+  }
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const desc = (payload.description || '').trim().slice(0, 140) || `Transferência empresarial — ${comp.name}`;
+  let nextCitizens = citizens;
+  let nextList = list.map((c, i) =>
+    i === idx ? { ...comp, cashGBP: Math.max(0, (comp.cashGBP || 0) - amt), updatedAt: Date.now() } : c
+  );
+
+  let toId = '';
+  let toName = '';
+  if (targetCitizen) {
+    toId = targetCitizen.userId;
+    toName = targetCitizen.politicalName;
+    const nextBal = (targetCitizen.balanceGBP || 0) + amt;
+    nextCitizens = citizens.map((c) => (c.userId === targetCitizen!.userId ? { ...c, balanceGBP: nextBal } : c));
+    await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', targetCitizen.userId), {
+      balanceGBP: nextBal,
+      updatedAt: firestoreMod.serverTimestamp(),
+    });
+    await pushNotificationDoc(
+      targetCitizen.userId,
+      `Transferência Empresarial Recebida`,
+      `${comp.name} transferiu ${formatGBP(amt)} para sua conta. Motivo: ${desc}.`,
+      'more'
+    );
+  } else if (targetCompany) {
+    toId = targetCompany.id;
+    toName = targetCompany.name;
+    nextList = nextList.map((c) =>
+      c.id === targetCompany.id ? { ...c, cashGBP: (c.cashGBP || 0) + amt, updatedAt: Date.now() } : c
+    );
+    await pushNotificationDoc(
+      targetCompany.ownerId,
+      `Transferência Recebida em ${targetCompany.name}`,
+      `${comp.name} transferiu ${formatGBP(amt)} para o caixa da sua empresa ${targetCompany.name}.`,
+      'more'
+    );
+  }
+
+  await setExtrasArray('companies', nextList);
+  const txList = await getExtrasArray<BankTransaction>('transactions');
+  const tx: BankTransaction = {
+    id: genId('tx'),
+    fromId: comp.id,
+    fromName: comp.name,
+    toId,
+    toName,
+    amountGBP: amt,
+    category: 'transfer',
+    description: desc,
+    claimed: true,
+    createdAt: Date.now(),
+  };
+  const nextTx = [tx, ...txList].slice(0, 150);
+  await setExtrasArray('transactions', nextTx);
+
+  return buildUpdatedSnapshot({
+    companies: nextList,
+    citizens: nextCitizens,
+    currentUser: nextCitizens.find((c) => c.userId === me.userId) || me,
+    transactions: nextTx,
+  });
+}
+
+export async function fsCompanyChangeBank(compId: string, bankId: string): Promise<GameSnapshot> {
+  const { me } = requireSnapshotAndMe();
+  const list = await getExtrasArray<Company>('companies');
+  const idx = list.findIndex((c) => c.id === compId);
+  if (idx === -1) throw new Error('Empresa não encontrada.');
+  const comp = list[idx];
+  assertCompanyManager(comp, me);
+
+  const bank = list.find((c) => c.id === bankId && c.authorized && isCommercialBankCompany(c));
+  if (!bank) throw new Error('Selecione um Banco Comercial autorizado válido.');
+
+  const nextList = list.map((c, i) =>
+    i === idx ? { ...comp, bankId: bank.id, bankName: bank.name, updatedAt: Date.now() } : c
+  );
+  await setExtrasArray('companies', nextList);
+  return buildUpdatedSnapshot({ companies: nextList });
+}
+
+export async function fsCompanyIssueInvoice(
+  compId: string,
+  payload: { description: string; buyerName?: string; amountGBP: number }
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const amt = Math.round(Number(payload.amountGBP) || 0);
+  if (amt <= 0) throw new Error('Informe um valor válido maior que £0 para a nota fiscal.');
+  const desc = (payload.description || '').trim().slice(0, 140);
+  if (!desc) throw new Error('Descreva o produto ou serviço da nota fiscal.');
+
+  const list = await getExtrasArray<Company>('companies');
+  const idx = list.findIndex((c) => c.id === compId);
+  if (idx === -1) throw new Error('Empresa não encontrada.');
+  const comp = list[idx];
+  const isStaff =
+    Boolean(me.isRoyalty) ||
+    comp.ownerId === me.userId ||
+    comp.presidentId === me.userId ||
+    (comp.partners || []).some((p) => p.userId === me.userId) ||
+    (comp.employees || []).some((e) => e.userId === me.userId);
+  if (!isStaff) throw new Error('Sem permissão para emitir notas fiscais por esta empresa.');
+
+  const baseRate = snap.world.nations?.[comp.nation]?.taxRate ?? 15;
+  const empCount = (comp.employees || []).length;
+  const discountPct = Math.min(20, empCount * 2);
+  const effectiveRate = Math.max(2, Math.round(baseRate * (1 - discountPct / 100) * 10) / 10);
+  const taxGBP = Math.round((amt * effectiveRate) / 100);
+  const netGBP = Math.max(0, amt - taxGBP);
+
+  const invoice: CompanyInvoice = {
+    id: genId('nf'),
+    number: `NF-${String((comp.invoices || []).length + 1).padStart(4, '0')}`,
+    description: desc,
+    buyerName: (payload.buyerName || '').trim().slice(0, 80) || 'Cliente Geral',
+    amountGBP: amt,
+    taxRatePct: effectiveRate,
+    taxGBP,
+    netGBP,
+    issuedById: me.userId,
+    issuedByName: me.politicalName,
+    createdAt: Date.now(),
+  };
+
+  const nextComp: Company = {
+    ...comp,
+    cashGBP: (comp.cashGBP || 0) + netGBP,
+    capitalGBP: (comp.capitalGBP || 0) + netGBP,
+    fiscalStatus: 'regular',
+    taxPaidGBP: (comp.taxPaidGBP || 0) + taxGBP,
+    invoices: [invoice, ...(comp.invoices || [])].slice(0, 100),
+    updatedAt: Date.now(),
+  };
+  const nextList = list.map((c, i) => (i === idx ? nextComp : c));
+  await setExtrasArray('companies', nextList);
+
+  const nextTreasury = (snap.world.treasuryBalance || 0) + taxGBP;
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    { treasuryBalance: nextTreasury, updatedAt: firestoreMod.serverTimestamp() },
+    { merge: true }
+  );
+
+  const txList = await getExtrasArray<BankTransaction>('transactions');
+  const invTx: BankTransaction = {
+    id: genId('tx'),
+    fromId: 'market_client',
+    fromName: invoice.buyerName || 'Cliente Geral',
+    toId: comp.id,
+    toName: comp.name,
+    amountGBP: netGBP,
+    category: 'company',
+    description: `${invoice.number}: ${desc} (Líquido após ${effectiveRate}% de imposto regional: ${formatGBP(taxGBP)})`,
+    claimed: true,
+    createdAt: Date.now(),
+  };
+  const nextTx = [invTx, ...txList].slice(0, 150);
+  await setExtrasArray('transactions', nextTx);
+
+  return buildUpdatedSnapshot({
+    companies: nextList,
+    world: { ...snap.world, treasuryBalance: nextTreasury },
+    transactions: nextTx,
+  });
+}
+
+export async function fsCompanyCreateRole(
+  compId: string,
+  payload: { title: string; defaultSalaryGBP: number }
+): Promise<GameSnapshot> {
+  const { me } = requireSnapshotAndMe();
+  const title = (payload.title || '').trim().slice(0, 60);
+  if (!title) throw new Error('Informe o nome do cargo.');
+  const defaultSalaryGBP = Math.max(10, Math.round(Number(payload.defaultSalaryGBP) || 100));
+
+  const list = await getExtrasArray<Company>('companies');
+  const idx = list.findIndex((c) => c.id === compId);
+  if (idx === -1) throw new Error('Empresa não encontrada.');
+  const comp = list[idx];
+  assertCompanyManager(comp, me);
+
+  const role: CompanyRoleTemplate = { id: genId('role'), title, defaultSalaryGBP };
+  const nextList = list.map((c, i) =>
+    i === idx ? { ...comp, customRoles: [role, ...(comp.customRoles || [])], updatedAt: Date.now() } : c
+  );
+  await setExtrasArray('companies', nextList);
+  return buildUpdatedSnapshot({ companies: nextList });
+}
+
+export async function fsCompanyStockManage(
+  compId: string,
+  payload: { action: 'issue' | 'buyback'; shares: number }
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const qty = Math.round(Number(payload.shares) || 0);
+  if (qty <= 0) throw new Error('Informe uma quantidade válida de ações.');
+
+  const list = await getExtrasArray<Company>('companies');
+  const idx = list.findIndex((c) => c.id === compId);
+  if (idx === -1) throw new Error('Empresa não encontrada.');
+  const comp = list[idx];
+  assertCompanyManager(comp, me);
+  if (!comp.ipoActive) throw new Error('A empresa precisa estar com Capital Aberto (IPO) na Bolsa.');
+
+  const price = Math.max(0.5, Number(comp.sharePriceGBP) || 10);
+  const cash = Math.max(0, Number(comp.cashGBP) || 0);
+  const ceiling = Math.max(1000, cash * 2);
+
+  let nextTotal = comp.totalShares || 1000;
+  let nextAvailable = comp.availableShares || 0;
+  let nextCash = cash;
+
+  if (payload.action === 'issue') {
+    const newTotal = nextTotal + qty;
+    const equityVal = Math.round(newTotal * price);
+    if (!me.isRoyalty && equityVal > ceiling) {
+      throw new Error(
+        `Teto de lastro excedido: emitir +${qty} ações elevaria o capital em ações para ${formatGBP(equityVal)} (teto atual: ${formatGBP(ceiling)}).`
+      );
+    }
+    nextTotal = newTotal;
+    nextAvailable += qty;
+  } else {
+    if (nextAvailable < qty) {
+      throw new Error(`Apenas ${nextAvailable} ações estão disponíveis no mercado para recompra.`);
+    }
+    const cost = Math.round(qty * price);
+    if (nextCash < cost) {
+      throw new Error(`Caixa insuficiente (${formatGBP(nextCash)}) para recomprar ${qty} ações por ${formatGBP(cost)}.`);
+    }
+    nextCash -= cost;
+    nextAvailable -= qty;
+    nextTotal = Math.max(1, nextTotal - qty);
+  }
+
+  const nextComp: Company = {
+    ...comp,
+    totalShares: nextTotal,
+    availableShares: nextAvailable,
+    cashGBP: nextCash,
+    updatedAt: Date.now(),
+  };
+  const nextList = list.map((c, i) => (i === idx ? nextComp : c));
+  await setExtrasArray('companies', nextList);
+
+  const fact: MarketFact = {
+    id: genId('mf'),
+    compId: comp.id,
+    ticker: comp.ticker || comp.companyNumber,
+    text:
+      payload.action === 'issue'
+        ? `Emissão de Ações: ${comp.name} (${comp.ticker || comp.companyNumber}) emitiu ${qty} novas ações no mercado.`
+        : `Recompra de Ações: ${comp.name} (${comp.ticker || comp.companyNumber}) recomprou ${qty} ações usando caixa próprio.`,
+    changePct: payload.action === 'buyback' ? 1.5 : -0.5,
+    createdAt: Date.now(),
+  };
+  const nextWorld = await appendMarketFacts(snap.world, [fact]);
+
+  return buildUpdatedSnapshot({ companies: nextList, world: nextWorld });
+}
+
+export async function fsCompanyAddPartner(
+  compId: string,
+  payload: { userId: string; percentage: number }
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const pct = Math.max(1, Math.min(99, Math.round(Number(payload.percentage) * 100) / 100));
+  if (!payload.userId) throw new Error('Selecione o sócio que deseja adicionar.');
+
+  const list = await getExtrasArray<Company>('companies');
+  const idx = list.findIndex((c) => c.id === compId);
+  if (idx === -1) throw new Error('Empresa não encontrada.');
+  const comp = list[idx];
+  assertCompanyManager(comp, me);
+
+  const targetCit = (snap.citizens || []).find((c) => c.userId === payload.userId);
+  if (!targetCit) throw new Error('Cidadão não encontrado.');
+
+  const currentPartners: CompanyPartner[] =
+    Array.isArray(comp.partners) && comp.partners.length > 0
+      ? [...comp.partners]
+      : [{ userId: comp.ownerId, name: comp.ownerName, percentage: 100 }];
+
+  if (currentPartners.some((p) => p.userId === targetCit.userId)) {
+    throw new Error(`${targetCit.politicalName} já integra o Quadro Societário desta empresa.`);
+  }
+
+  // Deduz a cota do sócio majoritário / proprietário (ou proporcionalmente)
+  const giverIdx = currentPartners.findIndex((p) => p.userId === comp.ownerId);
+  const donorIdx = giverIdx >= 0 ? giverIdx : 0;
+  const donor = currentPartners[donorIdx];
+  if (donor.percentage - pct < 1) {
+    throw new Error(`Cota insuficiente de ${donor.name} (${donor.percentage}%) para ceder ${pct}%.`);
+  }
+
+  currentPartners[donorIdx] = {
+    ...donor,
+    percentage: Math.round((donor.percentage - pct) * 100) / 100,
+  };
+  currentPartners.push({
+    userId: targetCit.userId,
+    name: targetCit.politicalName,
+    percentage: pct,
+  });
+
+  // Se capital fechado, atualiza também shareholders internos
+  let nextShareholders = comp.shareholders;
+  if (!comp.ipoActive) {
+    const totalSh = comp.totalShares || 1000;
+    const rebuilt: Record<string, number> = {};
+    let assigned = 0;
+    currentPartners.forEach((p, pIdx) => {
+      const sh =
+        pIdx === currentPartners.length - 1
+          ? Math.max(0, totalSh - assigned)
+          : Math.round((p.percentage / 100) * totalSh);
+      assigned += sh;
+      rebuilt[p.userId] = sh;
+    });
+    nextShareholders = rebuilt;
+  }
+
+  const nextComp: Company = {
+    ...comp,
+    partners: currentPartners,
+    shareholders: nextShareholders,
+    updatedAt: Date.now(),
+  };
+  const nextList = list.map((c, i) => (i === idx ? nextComp : c));
+  await setExtrasArray('companies', nextList);
+
+  await pushNotificationDoc(
+    targetCit.userId,
+    `Novo Sócio em ${comp.name}`,
+    `${me.politicalName} incluiu você no Quadro Societário (${comp.companyNumber}) com ${pct}% de participação.`,
+    'more'
+  );
+
+  return buildUpdatedSnapshot({ companies: nextList });
+}
+
+export async function fsCompanyCreditAction(
+  compId: string,
+  payload: { mode: 'request_bank' | 'boe_instant' | 'repay'; bankId?: string; amountGBP: number; reason?: string }
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const amt = Math.round(Number(payload.amountGBP) || 0);
+  if (amt <= 0) throw new Error('Informe um valor válido maior que £0.');
+
+  const list = await getExtrasArray<Company>('companies');
+  const idx = list.findIndex((c) => c.id === compId);
+  if (idx === -1) throw new Error('Empresa não encontrada.');
+  const comp = list[idx];
+  assertCompanyManager(comp, me);
+
+  if (payload.mode === 'repay') {
+    const debt = Math.max(0, Number(comp.loanDebtGBP) || 0);
+    if (debt <= 0) throw new Error('A empresa não possui saldo devedor de crédito.');
+    const payAmt = Math.min(amt, debt);
+    if ((comp.cashGBP || 0) < payAmt) throw new Error('Caixa da empresa insuficiente para quitar esta parcela.');
+    const nextList = list.map((c, i) =>
+      i === idx
+        ? { ...comp, cashGBP: (comp.cashGBP || 0) - payAmt, loanDebtGBP: debt - payAmt, updatedAt: Date.now() }
+        : c
+    );
+    await setExtrasArray('companies', nextList);
+    return buildUpdatedSnapshot({ companies: nextList });
+  }
+
+  if (payload.mode === 'boe_instant') {
+    const limit = Math.max(5000, Math.round((comp.cashGBP || 0) * 1.5));
+    const currentDebt = Math.max(0, Number(comp.loanDebtGBP) || 0);
+    if (currentDebt + amt > limit) {
+      throw new Error(`Limite de crédito instantâneo disponível é ${formatGBP(Math.max(0, limit - currentDebt))}.`);
+    }
+    const nextList = list.map((c, i) =>
+      i === idx
+        ? { ...comp, cashGBP: (comp.cashGBP || 0) + amt, loanDebtGBP: currentDebt + amt, updatedAt: Date.now() }
+        : c
+    );
+    await setExtrasArray('companies', nextList);
+    const txList = await getExtrasArray<BankTransaction>('transactions');
+    const tx: BankTransaction = {
+      id: genId('tx'),
+      fromId: 'boe_credit',
+      fromName: 'Banco da Inglaterra (Crédito Empresarial)',
+      toId: comp.id,
+      toName: comp.name,
+      amountGBP: amt,
+      category: 'loan',
+      description: `Linha de Crédito Empresarial — ${comp.name}`,
+      claimed: true,
+      createdAt: Date.now(),
+    };
+    const nextTx = [tx, ...txList].slice(0, 150);
+    await setExtrasArray('transactions', nextTx);
+    return buildUpdatedSnapshot({ companies: nextList, transactions: nextTx });
+  }
+
+  // request_bank
+  const bank = list.find((c) => c.id === payload.bankId && c.authorized && isCommercialBankCompany(c));
+  if (!bank) throw new Error('Banco Comercial autorizado não encontrado.');
+  const reqItem: BankLoanRequest = {
+    id: genId('loan_comp'),
+    bankId: bank.id,
+    bankName: bank.name,
+    borrowerId: me.userId,
+    borrowerName: `${comp.name} (${comp.companyNumber})`,
+    borrowerType: 'company',
+    borrowerCompanyId: comp.id,
+    borrowerCreditScore: me.creditScore || 500,
+    amountGBP: amt,
+    interestRatePct: bank.loanInterestRatePct ?? Math.max(4.75, (snap.world.bankRate || 4.75) + 3),
+    reason: (payload.reason || '').trim().slice(0, 240) || `Capital de giro para ${comp.name}`,
+    status: 'pending',
+    requestedAt: Date.now(),
+  };
+  const nextList = list.map((c) =>
+    c.id === bank.id ? { ...c, loanRequests: [reqItem, ...(c.loanRequests || [])], updatedAt: Date.now() } : c
+  );
+  await setExtrasArray('companies', nextList);
+  if (bank.ownerId && bank.ownerId !== me.userId) {
+    await pushNotificationDoc(
+      bank.ownerId,
+      `Crédito Empresarial Solicitado · ${bank.name}`,
+      `A empresa ${comp.name} solicitou crédito de ${formatGBP(amt)}. Avalie na Gestão Bancária.`,
+      'more'
+    );
+  }
+  return buildUpdatedSnapshot({ companies: nextList });
+}
+
+export async function fsCompanyAssumeGovPlant(
+  compId: string,
+  payload: { plantId: string; plantTitle: string; tenderId?: string; bidGBP?: number }
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const list = await getExtrasArray<Company>('companies');
+  const idx = list.findIndex((c) => c.id === compId);
+  if (idx === -1) throw new Error('Empresa não encontrada.');
+  const comp = list[idx];
+  assertCompanyManager(comp, me);
+
+  const cleanTitle = (payload.plantTitle || 'Planta Operacional do Governo').trim().slice(0, 120);
+  const nextComp: Company = {
+    ...comp,
+    govPlantId: payload.plantId,
+    govPlantTitle: cleanTitle,
+    serviceLogs: [
+      {
+        id: genId('svc'),
+        actorId: me.userId,
+        actorName: me.politicalName,
+        title: `Concessão / Planta do Governo assumida: ${cleanTitle}`,
+        amountGBP: 0,
+        createdAt: Date.now(),
+      },
+      ...(comp.serviceLogs || []),
+    ].slice(0, 30),
+    updatedAt: Date.now(),
+  };
+  const nextList = list.map((c, i) => (i === idx ? nextComp : c));
+  await setExtrasArray('companies', nextList);
+
+  let nextWorld = snap.world;
+  if (payload.tenderId) {
+    const bidVal = Math.max(100, Math.round(Number(payload.bidGBP) || 1000));
+    const tenders = (snap.world.tenders || []).map((t) =>
+      t.id === payload.tenderId
+        ? {
+            ...t,
+            proposals: [
+              ...t.proposals,
+              {
+                id: genId('prop'),
+                companyId: comp.id,
+                companyName: comp.name,
+                ownerId: me.userId,
+                bidGBP: bidVal,
+                note: `Proposta de concessão — ${cleanTitle}`,
+                createdAt: Date.now(),
+              },
+            ],
+          }
+        : t
+    );
+    const { firestoreMod, db } = getActiveBundleOrThrow();
+    await firestoreMod.setDoc(
+      firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+      { tenders, updatedAt: firestoreMod.serverTimestamp() },
+      { merge: true }
+    );
+    nextWorld = { ...snap.world, tenders };
+  }
+
+  return buildUpdatedSnapshot({ companies: nextList, world: nextWorld });
 }
 
 export async function fsCreateBarExam(payload: {

@@ -5,6 +5,7 @@ import type {
   ApprovalRating,
   BankAccount,
   BankInstantKey,
+  BankSavingsAccount,
   BankTransaction,
   BarExam,
   Bill,
@@ -34,13 +35,80 @@ import type {
 import { normalizeGender } from '../utils/gender';
 import { DEFAULT_MANDATE_DURATIONS, getMandateDurations } from '../utils/mandates';
 import { ensurePublicUniversitiesInList } from '../utils/universityHelpers';
-import { resolveAccountDisplay } from '../utils/banking';
+import {
+  filterFreshNotifications,
+  generateAccountDigits,
+  resolveAccountDisplay,
+} from '../utils/banking';
 import {
   OperationType,
   getFirebaseBundle,
   handleFirestoreError,
   type FirebaseBundle,
 } from './firebaseCdn';
+
+let windsorCashMigrationInFlight = false;
+let windsorCashMigrationDone = false;
+let notifCleanupLastAttemptAt = 0;
+
+function persistWindsorCashAdjustmentIfNeeded(rawCompanies: Company[]): void {
+  if (windsorCashMigrationDone || windsorCashMigrationInFlight) return;
+  const needsFix = rawCompanies.some(
+    (c) => /banco\s*windsor/i.test(c.name || '') && !c.windsorCash5000Applied
+  );
+  if (!needsFix) {
+    windsorCashMigrationDone = true;
+    return;
+  }
+  const bundle = getFirebaseBundle();
+  if (!bundle?.auth?.currentUser) return;
+  windsorCashMigrationInFlight = true;
+  const patched = rawCompanies.map((c) =>
+    /banco\s*windsor/i.test(c.name || '') && !c.windsorCash5000Applied
+      ? {
+          ...c,
+          cashGBP: 5000,
+          capitalGBP: Math.max(5000, c.capitalGBP || 0),
+          windsorCash5000Applied: true,
+          updatedAt: Date.now(),
+        }
+      : c
+  );
+  const { firestoreMod, db } = bundle;
+  firestoreMod
+    .setDoc(
+      firestoreMod.doc(db, 'extras', 'companies'),
+      { items: patched, updatedAt: firestoreMod.serverTimestamp() },
+      { merge: true }
+    )
+    .then(() => {
+      windsorCashMigrationDone = true;
+    })
+    .catch(() => {
+      // will retry on next snapshot if unauthenticated or transient error
+    })
+    .finally(() => {
+      windsorCashMigrationInFlight = false;
+    });
+}
+
+function persistExpiredNotificationsCleanupIfNeeded(freshNotifs: AppNotification[]): void {
+  const now = Date.now();
+  if (now - notifCleanupLastAttemptAt < 15000) return;
+  const bundle = getFirebaseBundle();
+  if (!bundle?.auth?.currentUser) return;
+  notifCleanupLastAttemptAt = now;
+  const { firestoreMod, db } = bundle;
+  firestoreMod
+    .setDoc(
+      firestoreMod.doc(db, 'extras', 'notifications'),
+      { items: freshNotifs, updatedAt: firestoreMod.serverTimestamp() },
+      { merge: true }
+    )
+    .catch(() => {
+      // ignore transient error
+    });
+}
 
 export const PLAYER_UID_STORAGE_KEY = 'reino_unido_firestore_uid';
 
@@ -182,6 +250,43 @@ export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen 
       }
       return parsed;
     })(),
+    savingsAccount: (() => {
+      const sa = raw.savingsAccount as Partial<BankSavingsAccount> | undefined;
+      if (!sa || typeof sa !== 'object' || !sa.opened || !sa.bankId) return undefined;
+      return {
+        opened: true,
+        bankId: String(sa.bankId),
+        bankName: typeof sa.bankName === 'string' && sa.bankName ? sa.bankName : 'Banco Comercial',
+        branchCode: typeof sa.branchCode === 'string' ? sa.branchCode : undefined,
+        accountNumber:
+          typeof sa.accountNumber === 'string' && sa.accountNumber
+            ? sa.accountNumber
+            : generateAccountDigits(`${id}_${sa.bankId}_poup`),
+        balanceGBP:
+          typeof sa.balanceGBP === 'number' && Number.isFinite(sa.balanceGBP)
+            ? Math.max(0, sa.balanceGBP)
+            : 0,
+        totalYieldGBP:
+          typeof sa.totalYieldGBP === 'number' && Number.isFinite(sa.totalYieldGBP)
+            ? Math.max(0, sa.totalYieldGBP)
+            : 0,
+        interestRatePct:
+          typeof sa.interestRatePct === 'number' && Number.isFinite(sa.interestRatePct)
+            ? sa.interestRatePct
+            : 4.0,
+        openedAt: typeof sa.openedAt === 'number' && sa.openedAt > 0 ? sa.openedAt : createdAt,
+        lastYieldAt:
+          typeof sa.lastYieldAt === 'number' && sa.lastYieldAt > 0
+            ? sa.lastYieldAt
+            : typeof sa.openedAt === 'number' && sa.openedAt > 0
+            ? sa.openedAt
+            : createdAt,
+        lastYieldAmountGBP:
+          typeof sa.lastYieldAmountGBP === 'number' && Number.isFinite(sa.lastYieldAmountGBP)
+            ? sa.lastYieldAmountGBP
+            : undefined,
+      };
+    })(),
     instantKeys: Array.isArray(raw.instantKeys)
       ? (raw.instantKeys as BankInstantKey[]).filter(
           (k) =>
@@ -295,6 +400,7 @@ export function citizenToFirestoreDoc(c: Citizen, serverTimestampVal: unknown): 
     bankName: c.bankName || '',
     bankAccountNumber: c.bankAccountNumber || '',
     bankAccounts: c.bankAccounts || [],
+    savingsAccount: c.savingsAccount || null,
     instantKeys: c.instantKeys || [],
     balanceGBP: c.balanceGBP,
     savingsGBP: c.savingsGBP,
@@ -354,7 +460,7 @@ export function defaultWorldState(): WorldState {
     unemployment: 4.1,
     publicDebtPct: 96.4,
     lotteryJackpotGBP: 5000,
-    companyFoundationFeeGBP: 500,
+    companyFoundationFeeGBP: 5000,
     parliamentDissolved: false,
     pmUserId: null,
     pmName: null,
@@ -603,7 +709,7 @@ function splitWorldAndCargos(world: WorldState, adminMeta?: { adminClaimed: bool
     unemployment: world.unemployment ?? 4.1,
     publicDebtPct: world.publicDebtPct ?? 96.4,
     lotteryJackpotGBP: world.lotteryJackpotGBP ?? 5000,
-    companyFoundationFeeGBP: world.companyFoundationFeeGBP ?? 500,
+    companyFoundationFeeGBP: world.companyFoundationFeeGBP ?? 5000,
     notaryFees: getNotaryFees(world.notaryFees),
     parliamentDissolved: Boolean(world.parliamentDissolved),
     nations: world.nations || defaultWorldState().nations,
@@ -791,7 +897,10 @@ function assembleSnapshotFromSlices(
     unemployment: typeof m.unemployment === 'number' ? m.unemployment : baseWorld.unemployment,
     publicDebtPct: typeof m.publicDebtPct === 'number' ? m.publicDebtPct : baseWorld.publicDebtPct,
     lotteryJackpotGBP: typeof m.lotteryJackpotGBP === 'number' ? m.lotteryJackpotGBP : baseWorld.lotteryJackpotGBP,
-    companyFoundationFeeGBP: typeof m.companyFoundationFeeGBP === 'number' ? m.companyFoundationFeeGBP : baseWorld.companyFoundationFeeGBP,
+    companyFoundationFeeGBP:
+      typeof m.companyFoundationFeeGBP === 'number' && m.companyFoundationFeeGBP !== 500
+        ? m.companyFoundationFeeGBP
+        : baseWorld.companyFoundationFeeGBP,
     notaryFees: getNotaryFees(m.notaryFees as Partial<WorldState['notaryFees']>),
     parliamentDissolved: Boolean(m.parliamentDissolved),
     nations: (() => {
@@ -1039,10 +1148,30 @@ function assembleSnapshotFromSlices(
   );
   const allClaims = getExtra<ChristmasClaim>('christmasClaims');
   const allNotifs = getExtra<AppNotification>('notifications');
-  const rawCompanies = getExtra<Company>('companies').map((c) => ({
-    ...c,
-    sector: (c.sector as string) === 'energy' ? ('real_estate' as Company['sector']) : c.sector,
-  }));
+  const freshNotifs = filterFreshNotifications(allNotifs);
+  if (freshNotifs.length < allNotifs.length) {
+    persistExpiredNotificationsCleanupIfNeeded(freshNotifs);
+  }
+  const rawCompanies = getExtra<Company>('companies').map((c) => {
+    const normalizedSector =
+      (c.sector as string) === 'energy' ? ('real_estate' as Company['sector']) : c.sector;
+    const isWindsorToFix =
+      /banco\s*windsor/i.test(c.name || '') && !c.windsorCash5000Applied;
+    return {
+      ...c,
+      sector: normalizedSector,
+      ...(isWindsorToFix
+        ? {
+            cashGBP: 5000,
+            capitalGBP: Math.max(5000, c.capitalGBP || 0),
+            windsorCash5000Applied: true,
+          }
+        : {}),
+    };
+  });
+  if (getExtra<Company>('companies').some((c) => /banco\s*windsor/i.test(c.name || '') && !c.windsorCash5000Applied)) {
+    persistWindsorCashAdjustmentIfNeeded(getExtra<Company>('companies'));
+  }
   const companies = ensurePublicUniversitiesInList(rawCompanies);
 
   const plenaryIds: PlenaryInstitutionId[] = [
@@ -1100,7 +1229,7 @@ function assembleSnapshotFromSlices(
       ? allClaims.filter((c) => currentUser.isRoyalty || c.userId === currentUser.userId)
       : [],
     notifications: currentUser
-      ? allNotifs.filter((n) => n.toUserId === 'all' || n.toUserId === currentUser.userId)
+      ? freshNotifs.filter((n) => n.toUserId === 'all' || n.toUserId === currentUser.userId)
       : [],
     barExams: getExtra<BarExam>('bar_exams'),
     livePlenarySessions,

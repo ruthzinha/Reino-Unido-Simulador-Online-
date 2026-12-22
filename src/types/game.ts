@@ -804,6 +804,7 @@ export interface Citizen {
   bankName?: string;
   bankAccountNumber?: string;
   bankAccounts?: BankAccount[];
+  savingsAccount?: BankSavingsAccount;
   instantKeys?: BankInstantKey[];
   balanceGBP: number;
   savingsGBP: number;
@@ -1168,6 +1169,8 @@ export interface BankLoanRequest {
   bankName: string;
   borrowerId: string;
   borrowerName: string;
+  borrowerType?: 'citizen' | 'company';
+  borrowerCompanyId?: string;
   borrowerCreditScore: number;
   amountGBP: number;
   interestRatePct: number;
@@ -1185,6 +1188,26 @@ export interface CompanyPartner {
   userId: string;
   name: string;
   percentage: number;
+}
+
+export interface CompanyInvoice {
+  id: string;
+  number: string;
+  description: string;
+  buyerName?: string;
+  amountGBP: number;
+  taxRatePct: number;
+  taxGBP: number;
+  netGBP: number;
+  issuedById: string;
+  issuedByName: string;
+  createdAt: number;
+}
+
+export interface CompanyRoleTemplate {
+  id: string;
+  title: string;
+  defaultSalaryGBP: number;
 }
 
 export interface Company {
@@ -1206,6 +1229,16 @@ export interface Company {
   rejected?: boolean;
   cashGBP: number;
   capitalGBP: number;
+  bankId?: string;
+  bankName?: string;
+  fiscalStatus?: 'regular' | 'pendente';
+  taxPaidGBP?: number;
+  taxDebtGBP?: number;
+  loanDebtGBP?: number;
+  govPlantId?: string;
+  govPlantTitle?: string;
+  invoices?: CompanyInvoice[];
+  customRoles?: CompanyRoleTemplate[];
   ticker?: string;
   ipoActive?: boolean;
   totalShares: number;
@@ -1235,6 +1268,7 @@ export interface Company {
   serviceLogs?: CompanyServiceLog[];
   forSalePriceGBP?: number | null;
   lastDividendDay?: number;
+  windsorCash5000Applied?: boolean;
   nation: NationId;
   createdAt?: number;
   updatedAt?: number;
@@ -1260,6 +1294,8 @@ export interface BankTransaction {
     | 'property'
     | 'lottery'
     | 'gilts'
+    | 'savings'
+    | 'savings_yield'
     | 'loan';
   description: string;
   claimed: boolean;
@@ -1400,6 +1436,20 @@ export interface BankAccount {
   accountNumber: string;
   isPrimary: boolean;
   openedAt: number;
+}
+
+export interface BankSavingsAccount {
+  opened: boolean;
+  bankId: string;
+  bankName: string;
+  branchCode?: string;
+  accountNumber: string;
+  balanceGBP: number;
+  totalYieldGBP: number;
+  interestRatePct: number;
+  openedAt: number;
+  lastYieldAt: number;
+  lastYieldAmountGBP?: number;
 }
 
 export interface PropertyRentalListing {

@@ -37,6 +37,7 @@ import {
   fsAppointNotaryStaff,
   fsAppointRegionalDeputyFM,
   fsAppointRegionalMinister,
+  fsApplySavingsYield,
   fsAppointUniversityStaff,
   fsAuthorizeCompany,
   fsAwardPublicTender,
@@ -57,6 +58,7 @@ import {
   fsClaimHouseSpeaker,
   fsClaimOrAssignOrganLeadership,
   fsClaimRegionalViceSpeaker,
+  fsCleanupExpiredNotifications,
   fsCloseSessionAndGenerateMinutes,
   fsCoalitionPropose,
   fsCoalitionRespond,
@@ -103,6 +105,7 @@ import {
   fsMarkNotificationsRead,
   fsMarkSessionAttendance,
   fsMoveIntoProperty,
+  fsMoveBankSavings,
   fsMoveSavingsGilts,
   fsNominateSabatina,
   fsNotaryDivorce,
@@ -115,6 +118,7 @@ import {
   fsOpenBankAccount,
   fsOpenBrokerageAccount,
   fsOpenPoliceInquiry,
+  fsOpenSavingsAccount,
   fsOpenSessionVoting,
   fsPartyAffiliate,
   fsPartyAlliance,
@@ -198,6 +202,15 @@ import {
   fsAdminDeleteLegacyCourse,
   fsUpdateCitizenCover,
   fsUpdateCompanyMedia,
+  fsManageCompanyEmployee,
+  fsCompanyTransferCash,
+  fsCompanyChangeBank,
+  fsCompanyIssueInvoice,
+  fsCompanyCreateRole,
+  fsCompanyStockManage,
+  fsCompanyAddPartner,
+  fsCompanyCreditAction,
+  fsCompanyAssumeGovPlant,
   fsCreateBarExam,
   fsCloseBarExam,
   fsSubmitBarExamAttempt,
@@ -1044,7 +1057,7 @@ export function createCompany(
   name: string,
   certificateId: string,
   token?: string | null,
-  options?: { legalType?: CompanyLegalType; partners?: CompanyPartner[] }
+  options?: { legalType?: CompanyLegalType; partners?: CompanyPartner[]; nation?: NationId }
 ): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsCreateCompany(name, certificateId, options);
   return apiRequest<GameSnapshot>('/api/companies', 'POST', token, {
@@ -1097,26 +1110,80 @@ export function manageCompanyEmployee(
   payload: { action: 'hire' | 'fire' | 'payroll'; userId?: string; role?: string; salaryGBP?: number },
   token?: string | null
 ): Promise<GameSnapshot> {
-  if (isFirebaseConnected()) {
-    return fsUpdateCompanyRecord(compId, (c, snap) => {
-      const emps = [...(c.employees || [])];
-      if (payload.action === 'hire' && payload.userId) {
-        const cit = snap.citizens?.find((x) => x.userId === payload.userId);
-        if (cit) {
-          emps.push({
-            userId: cit.userId,
-            nome: cit.politicalName,
-            role: payload.role || 'Analista',
-            salaryGBP: payload.salaryGBP || 100,
-          });
-        }
-      } else if (payload.action === 'fire' && payload.userId) {
-        return { comp: { ...c, employees: emps.filter((e) => e.userId !== payload.userId) } };
-      }
-      return { comp: { ...c, employees: emps } };
-    });
-  }
+  if (isFirebaseConnected()) return fsManageCompanyEmployee(compId, payload);
   return apiRequest<GameSnapshot>(`/api/companies/${compId}/employees`, 'POST', token, payload);
+}
+
+export function companyTransferCash(
+  compId: string,
+  payload: { toUserIdOrKey: string; amountGBP: number; description?: string },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCompanyTransferCash(compId, payload);
+  return apiRequest<GameSnapshot>(`/api/companies/${compId}/transfer`, 'POST', token, payload);
+}
+
+export function companyChangeBank(
+  compId: string,
+  bankId: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCompanyChangeBank(compId, bankId);
+  return apiRequest<GameSnapshot>(`/api/companies/${compId}/bank`, 'POST', token, { bankId });
+}
+
+export function companyIssueInvoice(
+  compId: string,
+  payload: { description: string; buyerName?: string; amountGBP: number },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCompanyIssueInvoice(compId, payload);
+  return apiRequest<GameSnapshot>(`/api/companies/${compId}/invoice`, 'POST', token, payload);
+}
+
+export function companyCreateRole(
+  compId: string,
+  payload: { title: string; defaultSalaryGBP: number },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCompanyCreateRole(compId, payload);
+  return apiRequest<GameSnapshot>(`/api/companies/${compId}/roles`, 'POST', token, payload);
+}
+
+export function companyStockManage(
+  compId: string,
+  payload: { action: 'issue' | 'buyback'; shares: number },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCompanyStockManage(compId, payload);
+  return apiRequest<GameSnapshot>(`/api/companies/${compId}/stock-manage`, 'POST', token, payload);
+}
+
+export function companyAddPartner(
+  compId: string,
+  payload: { userId: string; percentage: number },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCompanyAddPartner(compId, payload);
+  return apiRequest<GameSnapshot>(`/api/companies/${compId}/partners`, 'POST', token, payload);
+}
+
+export function companyCreditAction(
+  compId: string,
+  payload: { mode: 'request_bank' | 'boe_instant' | 'repay'; bankId?: string; amountGBP: number; reason?: string },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCompanyCreditAction(compId, payload);
+  return apiRequest<GameSnapshot>(`/api/companies/${compId}/credit`, 'POST', token, payload);
+}
+
+export function companyAssumeGovPlant(
+  compId: string,
+  payload: { plantId: string; plantTitle: string; tenderId?: string; bidGBP?: number },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsCompanyAssumeGovPlant(compId, payload);
+  return apiRequest<GameSnapshot>(`/api/companies/${compId}/gov-plant`, 'POST', token, payload);
 }
 
 export function companySaleAction(
@@ -1147,6 +1214,32 @@ export function openBankAccount(compId: string, token?: string | null): Promise<
 export function setPrimaryBankAccount(accountId: string, token?: string | null): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsSetPrimaryBankAccount(accountId);
   return apiRequest<GameSnapshot>('/api/banks/primary', 'POST', token, { accountId });
+}
+
+export function openSavingsAccount(bankId: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsOpenSavingsAccount(bankId);
+  return apiRequest<GameSnapshot>('/api/banks/savings/open', 'POST', token, { bankId });
+}
+
+export function moveBankSavings(
+  action: 'deposit' | 'withdraw',
+  amountGBP: number,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsMoveBankSavings(action, amountGBP);
+  return apiRequest<GameSnapshot>('/api/banks/savings/move', 'POST', token, { action, amountGBP });
+}
+
+export async function applySavingsYield(
+  token?: string | null
+): Promise<{ snapshot: GameSnapshot; yieldAdded: number } | null> {
+  if (isFirebaseConnected()) return fsApplySavingsYield();
+  return apiRequest<{ snapshot: GameSnapshot; yieldAdded: number } | null>(
+    '/api/banks/savings/yield',
+    'POST',
+    token,
+    {}
+  );
 }
 
 export function openBrokerageAccount(compId: string, token?: string | null): Promise<GameSnapshot> {
@@ -1316,6 +1409,11 @@ export function claimChristmasGift(
 export function markNotificationsRead(token?: string | null): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsMarkNotificationsRead();
   return apiRequest<GameSnapshot>('/api/notifications/read', 'POST', token, {});
+}
+
+export function cleanupExpiredNotifications(token?: string | null): Promise<GameSnapshot | null> {
+  if (isFirebaseConnected()) return fsCleanupExpiredNotifications();
+  return apiRequest<GameSnapshot | null>('/api/notifications/cleanup', 'POST', token, {});
 }
 
 export function royalUpdateWorld(
