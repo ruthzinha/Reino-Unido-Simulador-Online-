@@ -6,7 +6,7 @@ import {
   ChevronRight,
   Clock,
   Coins,
-  Compass,
+  Flag,
   Gavel,
   Landmark,
   LineChart,
@@ -359,10 +359,10 @@ export function HomeView({
       onClick: () => onNavigate('more', 'bank'),
     },
     {
-      label: 'Mapas & Guia',
-      icon: Compass,
-      colorClass: 'from-cyan-500 to-sky-600 shadow-cyan-900/40',
-      onClick: () => onNavigate('elections', 'map'),
+      label: 'Meu Partido',
+      icon: Flag,
+      colorClass: 'from-amber-500 to-yellow-600 shadow-amber-900/40',
+      onClick: () => onNavigate('more', 'parties'),
     },
   ];
 

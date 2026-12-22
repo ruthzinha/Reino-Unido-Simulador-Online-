@@ -35,7 +35,6 @@ import {
   UK_ASSETS,
   UK_AVATARS,
   UK_NATIONS,
-  UK_PARTIES,
   UK_PROPERTIES_CATALOG,
   formatGBP,
   getNation,
@@ -74,9 +73,7 @@ import {
   authorizeCompany,
   buyListedProperty,
   buyProperty,
-  candidatePartyBoard,
   chargePropertyRent,
-  closePartyBoardElection,
   companySaleAction,
   createCompany,
   createFictionalPerson,
@@ -96,7 +93,6 @@ import {
   managePropertyRental,
   managePropertySale,
   moveIntoProperty,
-  openPartyBoardElection,
   placeLotteryBet,
   proposeMarriage,
   registerBirthCertificate,
@@ -109,12 +105,10 @@ import {
   respondSibling,
   submitApprovalRating,
   submitTenderProposal,
-  togglePartyAlliance,
   updateCompanySharesOffer,
   updateMyProfile,
   updateNotaryFees,
   voteOpinionPoll,
-  votePartyBoard,
 } from '../../services/worldService';
 import {
   BIRTH_MONTH_OPTIONS,
@@ -143,6 +137,7 @@ import { ProfileDocumentsSection, type ProfileCredentialsTab } from '../ProfileD
 import { OfficialCertificateModal, UkIdentityCard } from '../UkIdentityCard';
 import { CitizenAvatar, CrownSvg, GiftBoxSvg, RoyalCoatOfArmsSvg, VectorAvatarIcon } from '../UkSymbols';
 import { BankingView } from './BankingView';
+import { PartyView } from './PartyView';
 import { RoyalAdminView } from './RoyalAdminView';
 import { UniversitiesPanel } from './UniversitiesPanel';
 
@@ -301,11 +296,6 @@ export function MoreView({
   const [serviceActionDrafts, setServiceActionDrafts] = useState<
     Record<string, { title: string; amount: string }>
   >({});
-
-  // Parties state
-  const [boardDurationDrafts, setBoardDurationDrafts] = useState<Record<string, string>>({});
-  const [boardEndAtDrafts, setBoardEndAtDrafts] = useState<Record<string, string>>({});
-  const [allianceTargetDrafts, setAllianceTargetDrafts] = useState<Record<string, string>>({});
 
   // Notary & Civil Registry state
   const [notarySubTab, setNotarySubTab] = useState<'civil' | 'gestao'>('civil');
@@ -607,8 +597,10 @@ export function MoreView({
       items: [
         {
           id: 'parties' as const,
-          title: 'Partidos, Mesas & Alianças',
-          desc: `Filiação atual: ${getParty(me.party).shortName}`,
+          title: 'Meu Partido',
+          desc: isUnaffiliatedParty(me.party)
+            ? 'Sem partido · Escolha sua legenda'
+            : `${getParty(me.party).shortName} · Mesa, Filiados & Alianças`,
           icon: Users,
           tone: 'from-red-500 to-rose-700 shadow-red-900/40',
         },
@@ -659,86 +651,6 @@ export function MoreView({
       );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao atualizar filiação partidária.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleOpenBoardElection(partyCode: string) {
-    const mins = Math.max(2, Number(boardDurationDrafts[partyCode] || 15));
-    const endIso = boardEndAtDrafts[partyCode];
-    const customEndsAt = endIso ? new Date(endIso).getTime() : undefined;
-    if (customEndsAt && (!Number.isFinite(customEndsAt) || customEndsAt <= Date.now() + 60_000)) {
-      onNotify('Escolha uma data e horário futuros para encerramento da eleição.');
-      return;
-    }
-    setBusy(true);
-    try {
-      const next = await openPartyBoardElection(partyCode, mins, sessionToken, customEndsAt);
-      onSnapshot(next);
-      onNotify('Eleição da Mesa Diretora aberta para os filiados!');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao abrir eleição da Mesa Diretora.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleCandidateBoard(
-    partyCode: string,
-    role: 'president' | 'vicePresident' | 'secretaryGeneral'
-  ) {
-    setBusy(true);
-    try {
-      const next = await candidatePartyBoard(partyCode, role, sessionToken);
-      onSnapshot(next);
-      onNotify('Candidatura registrada na Mesa Diretora!');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao lançar candidatura.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleVoteBoard(
-    partyCode: string,
-    role: 'president' | 'vicePresident' | 'secretaryGeneral',
-    candidateId: string
-  ) {
-    setBusy(true);
-    try {
-      const next = await votePartyBoard(partyCode, role, candidateId, sessionToken);
-      onSnapshot(next);
-      onNotify('Voto na Mesa Diretora computado!');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao votar na Mesa Diretora.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleCloseBoardElection(partyCode: string) {
-    setBusy(true);
-    try {
-      const next = await closePartyBoardElection(partyCode, sessionToken);
-      onSnapshot(next);
-      onNotify('Eleição da Mesa Diretora encerrada e diretoria proclamada!');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao encerrar eleição.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleToggleAlliance(partyCode: string, targetPartyCode: string) {
-    if (!targetPartyCode) return;
-    setBusy(true);
-    try {
-      const next = await togglePartyAlliance(partyCode, targetPartyCode, sessionToken);
-      onSnapshot(next);
-      onNotify('Aliança política atualizada!');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao gerenciar aliança partidária.');
     } finally {
       setBusy(false);
     }
@@ -3190,326 +3102,16 @@ export function MoreView({
         );
       })()}
 
-      {/* PARTIDOS POLÍTICOS, MESAS DIRETORAS & ALIANÇAS */}
+      {/* MEU PARTIDO, MESAS DIRETORAS & ALIANÇAS */}
       {sub === 'parties' && (
-        <div className="space-y-4">
-          <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div>
-              <div className="font-display text-base font-bold">
-                Partidos da União & Partidos Regionais
-              </div>
-              <p className="text-[var(--ink-soft)] mt-0.5">
-                Cidadãos iniciam como <strong>Sem Partido</strong>. Filie-se para eleger a Mesa Diretora (Presidente, Vice-Presidente e Secretário-Geral) e formar alianças entre partidos da União e Regionais.
-              </p>
-            </div>
-            {me.party !== 'IND' && !me.isRoyalty && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => handleAffiliateParty('IND')}
-                className="px-3.5 py-2 rounded-xl border border-rose-400/50 text-rose-200 font-bold"
-              >
-                Desfiliar-se (Sem Partido)
-              </button>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {UK_PARTIES.filter((p) => p.code !== 'IND').map((p) => {
-              const members = citizens.filter((c) => c.party === p.code);
-              const isMine = me.party === p.code;
-              const rec = world.parties?.[p.code];
-              const boardValid = Boolean(
-                rec?.boardValid && rec?.presidentId && rec?.vicePresidentId && rec?.secretaryGeneralId
-              );
-              const election = rec?.boardElection;
-              const isElectionOpen = election?.status === 'open';
-              const isBoardOfficer =
-                rec?.presidentId === me.userId ||
-                rec?.vicePresidentId === me.userId ||
-                rec?.secretaryGeneralId === me.userId;
-              const complementaryParties = UK_PARTIES.filter(
-                (other) =>
-                  other.code !== 'IND' &&
-                  other.code !== p.code &&
-                  (p.scope === 'union' ? other.scope === 'regional' : p.scope === 'regional' ? other.scope === 'union' : false)
-              );
-              const targetAlliance =
-                allianceTargetDrafts[p.code] || complementaryParties[0]?.code || '';
-
-              return (
-                <div key={p.code} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl overflow-hidden flex flex-col">
-                  <div className="p-4 text-white flex flex-wrap items-center justify-between gap-2" style={{ backgroundColor: p.color }}>
-                    <div>
-                      <div className="flex items-center gap-2 text-[11px] font-bold uppercase">
-                        <span>{p.code}</span>
-                        <span className="px-2 py-0.5 rounded bg-black/25">
-                          {p.scope === 'union'
-                            ? 'União (Reino Unido)'
-                            : p.scope === 'regional'
-                            ? `Regional · ${getNation(p.nationScope).name}`
-                            : 'Sem Vinculação'}
-                        </span>
-                      </div>
-                      <div className="font-display text-lg font-bold">{p.shortName}</div>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono-num text-xs font-bold bg-black/25 px-2.5 py-1 rounded-lg">
-                        {members.length} filiado(s)
-                      </span>
-                      {!me.isRoyalty && p.code !== 'IND' && (
-                        isMine ? (
-                          <div className="flex items-center gap-1.5">
-                            <span className="px-2.5 py-1 rounded-lg bg-white text-slate-950 text-[11px] font-bold">
-                              Seu Partido
-                            </span>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => handleAffiliateParty('IND')}
-                              className="px-2.5 py-1 rounded-lg bg-black/35 hover:bg-black/55 text-white text-[11px] font-bold"
-                            >
-                              Desfiliar-se
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => handleAffiliateParty(p.code)}
-                            className="px-3 py-1.5 rounded-lg bg-white/95 hover:bg-white text-slate-950 text-[11px] font-bold"
-                          >
-                            Filiar-se
-                          </button>
-                        )
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="p-4 space-y-3 text-xs flex-1">
-                    <div>
-                      <div className="font-semibold text-sm">{p.name}</div>
-                      <div className="text-[var(--ink-soft)]">Ideologia: {p.ideology}</div>
-                    </div>
-
-                    {p.code !== 'IND' && (
-                      <>
-                        {/* Mesa Diretora */}
-                        <div className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2">
-                          <div className="flex items-center justify-between">
-                            <span className="font-bold text-amber-300">Mesa Diretora</span>
-                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${boardValid ? 'bg-emerald-600 text-white' : 'bg-amber-500/20 text-amber-200'}`}>
-                              {boardValid ? 'Regularizada' : 'Vacância / Pendente'}
-                            </span>
-                          </div>
-                          <div className="grid grid-cols-3 gap-2 text-[11px]">
-                            <div className="p-2 rounded-lg bg-[var(--card)]">
-                              <div className="text-[var(--ink-soft)]">Presidente</div>
-                              <div className="font-bold truncate">{rec?.presidentName || 'Vago'}</div>
-                            </div>
-                            <div className="p-2 rounded-lg bg-[var(--card)]">
-                              <div className="text-[var(--ink-soft)]">Vice-Pres.</div>
-                              <div className="font-bold truncate">{rec?.vicePresidentName || 'Vago'}</div>
-                            </div>
-                            <div className="p-2 rounded-lg bg-[var(--card)]">
-                              <div className="text-[var(--ink-soft)]">Sec.-Geral</div>
-                              <div className="font-bold truncate">{rec?.secretaryGeneralName || 'Vago'}</div>
-                            </div>
-                          </div>
-
-                          {/* Open Board Election if not regular (minimum 3 members required) */}
-                          {!boardValid && !isElectionOpen && isMine && (
-                            members.length < 3 ? (
-                              <div className="pt-2 border-t border-[var(--line)] text-[11px] text-amber-200 font-semibold">
-                                Mínimo de 3 filiados para abrir eleição da Mesa Diretora ({members.length}/3 filiados atuais).
-                              </div>
-                            ) : (
-                              <div className="pt-2 border-t border-[var(--line)] space-y-2">
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-center">
-                                  <div className="flex items-center gap-2">
-                                    <input
-                                      type="number"
-                                      min={2}
-                                      max={1440}
-                                      value={boardDurationDrafts[p.code] || '15'}
-                                      onChange={(e) =>
-                                        setBoardDurationDrafts((prev) => ({ ...prev, [p.code]: e.target.value }))
-                                      }
-                                      className="w-20 px-2 py-1 rounded-lg bg-[var(--card)] border border-[var(--line)] font-mono-num"
-                                      title="Duração em minutos"
-                                    />
-                                    <span className="text-[11px] text-[var(--ink-soft)]">min (ou defina data/hora)</span>
-                                  </div>
-                                  <input
-                                    type="datetime-local"
-                                    value={boardEndAtDrafts[p.code] || ''}
-                                    onChange={(e) =>
-                                      setBoardEndAtDrafts((prev) => ({ ...prev, [p.code]: e.target.value }))
-                                    }
-                                    className="px-2.5 py-1 rounded-lg bg-[var(--card)] border border-[var(--line)] text-[11px] text-white"
-                                  />
-                                </div>
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => handleOpenBoardElection(p.code)}
-                                  className="w-full px-3 py-1.5 rounded-lg bg-[#012169] text-white font-bold"
-                                >
-                                  Abrir Eleição da Mesa Diretora
-                                </button>
-                              </div>
-                            )
-                          )}
-
-                          {/* Active Board Election */}
-                          {isElectionOpen && election && (
-                            <div className="pt-2 border-t border-[var(--line)] space-y-2.5">
-                              <div className="flex items-center justify-between text-[11px] text-emerald-300 font-bold">
-                                <span>Eleição da Mesa em Andamento</span>
-                                <span>
-                                  Término: {new Date(election.endsAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
-                                </span>
-                              </div>
-
-                              {(
-                                [
-                                  { role: 'president', label: 'Presidente' },
-                                  { role: 'vicePresident', label: 'Vice-Presidente' },
-                                  { role: 'secretaryGeneral', label: 'Secretário-Geral' },
-                                ] as const
-                              ).map(({ role, label }) => {
-                                const cands = election.candidates?.[role] || [];
-                                const myVote = election.votes?.[role]?.[me.userId];
-                                return (
-                                  <div key={role} className="p-2.5 rounded-lg bg-[var(--card)] border border-[var(--line)] space-y-1.5">
-                                    <div className="flex items-center justify-between">
-                                      <span className="font-bold">{label}</span>
-                                      {isMine && !cands.some((c) => c.userId === me.userId) && (
-                                        <button
-                                          type="button"
-                                          disabled={busy}
-                                          onClick={() => handleCandidateBoard(p.code, role)}
-                                          className="px-2 py-0.5 rounded bg-amber-400 text-slate-950 font-bold text-[10px]"
-                                        >
-                                          Candidatar-se
-                                        </button>
-                                      )}
-                                    </div>
-                                    {cands.length === 0 ? (
-                                      <div className="text-[11px] text-[var(--ink-soft)]">Sem candidatos ainda.</div>
-                                    ) : (
-                                      <div className="flex flex-wrap gap-1.5">
-                                        {cands.map((cand) => {
-                                          const count = Object.values(election.votes?.[role] || {}).filter(
-                                            (v) => v === cand.userId
-                                          ).length;
-                                          const selected = myVote === cand.userId;
-                                          return (
-                                            <button
-                                              key={cand.userId}
-                                              type="button"
-                                              disabled={busy || !isMine}
-                                              onClick={() => handleVoteBoard(p.code, role, cand.userId)}
-                                              className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${
-                                                selected
-                                                  ? 'bg-emerald-600 text-white border-emerald-500'
-                                                  : 'bg-[var(--paper)] border-[var(--line)] hover:border-amber-400'
-                                              }`}
-                                            >
-                                              {cand.nome} ({count})
-                                            </button>
-                                          );
-                                        })}
-                                      </div>
-                                    )}
-                                  </div>
-                                );
-                              })}
-
-                              {isMine && (
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => handleCloseBoardElection(p.code)}
-                                  className="w-full py-1.5 rounded-lg bg-rose-600 text-white font-bold"
-                                >
-                                  Encerrar & Proclamar Mesa Diretora
-                                </button>
-                              )}
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Political Alliances (União <-> Regional) */}
-                        <div className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2">
-                          <div className="font-bold text-sky-300">
-                            Alianças Políticas ({p.scope === 'union' ? 'com Regionais' : 'com Partidos da União'})
-                          </div>
-                          {(rec?.alliances || []).length === 0 && (rec?.pendingAlliances || []).length === 0 ? (
-                            <div className="text-[11px] text-[var(--ink-soft)]">Nenhuma aliança firmada ainda.</div>
-                          ) : (
-                            <div className="flex flex-wrap gap-1.5">
-                              {(rec?.alliances || []).map((code) => (
-                                <span
-                                  key={code}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[11px] font-bold"
-                                >
-                                  <CheckCircle2 className="w-3 h-3" />
-                                  <span>Aliança com {getParty(code).shortName}</span>
-                                </span>
-                              ))}
-                              {(rec?.pendingAlliances || []).map((code) => (
-                                <span
-                                  key={code}
-                                  className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[11px]"
-                                >
-                                  Aguardando {getParty(code).shortName}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-
-                          {isMine && (isBoardOfficer || !boardValid) && complementaryParties.length > 0 && (
-                            <div className="flex gap-2 pt-1">
-                              <select
-                                value={targetAlliance}
-                                onChange={(e) =>
-                                  setAllianceTargetDrafts((prev) => ({ ...prev, [p.code]: e.target.value }))
-                                }
-                                className="flex-1 px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--line)]"
-                              >
-                                {complementaryParties.map((cp) => (
-                                  <option key={cp.code} value={cp.code}>
-                                    {cp.shortName} ({cp.scope === 'union' ? 'União' : getNation(cp.nationScope).name})
-                                  </option>
-                                ))}
-                              </select>
-                              <button
-                                type="button"
-                                disabled={busy || !targetAlliance}
-                                onClick={() => handleToggleAlliance(p.code, targetAlliance)}
-                                className="px-3 py-1.5 rounded-lg bg-sky-600 text-white font-bold"
-                              >
-                                Apoiar / Alternar
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </>
-                    )}
-
-                    {members.length > 0 && (
-                      <div className="pt-2 border-t border-[var(--line)] text-[11px] text-[var(--ink-soft)]">
-                        Filiados: {members.map((m) => m.politicalName).join(', ')}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        <PartyView
+          world={world}
+          me={me}
+          citizens={citizens}
+          sessionToken={sessionToken}
+          onSnapshot={onSnapshot}
+          onNotify={onNotify}
+        />
       )}
 
       {/* CARTÓRIO PÚBLICO CIVIL & FAMÍLIA */}

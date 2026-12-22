@@ -118,9 +118,11 @@ import {
   fsOpenSessionVoting,
   fsPartyAffiliate,
   fsPartyAlliance,
+  fsPartyAllianceAction,
   fsPartyBoardCandidate,
   fsPartyBoardClose,
   fsPartyBoardOpen,
+  fsPartyBoardResign,
   fsPartyBoardVote,
   fsPayBudgetPayroll,
   fsPayRegionalBudgetPayroll,
@@ -1422,6 +1424,28 @@ export function closePartyBoardElection(code: string, token?: string | null): Pr
 export function togglePartyAlliance(code: string, targetPartyCode: string, token?: string | null): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsPartyAlliance(code, targetPartyCode);
   return apiRequest<GameSnapshot>(`/api/parties/${code}/alliance`, 'POST', token, { targetPartyCode });
+}
+
+export function resignPartyBoard(
+  code: string,
+  role: 'president' | 'vicePresident' | 'secretaryGeneral',
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsPartyBoardResign(code, role);
+  return apiRequest<GameSnapshot>(`/api/parties/${code}/board/resign`, 'POST', token, { role });
+}
+
+export function partyAllianceAction(
+  code: string,
+  targetPartyCode: string,
+  action: 'propose' | 'accept' | 'reject' | 'cancel' | 'end',
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsPartyAllianceAction(code, targetPartyCode, action);
+  return apiRequest<GameSnapshot>(`/api/parties/${code}/alliance/action`, 'POST', token, {
+    targetPartyCode,
+    action,
+  });
 }
 
 export function proposeGovernmentBudget(

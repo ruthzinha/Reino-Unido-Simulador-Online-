@@ -169,44 +169,26 @@ export function normalizeLookupKey(raw: string): string {
 }
 
 export function resolveTransferRecipient(
-  inputOrUserId: string,
+  inputKey: string,
   citizens: Citizen[],
   senderUserId?: string
-): { citizen: Citizen | null; matchedVia: 'direct' | 'key' | 'account' | null } {
-  const clean = inputOrUserId.trim();
+): { citizen: Citizen | null; matchedVia: 'key' | null; isSelf?: boolean } {
+  const clean = inputKey.trim();
   if (!clean) return { citizen: null, matchedVia: null };
-
-  // 1. Correspondência direta por userId
-  const direct = citizens.find((c) => c.userId === clean);
-  if (direct) {
-    if (senderUserId && direct.userId === senderUserId) return { citizen: null, matchedVia: null };
-    return { citizen: direct, matchedVia: 'direct' };
-  }
 
   const norm = normalizeLookupKey(clean);
   const normNoAt = norm.replace(/^@+/, '');
 
-  // 2. Correspondência por Chave Instantânea (£) cadastrada
   for (const c of citizens) {
-    if (senderUserId && c.userId === senderUserId) continue;
     const keys = getCitizenInstantKeys(c);
     for (const k of keys) {
       const kNorm = normalizeLookupKey(k.value);
       const kNoAt = kNorm.replace(/^@+/, '');
       if (kNorm === norm || (k.type === 'handle' && kNoAt === normNoAt)) {
+        if (senderUserId && c.userId === senderUserId) {
+          return { citizen: null, matchedVia: null, isSelf: true };
+        }
         return { citizen: c, matchedVia: 'key' };
-      }
-    }
-  }
-
-  // 3. Correspondência por Número da Conta (8 dígitos)
-  const digitsOnly = clean.replace(/\D/g, '');
-  if (digitsOnly.length === 8) {
-    for (const c of citizens) {
-      if (senderUserId && c.userId === senderUserId) continue;
-      const accounts = getCitizenCommercialAccounts(c);
-      if (accounts.some((a) => a.accountNumber === digitsOnly)) {
-        return { citizen: c, matchedVia: 'account' };
       }
     }
   }

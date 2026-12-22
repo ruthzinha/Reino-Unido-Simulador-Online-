@@ -3657,9 +3657,12 @@ export async function fsSendBankTransfer(toIdOrKey: string, amountGBP: number, d
   if (me.balanceGBP < amount) throw new Error('Saldo insuficiente.');
 
   const allCitizens = snap.citizens || [];
-  const { citizen: target, matchedVia } = resolveTransferRecipient(toIdOrKey, allCitizens, me.userId);
+  const { citizen: target, matchedVia, isSelf } = resolveTransferRecipient(toIdOrKey, allCitizens, me.userId);
+  if (isSelf) {
+    throw new Error('Não é possível realizar transferência para a sua própria Chave Instantânea (£).');
+  }
   if (!target) {
-    throw new Error('Destinatário ou Chave Instantânea (£) não encontrado.');
+    throw new Error('Chave Instantânea (£) não encontrada. Digite ou cole uma chave válida.');
   }
   if (target.userId === me.userId) {
     throw new Error('Não é possível realizar transferência para a própria conta.');
@@ -3692,7 +3695,7 @@ export async function fsSendBankTransfer(toIdOrKey: string, amountGBP: number, d
   await batch.commit();
 
   const txList = await getExtrasArray<BankTransaction>('transactions');
-  const viaSuffix = matchedVia === 'key' ? ' (via Chave Instantânea)' : matchedVia === 'account' ? ' (via Conta)' : '';
+  const viaSuffix = matchedVia === 'key' ? ' (via Chave Instantânea)' : '';
   const tx: BankTransaction = {
     id: genId('tx'),
     fromId: me.userId,
@@ -3737,8 +3740,8 @@ export async function fsCreateInstantKey(keyType: BankInstantKeyType): Promise<G
   }
 
   const currentKeys = getCitizenInstantKeys(me);
-  if (currentKeys.length >= 6) {
-    throw new Error('Limite máximo de 6 chaves instantâneas atingido. Exclua uma chave para criar outra.');
+  if (currentKeys.length >= 3) {
+    throw new Error('Limite máximo de 3 Chaves Instantâneas (£) atingido. Exclua uma chave existente para liberar espaço.');
   }
   if (keyType !== 'random' && currentKeys.some((k) => k.type === keyType)) {
     throw new Error(
@@ -6423,7 +6426,20 @@ export async function fsCoalitionRespond(proposalId: string, accept: boolean): P
 export async function fsPartyAffiliate(partyCode: string): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
   if (me.isRoyalty) throw new Error('A Família Real permanece suprapartidária.');
-  if (!UK_PARTIES.some((p) => p.code === partyCode)) throw new Error('Partido inválido.');
+  const targetParty = UK_PARTIES.find((p) => p.code === partyCode);
+  if (!targetParty) throw new Error('Partido inválido.');
+
+  if (
+    targetParty.code !== 'IND' &&
+    targetParty.scope === 'regional' &&
+    targetParty.nationScope &&
+    me.nation !== targetParty.nationScope
+  ) {
+    throw new Error(
+      `A filiação ao ${targetParty.shortName} é restrita a residentes em ${getNation(targetParty.nationScope).name}.`
+    );
+  }
+
   const { firestoreMod, db } = getActiveBundleOrThrow();
   const updated = { ...me, party: partyCode, updatedAt: Date.now() };
   await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
@@ -6441,15 +6457,18 @@ export async function fsPartyAffiliate(partyCode: string): Promise<GameSnapshot>
         (pRec.presidentId === me.userId || pRec.vicePresidentId === me.userId || pRec.secretaryGeneralId === me.userId)
       ) {
         boardChanged = true;
+        const nextPresId = pRec.presidentId === me.userId ? null : pRec.presidentId;
+        const nextViceId = pRec.vicePresidentId === me.userId ? null : pRec.vicePresidentId;
+        const nextSecId = pRec.secretaryGeneralId === me.userId ? null : pRec.secretaryGeneralId;
         nextParties[pCode] = {
           ...pRec,
-          presidentId: pRec.presidentId === me.userId ? null : pRec.presidentId,
+          presidentId: nextPresId,
           presidentName: pRec.presidentId === me.userId ? null : pRec.presidentName,
-          vicePresidentId: pRec.vicePresidentId === me.userId ? null : pRec.vicePresidentId,
+          vicePresidentId: nextViceId,
           vicePresidentName: pRec.vicePresidentId === me.userId ? null : pRec.vicePresidentName,
-          secretaryGeneralId: pRec.secretaryGeneralId === me.userId ? null : pRec.secretaryGeneralId,
+          secretaryGeneralId: nextSecId,
           secretaryGeneralName: pRec.secretaryGeneralId === me.userId ? null : pRec.secretaryGeneralName,
-          boardValid: pRec.presidentId === me.userId ? false : pRec.boardValid,
+          boardValid: Boolean(nextPresId && nextViceId && nextSecId),
         };
       }
     }
@@ -6472,6 +6491,46 @@ async function savePartiesMap(world: WorldState, parties: Record<string, PartyRe
   return { ...world, parties };
 }
 
+export async function fsPartyBoardResign(
+  code: string,
+  role: 'president' | 'vicePresident' | 'secretaryGeneral'
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  if (me.party !== code) throw new Error('Apenas filiados do partido podem renunciar a cargos da Mesa.');
+  const parties = { ...(snap.world.parties || {}) };
+  const rec: PartyRecord = parties[code] || { code, alliances: [] };
+
+  const idKey =
+    role === 'president'
+      ? 'presidentId'
+      : role === 'vicePresident'
+      ? 'vicePresidentId'
+      : 'secretaryGeneralId';
+  const nameKey =
+    role === 'president'
+      ? 'presidentName'
+      : role === 'vicePresident'
+      ? 'vicePresidentName'
+      : 'secretaryGeneralName';
+
+  if (rec[idKey] !== me.userId) {
+    throw new Error('Você não ocupa este cargo na Mesa Diretora.');
+  }
+
+  const nextRec: PartyRecord = {
+    ...rec,
+    [idKey]: null,
+    [nameKey]: null,
+  };
+  nextRec.boardValid = Boolean(
+    nextRec.presidentId && nextRec.vicePresidentId && nextRec.secretaryGeneralId
+  );
+  parties[code] = nextRec;
+  const world = await savePartiesMap(snap.world, parties);
+  return buildUpdatedSnapshot({ world });
+}
+
 export async function fsPartyBoardOpen(
   code: string,
   durationMinutes: number,
@@ -6479,15 +6538,12 @@ export async function fsPartyBoardOpen(
 ): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
   assertNotImprisoned(me);
-  if (me.party !== code) throw new Error('Apenas filiados deste partido abrem eleição da Mesa Diretora.');
-  const membersCount = (snap.citizens || []).filter((c) => c.party === code).length;
-  if (membersCount < 3) {
-    throw new Error(`São necessários pelo menos 3 filiados no partido para abrir eleição da Mesa Diretora (atual: ${membersCount}/3).`);
-  }
+  if (me.party !== code) throw new Error('Apenas filiados deste partido podem convocar eleição da Mesa Diretora.');
   const parties = { ...(snap.world.parties || {}) };
   const rec: PartyRecord = parties[code] || { code, alliances: [] };
-  if (rec.boardValid && rec.presidentId) throw new Error('Partido já possui Mesa Diretora regularizada.');
-  if (rec.boardElection?.status === 'open') throw new Error('Já existe eleição da Mesa Diretora em aberto.');
+  if (rec.boardElection?.status === 'open') {
+    throw new Error('Já existe uma eleição da Mesa Diretora em andamento.');
+  }
   const mins = Math.min(1440, Math.max(2, Math.round(durationMinutes || 15)));
   const now = Date.now();
   const endsAt = customEndsAt && customEndsAt > now + 60_000 ? customEndsAt : now + mins * 60 * 1000;
@@ -6560,7 +6616,7 @@ export async function fsPartyBoardVote(
 }
 
 export async function fsPartyBoardClose(code: string): Promise<GameSnapshot> {
-  const { snap, me } = requireSnapshotAndMe();
+  const { snap } = requireSnapshotAndMe();
   const parties = { ...(snap.world.parties || {}) };
   const rec = parties[code];
   if (!rec?.boardElection || rec.boardElection.status !== 'open') throw new Error('Eleição partidária não encontrada.');
@@ -6576,25 +6632,41 @@ export async function fsPartyBoardClose(code: string): Promise<GameSnapshot> {
   const wPres = pick('president');
   const wVice = pick('vicePresident');
   const wSec = pick('secretaryGeneral');
+
+  const memberIds = new Set((snap.citizens || []).filter((c) => c.party === code).map((c) => c.userId));
+  const keepIfActive = (uid?: string | null, name?: string | null) =>
+    uid && memberIds.has(uid) ? { id: uid, name: name || null } : { id: null, name: null };
+
+  const presKeep = keepIfActive(rec.presidentId, rec.presidentName);
+  const viceKeep = keepIfActive(rec.vicePresidentId, rec.vicePresidentName);
+  const secKeep = keepIfActive(rec.secretaryGeneralId, rec.secretaryGeneralName);
+
+  const nextPresId = wPres ? wPres.userId : presKeep.id;
+  const nextPresName = wPres ? wPres.nome : presKeep.name;
+  const nextViceId = wVice ? wVice.userId : viceKeep.id;
+  const nextViceName = wVice ? wVice.nome : viceKeep.name;
+  const nextSecId = wSec ? wSec.userId : secKeep.id;
+  const nextSecName = wSec ? wSec.nome : secKeep.name;
+
   parties[code] = {
     ...rec,
-    presidentId: wPres?.userId || null,
-    presidentName: wPres?.nome || null,
-    vicePresidentId: wVice?.userId || null,
-    vicePresidentName: wVice?.nome || null,
-    secretaryGeneralId: wSec?.userId || null,
-    secretaryGeneralName: wSec?.nome || null,
-    boardValid: Boolean(wPres),
+    presidentId: nextPresId,
+    presidentName: nextPresName,
+    vicePresidentId: nextViceId,
+    vicePresidentName: nextViceName,
+    secretaryGeneralId: nextSecId,
+    secretaryGeneralName: nextSecName,
+    boardValid: Boolean(nextPresId && nextViceId && nextSecId),
     boardElection: {
       ...rec.boardElection,
       status: 'closed',
       winners: {
-        presidentId: wPres?.userId || '',
-        presidentName: wPres?.nome || '',
-        vicePresidentId: wVice?.userId || '',
-        vicePresidentName: wVice?.nome || '',
-        secretaryGeneralId: wSec?.userId || '',
-        secretaryGeneralName: wSec?.nome || '',
+        presidentId: nextPresId || '',
+        presidentName: nextPresName || '',
+        vicePresidentId: nextViceId || '',
+        vicePresidentName: nextViceName || '',
+        secretaryGeneralId: nextSecId || '',
+        secretaryGeneralName: nextSecName || '',
       },
     },
   };
@@ -6602,23 +6674,113 @@ export async function fsPartyBoardClose(code: string): Promise<GameSnapshot> {
   return buildUpdatedSnapshot({ world });
 }
 
-export async function fsPartyAlliance(code: string, targetPartyCode: string): Promise<GameSnapshot> {
+export async function fsPartyAllianceAction(
+  code: string,
+  targetPartyCode: string,
+  action: 'propose' | 'accept' | 'reject' | 'cancel' | 'end'
+): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
   assertNotImprisoned(me);
+  if (me.party !== code) throw new Error('Apenas filiados do partido podem gerenciar alianças.');
+  if (code === targetPartyCode || targetPartyCode === 'IND' || !UK_PARTIES.some((p) => p.code === targetPartyCode)) {
+    throw new Error('Partido de destino inválido para coligação.');
+  }
+
   const parties = { ...(snap.world.parties || {}) };
   const rec: PartyRecord = parties[code] || { code, alliances: [] };
   const targetRec: PartyRecord = parties[targetPartyCode] || { code: targetPartyCode, alliances: [] };
-  const has = rec.alliances.includes(targetPartyCode);
-  parties[code] = {
-    ...rec,
-    alliances: has ? rec.alliances.filter((x) => x !== targetPartyCode) : [...rec.alliances, targetPartyCode],
-  };
-  parties[targetPartyCode] = {
-    ...targetRec,
-    alliances: has ? targetRec.alliances.filter((x) => x !== code) : Array.from(new Set([...targetRec.alliances, code])),
-  };
+
+  const hasBoardComplete = Boolean(
+    rec.boardValid && rec.presidentId && rec.vicePresidentId && rec.secretaryGeneralId
+  );
+  const isOfficer =
+    rec.presidentId === me.userId ||
+    rec.vicePresidentId === me.userId ||
+    rec.secretaryGeneralId === me.userId;
+
+  if (hasBoardComplete && !isOfficer) {
+    throw new Error('Enquanto a Mesa Diretora estiver completa, apenas seus integrantes firmam ou encerram alianças.');
+  }
+
+  const myAlliances = [...(rec.alliances || [])];
+  const myPending = [...(rec.pendingAlliances || [])];
+  const myReceived = [...(rec.receivedAlliances || [])];
+  const targetAlliances = [...(targetRec.alliances || [])];
+  const targetPending = [...(targetRec.pendingAlliances || [])];
+  const targetReceived = [...(targetRec.receivedAlliances || [])];
+
+  if (action === 'propose') {
+    if (myAlliances.includes(targetPartyCode)) {
+      throw new Error('Estes partidos já possuem aliança ativa.');
+    }
+    // Se o outro partido já enviou proposta, aceita automaticamente formando aliança
+    if (myReceived.includes(targetPartyCode) || targetPending.includes(code)) {
+      parties[code] = {
+        ...rec,
+        alliances: Array.from(new Set([...myAlliances, targetPartyCode])),
+        pendingAlliances: myPending.filter((x) => x !== targetPartyCode),
+        receivedAlliances: myReceived.filter((x) => x !== targetPartyCode),
+      };
+      parties[targetPartyCode] = {
+        ...targetRec,
+        alliances: Array.from(new Set([...targetAlliances, code])),
+        pendingAlliances: targetPending.filter((x) => x !== code),
+        receivedAlliances: targetReceived.filter((x) => x !== code),
+      };
+    } else {
+      parties[code] = {
+        ...rec,
+        pendingAlliances: Array.from(new Set([...myPending, targetPartyCode])),
+      };
+      parties[targetPartyCode] = {
+        ...targetRec,
+        receivedAlliances: Array.from(new Set([...targetReceived, code])),
+      };
+    }
+  } else if (action === 'accept') {
+    parties[code] = {
+      ...rec,
+      alliances: Array.from(new Set([...myAlliances, targetPartyCode])),
+      receivedAlliances: myReceived.filter((x) => x !== targetPartyCode),
+      pendingAlliances: myPending.filter((x) => x !== targetPartyCode),
+    };
+    parties[targetPartyCode] = {
+      ...targetRec,
+      alliances: Array.from(new Set([...targetAlliances, code])),
+      pendingAlliances: targetPending.filter((x) => x !== code),
+      receivedAlliances: targetReceived.filter((x) => x !== code),
+    };
+  } else if (action === 'reject' || action === 'cancel') {
+    parties[code] = {
+      ...rec,
+      receivedAlliances: myReceived.filter((x) => x !== targetPartyCode),
+      pendingAlliances: myPending.filter((x) => x !== targetPartyCode),
+    };
+    parties[targetPartyCode] = {
+      ...targetRec,
+      pendingAlliances: targetPending.filter((x) => x !== code),
+      receivedAlliances: targetReceived.filter((x) => x !== code),
+    };
+  } else if (action === 'end') {
+    parties[code] = {
+      ...rec,
+      alliances: myAlliances.filter((x) => x !== targetPartyCode),
+    };
+    parties[targetPartyCode] = {
+      ...targetRec,
+      alliances: targetAlliances.filter((x) => x !== code),
+    };
+  }
+
   const world = await savePartiesMap(snap.world, parties);
   return buildUpdatedSnapshot({ world });
+}
+
+export async function fsPartyAlliance(code: string, targetPartyCode: string): Promise<GameSnapshot> {
+  const { snap } = requireSnapshotAndMe();
+  const rec: PartyRecord = snap.world.parties?.[code] || { code, alliances: [] };
+  const has = rec.alliances.includes(targetPartyCode);
+  return fsPartyAllianceAction(code, targetPartyCode, has ? 'end' : 'propose');
 }
 
 // Mandate Government Budget & Manual Treasury Payroll

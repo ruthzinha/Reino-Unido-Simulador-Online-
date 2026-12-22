@@ -22,7 +22,7 @@ import {
   Wallet,
   XCircle,
 } from 'lucide-react';
-import { UK_ASSETS, formatGBP, getPartyCodeOrLabel, getSectorLabel } from '../../data/ukData';
+import { UK_ASSETS, formatGBP, getSectorLabel } from '../../data/ukData';
 import type {
   BankAccount,
   BankInstantKeyType,
@@ -125,8 +125,7 @@ export function BankingView({
   const [busy, setBusy] = useState(false);
   const [copiedValue, setCopiedValue] = useState<string | null>(null);
 
-  // Transferência Instantânea
-  const [transferMode, setTransferMode] = useState<'key' | 'citizen'>('key');
+  // Transferência Instantânea (exclusiva por Chave Instantânea)
   const [transferTargetInput, setTransferTargetInput] = useState('');
   const [transferAmount, setTransferAmount] = useState('100');
   const [transferDesc, setTransferDesc] = useState('');
@@ -303,9 +302,20 @@ export function BankingView({
   const marketFacts = world.marketFacts || [];
 
   const resolvedTransferPreview = useMemo(() => {
-    if (!transferTargetInput.trim()) return { citizen: null, matchedVia: null };
-    return resolveTransferRecipient(transferTargetInput, citizens, me.userId);
-  }, [transferTargetInput, citizens, me.userId]);
+    if (!transferTargetInput.trim()) {
+      return { citizen: null, matchedVia: null, isSelf: false, bankName: null as string | null };
+    }
+    const res = resolveTransferRecipient(transferTargetInput, citizens, me.userId);
+    if (!res.citizen) {
+      return { ...res, bankName: null as string | null };
+    }
+    const accs = getCitizenCommercialAccounts(res.citizen, companies);
+    const primary = accs.find((a) => a.isPrimary) || accs[0] || null;
+    return {
+      ...res,
+      bankName: primary?.bankName || res.citizen.bankName || 'Banco Comercial',
+    };
+  }, [transferTargetInput, citizens, me.userId, companies]);
 
   function copyText(value: string, label: string) {
     if (navigator?.clipboard?.writeText) {
@@ -322,7 +332,15 @@ export function BankingView({
     e.preventDefault();
     const amt = Number(transferAmount);
     if (!transferTargetInput.trim() || !Number.isFinite(amt) || amt <= 0) {
-      onNotify('Informe o destinatário ou Chave Instantânea e um valor válido.');
+      onNotify('Digite ou cole a Chave Instantânea (£) do destinatário e um valor válido.');
+      return;
+    }
+    if (!resolvedTransferPreview.citizen) {
+      onNotify(
+        resolvedTransferPreview.isSelf
+          ? 'Você não pode transferir para a sua própria Chave Instantânea (£).'
+          : 'Chave Instantânea (£) não encontrada. Confira o código informado.'
+      );
       return;
     }
     setBusy(true);
@@ -786,19 +804,23 @@ export function BankingView({
                       <span>Chave Instantânea (£)</span>
                     </div>
                     <p className="text-[11px] text-slate-400 mt-0.5">
-                      Crie chaves para receber transferências na hora sem precisar informar conta bancária.
+                      Cadastre até 3 chaves para receber transferências em Libras (£) na hora.
                     </p>
                   </div>
-                  <span className="font-mono-num text-[11px] text-slate-400">
-                    {myInstantKeys.length}/6
+                  <span
+                    className={`font-mono-num text-[11px] font-bold shrink-0 ${
+                      myInstantKeys.length >= 3 ? 'text-amber-300' : 'text-slate-300'
+                    }`}
+                  >
+                    {myInstantKeys.length}/3 chaves cadastradas
                   </span>
                 </div>
 
-                {/* Botões de criação (APENAS @Usuário, Identidade Cidadã, Chave Aleatória) */}
+                {/* Botões de criação (APENAS @Usuário, Identidade Cidadã, Chave Aleatória · Máximo 3) */}
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    disabled={busy || hasHandleKey}
+                    disabled={busy || hasHandleKey || myInstantKeys.length >= 3}
                     onClick={() => handleCreateKey('handle')}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#081736] hover:bg-[#102657] border border-[#d4af37]/35 text-xs font-bold text-white disabled:opacity-45"
                   >
@@ -807,7 +829,7 @@ export function BankingView({
                   </button>
                   <button
                     type="button"
-                    disabled={busy || hasCitizenIdKey}
+                    disabled={busy || hasCitizenIdKey || myInstantKeys.length >= 3}
                     onClick={() => handleCreateKey('citizen_id')}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#081736] hover:bg-[#102657] border border-[#d4af37]/35 text-xs font-bold text-white disabled:opacity-45"
                   >
@@ -816,7 +838,7 @@ export function BankingView({
                   </button>
                   <button
                     type="button"
-                    disabled={busy || myInstantKeys.length >= 6}
+                    disabled={busy || myInstantKeys.length >= 3}
                     onClick={() => handleCreateKey('random')}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#d4af37] hover:bg-amber-400 text-xs font-bold text-[#0b1120] disabled:opacity-45"
                   >
@@ -824,6 +846,12 @@ export function BankingView({
                     <span>Chave Aleatória</span>
                   </button>
                 </div>
+
+                {myInstantKeys.length >= 3 && (
+                  <div className="p-2.5 rounded-xl bg-amber-500/10 border border-[#d4af37]/35 text-[11px] text-amber-200">
+                    Limite máximo de 3 chaves atingido. Exclua uma chave existente abaixo para liberar espaço.
+                  </div>
+                )}
 
                 {myInstantKeys.length === 0 ? (
                   <div className="p-3.5 rounded-xl bg-[#081736]/60 border border-white/10 text-xs text-slate-400">
@@ -887,89 +915,46 @@ export function BankingView({
                       Transferência Instantânea
                     </h3>
                   </div>
-                  <div className="flex items-center gap-1 p-1 rounded-xl bg-[#081736] border border-white/10 text-[11px]">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTransferMode('key');
-                        setTransferTargetInput('');
-                      }}
-                      className={`px-2.5 py-1 rounded-lg font-bold ${
-                        transferMode === 'key' ? 'bg-[#d4af37] text-[#0b1120]' : 'text-slate-300'
-                      }`}
-                    >
-                      Chave / Conta
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTransferMode('citizen');
-                        setTransferTargetInput('');
-                      }}
-                      className={`px-2.5 py-1 rounded-lg font-bold ${
-                        transferMode === 'citizen' ? 'bg-[#d4af37] text-[#0b1120]' : 'text-slate-300'
-                      }`}
-                    >
-                      Lista de Cidadãos
-                    </button>
-                  </div>
+                  <span className="text-[11px] font-semibold text-[#d4af37]">
+                    Envio exclusivo por Chave Instantânea (£)
+                  </span>
                 </div>
 
-                {transferMode === 'key' ? (
-                  <div className="space-y-1.5">
-                    <label className="block text-[11px] text-slate-400">
-                      Chave Instantânea (£) ou Número da Conta (8 dígitos)
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={transferTargetInput}
-                      onChange={(e) => setTransferTargetInput(e.target.value)}
-                      placeholder="Ex: @usuario, ID-..., UK-XXXX-XXXX-XXXX ou 8 dígitos"
-                      className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#081736] text-xs text-white placeholder:text-slate-500"
-                    />
-                  </div>
-                ) : (
-                  <div className="space-y-1.5">
-                    <label className="block text-[11px] text-slate-400">Selecionar Cidadão</label>
-                    <select
-                      required
-                      value={transferTargetInput}
-                      onChange={(e) => setTransferTargetInput(e.target.value)}
-                      className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#081736] text-xs text-white"
-                    >
-                      <option value="">Escolha o destinatário...</option>
-                      {citizens
-                        .filter((c) => c.userId !== me.userId)
-                        .map((c) => (
-                          <option key={c.userId} value={c.userId}>
-                            {c.politicalName} ({getPartyCodeOrLabel(c.party)})
-                          </option>
-                        ))}
-                    </select>
-                  </div>
-                )}
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] text-slate-400">
+                    Chave Instantânea (£) do Destinatário
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={transferTargetInput}
+                    onChange={(e) => setTransferTargetInput(e.target.value)}
+                    placeholder="Cole ou digite a Chave Instantânea: @usuario, ID-... ou UK-XXXX-XXXX-XXXX"
+                    className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#081736] text-xs text-white placeholder:text-slate-500"
+                  />
+                </div>
 
                 {transferTargetInput.trim() && (
                   <div
-                    className={`p-2.5 rounded-xl text-[11px] border ${
+                    className={`p-3 rounded-xl text-[11px] border ${
                       resolvedTransferPreview.citizen
                         ? 'bg-emerald-500/10 border-emerald-400/35 text-emerald-200'
                         : 'bg-rose-500/10 border-rose-400/35 text-rose-200'
                     }`}
                   >
                     {resolvedTransferPreview.citizen ? (
-                      <span>
-                        Destinatário confirmado:{' '}
-                        <strong>{resolvedTransferPreview.citizen.politicalName}</strong>
-                        {resolvedTransferPreview.matchedVia === 'key'
-                          ? ' · Localizado pela Chave Instantânea (£)'
-                          : resolvedTransferPreview.matchedVia === 'account'
-                          ? ' · Localizado pelo Número da Conta'
-                          : ''}
-                      </span>
+                      <div className="space-y-0.5">
+                        <div>
+                          Titular: <strong>{resolvedTransferPreview.citizen.politicalName}</strong>
+                        </div>
+                        <div className="text-emerald-300/90">
+                          Banco: <strong>{resolvedTransferPreview.bankName}</strong>
+                        </div>
+                      </div>
+                    ) : resolvedTransferPreview.isSelf ? (
+                      <span>Você não pode transferir para a sua própria Chave Instantânea (£).</span>
                     ) : (
-                      <span>Nenhum cidadão localizado com esta chave ou número de conta.</span>
+                      <span>Nenhum titular encontrado para esta Chave Instantânea (£).</span>
                     )}
                   </div>
                 )}

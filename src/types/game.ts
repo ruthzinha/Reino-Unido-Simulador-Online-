@@ -586,6 +586,7 @@ export interface PartyRecord {
   boardValid?: boolean;
   alliances: string[];
   pendingAlliances?: string[];
+  receivedAlliances?: string[];
   boardElection?: PartyBoardElection | null;
 }
 
