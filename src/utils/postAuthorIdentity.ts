@@ -106,9 +106,13 @@ export function resolvePostAuthorVisual(
   }
 
   if (postAsType === 'speaker_commons') {
+    const normalizedLabel = (postAsLabel || 'Casa dos Comuns · Presidência').replace(
+      /C[âa]mara dos Comuns/gi,
+      'Casa dos Comuns'
+    );
     return {
       imageUrl: UK_ASSETS.westminster,
-      title: postAsLabel || 'Câmara dos Comuns · Presidência',
+      title: normalizedLabel,
       subtitle: 'Palácio de Westminster',
       badge: 'Selo Oficial · Legislativo',
       accentColor: '#047857',

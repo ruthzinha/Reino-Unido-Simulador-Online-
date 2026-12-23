@@ -4,18 +4,37 @@ import {
   Crown,
   Flag,
   Handshake,
+  History,
   Lock,
   LogOut,
+  PenLine,
   Search,
   ShieldCheck,
+  Split,
+  Star,
   UserCheck,
   UserPlus,
   Users,
   Vote,
   XCircle,
 } from 'lucide-react';
-import { UK_PARTIES, getNation, getParty, isMonarchCitizen, isUnaffiliatedParty, type UKParty } from '../../data/ukData';
-import type { Citizen, GameSnapshot, PartyRecord, WorldState } from '../../types/game';
+import {
+  UK_PARTIES,
+  getNation,
+  getParty,
+  hasActiveCivilRegistry,
+  isMonarchCitizen,
+  isUnaffiliatedParty,
+  type UKParty,
+} from '../../data/ukData';
+import type {
+  Citizen,
+  Election,
+  ElectionContestedHouseId,
+  GameSnapshot,
+  PartyRecord,
+  WorldState,
+} from '../../types/game';
 import {
   affiliateParty,
   candidatePartyBoard,
@@ -23,13 +42,33 @@ import {
   openPartyBoardElection,
   partyAllianceAction,
   resignPartyBoard,
+  setPartyEndorsement,
+  setPartyVoteSplit,
   votePartyBoard,
 } from '../../services/worldService';
 import { getCitizenActivityDetails } from '../../utils/citizenOffices';
+import {
+  getContestedHouseLabel,
+  getElectionContestedHouseIds,
+  getHouseIdFromOffice,
+  getLondonClockFormatted,
+  isRegionalHouseId,
+  sanitizeElectionTitlePt,
+} from '../../utils/electionCalendar';
+import { isCitizenCurrentlyImprisoned } from '../../utils/moderation';
+import { PartyChatPanel } from '../PartyChatPanel';
 import { PartyLogoBadge } from '../PartyLogoBadge';
+import { PartyVoteSplitModal } from '../PartyVoteSplitModal';
 import { CitizenAvatar } from '../UkSymbols';
 
-type PartyInternalTab = 'visao_geral' | 'filiados' | 'mesa' | 'aliancas' | 'outros';
+type PartyInternalTab =
+  | 'visao_geral'
+  | 'filiados'
+  | 'mesa'
+  | 'chat'
+  | 'estrategia'
+  | 'aliancas'
+  | 'outros';
 type PartyScopeFilter = 'todos' | 'union' | 'regional';
 type BoardRole = 'president' | 'vicePresident' | 'secretaryGeneral';
 
@@ -37,6 +76,7 @@ interface PartyViewProps {
   world: WorldState;
   me: Citizen;
   citizens: Citizen[];
+  elections?: Election[];
   sessionToken: string | null;
   onSnapshot: (snap: GameSnapshot) => void;
   onNotify: (msg: string) => void;
@@ -46,6 +86,7 @@ export function PartyView({
   world,
   me,
   citizens,
+  elections = [],
   sessionToken,
   onSnapshot,
   onNotify,
@@ -56,6 +97,8 @@ export function PartyView({
   const [otherScopeFilter, setOtherScopeFilter] = useState<PartyScopeFilter>('todos');
   const [durationMins, setDurationMins] = useState('15');
   const [busy, setBusy] = useState(false);
+  const [splitModalOpen, setSplitModalOpen] = useState(false);
+  const [confirmResign, setConfirmResign] = useState<{ role: BoardRole; label: string } | null>(null);
 
   const isAffiliated = !isUnaffiliatedParty(me.party);
   const isMonarch = isMonarchCitizen(me);
@@ -119,10 +162,10 @@ export function PartyView({
     },
   ];
 
-  const isOfficer =
-    myRec.presidentId === me.userId ||
-    myRec.vicePresidentId === me.userId ||
-    myRec.secretaryGeneralId === me.userId;
+  const myBoardSlot =
+    boardSlots.find((s) => s.occupantId === me.userId) || null;
+
+  const isOfficer = Boolean(myBoardSlot);
 
   const canManageAlliances = !isBoardRegular || isOfficer;
 
@@ -174,11 +217,14 @@ export function PartyView({
     }
   }
 
-  async function handleResignSeat(role: BoardRole, label: string) {
+  async function handleConfirmResignSeat() {
+    if (!confirmResign) return;
+    const { role, label } = confirmResign;
     setBusy(true);
     try {
       const next = await resignPartyBoard(myParty.code, role, sessionToken);
       onSnapshot(next);
+      setConfirmResign(null);
       onNotify(`Você renunciou ao cargo de ${label}. O assento agora está Vago.`);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao renunciar ao cargo.');
@@ -411,6 +457,8 @@ export function PartyView({
     { id: 'visao_geral', label: 'Visão Geral' },
     { id: 'filiados', label: `Filiados (${myMembers.length})` },
     { id: 'mesa', label: 'Mesa Diretora' },
+    { id: 'chat', label: 'Sede / Chat' },
+    { id: 'estrategia', label: 'Estratégia' },
     { id: 'aliancas', label: 'Alianças' },
     { id: 'outros', label: 'Outros Partidos' },
   ];
@@ -418,6 +466,73 @@ export function PartyView({
   const myAlliances = myRec.alliances || [];
   const sentProposals = myRec.pendingAlliances || [];
   const receivedProposals = myRec.receivedAlliances || [];
+
+  const activeElections = elections.filter((e) => e.status !== 'finished');
+
+  async function handleAssignVoteSplit(
+    electionId: string,
+    houseId: ElectionContestedHouseId,
+    memberUserId: string,
+    candidateUserId: string
+  ) {
+    setBusy(true);
+    try {
+      const next = await setPartyVoteSplit(
+        myParty.code,
+        electionId,
+        houseId,
+        memberUserId,
+        candidateUserId || null,
+        sessionToken
+      );
+      onSnapshot(next);
+      onNotify(
+        candidateUserId
+          ? 'Atribuição estratégica salva na cédula do filiado!'
+          : 'Filiado liberado para escolher livremente entre os candidatos do partido.'
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao salvar divisão estratégica.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveEndorsement(
+    electionId: string,
+    houseId: ElectionContestedHouseId,
+    rawVal: string
+  ) {
+    setBusy(true);
+    try {
+      let endorsement: { partyCode: string; candidateUserId?: string; candidateName?: string } | null = null;
+      if (rawVal) {
+        const [pCode, cUid, ...rest] = rawVal.split('::');
+        endorsement = {
+          partyCode: pCode,
+          ...(cUid ? { candidateUserId: cUid } : {}),
+          ...(rest.length > 0 ? { candidateName: rest.join('::') } : {}),
+        };
+      }
+      const next = await setPartyEndorsement(
+        myParty.code,
+        electionId,
+        houseId,
+        endorsement,
+        sessionToken
+      );
+      onSnapshot(next);
+      onNotify(
+        endorsement
+          ? 'Apoio oficial informativo registrado para a cédula dos filiados!'
+          : 'Apoio oficial removido.'
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao registrar apoio oficial.');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const availableForCoalition = allParties.filter(
     (p) =>
@@ -758,17 +873,90 @@ export function PartyView({
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={() => handleResignSeat(slot.role, slot.label)}
-                        className="w-full py-2 px-3 rounded-xl border border-rose-400/50 bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 font-bold text-xs transition-colors"
+                        onClick={() => setConfirmResign({ role: slot.role, label: slot.label })}
+                        className="w-full py-2 px-3 rounded-xl border border-rose-400/50 bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
                       >
-                        Renunciar
+                        <PenLine className="w-3.5 h-3.5" />
+                        <span>Renunciar ao Cargo</span>
                       </button>
                     )}
                   </div>
                 );
               })}
             </div>
+
+            {/* Painel de Controle Exclusivo da Mesa Diretora */}
+            {isOfficer && myBoardSlot && (
+              <div className="p-4 rounded-2xl bg-gradient-to-r from-[#081736] via-[#0b1120] to-[#0f1f44] border border-[#d4af37]/40 flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
+                    Painel de Controle da Mesa Diretora
+                  </div>
+                  <div className="text-xs text-slate-200 mt-0.5">
+                    Ações exclusivas para <strong className="text-white">{myBoardSlot.label}</strong> do {myParty.shortName}.
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setSplitModalOpen(true)}
+                    className="px-4 py-2 rounded-xl bg-[#d4af37] hover:bg-amber-400 text-[#0b1120] text-xs font-bold inline-flex items-center gap-2 shadow-sm transition-colors"
+                  >
+                    <Split className="w-4 h-4" />
+                    <span>Dividir Votos na Eleição</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      setConfirmResign({ role: myBoardSlot.role, label: myBoardSlot.label })
+                    }
+                    className="px-3.5 py-2 rounded-xl border border-rose-400/45 bg-rose-500/10 hover:bg-rose-500/20 text-rose-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Renunciar ao Cargo</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
+
+          {/* Histórico / Diário Oficial do Partido */}
+          {(myRec.history || []).length > 0 && (
+            <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-3 text-xs">
+              <div className="flex items-center gap-2">
+                <History className="w-4 h-4 text-[#d4af37]" />
+                <h3 className="font-display text-base font-bold text-white">
+                  Histórico / Diário do Partido
+                </h3>
+              </div>
+              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                {(myRec.history || []).slice(0, 15).map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="p-3 rounded-xl bg-[#081736] border border-white/10 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider shrink-0 ${
+                          entry.type === 'resignation'
+                            ? 'bg-rose-500/20 text-rose-200 border border-rose-400/35'
+                            : 'bg-[#d4af37]/20 text-[#f5d77a] border border-[#d4af37]/35'
+                        }`}
+                      >
+                        {entry.type === 'resignation' ? 'Renúncia' : 'Estratégia'}
+                      </span>
+                      <span className="text-slate-100">{entry.text}</span>
+                    </div>
+                    <span className="font-mono-num text-[10px] text-slate-400 shrink-0">
+                      {getLondonClockFormatted(new Date(entry.createdAt))}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Card Eleição da Mesa (voto secreto entre os filiados) */}
           <div className="rounded-2xl border border-[#d4af37]/30 bg-[#0b1120] p-5 space-y-4 text-xs">
@@ -917,6 +1105,17 @@ export function PartyView({
             )}
           </div>
         </div>
+      )}
+
+      {/* 3B. ABA SEDE / CHAT PRIVADO DO PARTIDO (EXCLUSIVO PARA FILIADOS) */}
+      {activeTab === 'chat' && (
+        <PartyChatPanel
+          party={myParty}
+          me={me}
+          isOfficer={isOfficer}
+          myRoleLabel={getMemberRoleLabel(me.userId)}
+          onNotify={onNotify}
+        />
       )}
 
       {/* 4. ABA ALIANÇAS */}
@@ -1141,6 +1340,288 @@ export function PartyView({
         </div>
       )}
 
+      {/* 4B. ABA ESTRATÉGIA ELEITORAL (DIVISÃO ESTRATÉGICA DE VOTOS & APOIO OFICIAL) */}
+      {activeTab === 'estrategia' && (
+        <div className="space-y-4">
+          <div className="bg-[#0b1120] border border-[#d4af37]/30 rounded-2xl p-4 sm:p-5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[#d4af37]/15 border border-[#d4af37]/40 flex items-center justify-center shrink-0">
+                  <Split className="w-4 h-4 text-[#f5d77a]" />
+                </div>
+                <div>
+                  <h3 className="font-display text-lg font-bold text-white">
+                    Divisão Estratégica de Votos &amp; Apoio Oficial
+                  </h3>
+                  <p className="text-xs text-slate-300">
+                    Exclusivo da Mesa Diretora (Presidente, Vice-Presidente e Secretário-Geral) para evitar divisão desorganizada nas urnas.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {isOfficer && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setSplitModalOpen(true)}
+                    className="px-3 py-1.5 rounded-xl bg-[#d4af37] hover:bg-amber-400 text-[#0b1120] text-[11px] font-bold inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <Split className="w-3.5 h-3.5" />
+                    <span>Seleção em Lote</span>
+                  </button>
+                )}
+                <span
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                    isOfficer
+                      ? 'bg-emerald-500/15 text-emerald-200 border-emerald-400/40'
+                      : 'bg-white/5 text-slate-300 border-white/15'
+                  }`}
+                >
+                  {isOfficer ? 'Edição liberada (Mesa Diretora)' : 'Visualização (apenas direção edita)'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {activeElections.length === 0 ? (
+            <div className="bg-[#0b1120] border border-white/10 rounded-2xl p-6 text-center text-xs text-slate-300 space-y-1.5">
+              <Vote className="w-7 h-7 text-[#d4af37]/60 mx-auto" />
+              <p className="font-bold text-white">Nenhuma eleição ativa no momento</p>
+              <p>
+                Quando houver pleitos em candidatura, campanha ou votação com candidatos deferidos do partido, as ferramentas de divisão estratégica aparecerão aqui.
+              </p>
+            </div>
+          ) : (
+            activeElections.map((el) => {
+              const contested = getElectionContestedHouseIds(el);
+              const fallbackHouse = getHouseIdFromOffice(el.office);
+              return (
+                <div
+                  key={el.id}
+                  className="bg-[#0b1120] border border-[#d4af37]/30 rounded-2xl p-4 sm:p-5 space-y-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+                    <div>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
+                        {el.status === 'voting'
+                          ? 'Urnas Abertas'
+                          : el.status === 'campaign'
+                          ? 'Fase de Campanha'
+                          : 'Candidaturas'}
+                      </div>
+                      <h4 className="font-display text-base font-bold text-white">
+                        {sanitizeElectionTitlePt(el.title)}
+                      </h4>
+                    </div>
+                  </div>
+
+                  <div className="space-y-4">
+                    {contested.map((hId) => {
+                      const allApproved = (el.candidates || []).filter(
+                        (c) =>
+                          (c.houseId || fallbackHouse) === hId &&
+                          c.status === 'approved' &&
+                          !isUnaffiliatedParty(c.party)
+                      );
+                      const ownCandidates = allApproved.filter((c) => c.party === myParty.code);
+                      const otherCandidates = allApproved.filter((c) => c.party !== myParty.code);
+                      const eligibleVoters = myMembers.filter(
+                        (m) =>
+                          hasActiveCivilRegistry(m) &&
+                          !isMonarchCitizen(m) &&
+                          !isCitizenCurrentlyImprisoned(m) &&
+                          (!isRegionalHouseId(hId) || m.nation === hId)
+                      );
+                      const splitsForHouse = myRec.voteSplits?.[el.id]?.[hId] || {};
+                      const currentEndorsement = myRec.officialEndorsements?.[el.id]?.[hId] || null;
+                      const currentEndorseValue = currentEndorsement
+                        ? currentEndorsement.candidateUserId
+                          ? `${currentEndorsement.partyCode}::${currentEndorsement.candidateUserId}::${currentEndorsement.candidateName || ''}`
+                          : currentEndorsement.partyCode
+                        : '';
+
+                      return (
+                        <div
+                          key={`${el.id}-${hId}`}
+                          className="p-4 rounded-xl bg-[#111c36] border border-white/10 space-y-3"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-sm font-bold text-[#f5d77a]">
+                              {getContestedHouseLabel(hId)}
+                            </span>
+                            <span className="text-[11px] font-mono-num text-slate-300">
+                              {ownCandidates.length} candidato(s) deferido(s) do partido · {eligibleVoters.length} filiado(s) apto(s)
+                            </span>
+                          </div>
+
+                          {/* Caso 1: 2+ candidatos deferidos -> Divisão Estratégica de Votos */}
+                          {ownCandidates.length >= 2 && (
+                            <div className="space-y-3">
+                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                                {ownCandidates.map((cand) => {
+                                  const assignedCount = eligibleVoters.filter(
+                                    (m) => splitsForHouse[m.userId] === cand.userId
+                                  ).length;
+                                  return (
+                                    <div
+                                      key={cand.userId}
+                                      className="p-2.5 rounded-xl bg-[#0b1120] border border-[#d4af37]/30 flex items-center justify-between gap-2 text-xs"
+                                    >
+                                      <span className="font-bold text-white truncate">
+                                        {cand.politicalName}
+                                      </span>
+                                      <span className="px-2 py-0.5 rounded-full bg-[#d4af37]/20 text-[#f5d77a] font-mono-num text-[10px] font-bold shrink-0">
+                                        {assignedCount} filiado(s)
+                                      </span>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+
+                              {isOfficer ? (
+                                eligibleVoters.length === 0 ? (
+                                  <p className="text-xs text-slate-400">
+                                    Nenhum filiado com Registro Civil ativo apto a votar nesta Casa no momento.
+                                  </p>
+                                ) : (
+                                  <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                                    {eligibleVoters.map((member) => {
+                                      const assigned = splitsForHouse[member.userId] || '';
+                                      return (
+                                        <div
+                                          key={member.userId}
+                                          className="p-2.5 rounded-xl bg-[#0b1120]/80 border border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs"
+                                        >
+                                          <div className="flex items-center gap-2 min-w-0">
+                                            <CitizenAvatar
+                                              avatarUrl={member.avatarUrl}
+                                              avatar={member.avatar}
+                                              name={member.politicalName}
+                                              partyColor={myParty.color}
+                                              sizeClass="w-8 h-8"
+                                              textClass="text-sm"
+                                              roundedClass="rounded-lg"
+                                            />
+                                            <div className="min-w-0">
+                                              <div className="font-bold text-white truncate">
+                                                {member.politicalName}
+                                              </div>
+                                              <div className="text-[10px] text-slate-400">
+                                                {getMemberRoleLabel(member.userId)} · {getNation(member.nation).name}
+                                              </div>
+                                            </div>
+                                          </div>
+                                          <select
+                                            disabled={busy}
+                                            value={assigned}
+                                            onChange={(e) =>
+                                              handleAssignVoteSplit(
+                                                el.id,
+                                                hId,
+                                                member.userId,
+                                                e.target.value
+                                              )
+                                            }
+                                            className="px-2.5 py-1.5 rounded-lg bg-[#111c36] border border-[#d4af37]/35 text-[11px] text-white font-semibold max-w-[220px]"
+                                          >
+                                            <option value="">Livre (exibir todos do partido)</option>
+                                            {ownCandidates.map((cand) => (
+                                              <option key={cand.userId} value={cand.userId}>
+                                                Direcionar para: {cand.politicalName}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )
+                              ) : (
+                                <div className="p-3 rounded-xl bg-[#0b1120]/70 border border-white/10 text-xs text-slate-200">
+                                  {splitsForHouse[me.userId] ? (
+                                    <>
+                                      A direção do partido designou sua cédula nesta Casa para{' '}
+                                      <strong className="text-[#f5d77a]">
+                                        {ownCandidates.find((c) => c.userId === splitsForHouse[me.userId])?.politicalName || 'candidato indicado'}
+                                      </strong>
+                                      . Candidatos de outros partidos e o Voto em Branco continuam visíveis normalmente.
+                                    </>
+                                  ) : (
+                                    'A direção ainda não definiu uma designação específica para você — todos os candidatos deferidos do partido aparecerão normalmente na cédula.'
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {/* Caso 2: 1 candidato deferido */}
+                          {ownCandidates.length === 1 && (
+                            <div className="p-3 rounded-xl bg-[#0b1120]/70 border border-white/10 text-xs text-slate-300">
+                              O partido possui apenas <strong>1 candidato deferido</strong> nesta Casa (
+                              <strong className="text-white">{ownCandidates[0].politicalName}</strong>). Não é necessária divisão estratégica; ele aparecerá normalmente junto aos demais partidos na cédula.
+                            </div>
+                          )}
+
+                          {/* Caso 3: 0 candidatos deferidos -> Apoio Oficial Informativo */}
+                          {ownCandidates.length === 0 && (
+                            <div className="space-y-2.5">
+                              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-100 flex items-start gap-2">
+                                <Star className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                                <div>
+                                  O partido não possui candidatos deferidos nesta Casa. Na cédula oficial, os filiados verão livremente <strong>todos os candidatos de outros partidos</strong> (além do Voto em Branco).
+                                </div>
+                              </div>
+
+                              {isOfficer ? (
+                                <div className="flex flex-wrap items-center gap-2 text-xs">
+                                  <span className="text-slate-300 font-semibold">
+                                    Apoio Oficial (apenas informativo):
+                                  </span>
+                                  <select
+                                    disabled={busy}
+                                    value={currentEndorseValue}
+                                    onChange={(e) => handleSaveEndorsement(el.id, hId, e.target.value)}
+                                    className="px-3 py-1.5 rounded-lg bg-[#0b1120] border border-[#d4af37]/35 text-xs text-white"
+                                  >
+                                    <option value="">Sem apoio oficial declarado</option>
+                                    {UK_PARTIES.filter((p) => p.code !== 'IND' && p.code !== myParty.code).map((p) => (
+                                      <option key={`p-${p.code}`} value={p.code}>
+                                        Partido aliado: {p.shortName} ({p.code})
+                                      </option>
+                                    ))}
+                                    {otherCandidates.map((cand) => (
+                                      <option
+                                        key={`c-${cand.userId}`}
+                                        value={`${cand.party}::${cand.userId}::${cand.politicalName}`}
+                                      >
+                                        Candidato(a): {cand.politicalName} ({cand.party})
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              ) : (
+                                currentEndorsement && (
+                                  <div className="p-2.5 rounded-xl bg-[#d4af37]/15 border border-[#d4af37]/40 text-xs text-[#f5d77a]">
+                                    <strong>Apoio Oficial da Direção (informativo):</strong>{' '}
+                                    {currentEndorsement.candidateName
+                                      ? `${currentEndorsement.candidateName} (${getParty(currentEndorsement.partyCode).shortName})`
+                                      : getParty(currentEndorsement.partyCode).name}
+                                  </div>
+                                )
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
       {/* 5. ABA OUTROS PARTIDOS */}
       {activeTab === 'outros' && (
         <div className="space-y-4">
@@ -1232,6 +1713,62 @@ export function PartyView({
                 </div>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Divisão Estratégica de Votos em Lote (Exclusivo Mesa Diretora) */}
+      <PartyVoteSplitModal
+        open={splitModalOpen}
+        onClose={() => setSplitModalOpen(false)}
+        party={myParty}
+        partyRecord={myRec}
+        members={myMembers}
+        elections={elections}
+        getMemberRoleLabel={getMemberRoleLabel}
+        sessionToken={sessionToken}
+        onSnapshot={onSnapshot}
+        onNotify={onNotify}
+      />
+
+      {/* Modal de Confirmação de Renúncia ao Cargo (sem window.confirm) */}
+      {confirmResign && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !busy && setConfirmResign(null)}
+        >
+          <div
+            className="max-w-md w-full rounded-3xl bg-[#0b1120] border border-rose-400/45 p-6 space-y-4 text-white text-center shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-400/40 flex items-center justify-center mx-auto text-rose-300">
+              <LogOut className="w-6 h-6" />
+            </div>
+            <h3 className="font-display text-xl font-bold">
+              Confirmar Renúncia Formal
+            </h3>
+            <p className="text-xs text-slate-200 leading-relaxed">
+              Tem certeza que deseja renunciar ao cargo de{' '}
+              <strong className="text-[#f5d77a]">{confirmResign.label}</strong> do partido? Esta ação deixará a cadeira vaga imediatamente.
+            </p>
+            <div className="flex gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirmResign(null)}
+                className="flex-1 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-slate-100"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleConfirmResignSeat}
+                className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-xs font-bold text-white"
+              >
+                {busy ? 'Renunciando...' : 'Confirmar Renúncia'}
+              </button>
+            </div>
           </div>
         </div>
       )}

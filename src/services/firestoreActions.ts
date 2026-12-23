@@ -21,11 +21,15 @@ import {
   getParty,
   getPartyCodeOrLabel,
   getSectorLabel,
+  hasActiveCivilRegistry,
+  hasValidNobilityTitle,
   isDevolvedNationId,
   isMonarchCitizen,
   isPeerageTitle,
   isRealEstateSector,
   isRoyalExclusiveTitle,
+  isTemporaryLordsPeerageTitle,
+  isUnaffiliatedParty,
   type DevolvedNationId,
   type NationId,
   type RegionalMinistryId,
@@ -65,7 +69,9 @@ import type {
   DevolvedNationState,
   Election,
   ElectionCandidate,
+  ElectionContestedHouseId,
   ElectionOffice,
+  ElectionWinner,
   ElectronicSignature,
   ExecutiveDecree,
   FictionalPerson,
@@ -92,6 +98,7 @@ import type {
   OpinionPollQuestion,
   OpenContract,
   ParliamentaryCPI,
+  PartyEndorsement,
   PartyRecord,
   PlenaryActiveVote,
   PlenaryDeliberationRecord,
@@ -148,6 +155,10 @@ import {
   canEditMandateDurations,
   getMandateDurations,
 } from '../utils/mandates';
+import {
+  BLANK_VOTE_CANDIDATE_ID,
+  generateBallotProtocol,
+} from '../utils/ballotPaper';
 import {
   SAVINGS_YIELD_INTERVAL_MS,
   buildInstantKeyValue,
@@ -268,7 +279,11 @@ function isProsecutorOrPolice(world: WorldState, uid: string): boolean {
 }
 
 function isElectoralCommissioner(world: WorldState, uid: string): boolean {
-  return (world.electoralCommission || []).some((s) => s.userId === uid);
+  return (
+    world.electoralCommissionPresidentId === uid ||
+    world.electoralCommissionVicePresidentId === uid ||
+    (world.electoralCommission || []).some((s) => s.userId === uid)
+  );
 }
 
 function isCommonsMember(world: WorldState, uid: string): boolean {
@@ -282,7 +297,7 @@ function isLordsMember(world: WorldState, me: Citizen): boolean {
 function getHouseMeta(world: WorldState, house: LegislativeHouseId) {
   if (house === 'commons') {
     return {
-      label: 'Câmara dos Comuns',
+      label: 'Casa dos Comuns',
       seats: world.commonsSeats || [],
       presidingIds: [world.speakerCommonsUserId, world.pmUserId].filter(Boolean) as string[],
     };
@@ -930,12 +945,12 @@ function clearUserOfficesFromWorld(w: WorldState, uid: string): { world: WorldSt
   if (next.speakerCommonsUserId === uid) {
     next.speakerCommonsUserId = null;
     next.speakerCommonsName = null;
-    vacatedLabels.push('Presidência da Câmara dos Comuns');
+    vacatedLabels.push('Presidência da Casa dos Comuns');
   }
   if (next.viceSpeakerCommonsUserId === uid) {
     next.viceSpeakerCommonsUserId = null;
     next.viceSpeakerCommonsName = null;
-    vacatedLabels.push('Vice-Presidência da Câmara dos Comuns');
+    vacatedLabels.push('Vice-Presidência da Casa dos Comuns');
   }
   if (next.lordSpeakerUserId === uid) {
     next.lordSpeakerUserId = null;
@@ -1029,7 +1044,7 @@ function clearUserOfficesFromWorld(w: WorldState, uid: string): { world: WorldSt
     if (had) vacatedLabels.push(label);
     return arr.filter((s) => s.userId !== uid);
   };
-  next.commonsSeats = filterSeat(next.commonsSeats || [], 'Câmara dos Comuns');
+  next.commonsSeats = filterSeat(next.commonsSeats || [], 'Casa dos Comuns');
   next.lordsSeats = filterSeat(next.lordsSeats || [], 'Casa dos Lordes');
   next.supremeCourt = filterSeat(next.supremeCourt || [], 'Suprema Corte');
   next.cps = filterSeat(next.cps || [], 'Promotoria da Coroa');
@@ -1258,7 +1273,7 @@ export async function fsProposeBill(payload: {
   if (me.isRoyalty) throw new Error('A Coroa não apresenta projetos de lei — apenas sanciona ou veta.');
   if (snap.world.parliamentDissolved) throw new Error('Parlamento dissolvido pela Coroa.');
   if (payload.nationScope === 'england' && payload.chamber === 'devolved') {
-    throw new Error('A Inglaterra não possui Parlamento Regional próprio; legisle via Câmara dos Comuns em Westminster.');
+    throw new Error('A Inglaterra não possui Parlamento Regional próprio; legisle via Casa dos Comuns em Westminster.');
   }
   if (payload.nationScope !== 'uk' && payload.nationScope !== me.nation) {
     throw new Error('Você só pode protocolar projetos regionais da região onde reside atualmente.');
@@ -1509,13 +1524,53 @@ export async function fsUpdateBillStatus(billId: string, status: Bill['status'])
   });
 }
 
-const CONTESTED_HOUSE_LABELS_PT: Record<string, string> = {
-  commons: 'Câmara dos Comuns (7 cadeiras)',
+const CONTESTED_HOUSE_LABELS_PT: Record<ElectionContestedHouseId, string> = {
+  commons: 'Casa dos Comuns (7 cadeiras)',
   lords: 'Casa dos Lordes (7 cadeiras)',
-  scotland: 'Parlamento Escocês',
-  wales: 'Parlamento Galês',
-  northern_ireland: 'Assembleia da Irlanda do Norte',
+  england: 'Assembleia da Inglaterra (7 cadeiras)',
+  scotland: 'Parlamento da Escócia (7 cadeiras)',
+  wales: 'Parlamento do País de Gales (7 cadeiras)',
+  northern_ireland: 'Assembleia da Irlanda do Norte (7 cadeiras)',
 };
+
+function houseSeatCapacity(house: ElectionContestedHouseId): number {
+  if (house === 'commons') return COMMONS_SEATS_CAPACITY;
+  if (house === 'lords') return LORDS_SEATS_CAPACITY;
+  return DEVOLVED_SEATS_CAPACITY;
+}
+
+function inferPrimaryHouseForElection(elec: Election): ElectionContestedHouseId {
+  if (Array.isArray(elec.contestedHouses) && elec.contestedHouses.length > 0) {
+    return elec.contestedHouses[0];
+  }
+  switch (elec.office) {
+    case 'lords_peers':
+      return 'lords';
+    case 'fm_england':
+      return 'england';
+    case 'fm_scotland':
+      return 'scotland';
+    case 'fm_wales':
+      return 'wales';
+    case 'fm_ni':
+      return 'northern_ireland';
+    case 'commons_mps':
+    case 'pm_commons':
+    default:
+      return 'commons';
+  }
+}
+
+function getNormalizedContestedHouses(elec: Election): ElectionContestedHouseId[] {
+  if (Array.isArray(elec.contestedHouses) && elec.contestedHouses.length > 0) {
+    return Array.from(new Set(elec.contestedHouses));
+  }
+  return [inferPrimaryHouseForElection(elec)];
+}
+
+function isRegionalHouse(house: ElectionContestedHouseId): house is NationId {
+  return house === 'england' || house === 'scotland' || house === 'wales' || house === 'northern_ireland';
+}
 
 function fmtStageDatePt(raw?: string): string {
   if (!raw || !raw.trim()) return 'A definir';
@@ -1530,7 +1585,7 @@ export async function fsCreateElection(payload: {
   title: string;
   office: ElectionOffice;
   nationScope: 'uk' | NationId;
-  contestedHouses?: ('commons' | 'lords' | 'scotland' | 'wales' | 'northern_ireland')[];
+  contestedHouses?: ElectionContestedHouseId[];
   candidacyStart?: string;
   candidacyEnd?: string;
   judgmentStart?: string;
@@ -1544,24 +1599,34 @@ export async function fsCreateElection(payload: {
   assertCanManageElections(snap.world, me);
   const { firestoreMod, db } = getActiveBundleOrThrow();
   const id = genId('elec');
-  const contestedHouses = Array.isArray(payload.contestedHouses)
-    ? payload.contestedHouses.filter((h) => h in CONTESTED_HOUSE_LABELS_PT)
+  const rawHouses = Array.isArray(payload.contestedHouses)
+    ? payload.contestedHouses.filter((h): h is ElectionContestedHouseId => h in CONTESTED_HOUSE_LABELS_PT)
     : [];
-  const seatsCount =
-    payload.office === 'commons_mps'
-      ? COMMONS_SEATS_CAPACITY
-      : payload.office === 'lords_peers'
-      ? LORDS_SEATS_CAPACITY
-      : payload.office === 'fm_scotland' || payload.office === 'fm_wales' || payload.office === 'fm_ni'
-      ? DEVOLVED_SEATS_CAPACITY
-      : 1;
+  const inferredHouse: ElectionContestedHouseId =
+    payload.office === 'lords_peers'
+      ? 'lords'
+      : payload.office === 'fm_england'
+      ? 'england'
+      : payload.office === 'fm_scotland'
+      ? 'scotland'
+      : payload.office === 'fm_wales'
+      ? 'wales'
+      : payload.office === 'fm_ni'
+      ? 'northern_ireland'
+      : 'commons';
+  const contestedHouses: ElectionContestedHouseId[] =
+    rawHouses.length > 0 ? Array.from(new Set(rawHouses)) : [inferredHouse];
+  const seatsCount = contestedHouses.reduce((acc, h) => acc + houseSeatCapacity(h), 0);
+
+  const now = Date.now();
   const elec: Election = {
     id,
     title: payload.title.trim().slice(0, 120),
     office: payload.office,
     seatsCount,
     nationScope: payload.nationScope,
-    ...(contestedHouses.length > 0 ? { contestedHouses } : {}),
+    contestedHouses,
+    round: 1,
     status: 'candidacy',
     candidacyStart: payload.candidacyStart || '',
     candidacyEnd: payload.candidacyEnd || '',
@@ -1573,16 +1638,21 @@ export async function fsCreateElection(payload: {
     votingEnd: payload.votingEnd || '',
     createdBy: me.userId,
     candidates: [],
+    votesByHouse: {},
+    totalVotesByHouse: {},
+    votesByNation: {},
+    winnersByHouse: {},
     hasVoted: false,
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
+    votedHouses: [],
+    createdAt: now,
+    updatedAt: now,
   };
 
   try {
     await firestoreMod.setDoc(firestoreMod.doc(db, 'eleicoes', id), {
       ...elec,
-      createdAtMs: elec.createdAt,
-      updatedAtMs: elec.updatedAt,
+      createdAtMs: now,
+      updatedAtMs: now,
       createdAt: firestoreMod.serverTimestamp(),
       updatedAt: firestoreMod.serverTimestamp(),
     });
@@ -1590,18 +1660,7 @@ export async function fsCreateElection(payload: {
     handleFirestoreError(err, OperationType.CREATE, `eleicoes/${id}`);
   }
 
-  const housesText =
-    contestedHouses.length > 0
-      ? contestedHouses.map((h) => CONTESTED_HOUSE_LABELS_PT[h]).join(', ')
-      : elec.office === 'lords_peers'
-      ? 'Casa dos Lordes (7 cadeiras)'
-      : elec.office === 'fm_scotland'
-      ? 'Parlamento Escocês'
-      : elec.office === 'fm_wales'
-      ? 'Parlamento Galês'
-      : elec.office === 'fm_ni'
-      ? 'Assembleia da Irlanda do Norte'
-      : 'Câmara dos Comuns (7 cadeiras)';
+  const housesText = contestedHouses.map((h) => CONTESTED_HOUSE_LABELS_PT[h]).join(', ');
 
   const calendarText = [
     `1. Registro de Candidaturas: ${fmtStageDatePt(elec.candidacyStart)} até ${fmtStageDatePt(elec.candidacyEnd)}`,
@@ -1617,7 +1676,7 @@ export async function fsCreateElection(payload: {
     body: `A Comissão Eleitoral do Reino Unido convocou o pleito "${elec.title}" para: ${housesText}. Cronograma oficial (horário de Londres) — ${calendarText}.`,
     authorId: me.userId,
     authorName: me.politicalName,
-    createdAt: Date.now(),
+    createdAt: now,
   };
   await pushGazetteDoc(gazetteEntry);
 
@@ -1631,7 +1690,7 @@ function assertCanManageElections(world: WorldState, me: Citizen): void {
   const isComm = isElectoralCommissioner(world, me.userId);
   if (!isComm && !me.isRoyalty) {
     throw new Error(
-      'Apenas membros da Comissão Eleitoral do Reino Unido ou a Administração (Coroa) podem abrir eleições, editar o calendário e julgar candidaturas.'
+      'Apenas membros da Comissão Eleitoral do Reino Unido ou a Administração (Coroa) podem abrir eleições, editar o calendário, julgar candidaturas e apurar resultados.'
     );
   }
 }
@@ -1703,18 +1762,40 @@ export async function fsUpdateElectionCalendar(
   });
 }
 
+async function resolveCandidateDocRef(
+  firestoreMod: ReturnType<typeof getActiveBundleOrThrow>['firestoreMod'],
+  db: ReturnType<typeof getActiveBundleOrThrow>['db'],
+  electionId: string,
+  houseId: ElectionContestedHouseId,
+  candidateUserId: string
+) {
+  const modernId = `${electionId}__${houseId}__${candidateUserId}`;
+  const modernRef = firestoreMod.doc(db, 'candidatos', modernId);
+  const modernSnap = await firestoreMod.getDoc(modernRef);
+  if (modernSnap.exists()) return { ref: modernRef, id: modernId, data: modernSnap.data() };
+  const legacyId = `${electionId}__${candidateUserId}`;
+  const legacyRef = firestoreMod.doc(db, 'candidatos', legacyId);
+  const legacySnap = await firestoreMod.getDoc(legacyRef);
+  if (legacySnap.exists()) return { ref: legacyRef, id: legacyId, data: legacySnap.data() };
+  return null;
+}
+
 export async function fsJudgeElectionCandidate(
   electionId: string,
   candidateUserId: string,
   decision: 'approved' | 'rejected' | 'revoked',
-  reason: string
+  reason: string,
+  houseId?: ElectionContestedHouseId
 ): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
   assertCanManageElections(snap.world, me);
   const elec = snap.elections?.find((e) => e.id === electionId);
   if (!elec) throw new Error('Eleição não encontrada.');
-  const cand = (elec.candidates || []).find((c) => c.userId === candidateUserId);
-  if (!cand) throw new Error('Candidatura não encontrada.');
+  const targetHouse = houseId || inferPrimaryHouseForElection(elec);
+  const cand = (elec.candidates || []).find(
+    (c) => c.userId === candidateUserId && (c.houseId || inferPrimaryHouseForElection(elec)) === targetHouse
+  );
+  if (!cand) throw new Error('Candidatura não encontrada para esta Casa.');
 
   const cleanReason = reason.trim().slice(0, 400);
   if ((decision === 'rejected' || decision === 'revoked') && cleanReason.length < 3) {
@@ -1724,42 +1805,44 @@ export async function fsJudgeElectionCandidate(
     cleanReason || 'Candidatura regular nos termos da legislação eleitoral do Reino Unido.';
   const now = Date.now();
 
-  const nextCandidates: ElectionCandidate[] = (elec.candidates || []).map((c) =>
-    c.userId === candidateUserId
-      ? {
-          ...c,
-          status: decision,
-          judgmentReason: finalReason,
-          judgedBy: me.politicalName,
-          judgedAt: now,
-        }
-      : c
-  );
-
   const { firestoreMod, db } = getActiveBundleOrThrow();
-  const batch = firestoreMod.writeBatch(db);
-  batch.set(
-    firestoreMod.doc(db, 'candidatos', `${electionId}__${candidateUserId}`),
-    {
-      status: decision,
-      judgmentReason: finalReason,
-      judgedBy: me.politicalName,
-      judgedAt: now,
-      electionId,
-      userId: candidateUserId,
-    },
-    { merge: true }
-  );
-  batch.update(firestoreMod.doc(db, 'eleicoes', electionId), {
-    candidates: nextCandidates,
-    updatedAtMs: now,
-    updatedAt: firestoreMod.serverTimestamp(),
-  });
+  const resolved = await resolveCandidateDocRef(firestoreMod, db, electionId, targetHouse, candidateUserId);
+  const candRef = resolved
+    ? resolved.ref
+    : firestoreMod.doc(db, 'candidatos', cand.id || `${electionId}__${targetHouse}__${candidateUserId}`);
+
   try {
-    await batch.commit();
+    await firestoreMod.setDoc(
+      candRef,
+      {
+        status: decision,
+        judgmentReason: finalReason,
+        judgedBy: me.politicalName,
+        judgedAt: now,
+        electionId,
+        houseId: targetHouse,
+        userId: candidateUserId,
+      },
+      { merge: true }
+    );
   } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `eleicoes/${electionId}`);
+    handleFirestoreError(err, OperationType.UPDATE, `candidatos/${candRef.id}`);
   }
+
+  const nextCandidates: ElectionCandidate[] = (elec.candidates || []).map((c) => {
+    const cHouse = c.houseId || inferPrimaryHouseForElection(elec);
+    if (c.userId === candidateUserId && cHouse === targetHouse) {
+      return {
+        ...c,
+        houseId: targetHouse,
+        status: decision,
+        judgmentReason: finalReason,
+        judgedBy: me.politicalName,
+        judgedAt: now,
+      };
+    }
+    return c;
+  });
 
   const decisionLabel =
     decision === 'approved' ? 'DEFERIDA' : decision === 'rejected' ? 'INDEFERIDA' : 'CASSADA';
@@ -1768,7 +1851,7 @@ export async function fsJudgeElectionCandidate(
     id: genId('gaz'),
     type: 'electoral_commission',
     title: `Candidatura ${decisionLabel}: ${cand.politicalName} (${partyTag})`,
-    body: `Pleito: ${elec.title}. Decisão da Comissão Eleitoral: Candidatura ${decisionLabel}. Justificativa: ${finalReason}`,
+    body: `Pleito: ${elec.title} · Casa: ${CONTESTED_HOUSE_LABELS_PT[targetHouse]}. Decisão da Comissão Eleitoral: Candidatura ${decisionLabel}. Justificativa: ${finalReason}`,
     authorId: me.userId,
     authorName: me.politicalName,
     createdAt: now,
@@ -1783,62 +1866,97 @@ export async function fsJudgeElectionCandidate(
   });
 }
 
-export async function fsRegisterAsCandidate(electionId: string, manifesto: string): Promise<GameSnapshot> {
+export async function fsRegisterAsCandidate(
+  electionId: string,
+  manifesto: string,
+  houseId?: ElectionContestedHouseId
+): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
   assertNotImprisoned(me);
-  if (isMonarchCitizen(me)) throw new Error('O Monarca permanece suprapartidário e não concorre a cargos eletivos.');
+  if (isMonarchCitizen(me)) {
+    throw new Error('O Monarca permanece suprapartidário e não concorre a cargos eletivos.');
+  }
   const elec = snap.elections?.find((e) => e.id === electionId);
   if (!elec) throw new Error('Eleição não encontrada.');
-  if (elec.status !== 'candidacy') throw new Error('Período de candidaturas encerrado.');
-
-  if (elec.office === 'lords_peers' && !isPeerageTitle(me.royalTitle) && !isLordsMember(snap.world, me)) {
-    throw new Error('Apenas jogadores agraciados pelo Monarca com o título temporário de "Par do Reino (Barão/Baronesa)" podem concorrer à Casa dos Lordes.');
+  if (elec.status !== 'candidacy') {
+    throw new Error('Período de candidaturas encerrado.');
   }
-  const scopeCheck = canPartyRunInScope(me.party, elec.nationScope);
+
+  const contested = getNormalizedContestedHouses(elec);
+  const targetHouse: ElectionContestedHouseId =
+    houseId && contested.includes(houseId) ? houseId : contested[0];
+  if (!contested.includes(targetHouse)) {
+    throw new Error('A Casa selecionada não faz parte deste pleito.');
+  }
+
+  // Exigência obrigatória de filiação a um Partido Político registrado (proibido candidato independente)
+  if (isUnaffiliatedParty(me.party)) {
+    throw new Error(
+      'É obrigatório estar filiado a um Partido Político registrado para se candidatar a qualquer Casa. Candidaturas independentes não são permitidas.'
+    );
+  }
+
+  // Exigência de Registro Civil ativo
+  if (!hasActiveCivilRegistry(me)) {
+    throw new Error(
+      'É necessário possuir Registro Civil ativo (emitido pelo Cartório Real) para registrar candidatura.'
+    );
+  }
+
+  // Regra da Casa dos Lordes: exigência estrita de Título de Nobreza / Pariato válido
+  if (targetHouse === 'lords' && !hasValidNobilityTitle(me.royalTitle)) {
+    throw new Error(
+      'Somente cidadãos com Título de Nobreza ou Pariato válido registrado no perfil podem se candidatar à Casa dos Lordes.'
+    );
+  }
+
+  // Filtro regional apenas para parlamentos/assembleias regionais (residência vinculada àquela nação)
+  // Partidos da União podem disputar eleições regionais e Partidos Regionais podem disputar a União livremente.
+  if (isRegionalHouse(targetHouse) && me.nation !== targetHouse) {
+    throw new Error(
+      `Apenas cidadãos com Registro Civil e residência vinculada a ${getNation(targetHouse).name} podem se candidatar nesta eleição regional.`
+    );
+  }
+
+  const scopeCheck = canPartyRunInScope(me.party, isRegionalHouse(targetHouse) ? targetHouse : 'uk');
   if (!scopeCheck.ok) {
     throw new Error(scopeCheck.reason || 'Seu partido não participa desta esfera eleitoral.');
   }
-  if (elec.nationScope !== 'uk' && me.nation !== elec.nationScope) {
-    throw new Error('Apenas cidadãos registrados nesta Região podem disputar eleições regionais locais.');
-  }
 
-  const candId = `${electionId}__${me.userId}`;
+  const candId = `${electionId}__${targetHouse}__${me.userId}`;
+  const now = Date.now();
   const candidate: ElectionCandidate = {
+    id: candId,
+    electionId,
+    houseId: targetHouse,
     userId: me.userId,
     politicalName: me.politicalName,
     party: me.party,
     nation: me.nation,
-    constituency: me.constituency || 'Westminster',
+    constituency: me.constituency || getNation(me.nation).capital,
     manifesto: manifesto.trim().slice(0, 240) || 'Compromisso com o Reino Unido.',
     votesCount: 0,
     status: 'pending',
-    createdAt: Date.now(),
+    createdAt: now,
   };
 
   const { firestoreMod, db } = getActiveBundleOrThrow();
+  try {
+    await firestoreMod.setDoc(firestoreMod.doc(db, 'candidatos', candId), {
+      ...candidate,
+      createdAtMs: now,
+      createdAt: firestoreMod.serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `candidatos/${candId}`);
+  }
+
   const nextCandidates = [
-    ...(elec.candidates || []).filter((c) => c.userId !== me.userId),
+    ...(elec.candidates || []).filter(
+      (c) => !(c.userId === me.userId && (c.houseId || inferPrimaryHouseForElection(elec)) === targetHouse)
+    ),
     candidate,
   ];
-
-  const batch = firestoreMod.writeBatch(db);
-  batch.set(firestoreMod.doc(db, 'candidatos', candId), {
-    ...candidate,
-    electionId,
-    createdAtMs: candidate.createdAt,
-    createdAt: firestoreMod.serverTimestamp(),
-  });
-  batch.update(firestoreMod.doc(db, 'eleicoes', electionId), {
-    candidates: nextCandidates,
-    updatedAtMs: Date.now(),
-    updatedAt: firestoreMod.serverTimestamp(),
-  });
-
-  try {
-    await batch.commit();
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `candidatos/${candId}`);
-  }
 
   return buildUpdatedSnapshot({
     elections: (snap.elections || []).map((e) =>
@@ -1847,76 +1965,291 @@ export async function fsRegisterAsCandidate(electionId: string, manifesto: strin
   });
 }
 
-export async function fsCastElectionBallot(electionId: string, candidateId: string): Promise<GameSnapshot> {
+export interface UnifiedBallotReceipt {
+  protocol: string;
+  castAtMs: number;
+  round: number;
+  electionId: string;
+  electionTitle: string;
+  nation: NationId;
+  houses: ElectionContestedHouseId[];
+}
+
+export async function fsCastUnifiedBallotPaper(
+  electionId: string,
+  selections: Partial<Record<ElectionContestedHouseId, string>>
+): Promise<{ snapshot: GameSnapshot; receipt: UnifiedBallotReceipt }> {
   const { snap, me } = requireSnapshotAndMe();
   assertNotImprisoned(me);
-  if (me.isRoyalty) throw new Error('A Coroa mantém neutralidade e não vota nas urnas.');
+  if (me.isRoyalty || isMonarchCitizen(me)) {
+    throw new Error('A Coroa mantém neutralidade política e não participa de votações.');
+  }
   const elec = snap.elections?.find((e) => e.id === electionId);
   if (!elec) throw new Error('Eleição não encontrada.');
-  if (elec.status !== 'voting') throw new Error('As urnas ainda não estão abertas para votação.');
-
-  const targetCandidate = (elec.candidates || []).find((c) => c.userId === candidateId);
-  if (!targetCandidate) throw new Error('Candidatura não encontrada.');
-  if (targetCandidate.status === 'rejected' || targetCandidate.status === 'revoked') {
-    throw new Error('Não é possível votar nesta candidatura pois ela foi indeferida ou cassada pela Comissão Eleitoral.');
+  if (elec.status !== 'voting') {
+    throw new Error('As urnas ainda não estão abertas para votação.');
+  }
+  if (!hasActiveCivilRegistry(me)) {
+    throw new Error(
+      'É necessário possuir Registro Civil ativo (emitido pelo Cartório Real) para votar nas eleições.'
+    );
   }
 
-  const voteId = `eleicao__${electionId}__${me.userId}`;
+  const contested = getNormalizedContestedHouses(elec);
+  const selectedEntries = (Object.entries(selections) as [ElectionContestedHouseId, string | undefined][]).filter(
+    ([, val]) => Boolean(val && val.trim())
+  ) as [ElectionContestedHouseId, string][];
+
+  if (selectedEntries.length === 0) {
+    throw new Error('Marque ao menos uma opção na Cédula Oficial antes de depositar na urna.');
+  }
+
+  for (const [houseId] of selectedEntries) {
+    if (!contested.includes(houseId)) {
+      throw new Error(`A Casa "${CONTESTED_HOUSE_LABELS_PT[houseId] || houseId}" não faz parte deste pleito.`);
+    }
+    if (isRegionalHouse(houseId) && me.nation !== houseId) {
+      throw new Error(
+        `Apenas cidadãos com Registro Civil e residência vinculada a ${getNation(houseId).name} podem votar para ${CONTESTED_HOUSE_LABELS_PT[houseId]}.`
+      );
+    }
+  }
+
   const { firestoreMod, db } = getActiveBundleOrThrow();
-  const voteRef = firestoreMod.doc(db, 'votos', voteId);
-  const existing = await firestoreMod.getDoc(voteRef);
-  if (existing.exists() || elec.hasVoted) throw new Error('Você já votou nesta eleição.');
-
-  const candRef = firestoreMod.doc(db, 'candidatos', `${electionId}__${candidateId}`);
-  const nextCandidates = (elec.candidates || []).map((c) =>
-    c.userId === candidateId ? { ...c, votesCount: (c.votesCount || 0) + 1 } : c
-  );
-  const prevVotesByNation = elec.votesByNation || {};
-  const prevNatMap = prevVotesByNation[me.nation] || {};
-  const nextVotesByNation: Partial<Record<NationId, Record<string, number>>> = {
-    ...prevVotesByNation,
-    [me.nation]: {
-      ...prevNatMap,
-      [candidateId]: (prevNatMap[candidateId] || 0) + 1,
-    },
-  };
-
-  const batch = firestoreMod.writeBatch(db);
-  batch.set(voteRef, {
-    id: voteId,
-    kind: 'eleicao',
-    targetId: electionId,
-    userId: me.userId,
-    candidateId,
-    nation: me.nation,
-    createdAtMs: Date.now(),
-    createdAt: firestoreMod.serverTimestamp(),
-  });
-  batch.set(
-    candRef,
-    { votesCount: firestoreMod.increment(1), electionId, userId: candidateId },
-    { merge: true }
-  );
-  batch.update(firestoreMod.doc(db, 'eleicoes', electionId), {
-    candidates: nextCandidates,
-    votesByNation: nextVotesByNation,
-    updatedAtMs: Date.now(),
-    updatedAt: firestoreMod.serverTimestamp(),
-  });
+  const elecRef = firestoreMod.doc(db, 'eleicoes', electionId);
+  const now = Date.now();
+  const protocol = generateBallotProtocol(now);
+  let committedRound = elec.round || 1;
 
   try {
-    await batch.commit();
+    await firestoreMod.runTransaction(db, async (tx) => {
+      const elecSnap = await tx.get(elecRef);
+      if (!elecSnap.exists()) throw new Error('Eleição não encontrada.');
+      const elecData = elecSnap.data() as Record<string, unknown>;
+      if (elecData.status !== 'voting') {
+        throw new Error('As urnas não estão abertas para votação neste momento.');
+      }
+
+      committedRound = Number(elecData.round || 1);
+
+      // Fase de leitura (todas as leituras devem preceder escritas na transação)
+      const resolvedItems: Array<{
+        houseId: ElectionContestedHouseId;
+        candidateId: string;
+        isBlank: boolean;
+        voteRef: ReturnType<typeof firestoreMod.doc>;
+        candRef: ReturnType<typeof firestoreMod.doc> | null;
+      }> = [];
+
+      for (const [houseId, rawChoice] of selectedEntries) {
+        const isBlank = rawChoice === BLANK_VOTE_CANDIDATE_ID;
+        const voteId = `eleicao__${electionId}__r${committedRound}__${houseId}__${me.userId}`;
+        const voteRef = firestoreMod.doc(db, 'votos', voteId);
+        const existingVote = await tx.get(voteRef);
+        if (existingVote.exists()) {
+          throw new Error(
+            `Você já registrou seu voto para ${CONTESTED_HOUSE_LABELS_PT[houseId]} nesta rodada.`
+          );
+        }
+
+        if (isBlank) {
+          resolvedItems.push({
+            houseId,
+            candidateId: BLANK_VOTE_CANDIDATE_ID,
+            isBlank: true,
+            voteRef,
+            candRef: null,
+          });
+          continue;
+        }
+
+        const modernCandRef = firestoreMod.doc(db, 'candidatos', `${electionId}__${houseId}__${rawChoice}`);
+        const legacyCandRef = firestoreMod.doc(db, 'candidatos', `${electionId}__${rawChoice}`);
+        let candRef = modernCandRef;
+        let candSnap = await tx.get(modernCandRef);
+        if (!candSnap.exists()) {
+          candRef = legacyCandRef;
+          candSnap = await tx.get(legacyCandRef);
+        }
+        if (!candSnap.exists()) {
+          throw new Error(`Candidatura não encontrada em ${CONTESTED_HOUSE_LABELS_PT[houseId]}.`);
+        }
+        const candData = candSnap.data() as Record<string, unknown>;
+        if (candData.status !== 'approved') {
+          throw new Error(
+            `Candidatura não habilitada na urna de ${CONTESTED_HOUSE_LABELS_PT[houseId]} (apenas candidatos deferidos podem receber votos).`
+          );
+        }
+        if (isUnaffiliatedParty(String(candData.party || ''))) {
+          throw new Error(
+            'Candidaturas independentes não são permitidas neste pleito.'
+          );
+        }
+
+        resolvedItems.push({
+          houseId,
+          candidateId: rawChoice,
+          isBlank: false,
+          voteRef,
+          candRef,
+        });
+      }
+
+      // Fase de gravação atômica
+      const electionUpdates: Record<string, unknown> = {
+        updatedAtMs: now,
+        updatedAt: firestoreMod.serverTimestamp(),
+      };
+
+      for (const item of resolvedItems) {
+        tx.set(item.voteRef, {
+          id: item.voteRef.id,
+          kind: 'eleicao',
+          targetId: electionId,
+          houseId: item.houseId,
+          round: committedRound,
+          userId: me.userId,
+          candidateId: item.candidateId,
+          isBlank: item.isBlank,
+          nation: me.nation,
+          protocol,
+          createdAtMs: now,
+          createdAt: firestoreMod.serverTimestamp(),
+        });
+
+        electionUpdates[`totalVotesByHouse.${item.houseId}`] = firestoreMod.increment(1);
+
+        if (item.isBlank) {
+          electionUpdates[`blankVotesByHouse.${item.houseId}`] = firestoreMod.increment(1);
+        } else if (item.candRef) {
+          tx.update(item.candRef, {
+            votesCount: firestoreMod.increment(1),
+          });
+          electionUpdates[`votesByHouse.${item.houseId}.${item.candidateId}`] = firestoreMod.increment(1);
+          electionUpdates[`votesByNation.${me.nation}.${item.candidateId}`] = firestoreMod.increment(1);
+        }
+      }
+
+      tx.update(elecRef, electionUpdates);
+    });
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `votos/${voteId}`);
+    if (err instanceof Error && !/permission|PERMISSION_DENIED/i.test(err.message)) {
+      throw err;
+    }
+    handleFirestoreError(err, OperationType.WRITE, `votos/eleicao__${electionId}`);
   }
 
-  return buildUpdatedSnapshot({
+  // Atualização otimista local (sem revelar parciais enquanto status === 'voting')
+  const votedNow = selectedEntries.map(([h]) => h);
+  const nextVotedHouses = Array.from(new Set([...(elec.votedHouses || []), ...votedNow]));
+  const nextTotalByHouse = { ...(elec.totalVotesByHouse || {}) };
+  const nextBlankByHouse = { ...(elec.blankVotesByHouse || {}) };
+  const nextVotesByHouse = { ...(elec.votesByHouse || {}) };
+  const nextVotesByNation = { ...(elec.votesByNation || {}) };
+  let nextCandidates = [...(elec.candidates || [])];
+
+  for (const [h, choice] of selectedEntries) {
+    nextTotalByHouse[h] = (nextTotalByHouse[h] || 0) + 1;
+    if (choice === BLANK_VOTE_CANDIDATE_ID) {
+      nextBlankByHouse[h] = (nextBlankByHouse[h] || 0) + 1;
+    } else {
+      nextVotesByHouse[h] = {
+        ...(nextVotesByHouse[h] || {}),
+        [choice]: ((nextVotesByHouse[h] || {})[choice] || 0) + 1,
+      };
+      nextVotesByNation[me.nation] = {
+        ...(nextVotesByNation[me.nation] || {}),
+        [choice]: ((nextVotesByNation[me.nation] || {})[choice] || 0) + 1,
+      };
+      nextCandidates = nextCandidates.map((c) => {
+        const cHouse = c.houseId || inferPrimaryHouseForElection(elec);
+        return c.userId === choice && cHouse === h
+          ? { ...c, votesCount: (c.votesCount || 0) + 1 }
+          : c;
+      });
+    }
+  }
+
+  const snapshot = buildUpdatedSnapshot({
     elections: (snap.elections || []).map((e) =>
       e.id === electionId
-        ? { ...e, candidates: nextCandidates, votesByNation: nextVotesByNation, hasVoted: true }
+        ? {
+            ...e,
+            round: committedRound,
+            candidates: nextCandidates,
+            totalVotesByHouse: nextTotalByHouse,
+            blankVotesByHouse: nextBlankByHouse,
+            votesByHouse: nextVotesByHouse,
+            votesByNation: nextVotesByNation,
+            votedHouses: nextVotedHouses,
+            hasVoted: nextVotedHouses.length >= contested.length,
+          }
         : e
     ),
   });
+
+  return {
+    snapshot,
+    receipt: {
+      protocol,
+      castAtMs: now,
+      round: committedRound,
+      electionId,
+      electionTitle: elec.title,
+      nation: me.nation,
+      houses: votedNow,
+    },
+  };
+}
+
+export async function fsCastElectionBallot(
+  electionId: string,
+  candidateId: string,
+  houseId?: ElectionContestedHouseId
+): Promise<GameSnapshot> {
+  const { snap } = requireSnapshotAndMe();
+  const elec = snap.elections?.find((e) => e.id === electionId);
+  if (!elec) throw new Error('Eleição não encontrada.');
+  const contested = getNormalizedContestedHouses(elec);
+  const targetHouse: ElectionContestedHouseId =
+    houseId && contested.includes(houseId) ? houseId : contested[0];
+  const { snapshot } = await fsCastUnifiedBallotPaper(electionId, { [targetHouse]: candidateId });
+  return snapshot;
+}
+
+function compareCandidatesWithTieBreak(
+  a: ElectionCandidate,
+  b: ElectionCandidate,
+  citizensById: Map<string, Citizen>
+): number {
+  const voteDiff = (b.votesCount || 0) - (a.votesCount || 0);
+  if (voteDiff !== 0) return voteDiff;
+
+  const citA = citizensById.get(a.userId);
+  const citB = citizensById.get(b.userId);
+  const ptsDiff = (citB?.popularity || 0) - (citA?.popularity || 0);
+  if (ptsDiff !== 0) return ptsDiff;
+
+  const regA = citA?.createdAt || Number.MAX_SAFE_INTEGER;
+  const regB = citB?.createdAt || Number.MAX_SAFE_INTEGER;
+  if (regA !== regB) return regA - regB;
+
+  const idA = citA?.ukIdNumber || a.userId;
+  const idB = citB?.ukIdNumber || b.userId;
+  return idA.localeCompare(idB);
+}
+
+function resolveTieBreakReason(
+  winner: ElectionCandidate,
+  opponent: ElectionCandidate,
+  citizensById: Map<string, Citizen>
+): string {
+  const citW = citizensById.get(winner.userId);
+  const citO = citizensById.get(opponent.userId);
+  if ((citW?.popularity || 0) !== (citO?.popularity || 0)) {
+    return `Desempate por pontuação de atividade (${citW?.popularity || 0} pts vs ${citO?.popularity || 0} pts)`;
+  }
+  return 'Desempate por antiguidade no Registro Civil';
 }
 
 export async function fsAdvanceElectionPhase(
@@ -1929,40 +2262,181 @@ export async function fsAdvanceElectionPhase(
   if (!elec) throw new Error('Eleição não encontrada.');
 
   const { firestoreMod, db } = getActiveBundleOrThrow();
+  const contestedHouses = getNormalizedContestedHouses(elec);
+  const primaryHouse = inferPrimaryHouseForElection(elec);
+  const currentRound = elec.round || 1;
+  const now = Date.now();
   let updatedWorld: WorldState = { ...snap.world };
-  const sortedCands = [...(elec.candidates || [])]
-    .filter((c) => c.status !== 'rejected' && c.status !== 'revoked')
-    .sort((a, b) => (b.votesCount || 0) - (a.votesCount || 0));
+  let nextCitizens = snap.citizens || [];
 
   const electionPatch: Partial<Election> = {
     status,
-    updatedAt: Date.now(),
-    ...(status === 'candidacy'
-      ? { winnerId: '', winnerName: '', winnerParty: '', winners: [] }
-      : {}),
+    updatedAt: now,
   };
-  if (status === 'finished' && sortedCands.length > 0) {
-    const maxHouseSeats =
-      elec.office === 'commons_mps'
-        ? COMMONS_SEATS_CAPACITY
-        : elec.office === 'lords_peers'
-        ? LORDS_SEATS_CAPACITY
-        : undefined;
-    const seats = maxHouseSeats
-      ? Math.min(elec.seatsCount || maxHouseSeats, maxHouseSeats)
-      : elec.seatsCount || 1;
-    const elected = sortedCands.slice(0, seats);
-    const winners = elected.map((c) => ({
-      userId: c.userId,
-      politicalName: c.politicalName,
-      party: c.party,
-      votesCount: c.votesCount || 0,
-    }));
-    const top = winners[0];
-    electionPatch.winnerId = top.userId;
-    electionPatch.winnerName = top.politicalName;
-    electionPatch.winnerParty = top.party;
-    electionPatch.winners = winners;
+
+  if (status === 'candidacy') {
+    // Reabertura segura: incrementa a rodada (`round`) para invalidar votos antigos sem apagar documentos imutáveis,
+    // zera `votesCount` nos documentos individuais de cada candidato e limpa todos os contadores agregados.
+    const nextRound = currentRound + 1;
+    electionPatch.round = nextRound;
+    electionPatch.winnerId = '';
+    electionPatch.winnerName = '';
+    electionPatch.winnerParty = '';
+    electionPatch.winners = [];
+    electionPatch.winnersByHouse = {};
+    electionPatch.votesByHouse = {};
+    electionPatch.totalVotesByHouse = {};
+    electionPatch.blankVotesByHouse = {};
+    electionPatch.votesByNation = {};
+    electionPatch.hasVoted = false;
+    electionPatch.votedHouses = [];
+
+    try {
+      const candDocsSnap = await firestoreMod.getDocs(
+        firestoreMod.query(
+          firestoreMod.collection(db, 'candidatos'),
+          firestoreMod.where('electionId', '==', electionId)
+        )
+      );
+      if (candDocsSnap.docs.length > 0) {
+        const batch = firestoreMod.writeBatch(db);
+        for (const d of candDocsSnap.docs) {
+          batch.update(d.ref, { votesCount: 0 });
+        }
+        await batch.commit();
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `candidatos/${electionId}`);
+    }
+
+    const zeroedCands = (elec.candidates || []).map((c) => ({ ...c, votesCount: 0 }));
+    try {
+      await firestoreMod.updateDoc(firestoreMod.doc(db, 'eleicoes', electionId), {
+        ...electionPatch,
+        updatedAtMs: now,
+        updatedAt: firestoreMod.serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `eleicoes/${electionId}`);
+    }
+
+    await pushGazetteDoc({
+      id: genId('gaz'),
+      type: 'electoral_commission',
+      title: `Pleito Reaberto (Rodada ${nextRound}): ${elec.title}`,
+      body: `A eleição foi reaberta para novas candidaturas. Todos os votos anteriores foram zerados automaticamente para iniciar a Rodada ${nextRound} sem contaminação de dados.`,
+      authorId: me.userId,
+      authorName: me.politicalName,
+      createdAt: now,
+    });
+
+    return buildUpdatedSnapshot({
+      world: updatedWorld,
+      elections: (snap.elections || []).map((e) =>
+        e.id === electionId ? { ...e, ...electionPatch, candidates: zeroedCands } : e
+      ),
+    });
+  }
+
+  if (status === 'finished') {
+    // Fonte oficial da apuração: consolida diretamente da coleção `candidatos` e cruza com `votos` da rodada atual
+    const citizensById = new Map((snap.citizens || []).map((c) => [c.userId, c]));
+    let officialCandidates: ElectionCandidate[] = [];
+
+    try {
+      const candDocsSnap = await firestoreMod.getDocs(
+        firestoreMod.query(
+          firestoreMod.collection(db, 'candidatos'),
+          firestoreMod.where('electionId', '==', electionId)
+        )
+      );
+      officialCandidates = candDocsSnap.docs.map((d) => {
+        const raw = d.data() as Record<string, unknown>;
+        return {
+          ...(raw as unknown as ElectionCandidate),
+          id: d.id,
+          electionId: String(raw.electionId || electionId),
+          houseId: (typeof raw.houseId === 'string'
+            ? raw.houseId
+            : primaryHouse) as ElectionContestedHouseId,
+          votesCount: Number(raw.votesCount || 0),
+          createdAt: typeof raw.createdAtMs === 'number' ? raw.createdAtMs : undefined,
+        };
+      });
+    } catch {
+      officialCandidates = (elec.candidates || []).map((c) => ({
+        ...c,
+        houseId: c.houseId || primaryHouse,
+      }));
+    }
+
+    // Cruza diretamente com a coleção `votos` (permitido para Admin e Comissão Eleitoral nas firestore.rules)
+    const ballotCountsByHouseCand = new Map<string, number>();
+    const ballotTotalsByHouse: Partial<Record<ElectionContestedHouseId, number>> = {};
+    const ballotBlankByHouse: Partial<Record<ElectionContestedHouseId, number>> = {};
+    const ballotByNation: Partial<Record<NationId, Record<string, number>>> = {};
+    const ballotByHouse: Partial<Record<ElectionContestedHouseId, Record<string, number>>> = {};
+    let readBallotsOk = false;
+    try {
+      const votosSnap = await firestoreMod.getDocs(
+        firestoreMod.query(
+          firestoreMod.collection(db, 'votos'),
+          firestoreMod.where('targetId', '==', electionId)
+        )
+      );
+      readBallotsOk = true;
+      for (const vd of votosSnap.docs) {
+        const v = vd.data() as Record<string, unknown>;
+        if (v.kind !== 'eleicao') continue;
+        const vRound = Number(v.round || 1);
+        if (vRound !== currentRound) continue;
+        const vHouse = (typeof v.houseId === 'string'
+          ? v.houseId
+          : primaryHouse) as ElectionContestedHouseId;
+        const vCandId = typeof v.candidateId === 'string' ? v.candidateId : '';
+        const isBlank = v.isBlank === true || vCandId === BLANK_VOTE_CANDIDATE_ID;
+        const vNat = typeof v.nation === 'string' ? (v.nation as NationId) : undefined;
+        ballotTotalsByHouse[vHouse] = (ballotTotalsByHouse[vHouse] || 0) + 1;
+        if (isBlank) {
+          ballotBlankByHouse[vHouse] = (ballotBlankByHouse[vHouse] || 0) + 1;
+          continue;
+        }
+        if (!vCandId) continue;
+        const key = `${vHouse}__${vCandId}`;
+        ballotCountsByHouseCand.set(key, (ballotCountsByHouseCand.get(key) || 0) + 1);
+        ballotByHouse[vHouse] = {
+          ...(ballotByHouse[vHouse] || {}),
+          [vCandId]: ((ballotByHouse[vHouse] || {})[vCandId] || 0) + 1,
+        };
+        if (vNat) {
+          ballotByNation[vNat] = {
+            ...(ballotByNation[vNat] || {}),
+            [vCandId]: ((ballotByNation[vNat] || {})[vCandId] || 0) + 1,
+          };
+        }
+      }
+    } catch {
+      readBallotsOk = false;
+    }
+
+    if (readBallotsOk) {
+      officialCandidates = officialCandidates.map((c) => {
+        const cHouse = c.houseId || primaryHouse;
+        const counted = ballotCountsByHouseCand.get(`${cHouse}__${c.userId}`) || 0;
+        return {
+          ...c,
+          votesCount: Math.max(counted, ballotCountsByHouseCand.size > 0 ? counted : c.votesCount || 0),
+        };
+      });
+      electionPatch.totalVotesByHouse = ballotTotalsByHouse;
+      electionPatch.blankVotesByHouse = ballotBlankByHouse;
+      electionPatch.votesByHouse = ballotByHouse;
+      electionPatch.votesByNation = ballotByNation;
+    }
+
+    const winnersByHouse: Partial<Record<ElectionContestedHouseId, ElectionWinner[]>> = {};
+    const allWinners: ElectionWinner[] = [];
+    const gazetteSummaryLines: string[] = [];
 
     const toSeat = (c: ElectionCandidate, roleTitle?: string): SeatHolder => ({
       userId: c.userId,
@@ -1974,154 +2448,235 @@ export async function fsAdvanceElectionPhase(
       appointedDay: updatedWorld.day,
     });
 
-    if (elec.office === 'pm_commons') {
-      updatedWorld.pmUserId = null;
-      updatedWorld.pmName = null;
-      updatedWorld.deputyPmUserId = null;
-      updatedWorld.deputyPmName = null;
-      updatedWorld.parliamentDissolved = false;
-      updatedWorld.pmNomination = {
-        status: 'awaiting_invite',
-        userId: top.userId,
-        nome: top.politicalName,
-        party: top.party,
-        reason: `Liderança vitoriosa na eleição para os Comuns aguardando convite oficial da Monarca para formar governo.`,
-        majoritySeats: top.votesCount || 0,
-        totalSeats: COMMONS_SEATS_CAPACITY,
-        invitedByCrown: false,
-        nominatedAt: Date.now(),
-      };
-      for (const mon of (snap.citizens || []).filter((c) => c.isRoyalty)) {
-        await pushNotificationDoc(
-          mon.userId,
-          'Convite Real Pendente para Primeiro-Ministro',
-          `${top.politicalName} (${getParty(top.party).shortName}) venceu a indicação parlamentar e aguarda o convite oficial da Coroa no painel da Monarca.`,
-          'powers'
-        ).catch(() => {});
-      }
-      await pushNotificationDoc(
-        top.userId,
-        'Indicação Parlamentar Conquistada',
-        'Você lidera a indicação para Primeiro-Ministro(a) do Reino Unido e aguarda o convite oficial de Sua Majestade.',
-        'powers'
-      ).catch(() => {});
-    } else if (elec.office === 'commons_mps') {
-      updatedWorld.commonsSeats = elected.map((c) => toSeat(c, 'Deputado(a) dos Comuns'));
-      updatedWorld.parliamentDissolved = false;
-      updatedWorld.pmUserId = null;
-      updatedWorld.pmName = null;
-      updatedWorld.deputyPmUserId = null;
-      updatedWorld.deputyPmName = null;
+    const lordsWinnerIds = new Set<string>();
+    const lordsRevokeIds = new Set<string>();
+    let processedLordsHouse = false;
 
-      const partyCounts: Record<string, number> = {};
-      for (const s of elected) {
-        if (s.party && s.party !== 'IND') {
-          partyCounts[s.party] = (partyCounts[s.party] || 0) + 1;
+    for (const houseId of contestedHouses) {
+      // ESTRITO: apenas candidatos filiados a partido com status explícito 'approved' podem ser apurados e eleitos!
+      const approvedForHouse = officialCandidates
+        .filter(
+          (c) =>
+            (c.houseId || primaryHouse) === houseId &&
+            c.status === 'approved' &&
+            !isUnaffiliatedParty(c.party)
+        )
+        .sort((a, b) => compareCandidatesWithTieBreak(a, b, citizensById));
+
+      const seats = houseSeatCapacity(houseId);
+      const elected = approvedForHouse.slice(0, seats);
+      const cutoffRejected = approvedForHouse[seats];
+
+      const houseWinners: ElectionWinner[] = elected.map((c, idx) => {
+        let tieBreakReason: string | undefined;
+        // Sinaliza desempate quando há empate exato de votos com o primeiro não eleito
+        if (cutoffRejected && (c.votesCount || 0) === (cutoffRejected.votesCount || 0)) {
+          tieBreakReason = resolveTieBreakReason(c, cutoffRejected, citizensById);
+        } else if (idx > 0 && (c.votesCount || 0) === (elected[idx - 1].votesCount || 0)) {
+          tieBreakReason = `Empate resolvido por pontuação (pts) / Registro Civil`;
         }
+        return {
+          userId: c.userId,
+          politicalName: c.politicalName,
+          party: c.party,
+          votesCount: c.votesCount || 0,
+          houseId,
+          ...(tieBreakReason ? { tieBreakReason } : {}),
+        };
+      });
+
+      winnersByHouse[houseId] = houseWinners;
+      allWinners.push(...houseWinners);
+
+      const blankCountForHouse =
+        (readBallotsOk ? ballotBlankByHouse[houseId] : elec.blankVotesByHouse?.[houseId]) || 0;
+      const blankNote = blankCountForHouse > 0 ? ` (Votos em branco: ${blankCountForHouse})` : '';
+      if (houseWinners.length === 0) {
+        gazetteSummaryLines.push(`• ${CONTESTED_HOUSE_LABELS_PT[houseId]}: nenhum candidato deferido/eleito.${blankNote}`);
+      } else {
+        const descList = houseWinners.map((w) => {
+          const tb = w.tieBreakReason ? ` [${w.tieBreakReason}]` : '';
+          return `${w.politicalName} (${w.party}, ${w.votesCount}v)${tb}`;
+        });
+        gazetteSummaryLines.push(`• ${CONTESTED_HOUSE_LABELS_PT[houseId]}: ${descList.join('; ')}.${blankNote}`);
       }
-      const totalSeats = elected.length;
-      const majorityNeeded = Math.floor(totalSeats / 2) + 1;
-      const sortedParties = Object.entries(partyCounts).sort((a, b) => b[1] - a[1]);
-      const [topParty, topSeats] = sortedParties[0] || ['', 0];
-      if (topParty && topSeats >= majorityNeeded) {
-        const partyRec = updatedWorld.parties?.[topParty];
-        const presCit = partyRec?.presidentId ? snap.citizens?.find((c) => c.userId === partyRec.presidentId) : undefined;
-        const fallbackMp = elected.find((e) => e.party === topParty);
-        const pmUid = presCit?.userId || fallbackMp?.userId || top.userId;
-        const pmName = presCit?.politicalName || fallbackMp?.politicalName || top.politicalName;
-        updatedWorld.hungParliament = null;
+
+      const top = houseWinners[0];
+
+      // Aplicação independente dos assentos por Casa (uma casa nunca sobrescreve outra)
+      if (houseId === 'commons' && elec.office === 'pm_commons' && top) {
+        updatedWorld.pmUserId = null;
+        updatedWorld.pmName = null;
+        updatedWorld.deputyPmUserId = null;
+        updatedWorld.deputyPmName = null;
+        updatedWorld.parliamentDissolved = false;
         updatedWorld.pmNomination = {
           status: 'awaiting_invite',
-          userId: pmUid,
-          nome: pmName,
-          party: topParty,
-          reason: `Maioria absoluta de ${getParty(topParty).name} (${topSeats}/${totalSeats} assentos na Câmara dos Comuns).`,
-          majoritySeats: topSeats,
-          totalSeats,
+          userId: top.userId,
+          nome: top.politicalName,
+          party: top.party,
+          reason: `Liderança vitoriosa na eleição para a Casa dos Comuns aguardando convite oficial da Monarca para formar governo.`,
+          majoritySeats: top.votesCount || 0,
+          totalSeats: COMMONS_SEATS_CAPACITY,
           invitedByCrown: false,
-          nominatedAt: Date.now(),
+          nominatedAt: now,
         };
         for (const mon of (snap.citizens || []).filter((c) => c.isRoyalty)) {
           await pushNotificationDoc(
             mon.userId,
-            'Maioria nos Comuns: Convide o(a) Primeiro-Ministro(a)',
-            `${getParty(topParty).name} conquistou maioria (${topSeats}/${totalSeats}). Convide o(a) líder ${pmName} para formar o Governo no painel da Coroa.`,
+            'Convite Real Pendente para Primeiro-Ministro',
+            `${top.politicalName} (${getParty(top.party).shortName}) venceu a indicação parlamentar e aguarda o convite oficial da Coroa no painel da Monarca.`,
             'powers'
           ).catch(() => {});
         }
         await pushNotificationDoc(
-          pmUid,
-          'Maioria Parlamentar Conquistada',
-          `Seu partido obteve maioria na Câmara dos Comuns. Aguarde o convite real da Monarca para assumir como Primeiro-Ministro(a) do Reino Unido.`,
+          top.userId,
+          'Indicação Parlamentar Conquistada',
+          'Você lidera a indicação para Primeiro-Ministro(a) do Reino Unido e aguarda o convite oficial de Sua Majestade.',
           'powers'
         ).catch(() => {});
-      } else if (topParty) {
-        updatedWorld.pmNomination = null;
-        updatedWorld.hungParliament = {
-          electionId: elec.id,
-          leadingParty: topParty,
-          leadingSeats: topSeats,
-          totalSeats,
-          majorityNeeded,
-          deadlineAt: Date.now() + 48 * 3600 * 1000,
-          proposals: [],
-          coalitionParties: [topParty],
-          resolved: false,
-        };
-      } else {
-        updatedWorld.pmNomination = null;
-        updatedWorld.hungParliament = null;
-      }
-    } else if (elec.office === 'lords_peers') {
-      const prevLordsIds = (snap.world.lordsSeats || []).map((s) => s.userId);
-      const electedIds = new Set(elected.map((c) => c.userId));
-      updatedWorld.lordsSeats = elected.map((c) => toSeat(c, 'Par dos Lordes'));
-      for (const c of elected) {
-        await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', c.userId), {
-          lordsMandateCycle: updatedWorld.cycle,
-          updatedAt: firestoreMod.serverTimestamp(),
-        }).catch(() => {});
-      }
-      // Remove temporary Par do Reino title from losing candidates or unseated prior Lords
-      const revokeIds = new Set<string>([
-        ...(elec.candidates || []).map((c) => c.userId).filter((uid) => !electedIds.has(uid)),
-        ...prevLordsIds.filter((uid) => !electedIds.has(uid)),
-      ]);
-      for (const uid of revokeIds) {
-        const cit = (snap.citizens || []).find((x) => x.userId === uid);
-        if (cit && isPeerageTitle(cit.royalTitle)) {
-          await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', uid), {
-            royalTitle: '',
-            lordsMandateCycle: 0,
+      } else if (houseId === 'commons') {
+        updatedWorld.commonsSeats = elected.map((c) => toSeat(c, 'Deputado(a) dos Comuns'));
+        updatedWorld.parliamentDissolved = false;
+        updatedWorld.pmUserId = null;
+        updatedWorld.pmName = null;
+        updatedWorld.deputyPmUserId = null;
+        updatedWorld.deputyPmName = null;
+
+        const partyCounts: Record<string, number> = {};
+        for (const s of elected) {
+          if (s.party && s.party !== 'IND') {
+            partyCounts[s.party] = (partyCounts[s.party] || 0) + 1;
+          }
+        }
+        const totalSeats = elected.length;
+        const majorityNeeded = Math.floor(totalSeats / 2) + 1;
+        const sortedParties = Object.entries(partyCounts).sort((a, b) => b[1] - a[1]);
+        const [topParty, topSeats] = sortedParties[0] || ['', 0];
+        if (topParty && topSeats >= majorityNeeded && top) {
+          const partyRec = updatedWorld.parties?.[topParty];
+          const presCit = partyRec?.presidentId ? snap.citizens?.find((c) => c.userId === partyRec.presidentId) : undefined;
+          const fallbackMp = elected.find((e) => e.party === topParty);
+          const pmUid = presCit?.userId || fallbackMp?.userId || top.userId;
+          const pmName = presCit?.politicalName || fallbackMp?.politicalName || top.politicalName;
+          updatedWorld.hungParliament = null;
+          updatedWorld.pmNomination = {
+            status: 'awaiting_invite',
+            userId: pmUid,
+            nome: pmName,
+            party: topParty,
+            reason: `Maioria absoluta de ${getParty(topParty).name} (${topSeats}/${totalSeats} assentos na Casa dos Comuns).`,
+            majoritySeats: topSeats,
+            totalSeats,
+            invitedByCrown: false,
+            nominatedAt: now,
+          };
+          for (const mon of (snap.citizens || []).filter((c) => c.isRoyalty)) {
+            await pushNotificationDoc(
+              mon.userId,
+              'Maioria nos Comuns: Convide o(a) Primeiro-Ministro(a)',
+              `${getParty(topParty).name} conquistou maioria (${topSeats}/${totalSeats}). Convide o(a) líder ${pmName} para formar o Governo no painel da Coroa.`,
+              'powers'
+            ).catch(() => {});
+          }
+          await pushNotificationDoc(
+            pmUid,
+            'Maioria Parlamentar Conquistada',
+            `Seu partido obteve maioria na Casa dos Comuns. Aguarde o convite real da Monarca para assumir como Primeiro-Ministro(a) do Reino Unido.`,
+            'powers'
+          ).catch(() => {});
+        } else if (topParty) {
+          updatedWorld.pmNomination = null;
+          updatedWorld.hungParliament = {
+            electionId: elec.id,
+            leadingParty: topParty,
+            leadingSeats: topSeats,
+            totalSeats,
+            majorityNeeded,
+            deadlineAt: now + 48 * 3600 * 1000,
+            proposals: [],
+            coalitionParties: [topParty],
+            resolved: false,
+          };
+        } else {
+          updatedWorld.pmNomination = null;
+          updatedWorld.hungParliament = null;
+        }
+      } else if (houseId === 'lords') {
+        processedLordsHouse = true;
+        const prevLordsIds = (snap.world.lordsSeats || []).map((s) => s.userId);
+        updatedWorld.lordsSeats = elected.map((c) => toSeat(c, 'Par dos Lordes'));
+        for (const c of elected) {
+          lordsWinnerIds.add(c.userId);
+          await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', c.userId), {
+            lordsMandateCycle: updatedWorld.cycle,
             updatedAt: firestoreMod.serverTimestamp(),
           }).catch(() => {});
-          await pushNotificationDoc(
-            uid,
-            'Título Temporário dos Lordes Encerrado',
-            'Como você não foi eleito(a) ou seu mandato na Casa dos Lordes terminou neste pleito, o título temporário de "Par do Reino (Barão/Baronesa)" foi encerrado automaticamente.',
-            'powers'
+        }
+        // Encerra APENAS o título temporário de Par do Reino (Barão/Baronesa) de não eleitos; preserva nobreza permanente
+        for (const uid of [
+          ...officialCandidates
+            .filter((c) => (c.houseId || primaryHouse) === 'lords')
+            .map((c) => c.userId),
+          ...prevLordsIds,
+        ]) {
+          if (!lordsWinnerIds.has(uid)) lordsRevokeIds.add(uid);
+        }
+        for (const uid of lordsRevokeIds) {
+          const cit = (snap.citizens || []).find((x) => x.userId === uid);
+          if (cit && isTemporaryLordsPeerageTitle(cit.royalTitle)) {
+            await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', uid), {
+              royalTitle: '',
+              lordsMandateCycle: 0,
+              updatedAt: firestoreMod.serverTimestamp(),
+            }).catch(() => {});
+            await pushNotificationDoc(
+              uid,
+              'Título Temporário dos Lordes Encerrado',
+              'Como você não foi eleito(a) ou seu mandato na Casa dos Lordes terminou neste pleito, o título temporário de "Par do Reino (Barão/Baronesa)" foi encerrado automaticamente.',
+              'powers'
+            ).catch(() => {});
+          }
+        }
+      } else if (isRegionalHouse(houseId) && updatedWorld.nations) {
+        const nat: NationId = houseId;
+        updatedWorld.devolvedSeats = {
+          ...updatedWorld.devolvedSeats,
+          [nat]: elected.map((c) => toSeat(c, nat === 'england' ? 'Deputado Regional (Inglaterra)' : 'Deputado Regional')),
+        };
+        if (top) {
+          updatedWorld.nations = {
+            ...updatedWorld.nations,
+            [nat]: {
+              ...updatedWorld.nations[nat],
+              firstMinisterId: top.userId,
+              firstMinisterName: top.politicalName,
+            },
+          };
+          updatedWorld = withRecordedMandate(
+            updatedWorld,
+            `regionalFm:${nat}`,
+            top.userId,
+            top.politicalName,
+            'regionalExecutiveDays'
           );
         }
       }
-    } else if ((elec.office === 'fm_scotland' || elec.office === 'fm_wales' || elec.office === 'fm_ni') && updatedWorld.nations) {
-      const nat: NationId =
-        elec.office === 'fm_scotland' ? 'scotland' : elec.office === 'fm_wales' ? 'wales' : 'northern_ireland';
-      updatedWorld.nations[nat] = {
-        ...updatedWorld.nations[nat],
-        firstMinisterId: top.userId,
-        firstMinisterName: top.politicalName,
-      };
-      updatedWorld.devolvedSeats = {
-        ...updatedWorld.devolvedSeats,
-        [nat]: elected.map((c) => toSeat(c, 'Deputado Regional')),
-      };
-      updatedWorld = withRecordedMandate(
-        updatedWorld,
-        `regionalFm:${nat}`,
-        top.userId,
-        top.politicalName,
-        'regionalExecutiveDays'
-      );
+    }
+
+    if (allWinners.length > 0) {
+      const topOverall = allWinners[0];
+      electionPatch.winnerId = topOverall.userId;
+      electionPatch.winnerName = topOverall.politicalName;
+      electionPatch.winnerParty = topOverall.party;
+      electionPatch.winners = allWinners;
+      electionPatch.winnersByHouse = winnersByHouse;
+    } else {
+      electionPatch.winnerId = '';
+      electionPatch.winnerName = '';
+      electionPatch.winnerParty = '';
+      electionPatch.winners = [];
+      electionPatch.winnersByHouse = winnersByHouse;
     }
 
     await firestoreMod.setDoc(
@@ -2135,65 +2690,48 @@ export async function fsAdvanceElectionPhase(
       { merge: true }
     );
 
-    const topPartyTag = !top.party || top.party === 'IND' ? 'Sem partido' : top.party;
+    if (processedLordsHouse) {
+      nextCitizens = (snap.citizens || []).map((cit) => {
+        if (lordsWinnerIds.has(cit.userId)) {
+          return { ...cit, lordsMandateCycle: updatedWorld.cycle };
+        }
+        if (lordsRevokeIds.has(cit.userId) && isTemporaryLordsPeerageTitle(cit.royalTitle)) {
+          return {
+            ...cit,
+            lordsMandateCycle: undefined,
+            royalTitle: '',
+          };
+        }
+        return cit;
+      });
+    }
+
     await pushGazetteDoc({
       id: genId('gaz'),
       type: 'electoral_commission',
       title: `Resultado Oficial: ${elec.title}`,
-      body: `Vencedor(a): ${top.politicalName} (${topPartyTag}) com ${top.votesCount} voto(s).`,
+      body:
+        gazetteSummaryLines.join(' ') ||
+        `Pleito encerrado sem candidatos deferidos aptos para posse.`,
       authorId: me.userId,
       authorName: me.politicalName,
-      createdAt: Date.now(),
+      createdAt: now,
     });
-  } else if (status === 'finished' && elec.office === 'lords_peers') {
-    updatedWorld.lordsSeats = [];
-    for (const cit of snap.citizens || []) {
-      if (isPeerageTitle(cit.royalTitle) || (cit.lordsMandateCycle && cit.lordsMandateCycle > 0)) {
-        await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', cit.userId), {
-          royalTitle: isPeerageTitle(cit.royalTitle) ? '' : cit.royalTitle || '',
-          lordsMandateCycle: 0,
-          updatedAt: firestoreMod.serverTimestamp(),
-        }).catch(() => {});
-      }
-    }
-    await firestoreMod.setDoc(
-      firestoreMod.doc(db, 'cargos', 'westminster'),
-      { ...buildCargosDocFromWorld(updatedWorld), updatedAt: firestoreMod.serverTimestamp() },
-      { merge: true }
-    );
   }
 
   try {
     await firestoreMod.updateDoc(firestoreMod.doc(db, 'eleicoes', electionId), {
       ...electionPatch,
-      updatedAtMs: Date.now(),
+      updatedAtMs: now,
       updatedAt: firestoreMod.serverTimestamp(),
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `eleicoes/${electionId}`);
   }
 
-  const nextCitizensAfterElec =
-    status === 'finished' && elec.office === 'lords_peers'
-      ? (snap.citizens || []).map((cit) => {
-          const isWinner = sortedCands.slice(0, elec.seatsCount || 1).some((w) => w.userId === cit.userId);
-          if (isWinner) {
-            return { ...cit, lordsMandateCycle: updatedWorld.cycle };
-          }
-          if (isPeerageTitle(cit.royalTitle) || (cit.lordsMandateCycle && cit.lordsMandateCycle > 0)) {
-            return {
-              ...cit,
-              lordsMandateCycle: undefined,
-              royalTitle: isPeerageTitle(cit.royalTitle) ? '' : cit.royalTitle,
-            };
-          }
-          return cit;
-        })
-      : snap.citizens;
-
   return buildUpdatedSnapshot({
     world: updatedWorld,
-    citizens: nextCitizensAfterElec,
+    citizens: nextCitizens,
     elections: (snap.elections || []).map((e) => (e.id === electionId ? { ...e, ...electionPatch } : e)),
   });
 }
@@ -2335,9 +2873,9 @@ export async function fsCreateAgoraPost(
     isOfficialInstitutionPost = true;
   } else if (postAsType === 'speaker_commons') {
     if (w.speakerCommonsUserId !== me.userId && w.viceSpeakerCommonsUserId !== me.userId) {
-      throw new Error('Apenas a Presidência ou Vice-Presidência da Câmara dos Comuns publica por este perfil.');
+      throw new Error('Apenas a Presidência ou Vice-Presidência da Casa dos Comuns publica por este perfil.');
     }
-    postAsLabel = 'Câmara dos Comuns · Parlamento do Reino Unido';
+    postAsLabel = 'Casa dos Comuns · Parlamento do Reino Unido';
     postAsBadge = 'Poder Legislativo';
     isOfficialInstitutionPost = true;
   } else if (postAsType === 'speaker_lords') {
@@ -2683,18 +3221,18 @@ export async function fsClaimHouseSpeaker(
   let world = { ...snap.world };
   if (house === 'commons') {
     if (!isCommonsMember(world, me.userId)) {
-      throw new Error('Apenas Deputados eleitos da Câmara dos Comuns podem ocupar a Mesa Diretora dos Comuns.');
+      throw new Error('Apenas Deputados eleitos da Casa dos Comuns podem ocupar a Mesa Diretora dos Comuns.');
     }
     if (role === 'vice') {
       if (world.viceSpeakerCommonsUserId && world.viceSpeakerCommonsUserId !== me.userId) {
-        throw new Error('A Vice-Presidência da Câmara dos Comuns já está ocupada.');
+        throw new Error('A Vice-Presidência da Casa dos Comuns já está ocupada.');
       }
       world.viceSpeakerCommonsUserId = me.userId;
       world.viceSpeakerCommonsName = me.politicalName;
       world = withRecordedMandate(world, 'viceSpeakerCommons', me.userId, me.politicalName, 'leadershipBoardDays');
     } else {
       if (world.speakerCommonsUserId && world.speakerCommonsUserId !== me.userId) {
-        throw new Error('A Presidência da Câmara dos Comuns já está ocupada.');
+        throw new Error('A Presidência da Casa dos Comuns já está ocupada.');
       }
       world.speakerCommonsUserId = me.userId;
       world.speakerCommonsName = me.politicalName;
@@ -7738,7 +8276,7 @@ export async function fsCoalitionRespond(proposalId: string, accept: boolean): P
       userId: nomUid,
       nome: nomName,
       party: hp.leadingParty,
-      reason: `Coalizão majoritária formada na Câmara dos Comuns (${nextCoalitionParties.join(' + ')}).`,
+      reason: `Coalizão majoritária formada na Casa dos Comuns (${nextCoalitionParties.join(' + ')}).`,
       majoritySeats: hp.leadingSeats,
       totalSeats: hp.totalSeats,
       invitedByCrown: false,
@@ -7871,10 +8409,31 @@ export async function fsPartyBoardResign(
     throw new Error('Você não ocupa este cargo na Mesa Diretora.');
   }
 
+  const roleLabel =
+    role === 'president'
+      ? 'Presidente'
+      : role === 'vicePresident'
+      ? 'Vice-Presidente'
+      : 'Secretário-Geral';
+
+  const prevHistory = Array.isArray(rec.history) ? rec.history : [];
+  const nextHistory = [
+    {
+      id: genId('phist'),
+      type: 'resignation' as const,
+      text: `${me.politicalName} renunciou formalmente ao cargo de ${roleLabel}. A cadeira ficou vaga na Mesa Diretora.`,
+      actorId: me.userId,
+      actorName: me.politicalName,
+      createdAt: Date.now(),
+    },
+    ...prevHistory,
+  ].slice(0, 50);
+
   const nextRec: PartyRecord = {
     ...rec,
     [idKey]: null,
     [nameKey]: null,
+    history: nextHistory,
   };
   nextRec.boardValid = Boolean(
     nextRec.presidentId && nextRec.vicePresidentId && nextRec.secretaryGeneralId
@@ -8136,6 +8695,153 @@ export async function fsPartyAlliance(code: string, targetPartyCode: string): Pr
   return fsPartyAllianceAction(code, targetPartyCode, has ? 'end' : 'propose');
 }
 
+function assertPartyOfficer(rec: PartyRecord, me: Citizen, partyCode: string) {
+  if (me.party !== partyCode) {
+    throw new Error('Apenas membros da direção deste partido podem configurar a estratégia eleitoral.');
+  }
+  const isOfficer =
+    rec.presidentId === me.userId ||
+    rec.vicePresidentId === me.userId ||
+    rec.secretaryGeneralId === me.userId;
+  if (!isOfficer) {
+    throw new Error(
+      'Exclusivo para a Mesa Diretora do partido (Presidente, Vice-Presidente e Secretário-Geral).'
+    );
+  }
+}
+
+export async function fsSetPartyVoteSplit(
+  partyCode: string,
+  electionId: string,
+  houseId: ElectionContestedHouseId,
+  memberUserId: string,
+  candidateUserId: string | null
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const parties = { ...(snap.world.parties || {}) };
+  const rec: PartyRecord = parties[partyCode] || { code: partyCode, alliances: [] };
+  assertPartyOfficer(rec, me, partyCode);
+
+  const prevSplits = { ...(rec.voteSplits || {}) };
+  const elecSplits = { ...(prevSplits[electionId] || {}) };
+  const houseSplits = { ...(elecSplits[houseId] || {}) };
+
+  if (!candidateUserId) {
+    delete houseSplits[memberUserId];
+  } else {
+    houseSplits[memberUserId] = candidateUserId;
+  }
+
+  elecSplits[houseId] = houseSplits;
+  prevSplits[electionId] = elecSplits;
+
+  parties[partyCode] = {
+    ...rec,
+    voteSplits: prevSplits,
+  };
+
+  const world = await savePartiesMap(snap.world, parties);
+  return buildUpdatedSnapshot({ world });
+}
+
+export async function fsSetPartyVoteSplitBatch(
+  partyCode: string,
+  electionId: string,
+  houseId: ElectionContestedHouseId,
+  memberUserIds: string[],
+  candidateUserId: string | null,
+  candidateName?: string
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const uniqueIds = Array.from(new Set(memberUserIds.filter(Boolean)));
+  if (uniqueIds.length === 0) {
+    throw new Error('Selecione ao menos um filiado para aplicar a divisão estratégica.');
+  }
+
+  const parties = { ...(snap.world.parties || {}) };
+  const rec: PartyRecord = parties[partyCode] || { code: partyCode, alliances: [] };
+  assertPartyOfficer(rec, me, partyCode);
+
+  const prevSplits = { ...(rec.voteSplits || {}) };
+  const elecSplits = { ...(prevSplits[electionId] || {}) };
+  const houseSplits = { ...(elecSplits[houseId] || {}) };
+
+  uniqueIds.forEach((uid) => {
+    if (!candidateUserId) {
+      delete houseSplits[uid];
+    } else {
+      houseSplits[uid] = candidateUserId;
+    }
+  });
+
+  elecSplits[houseId] = houseSplits;
+  prevSplits[electionId] = elecSplits;
+
+  const prevHistory = Array.isArray(rec.history) ? rec.history : [];
+  const logText = candidateUserId
+    ? `${me.politicalName} direcionou ${uniqueIds.length} filiado(s) para ${candidateName || 'candidato do partido'} (estratégia eleitoral).`
+    : `${me.politicalName} liberou ${uniqueIds.length} filiado(s) para escolha livre na cédula.`;
+
+  parties[partyCode] = {
+    ...rec,
+    voteSplits: prevSplits,
+    history: [
+      {
+        id: genId('phist'),
+        type: 'vote_split' as const,
+        text: logText,
+        actorId: me.userId,
+        actorName: me.politicalName,
+        createdAt: Date.now(),
+      },
+      ...prevHistory,
+    ].slice(0, 50),
+  };
+
+  const world = await savePartiesMap(snap.world, parties);
+  return buildUpdatedSnapshot({ world });
+}
+
+export async function fsSetPartyEndorsement(
+  partyCode: string,
+  electionId: string,
+  houseId: ElectionContestedHouseId,
+  endorsement: { partyCode: string; candidateUserId?: string; candidateName?: string } | null
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const parties = { ...(snap.world.parties || {}) };
+  const rec: PartyRecord = parties[partyCode] || { code: partyCode, alliances: [] };
+  assertPartyOfficer(rec, me, partyCode);
+
+  const prevEndorsements = { ...(rec.officialEndorsements || {}) };
+  const elecEndorsements = { ...(prevEndorsements[electionId] || {}) };
+
+  if (!endorsement || !endorsement.partyCode) {
+    delete elecEndorsements[houseId];
+  } else {
+    const clean: PartyEndorsement = {
+      partyCode: endorsement.partyCode,
+      updatedAt: Date.now(),
+      updatedByName: me.politicalName,
+      ...(endorsement.candidateUserId ? { candidateUserId: endorsement.candidateUserId } : {}),
+      ...(endorsement.candidateName ? { candidateName: endorsement.candidateName } : {}),
+    };
+    elecEndorsements[houseId] = clean;
+  }
+
+  prevEndorsements[electionId] = elecEndorsements;
+  parties[partyCode] = {
+    ...rec,
+    officialEndorsements: prevEndorsements,
+  };
+
+  const world = await savePartiesMap(snap.world, parties);
+  return buildUpdatedSnapshot({ world });
+}
+
 // Mandate Government Budget & Manual Treasury Payroll
 export async function fsProposeBudget(payload: {
   title?: string;
@@ -8239,7 +8945,7 @@ export async function fsVoteBudget(budgetId: string, approve: boolean): Promise<
   assertNotImprisoned(me);
   if (me.isRoyalty) throw new Error('A Família Real não vota no Orçamento.');
   if ((snap.world.commonsSeats || []).length > 0 && !isCommonsMember(snap.world, me.userId)) {
-    throw new Error('Apenas Deputados da Câmara dos Comuns votam o Orçamento do Governo.');
+    throw new Error('Apenas Deputados da Casa dos Comuns votam o Orçamento do Governo.');
   }
   const quorum = Math.max(1, Math.floor(((snap.world.commonsSeats || []).length || 1) / 2) + 1);
   const budgets = (snap.world.budgets || []).map((b) => {
@@ -8266,7 +8972,7 @@ export async function fsPayBudgetPayroll(budgetId: string): Promise<GameSnapshot
   const w = snap.world;
   const budget = (w.budgets || []).find((b) => b.id === budgetId);
   if (!budget || budget.status !== 'approved') {
-    throw new Error('O Orçamento precisa estar aprovado pela Câmara dos Comuns antes do pagamento.');
+    throw new Error('O Orçamento precisa estar aprovado pela Casa dos Comuns antes do pagamento.');
   }
   if (budget.payrollPaidAt) {
     throw new Error('A folha salarial e os repasses deste Orçamento já foram pagos.');
@@ -8286,7 +8992,7 @@ export async function fsPayBudgetPayroll(budgetId: string): Promise<GameSnapshot
   addPay(w.supremeCourtPresidentId, salMap.supremeCourt || 0, 'Presidência da Suprema Corte');
   addPay(w.centralBankGovernorId, salMap.centralBank || 0, 'Presidência do Banco Central');
   for (const m of Object.values(w.cabinet || {})) addPay(m.userId, salMap.ministers || 0, 'Secretaria de Estado');
-  for (const s of w.commonsSeats || []) addPay(s.userId, salMap.commons || 0, 'Câmara dos Comuns');
+  for (const s of w.commonsSeats || []) addPay(s.userId, salMap.commons || 0, 'Casa dos Comuns');
   for (const s of w.lordsSeats || []) addPay(s.userId, salMap.lords || 0, 'Casa dos Lordes');
   for (const s of w.supremeCourt || []) {
     if (s.userId !== w.supremeCourtPresidentId) addPay(s.userId, salMap.supremeCourt || 0, 'Suprema Corte');
@@ -11969,7 +12675,7 @@ export async function fsCrownInvitePrimeMinister(targetUserId?: string): Promise
     }
   }
   if (!candidate) {
-    throw new Error('Selecione o(a) líder da maioria ou coalizão na Câmara dos Comuns para enviar o Convite Real.');
+    throw new Error('Selecione o(a) líder da maioria ou coalizão na Casa dos Comuns para enviar o Convite Real.');
   }
 
   const now = Date.now();
@@ -12576,7 +13282,7 @@ export async function fsCloseInternalElection(electionId: string): Promise<GameS
         userId: winners.pm.userId,
         nome: winners.pm.politicalName,
         party: winners.pm.party,
-        reason: 'Eleição Interna Parlamentar na Câmara dos Comuns',
+        reason: 'Eleição Interna Parlamentar na Casa dos Comuns',
         majoritySeats: winners.pm.votesCount || 1,
         totalSeats: Math.max((snap.world.commonsSeats || []).length, 1),
         invitedByCrown: false,

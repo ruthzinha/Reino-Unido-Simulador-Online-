@@ -80,25 +80,18 @@ export function isMonarchCitizen(
   return true;
 }
 
-export function canPartyRunInScope(partyCode: string | undefined, nationScope: 'uk' | NationId): { ok: boolean; reason?: string } {
-  const party = getParty(partyCode);
-  if (party.code === 'IND' || party.scope === 'neutral') {
-    return { ok: true };
-  }
-  if (nationScope === 'uk') {
-    // Tanto partidos da União (LAB, CON, LD, REF, GRN) quanto regionais (SNP, PC, DUP, SF)
-    // podem disputar eleições gerais para a Câmara dos Comuns do Reino Unido.
-    return { ok: true };
-  }
-  if (party.scope === 'regional' && party.nationScope !== nationScope) {
-    return {
-      ok: false,
-      reason: `O ${party.shortName} atua apenas em ${getNation(party.nationScope).name} (além do Parlamento do Reino Unido) e não pode concorrer em ${getNation(nationScope).name}.`,
-    };
-  }
-  // Partidos da União (LAB, CON, LD, REF, GRN) também disputam parlamentos regionais
-  // (a checagem de residência em fsRegisterAsCandidate garante que o candidato concorra na sua própria nação).
+export function canPartyRunInScope(
+  _partyCode: string | undefined,
+  _nationScope: 'uk' | NationId
+): { ok: boolean; reason?: string } {
+  // Partidos Regionais podem disputar eleições da União (Casa dos Comuns e Casa dos Lordes)
+  // e Partidos da União (Nacionais) podem disputar eleições regionais (Escócia, Gales, Irlanda do Norte e Inglaterra).
+  // A elegibilidade regional é controlada pela residência + Registro Civil do candidato/eleitor.
   return { ok: true };
+}
+
+export function hasActiveCivilRegistry(citizen?: { ukIdNumber?: string | null } | null): boolean {
+  return Boolean(citizen?.ukIdNumber && citizen.ukIdNumber.trim().length > 0);
 }
 
 export const UK_ASSETS = {
@@ -484,6 +477,19 @@ export function isPeerageTitle(title?: string): boolean {
   return isTemporaryLordsPeerageTitle(title);
 }
 
+/**
+ * Checks whether a citizen holds ANY valid nobility or peerage title
+ * (temporary peerage, general nobility, or royal peerage) eligible to run for the House of Lords.
+ */
+export function hasValidNobilityTitle(title?: string | null): boolean {
+  const clean = (title || '').trim();
+  if (!clean) return false;
+  if (ALL_CROWN_TITLE_OPTIONS.some((t) => t.title === clean)) return true;
+  return /Duque|Duquesa|Marquês|Marquesa|Conde|Condessa|Visconde|Viscondessa|Barão|Baronesa|Par do Reino|Lorde|Lady|Cavaleiro|Dama|\bSir\b|\bDame\b|Príncipe|Princesa/i.test(
+    clean
+  );
+}
+
 export function getCrownTitleMeta(title?: string): CrownTitleOption | undefined {
   if (!title) return undefined;
   return ALL_CROWN_TITLE_OPTIONS.find((t) => t.title === title);
@@ -533,9 +539,9 @@ export function formatRealAccessShortDate(date: Date = new Date()): string {
 }
 
 export const UK_TRIVIA = [
-  'Na Câmara dos Comuns são debatidas e votadas as propostas de lei; em seguida, a Casa dos Lordes revisa cada matéria antes da Sanção Real.',
+  'Na Casa dos Comuns são debatidas e votadas as propostas de lei; em seguida, a Casa dos Lordes revisa cada matéria antes da Sanção Real.',
   'O Discurso do Trono abre oficialmente a sessão do Parlamento em Westminster, definindo as prioridades legislativas do Governo.',
-  'O Primeiro-Ministro governa a partir de Downing Street e só se mantém com maioria na Câmara dos Comuns.',
+  'O Primeiro-Ministro governa a partir de Downing Street e só se mantém com maioria na Casa dos Comuns.',
   'O titular do Tesouro de Sua Majestade elabora o Orçamento e aciona o pagamento manual da folha e repasses às estatais.',
   'Escócia, País de Gales e Irlanda do Norte possuem parlamentos próprios em Edimburgo, Cardiff e Belfast com autonomia regional.',
   'Cada Poder do Reino Unido publica seus atos, convocações e atas oficiais na Gazeta Oficial do Reino Unido.',
@@ -864,7 +870,7 @@ export const OXFORD_COURSES: {
 export const BAR_EXAM_QUESTIONS = [
   {
     q: 'Qual instituição britânica concede a Sanção Real para que um projeto aprovado pelo Parlamento se torne lei?',
-    options: ['A Câmara dos Comuns', 'A Coroa / Família Real', 'O Banco Central do Reino Unido'],
+    options: ['A Casa dos Comuns', 'A Coroa / Família Real', 'O Banco Central do Reino Unido'],
     answerIndex: 1,
   },
   {
@@ -874,7 +880,7 @@ export const BAR_EXAM_QUESTIONS = [
   },
   {
     q: 'Qual tribunal é a mais alta instância judicial do Reino Unido?',
-    options: ['Comissão Eleitoral', 'Suprema Corte do Reino Unido', 'Câmara dos Comuns'],
+    options: ['Comissão Eleitoral', 'Suprema Corte do Reino Unido', 'Casa dos Comuns'],
     answerIndex: 1,
   },
 ];

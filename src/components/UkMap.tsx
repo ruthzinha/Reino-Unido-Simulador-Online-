@@ -66,7 +66,7 @@ function getOfficialLegislatureLabelPt(nationId: NationId): string {
       return 'Assembleia da Irlanda do Norte';
     case 'england':
     default:
-      return 'Câmara dos Comuns · Governo da União';
+      return 'Casa dos Comuns · Governo da União';
   }
 }
 
@@ -533,8 +533,21 @@ function computeNationSummary(
     };
   }
 
+  if (election.status === 'voting') {
+    return {
+      nationId,
+      totalVotes: 0,
+      leader: null,
+      leaderVotes: 0,
+      fillColor: NEUTRAL_NO_VOTES_COLOR,
+      partyCode: null,
+      partyLabel: 'Voto secreto',
+      breakdown: [],
+    };
+  }
+
   const validCandidates = (election.candidates || []).filter(
-    (c) => c.status !== 'rejected' && c.status !== 'revoked'
+    (c) => c.status === 'approved' && !isUnaffiliatedParty(c.party)
   );
   const candMap = new Map(validCandidates.map((c) => [c.userId, c]));
   const natVotesRecord = election.votesByNation?.[nationId];
@@ -962,9 +975,12 @@ export function UkMap({
                     const boxY = Math.max(8, Math.min(svgHeight - 32, rawLblY + offsetY - 12));
                     const boxCx = boxX + 44;
                     const boxCy = boxY + 12;
-                    const badgeText = sum.leader
-                      ? `${sum.partyCode || 'Sem partido'} (${sum.totalVotes})`
-                      : '0 voto(s)';
+                    const badgeText =
+                      election?.status === 'voting'
+                        ? 'Voto secreto'
+                        : sum.leader
+                        ? `${sum.partyCode || 'Partido'} (${sum.totalVotes})`
+                        : '0 voto(s)';
 
                     return (
                       <g
@@ -1161,8 +1177,10 @@ export function UkMap({
                   className="px-2 py-0.5 rounded text-[10px] font-bold text-white border border-white/15"
                   style={{ backgroundColor: selectedSummary.fillColor }}
                 >
-                  {selectedSummary.leader
-                    ? selectedSummary.partyCode || 'Sem partido'
+                  {election?.status === 'voting'
+                    ? 'Voto secreto'
+                    : selectedSummary.leader
+                    ? selectedSummary.partyCode || 'Partido'
                     : '0 voto(s)'}
                 </span>
                 <span className="text-xs font-bold text-slate-300">
@@ -1176,7 +1194,7 @@ export function UkMap({
               </h4>
               <div className="text-xs text-[#d4af37]">
                 {selectedNation === 'england'
-                  ? 'Câmara dos Comuns · Governo da União'
+                  ? 'Casa dos Comuns · Governo da União'
                   : nationObj.name}
               </div>
             </div>
@@ -1200,11 +1218,17 @@ export function UkMap({
                   <span>Apuração em {nationObj.name}</span>
                 </span>
                 <span className="font-mono-num text-[11px] text-slate-300">
-                  {selectedSummary.totalVotes} voto(s)
+                  {election.status === 'voting'
+                    ? 'Sigiloso'
+                    : `${selectedSummary.totalVotes} voto(s)`}
                 </span>
               </div>
 
-              {selectedSummary.breakdown.length === 0 ? (
+              {election.status === 'voting' ? (
+                <p className="text-[11px] text-amber-200/90">
+                  Voto secreto ativo: a contagem e o partido líder em {nationObj.name} serão revelados após o encerramento oficial do pleito.
+                </p>
+              ) : selectedSummary.breakdown.length === 0 ? (
                 <p className="text-[11px] text-slate-400">
                   Nenhum voto computado para {nationObj.name} neste pleito ainda.
                 </p>

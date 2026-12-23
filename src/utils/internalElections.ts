@@ -25,14 +25,14 @@ export const INTERNAL_ELECTION_CATALOG: Record<
 > = {
   commons_leadership: {
     key: 'commons_leadership',
-    institutionName: 'Câmara dos Comuns',
-    defaultTitle: 'Eleição Interna da Mesa Diretora — Câmara dos Comuns',
+    institutionName: 'Casa dos Comuns',
+    defaultTitle: 'Eleição Interna da Mesa Diretora — Casa dos Comuns',
     scopeLabel: 'Parlamento da União · Westminster',
-    voterRequirementLabel: 'Votam apenas Deputados da Câmara dos Comuns',
+    voterRequirementLabel: 'Votam apenas Deputados da Casa dos Comuns',
     roles: ['president', 'vice'],
     roleLabels: {
-      president: 'Presidente da Câmara dos Comuns',
-      vice: 'Vice-Presidente da Câmara dos Comuns',
+      president: 'Presidente da Casa dos Comuns',
+      vice: 'Vice-Presidente da Casa dos Comuns',
     },
     powersTab: 'commons',
   },
@@ -40,8 +40,8 @@ export const INTERNAL_ELECTION_CATALOG: Record<
     key: 'union_pm',
     institutionName: 'Executivo Nacional (União)',
     defaultTitle: 'Eleição Parlamentar para Primeiro-Ministro do Reino Unido',
-    scopeLabel: '10 Downing Street · Câmara dos Comuns',
-    voterRequirementLabel: 'Votam apenas Deputados da Câmara dos Comuns',
+    scopeLabel: '10 Downing Street · Casa dos Comuns',
+    voterRequirementLabel: 'Votam apenas Deputados da Casa dos Comuns',
     roles: ['pm'],
     roleLabels: {
       pm: 'Primeiro-Ministro do Reino Unido',

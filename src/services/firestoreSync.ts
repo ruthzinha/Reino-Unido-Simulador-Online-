@@ -528,7 +528,7 @@ export function defaultWorldState(): WorldState {
     day: 1,
     cycle: 1,
     monarchName: 'Casa Real do Reino Unido',
-    crownSpeech: 'Meu Governo priorizará a estabilidade da Libra Esterlina, o equilíbrio orçamentário e a plena participação dos eleitores na Câmara dos Comuns, na Casa dos Lordes e nas Regiões.',
+    crownSpeech: 'Meu Governo priorizará a estabilidade da Libra Esterlina, o equilíbrio orçamentário e a plena participação dos eleitores na Casa dos Comuns, na Casa dos Lordes e nas Regiões.',
     treasuryBalance: 500_000_000,
     bankRate: 4.75,
     gdpGrowth: 1.8,
@@ -687,7 +687,7 @@ interface FirestoreLiveSlices {
   jogadores: Map<string, Citizen>;
   eleicoes: Map<string, Election>;
   candidatos: Map<string, ElectionCandidate & { electionId: string }>;
-  votos: Map<string, { kind: 'lei' | 'eleicao'; targetId: string; userId: string; candidateId?: string; choice?: string }>;
+  votos: Map<string, { kind: 'lei' | 'eleicao'; targetId: string; userId: string; candidateId?: string; choice?: string; houseId?: string; round?: number; nation?: NationId }>;
   leis: Map<string, Bill>;
   noticias: Map<string, GazetteEntry>;
   posts: Map<string, AgoraPost>;
@@ -763,6 +763,15 @@ function splitWorldAndCargos(world: WorldState, adminMeta?: { adminClaimed: bool
     scotlandYard: world.scotlandYard || [],
     auditOffice: world.auditOffice || [],
     electoralCommission: world.electoralCommission || [],
+    electoralCommissionIds: Array.from(
+      new Set(
+        [
+          world.electoralCommissionPresidentId,
+          world.electoralCommissionVicePresidentId,
+          ...(world.electoralCommission || []).map((m) => m.userId),
+        ].filter((id): id is string => Boolean(id && id.trim()))
+      )
+    ),
     monetaryCommittee: world.monetaryCommittee || [],
     notaryHeadId: world.notaryHeadId || null,
     notaryHeadName: world.notaryHeadName || null,
@@ -997,8 +1006,8 @@ function assembleSnapshotFromSlices(
       };
       return {
         england: {
-          firstMinisterId: null,
-          firstMinisterName: null,
+          firstMinisterId: rawNations?.england?.firstMinisterId ?? null,
+          firstMinisterName: rawNations?.england?.firstMinisterName ?? null,
           treasuryBalance: rawNations?.england?.treasuryBalance ?? baseWorld.nations!.england.treasuryBalance,
           taxRate: rawNations?.england?.taxRate ?? baseWorld.nations!.england.taxRate,
         },
@@ -1109,22 +1118,31 @@ function assembleSnapshotFromSlices(
 
   const billVotersMap = new Map<string, Set<string>>();
   const electionVotersMap = new Map<string, Set<string>>();
+  const electionVotedHousesMap = new Map<string, Set<string>>();
   const electionVotesByNationMap = new Map<string, Partial<Record<NationId, Record<string, number>>>>();
   for (const v of slices.votos.values()) {
     if (v.kind === 'lei') {
       if (!billVotersMap.has(v.targetId)) billVotersMap.set(v.targetId, new Set());
       billVotersMap.get(v.targetId)!.add(v.userId);
     } else if (v.kind === 'eleicao') {
-      if (!electionVotersMap.has(v.targetId)) electionVotersMap.set(v.targetId, new Set());
-      electionVotersMap.get(v.targetId)!.add(v.userId);
+      const vRound = (v as { round?: number }).round || 1;
+      const vHouse = (v as { houseId?: string }).houseId || '';
+      const roundKey = `${v.targetId}__r${vRound}`;
+      if (!electionVotersMap.has(roundKey)) electionVotersMap.set(roundKey, new Set());
+      electionVotersMap.get(roundKey)!.add(v.userId);
+      if (playerUid && v.userId === playerUid) {
+        if (!electionVotedHousesMap.has(roundKey)) electionVotedHousesMap.set(roundKey, new Set());
+        if (vHouse) electionVotedHousesMap.get(roundKey)!.add(vHouse);
+        else electionVotedHousesMap.get(roundKey)!.add('__legacy__');
+      }
       const voterNation = (v as { nation?: NationId }).nation;
       const candId = (v as { candidateId?: string }).candidateId;
       if (voterNation && candId) {
-        const byNat = electionVotesByNationMap.get(v.targetId) || {};
+        const byNat = electionVotesByNationMap.get(roundKey) || {};
         const natCounts = byNat[voterNation] || {};
         natCounts[candId] = (natCounts[candId] || 0) + 1;
         byNat[voterNation] = natCounts;
-        electionVotesByNationMap.set(v.targetId, byNat);
+        electionVotesByNationMap.set(roundKey, byNat);
       }
     }
   }
@@ -1152,22 +1170,57 @@ function assembleSnapshotFromSlices(
     candidatesByElec.get(cand.electionId)!.push(cand);
   }
 
+  const inferPrimaryHouse = (el: Election): Election['contestedHouses'] extends (infer T)[] | undefined ? NonNullable<T> : never => {
+    if (Array.isArray(el.contestedHouses) && el.contestedHouses.length > 0) return el.contestedHouses[0];
+    if (el.office === 'lords_peers') return 'lords';
+    if (el.office === 'fm_england') return 'england';
+    if (el.office === 'fm_scotland') return 'scotland';
+    if (el.office === 'fm_wales') return 'wales';
+    if (el.office === 'fm_ni') return 'northern_ireland';
+    return 'commons';
+  };
+
   const elections: Election[] = Array.from(slices.eleicoes.values())
     .map((el) => {
+      const round = el.round || 1;
+      const roundKey = `${el.id}__r${round}`;
+      const primaryHouse = inferPrimaryHouse(el);
       const liveCands = candidatesByElec.get(el.id);
-      const mergedCands = liveCands && liveCands.length > 0 ? liveCands : el.candidates || [];
+      const rawCands = liveCands && liveCands.length > 0 ? liveCands : el.candidates || [];
+      const mergedCands: ElectionCandidate[] = rawCands.map((c) => ({
+        ...c,
+        houseId: c.houseId || primaryHouse,
+      }));
+
+      const votedHouseSet = electionVotedHousesMap.get(roundKey);
+      const contested =
+        Array.isArray(el.contestedHouses) && el.contestedHouses.length > 0
+          ? el.contestedHouses
+          : [primaryHouse];
+      const votedHouses = votedHouseSet
+        ? (Array.from(votedHouseSet).includes('__legacy__')
+            ? contested
+            : contested.filter((h) => votedHouseSet.has(h)))
+        : [];
       const hasVoted = Boolean(
-        playerUid && (el.hasVoted || electionVotersMap.get(el.id)?.has(playerUid))
+        playerUid &&
+          ((votedHouses.length > 0 && votedHouses.length >= contested.length) ||
+            (contested.length === 1 && (el.hasVoted || electionVotersMap.get(roundKey)?.has(playerUid))))
       );
-      const liveVotesByNation = electionVotesByNationMap.get(el.id);
-      const mergedVotesByNation =
-        liveVotesByNation && Object.keys(liveVotesByNation).length > 0
-          ? liveVotesByNation
-          : el.votesByNation;
+
+      // Prefer atomic server-aggregated counters stored on `eleicoes/{id}` so non-admin
+      // clients (who can only list their own `votos` docs) see accurate totals across all voters.
+      const serverVotesByNation =
+        el.votesByNation && Object.keys(el.votesByNation).length > 0 ? el.votesByNation : undefined;
+      const liveVotesByNation = electionVotesByNationMap.get(roundKey);
+      const mergedVotesByNation = serverVotesByNation || liveVotesByNation || {};
+
       return {
         ...el,
+        round,
         candidates: mergedCands,
         votesByNation: mergedVotesByNation,
+        votedHouses,
         hasVoted,
       };
     })
@@ -1337,7 +1390,8 @@ export async function fetchFirestoreSnapshotOnce(
 ): Promise<GameSnapshot> {
   const bundle = getActiveBundleOrThrow();
   const { firestoreMod, db } = bundle;
-  const { doc, collection, query, limit, orderBy, getDoc, getDocs } = firestoreMod;
+  const { doc, collection, query, limit, orderBy, where, getDoc, getDocs } = firestoreMod;
+  const authUid = bundle.auth?.currentUser?.uid || getPlayerUid();
 
   const slices: FirestoreLiveSlices = {
     mundoEstado: null,
@@ -1371,7 +1425,9 @@ export async function fetchFirestoreSnapshotOnce(
     getDocs(query(collection(db, 'jogadores'), limit(200))).catch(() => null),
     getDocs(query(collection(db, 'eleicoes'), limit(60))).catch(() => null),
     getDocs(query(collection(db, 'candidatos'), limit(200))).catch(() => null),
-    getDocs(query(collection(db, 'votos'), limit(500))).catch(() => null),
+    authUid
+      ? getDocs(query(collection(db, 'votos'), where('userId', '==', authUid), limit(300))).catch(() => null)
+      : Promise.resolve(null),
     getDocs(query(collection(db, 'leis'), limit(120))).catch(() => null),
     getDocs(query(collection(db, 'noticias'), limit(100))).catch(() => null),
     getDocs(query(collection(db, 'posts'), limit(120))).catch(() => null),
@@ -1418,6 +1474,8 @@ export async function fetchFirestoreSnapshotOnce(
       const raw = d.data() as Record<string, unknown>;
       slices.candidatos.set(d.id, {
         ...(raw as unknown as ElectionCandidate),
+        id: d.id,
+        houseId: typeof raw.houseId === 'string' ? (raw.houseId as ElectionCandidate['houseId']) : undefined,
         electionId: String(raw.electionId || ''),
         createdAt: tsToMillis(raw.createdAtMs ?? raw.createdAt),
       });
@@ -1432,6 +1490,9 @@ export async function fetchFirestoreSnapshotOnce(
         userId: String(raw.userId || ''),
         candidateId: typeof raw.candidateId === 'string' ? raw.candidateId : undefined,
         choice: typeof raw.choice === 'string' ? raw.choice : undefined,
+        houseId: typeof raw.houseId === 'string' ? raw.houseId : undefined,
+        round: typeof raw.round === 'number' ? raw.round : 1,
+        nation: typeof raw.nation === 'string' ? (raw.nation as NationId) : undefined,
       });
     }
   }
@@ -1495,7 +1556,8 @@ export function subscribeToFirestoreWorld(
   const bundle = getFirebaseBundle();
   if (!bundle) return () => {};
   const { firestoreMod, db } = bundle;
-  const { doc, collection, query, limit, orderBy, onSnapshot } = firestoreMod;
+  const { doc, collection, query, limit, orderBy, where, onSnapshot } = firestoreMod;
+  const authUid = bundle.auth?.currentUser?.uid || getPlayerUid();
 
   const slices: FirestoreLiveSlices = {
     mundoEstado: null,
@@ -1614,6 +1676,8 @@ export function subscribeToFirestoreWorld(
           const raw = d.data() as Record<string, unknown>;
           slices.candidatos.set(d.id, {
             ...(raw as unknown as ElectionCandidate),
+            id: d.id,
+            houseId: typeof raw.houseId === 'string' ? (raw.houseId as ElectionCandidate['houseId']) : undefined,
             electionId: String(raw.electionId || ''),
             createdAt: tsToMillis(raw.createdAtMs ?? raw.createdAt),
           });
@@ -1624,26 +1688,31 @@ export function subscribeToFirestoreWorld(
     )
   );
 
-  unsubs.push(
-    onSnapshot(
-      query(collection(db, 'votos'), limit(500)),
-      (snap) => {
-        slices.votos.clear();
-        for (const d of snap.docs) {
-          const raw = d.data() as Record<string, unknown>;
-          slices.votos.set(d.id, {
-            kind: raw.kind === 'eleicao' ? 'eleicao' : 'lei',
-            targetId: String(raw.targetId || ''),
-            userId: String(raw.userId || ''),
-            candidateId: typeof raw.candidateId === 'string' ? raw.candidateId : undefined,
-            choice: typeof raw.choice === 'string' ? raw.choice : undefined,
-          });
-        }
-        emitMergedSnapshot();
-      },
-      (err) => handleErr(OperationType.LIST, 'votos', err)
-    )
-  );
+  if (authUid) {
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'votos'), where('userId', '==', authUid), limit(300)),
+        (snap) => {
+          slices.votos.clear();
+          for (const d of snap.docs) {
+            const raw = d.data() as Record<string, unknown>;
+            slices.votos.set(d.id, {
+              kind: raw.kind === 'eleicao' ? 'eleicao' : 'lei',
+              targetId: String(raw.targetId || ''),
+              userId: String(raw.userId || ''),
+              candidateId: typeof raw.candidateId === 'string' ? raw.candidateId : undefined,
+              choice: typeof raw.choice === 'string' ? raw.choice : undefined,
+              houseId: typeof raw.houseId === 'string' ? raw.houseId : undefined,
+              round: typeof raw.round === 'number' ? raw.round : 1,
+              nation: typeof raw.nation === 'string' ? (raw.nation as NationId) : undefined,
+            });
+          }
+          emitMergedSnapshot();
+        },
+        (err) => handleErr(OperationType.LIST, 'votos', err)
+      )
+    );
+  }
 
   unsubs.push(
     onSnapshot(

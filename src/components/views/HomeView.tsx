@@ -143,7 +143,7 @@ export function HomeView({
   }
 
   const PLENARY_CATALOG: { id: PlenaryInstitutionId; name: string; navSub: string }[] = [
-    { id: 'commons', name: 'Câmara dos Comuns', navSub: 'commons' },
+    { id: 'commons', name: 'Casa dos Comuns', navSub: 'commons' },
     { id: 'lords', name: 'Casa dos Lordes', navSub: 'lords' },
     { id: 'scotland', name: 'Parlamento da Escócia (Holyrood)', navSub: 'devolved:scotland' },
     { id: 'wales', name: 'Parlamento de Gales (Senedd)', navSub: 'devolved:wales' },
@@ -958,7 +958,7 @@ export function HomeView({
                   >
                     <div className="flex items-center justify-between gap-2 text-[11px]">
                       <span className="text-amber-300 font-bold">
-                        {bill.number} · {bill.status === 'commons_debate' ? 'Câmara dos Comuns' : 'Casa dos Lordes'}
+                        {bill.number} · {bill.status === 'commons_debate' ? 'Casa dos Comuns' : 'Casa dos Lordes'}
                       </span>
                       <span className="font-mono-num text-[var(--ink-soft)]">
                         Sim {bill.yesVotes} · Não {bill.noVotes}

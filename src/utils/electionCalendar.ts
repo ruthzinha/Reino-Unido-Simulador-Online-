@@ -1,5 +1,6 @@
 import {
   COMMONS_SEATS_CAPACITY,
+  DEVOLVED_SEATS_CAPACITY,
   LORDS_SEATS_CAPACITY,
   type NationId,
 } from '../data/ukData';
@@ -12,14 +13,14 @@ export interface ContestedHouseOption {
   office: ElectionOffice;
   nationScope: 'uk' | NationId;
   group: 'union' | 'regional';
-  seats?: number;
+  seats: number;
 }
 
 export const CONTESTED_HOUSE_OPTIONS: ContestedHouseOption[] = [
   {
     id: 'commons',
-    label: `Câmara dos Comuns (${COMMONS_SEATS_CAPACITY} cadeiras)`,
-    shortLabel: 'Câmara dos Comuns',
+    label: `Casa dos Comuns (${COMMONS_SEATS_CAPACITY} cadeiras)`,
+    shortLabel: 'Casa dos Comuns',
     office: 'commons_mps',
     nationScope: 'uk',
     group: 'union',
@@ -35,33 +36,46 @@ export const CONTESTED_HOUSE_OPTIONS: ContestedHouseOption[] = [
     seats: LORDS_SEATS_CAPACITY,
   },
   {
+    id: 'england',
+    label: `Assembleia da Inglaterra (${DEVOLVED_SEATS_CAPACITY} cadeiras)`,
+    shortLabel: 'Assembleia da Inglaterra',
+    office: 'fm_england',
+    nationScope: 'england',
+    group: 'regional',
+    seats: DEVOLVED_SEATS_CAPACITY,
+  },
+  {
     id: 'scotland',
-    label: 'Parlamento Escocês',
-    shortLabel: 'Parlamento Escocês',
+    label: `Parlamento da Escócia (${DEVOLVED_SEATS_CAPACITY} cadeiras)`,
+    shortLabel: 'Parlamento da Escócia',
     office: 'fm_scotland',
     nationScope: 'scotland',
     group: 'regional',
+    seats: DEVOLVED_SEATS_CAPACITY,
   },
   {
     id: 'wales',
-    label: 'Parlamento Galês',
-    shortLabel: 'Parlamento Galês',
+    label: `Parlamento do País de Gales (${DEVOLVED_SEATS_CAPACITY} cadeiras)`,
+    shortLabel: 'Parlamento do País de Gales',
     office: 'fm_wales',
     nationScope: 'wales',
     group: 'regional',
+    seats: DEVOLVED_SEATS_CAPACITY,
   },
   {
     id: 'northern_ireland',
-    label: 'Assembleia da Irlanda do Norte',
+    label: `Assembleia da Irlanda do Norte (${DEVOLVED_SEATS_CAPACITY} cadeiras)`,
     shortLabel: 'Assembleia da Irlanda do Norte',
     office: 'fm_ni',
     nationScope: 'northern_ireland',
     group: 'regional',
+    seats: DEVOLVED_SEATS_CAPACITY,
   },
 ];
 
 export const UNION_HOUSE_IDS: ElectionContestedHouseId[] = ['commons', 'lords'];
 export const REGIONAL_HOUSE_IDS: ElectionContestedHouseId[] = [
+  'england',
   'scotland',
   'wales',
   'northern_ireland',
@@ -75,11 +89,54 @@ export function getContestedHouseLabel(id: ElectionContestedHouseId): string {
   return CONTESTED_HOUSE_OPTIONS.find((h) => h.id === id)?.shortLabel || id;
 }
 
-export function sanitizeElectionTitlePt(raw: string): string {
+export function getHouseOption(id: ElectionContestedHouseId): ContestedHouseOption {
+  return CONTESTED_HOUSE_OPTIONS.find((h) => h.id === id) || CONTESTED_HOUSE_OPTIONS[0];
+}
+
+export function getHouseNationScope(id: ElectionContestedHouseId): 'uk' | NationId {
+  return getHouseOption(id).nationScope;
+}
+
+export function getHouseSeatCapacity(id: ElectionContestedHouseId): number {
+  return getHouseOption(id).seats;
+}
+
+export function getHouseOffice(id: ElectionContestedHouseId): ElectionOffice {
+  return getHouseOption(id).office;
+}
+
+export function isRegionalHouseId(id: ElectionContestedHouseId): id is NationId {
+  return id === 'england' || id === 'scotland' || id === 'wales' || id === 'northern_ireland';
+}
+
+export function getHouseIdFromOffice(office?: ElectionOffice): ElectionContestedHouseId {
+  switch (office) {
+    case 'lords_peers':
+      return 'lords';
+    case 'fm_england':
+      return 'england';
+    case 'fm_scotland':
+      return 'scotland';
+    case 'fm_wales':
+      return 'wales';
+    case 'fm_ni':
+      return 'northern_ireland';
+    case 'commons_mps':
+    case 'pm_commons':
+    default:
+      return 'commons';
+  }
+}
+
+export function normalizeLegacyCommonsLabel(raw: string): string {
   return (raw || '')
-    .replace(/Câmara dos Lordes\s*\(\s*Casa Alta\s*\)/gi, 'Casa dos Lordes')
+    .replace(/C[âa]mara dos Comuns/gi, 'Casa dos Comuns')
+    .replace(/C[âa]mara dos Lordes/gi, 'Casa dos Lordes');
+}
+
+export function sanitizeElectionTitlePt(raw: string): string {
+  return normalizeLegacyCommonsLabel(raw || '')
     .replace(/Casa dos Lordes\s*\(\s*Casa Alta\s*\)/gi, 'Casa dos Lordes')
-    .replace(/Câmara dos Lordes/gi, 'Casa dos Lordes')
     .replace(/\(\s*(?:11|9)\s*(?:Assentos?|Cadeiras?)\s*\)/gi, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
@@ -87,7 +144,7 @@ export function sanitizeElectionTitlePt(raw: string): string {
 
 export function getElectionContestedHouseIds(el: Election): ElectionContestedHouseId[] {
   if (Array.isArray(el.contestedHouses) && el.contestedHouses.length > 0) {
-    return el.contestedHouses;
+    return Array.from(new Set(el.contestedHouses));
   }
   switch (el.office) {
     case 'commons_mps':
@@ -95,6 +152,8 @@ export function getElectionContestedHouseIds(el: Election): ElectionContestedHou
       return ['commons'];
     case 'lords_peers':
       return ['lords'];
+    case 'fm_england':
+      return ['england'];
     case 'fm_scotland':
       return ['scotland'];
     case 'fm_wales':
@@ -102,6 +161,7 @@ export function getElectionContestedHouseIds(el: Election): ElectionContestedHou
     case 'fm_ni':
       return ['northern_ireland'];
     default:
+      if (el.nationScope === 'england') return ['england'];
       if (el.nationScope === 'scotland') return ['scotland'];
       if (el.nationScope === 'wales') return ['wales'];
       if (el.nationScope === 'northern_ireland') return ['northern_ireland'];
@@ -111,16 +171,14 @@ export function getElectionContestedHouseIds(el: Election): ElectionContestedHou
 
 export function getElectionSeatCountPt(el: Election): number {
   const houses = getElectionContestedHouseIds(el);
-  if (
-    el.office === 'commons_mps' ||
-    el.office === 'lords_peers' ||
-    houses.includes('commons') ||
-    houses.includes('lords')
-  ) {
-    return COMMONS_SEATS_CAPACITY;
+  if (houses.length > 1) {
+    return houses.reduce((acc, h) => acc + getHouseSeatCapacity(h), 0);
+  }
+  if (houses.length === 1) {
+    return getHouseSeatCapacity(houses[0]);
   }
   if (el.seatsCount === 11 || el.seatsCount === 9) return COMMONS_SEATS_CAPACITY;
-  return el.seatsCount || 1;
+  return el.seatsCount || COMMONS_SEATS_CAPACITY;
 }
 
 export function isExcludedFromCalendar(el: Election): boolean {
@@ -146,7 +204,9 @@ export function getScopeBadgeFromHouseIds(ids: ElectionContestedHouseId[]): stri
   if (!hasUnion && regionalIds.length === 1) {
     const reg = regionalIds[0];
     const nationName =
-      reg === 'scotland'
+      reg === 'england'
+        ? 'Inglaterra'
+        : reg === 'scotland'
         ? 'Escócia'
         : reg === 'wales'
         ? 'País de Gales'
@@ -195,15 +255,17 @@ export function getElectionHouseTags(el: Election): string[] {
 export function getOfficialOfficeLabelPt(office: ElectionOffice): string {
   switch (office) {
     case 'commons_mps':
-      return `Câmara dos Comuns (${COMMONS_SEATS_CAPACITY} cadeiras)`;
+      return `Casa dos Comuns (${COMMONS_SEATS_CAPACITY} cadeiras)`;
     case 'lords_peers':
       return `Casa dos Lordes (${LORDS_SEATS_CAPACITY} cadeiras)`;
     case 'pm_commons':
-      return 'Chefia de Governo (Câmara dos Comuns)';
+      return 'Chefia de Governo (Casa dos Comuns)';
+    case 'fm_england':
+      return 'Assembleia da Inglaterra';
     case 'fm_scotland':
-      return 'Parlamento Escocês';
+      return 'Parlamento da Escócia';
     case 'fm_wales':
-      return 'Parlamento Galês';
+      return 'Parlamento do País de Gales';
     case 'fm_ni':
       return 'Assembleia da Irlanda do Norte';
     case 'mayor_london':
@@ -425,3 +487,80 @@ export function buildElectionTimelineStages(
     };
   });
 }
+
+export interface OverdueElectionAlert {
+  stageKey: 'candidacy' | 'judgment' | 'campaign' | 'voting';
+  stageTitle: string;
+  deadlineLabel: string;
+  message: string;
+  recommendedAction: 'campaign' | 'voting' | 'finished';
+  recommendedLabel: string;
+}
+
+/**
+ * Checks whether the current London wall-clock time has passed the scheduled end
+ * of the election's active manual stage, prompting the Commission/Admin to advance or close it.
+ */
+export function getOverdueElectionAlert(
+  el: Election | null | undefined,
+  now: Date = new Date()
+): OverdueElectionAlert | null {
+  if (!el || el.status === 'finished') return null;
+  const londonNowMs = getLondonNowComparableMs(now);
+
+  if (el.status === 'candidacy') {
+    const judgEnd = parseElectionDateTimeMs(el.judgmentEnd);
+    const candEnd = parseElectionDateTimeMs(el.candidacyEnd);
+    if (judgEnd !== null && londonNowMs > judgEnd) {
+      return {
+        stageKey: 'judgment',
+        stageTitle: 'Julgamento de Candidaturas',
+        deadlineLabel: formatElectionDateTimePt(el.judgmentEnd),
+        message: `O prazo de Julgamento de Candidaturas encerrou em ${formatElectionDateTimePt(el.judgmentEnd)} (Londres). Revise as pendências e avance o pleito para Campanha ou Votação.`,
+        recommendedAction: 'campaign',
+        recommendedLabel: 'Iniciar Campanha',
+      };
+    }
+    if (candEnd !== null && londonNowMs > candEnd) {
+      return {
+        stageKey: 'candidacy',
+        stageTitle: 'Registro de Candidaturas',
+        deadlineLabel: formatElectionDateTimePt(el.candidacyEnd),
+        message: `O prazo de Registro de Candidaturas encerrou em ${formatElectionDateTimePt(el.candidacyEnd)} (Londres). Julgue os inscritos e avance para a próxima etapa.`,
+        recommendedAction: 'campaign',
+        recommendedLabel: 'Iniciar Campanha',
+      };
+    }
+  }
+
+  if (el.status === 'campaign') {
+    const campEnd = parseElectionDateTimeMs(el.campaignEnd);
+    if (campEnd !== null && londonNowMs > campEnd) {
+      return {
+        stageKey: 'campaign',
+        stageTitle: 'Campanha Eleitoral',
+        deadlineLabel: formatElectionDateTimePt(el.campaignEnd),
+        message: `O prazo da Campanha Eleitoral encerrou em ${formatElectionDateTimePt(el.campaignEnd)} (Londres). Abra as urnas para votação ou ajuste o calendário.`,
+        recommendedAction: 'voting',
+        recommendedLabel: 'Abrir Urnas para Votação',
+      };
+    }
+  }
+
+  if (el.status === 'voting') {
+    const voteEnd = parseElectionDateTimeMs(el.votingEnd);
+    if (voteEnd !== null && londonNowMs > voteEnd) {
+      return {
+        stageKey: 'voting',
+        stageTitle: 'Votação / Urnas',
+        deadlineLabel: formatElectionDateTimePt(el.votingEnd),
+        message: `O horário previsto para encerramento das urnas (${formatElectionDateTimePt(el.votingEnd)} em Londres) já passou. Encerre a votação para apurar os votos oficiais e empossar os eleitos.`,
+        recommendedAction: 'finished',
+        recommendedLabel: 'Apurar & Empossar Eleitos',
+      };
+    }
+  }
+
+  return null;
+}
+

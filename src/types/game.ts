@@ -587,6 +587,36 @@ export interface PartyBoardElection {
   };
 }
 
+export interface PartyEndorsement {
+  partyCode: string;
+  candidateUserId?: string;
+  candidateName?: string;
+  updatedAt: number;
+  updatedByName: string;
+}
+
+export interface PartyHistoryEntry {
+  id: string;
+  type: 'resignation' | 'vote_split' | 'board_election' | 'alliance' | 'endorsement';
+  text: string;
+  actorId: string;
+  actorName: string;
+  createdAt: number;
+}
+
+export interface PartyChatMessage {
+  id: string;
+  partyCode: string;
+  authorId: string;
+  authorName: string;
+  authorRoleLabel: string;
+  authorAvatar?: string;
+  authorAvatarUrl?: string;
+  text: string;
+  createdAtMs: number;
+  expiresAtMs: number;
+}
+
 export interface PartyRecord {
   code: string;
   presidentId?: string | null;
@@ -600,6 +630,12 @@ export interface PartyRecord {
   pendingAlliances?: string[];
   receivedAlliances?: string[];
   boardElection?: PartyBoardElection | null;
+  /** voteSplits[electionId][houseId][memberUserId] = assignedCandidateUserId */
+  voteSplits?: Record<string, Record<string, Record<string, string>>>;
+  /** officialEndorsements[electionId][houseId] = informational endorsement when party has no candidates */
+  officialEndorsements?: Record<string, Record<string, PartyEndorsement>>;
+  /** Recent institutional log of party resignations, vote splits, and governance events */
+  history?: PartyHistoryEntry[];
 }
 
 export interface GovernmentBudget {
@@ -947,12 +983,16 @@ export type ElectionOffice =
   | 'pm_commons'
   | 'commons_mps'
   | 'lords_peers'
+  | 'fm_england'
   | 'fm_scotland'
   | 'fm_wales'
   | 'fm_ni'
   | 'mayor_london';
 
 export interface ElectionCandidate {
+  id?: string;
+  electionId?: string;
+  houseId?: ElectionContestedHouseId;
   userId: string;
   politicalName: string;
   party: string;
@@ -970,9 +1010,19 @@ export interface ElectionCandidate {
 export type ElectionContestedHouseId =
   | 'commons'
   | 'lords'
+  | 'england'
   | 'scotland'
   | 'wales'
   | 'northern_ireland';
+
+export interface ElectionWinner {
+  userId: string;
+  politicalName: string;
+  party: string;
+  votesCount: number;
+  houseId?: ElectionContestedHouseId;
+  tieBreakReason?: string;
+}
 
 export interface Election {
   id: string;
@@ -981,6 +1031,7 @@ export interface Election {
   seatsCount: number;
   nationScope: 'uk' | NationId;
   contestedHouses?: ElectionContestedHouseId[];
+  round?: number;
   status: 'candidacy' | 'campaign' | 'voting' | 'finished';
   candidacyStart?: string;
   candidacyEnd?: string;
@@ -993,11 +1044,16 @@ export interface Election {
   winnerId?: string;
   winnerName?: string;
   winnerParty?: string;
-  winners?: { userId: string; politicalName: string; party: string; votesCount: number }[];
+  winners?: ElectionWinner[];
+  winnersByHouse?: Partial<Record<ElectionContestedHouseId, ElectionWinner[]>>;
   createdBy: string;
   candidates?: ElectionCandidate[];
+  votesByHouse?: Partial<Record<ElectionContestedHouseId, Record<string, number>>>;
+  totalVotesByHouse?: Partial<Record<ElectionContestedHouseId, number>>;
+  blankVotesByHouse?: Partial<Record<ElectionContestedHouseId, number>>;
   votesByNation?: Partial<Record<NationId, Record<string, number>>>;
   hasVoted?: boolean;
+  votedHouses?: ElectionContestedHouseId[];
   createdAt?: number;
   updatedAt?: number;
 }

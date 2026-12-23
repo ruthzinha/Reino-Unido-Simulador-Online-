@@ -66,7 +66,7 @@ export function CreateActionModal({
     {
       id: 'bill',
       label: 'Propor Projeto de Lei',
-      subtitle: 'Enviar matéria à Câmara dos Comuns',
+      subtitle: 'Enviar matéria à Casa dos Comuns',
       icon: ScrollText,
       target: { tab: 'powers', sub: 'commons' },
     },

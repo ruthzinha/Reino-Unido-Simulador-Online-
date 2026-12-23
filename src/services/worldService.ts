@@ -54,6 +54,8 @@ import {
   fsBuyProperty,
   fsClaimDailyIncome,
   fsCastElectionBallot,
+  fsCastUnifiedBallotPaper,
+  type UnifiedBallotReceipt,
   fsChargePropertyRent,
   fsCheckPlayerApproval,
   fsClaimChristmasGift,
@@ -127,6 +129,9 @@ import {
   fsPartyAffiliate,
   fsPartyAlliance,
   fsPartyAllianceAction,
+  fsSetPartyVoteSplit,
+  fsSetPartyVoteSplitBatch,
+  fsSetPartyEndorsement,
   fsPartyBoardCandidate,
   fsPartyBoardClose,
   fsPartyBoardOpen,
@@ -631,7 +636,7 @@ export function createElection(
     title: string;
     office: ElectionOffice;
     nationScope: 'uk' | NationId;
-    contestedHouses?: ('commons' | 'lords' | 'scotland' | 'wales' | 'northern_ireland')[];
+    contestedHouses?: ('commons' | 'lords' | 'england' | 'scotland' | 'wales' | 'northern_ireland')[];
     candidacyStart?: string;
     candidacyEnd?: string;
     judgmentStart?: string;
@@ -650,19 +655,37 @@ export function createElection(
 export function registerAsCandidate(
   electionId: string,
   manifesto: string,
-  token?: string | null
+  token?: string | null,
+  houseId?: 'commons' | 'lords' | 'england' | 'scotland' | 'wales' | 'northern_ireland'
 ): Promise<GameSnapshot> {
-  if (isFirebaseConnected()) return fsRegisterAsCandidate(electionId, manifesto);
-  return apiRequest<GameSnapshot>(`/api/elections/${electionId}/candidate`, 'POST', token, { manifesto });
+  if (isFirebaseConnected()) return fsRegisterAsCandidate(electionId, manifesto, houseId);
+  return apiRequest<GameSnapshot>(`/api/elections/${electionId}/candidate`, 'POST', token, { manifesto, houseId });
 }
 
 export function castElectionBallot(
   electionId: string,
   candidateId: string,
-  token?: string | null
+  token?: string | null,
+  houseId?: 'commons' | 'lords' | 'england' | 'scotland' | 'wales' | 'northern_ireland'
 ): Promise<GameSnapshot> {
-  if (isFirebaseConnected()) return fsCastElectionBallot(electionId, candidateId);
-  return apiRequest<GameSnapshot>(`/api/elections/${electionId}/vote`, 'POST', token, { candidateId });
+  if (isFirebaseConnected()) return fsCastElectionBallot(electionId, candidateId, houseId);
+  return apiRequest<GameSnapshot>(`/api/elections/${electionId}/vote`, 'POST', token, { candidateId, houseId });
+}
+
+export type { UnifiedBallotReceipt };
+
+export function castUnifiedBallotPaper(
+  electionId: string,
+  selections: Partial<Record<'commons' | 'lords' | 'england' | 'scotland' | 'wales' | 'northern_ireland', string>>,
+  token?: string | null
+): Promise<{ snapshot: GameSnapshot; receipt: UnifiedBallotReceipt }> {
+  if (isFirebaseConnected()) return fsCastUnifiedBallotPaper(electionId, selections);
+  return apiRequest<{ snapshot: GameSnapshot; receipt: UnifiedBallotReceipt }>(
+    `/api/elections/${electionId}/ballot-paper`,
+    'POST',
+    token,
+    { selections }
+  );
 }
 
 export function advanceElectionPhase(
@@ -698,13 +721,15 @@ export function judgeElectionCandidate(
   candidateUserId: string,
   decision: 'approved' | 'rejected' | 'revoked',
   reason: string,
-  token?: string | null
+  token?: string | null,
+  houseId?: 'commons' | 'lords' | 'england' | 'scotland' | 'wales' | 'northern_ireland'
 ): Promise<GameSnapshot> {
-  if (isFirebaseConnected()) return fsJudgeElectionCandidate(electionId, candidateUserId, decision, reason);
+  if (isFirebaseConnected()) return fsJudgeElectionCandidate(electionId, candidateUserId, decision, reason, houseId);
   return apiRequest<GameSnapshot>(`/api/elections/${electionId}/judge`, 'POST', token, {
     candidateUserId,
     decision,
     reason,
+    houseId,
   });
 }
 
@@ -1623,6 +1648,70 @@ export function partyAllianceAction(
   return apiRequest<GameSnapshot>(`/api/parties/${code}/alliance/action`, 'POST', token, {
     targetPartyCode,
     action,
+  });
+}
+
+export function setPartyVoteSplit(
+  partyCode: string,
+  electionId: string,
+  houseId: 'commons' | 'lords' | 'england' | 'scotland' | 'wales' | 'northern_ireland',
+  memberUserId: string,
+  candidateUserId: string | null,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) {
+    return fsSetPartyVoteSplit(partyCode, electionId, houseId, memberUserId, candidateUserId);
+  }
+  return apiRequest<GameSnapshot>(`/api/parties/${partyCode}/vote-split`, 'POST', token, {
+    electionId,
+    houseId,
+    memberUserId,
+    candidateUserId,
+  });
+}
+
+export function setPartyVoteSplitBatch(
+  partyCode: string,
+  electionId: string,
+  houseId: 'commons' | 'lords' | 'england' | 'scotland' | 'wales' | 'northern_ireland',
+  memberUserIds: string[],
+  candidateUserId: string | null,
+  candidateName?: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) {
+    return fsSetPartyVoteSplitBatch(
+      partyCode,
+      electionId,
+      houseId,
+      memberUserIds,
+      candidateUserId,
+      candidateName
+    );
+  }
+  return apiRequest<GameSnapshot>(`/api/parties/${partyCode}/vote-split-batch`, 'POST', token, {
+    electionId,
+    houseId,
+    memberUserIds,
+    candidateUserId,
+    candidateName,
+  });
+}
+
+export function setPartyEndorsement(
+  partyCode: string,
+  electionId: string,
+  houseId: 'commons' | 'lords' | 'england' | 'scotland' | 'wales' | 'northern_ireland',
+  endorsement: { partyCode: string; candidateUserId?: string; candidateName?: string } | null,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) {
+    return fsSetPartyEndorsement(partyCode, electionId, houseId, endorsement);
+  }
+  return apiRequest<GameSnapshot>(`/api/parties/${partyCode}/endorsement`, 'POST', token, {
+    electionId,
+    houseId,
+    endorsement,
   });
 }
 

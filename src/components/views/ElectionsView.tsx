@@ -1,17 +1,23 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Award,
   Ban,
   CalendarClock,
   CalendarDays,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   FileText,
   Gavel,
   Handshake,
+  Lock,
   Map as MapIcon,
   Pencil,
+  RotateCcw,
+  Scale,
   ShieldAlert,
   Users,
   Vote,
@@ -20,13 +26,13 @@ import {
 import {
   UK_NATIONS,
   UK_PARTIES,
-  canPartyRunInScope,
   formatGBP,
   getNation,
   getParty,
   getPartyCodeOrLabel,
+  hasActiveCivilRegistry,
+  hasValidNobilityTitle,
   isMonarchCitizen,
-  isPeerageTitle,
   isUnaffiliatedParty,
   type NationId,
 } from '../../data/ukData';
@@ -49,11 +55,17 @@ import {
   UNION_HOUSE_IDS,
   buildElectionTimelineStages,
   getCalendarScopeBadgeLabel,
+  getContestedHouseLabel,
+  getElectionContestedHouseIds,
   getElectionHouseTags,
   getElectionSeatCountPt,
+  getHouseIdFromOffice,
+  getHouseSeatCapacity,
   getLondonClockFormatted,
   getOfficialOfficeLabelPt,
+  getOverdueElectionAlert,
   getScopeBadgeFromHouseIds,
+  isRegionalHouseId,
   pickUnifiedCalendarElection,
   sanitizeElectionTitlePt,
 } from '../../utils/electionCalendar';
@@ -69,6 +81,7 @@ import {
   respondCoalition,
   updateElectionCalendar,
 } from '../../services/worldService';
+import { BritishBallotPaper } from '../BritishBallotPaper';
 import { ElectionTallyPanel } from '../ElectionTallyPanel';
 import { InternalElectionsHub } from '../InternalElectionPanel';
 import { UkMap } from '../UkMap';
@@ -91,11 +104,12 @@ interface ElectionsViewProps {
 }
 
 const OFFICE_LABELS: Partial<Record<ElectionOffice, string>> = {
-  commons_mps: 'Câmara dos Comuns (7 cadeiras)',
+  commons_mps: 'Casa dos Comuns (7 cadeiras)',
   lords_peers: 'Casa dos Lordes (7 cadeiras)',
-  pm_commons: 'Chefia de Governo (Câmara dos Comuns)',
-  fm_scotland: 'Parlamento Escocês',
-  fm_wales: 'Parlamento Galês',
+  pm_commons: 'Chefia de Governo (Casa dos Comuns)',
+  fm_england: 'Assembleia da Inglaterra',
+  fm_scotland: 'Parlamento da Escócia',
+  fm_wales: 'Parlamento do País de Gales',
   fm_ni: 'Assembleia da Irlanda do Norte',
   mayor_london: 'Jurisdição da União',
 };
@@ -197,16 +211,23 @@ export function ElectionsView({
     userId: string;
     politicalName: string;
     party: string;
+    houseId?: ElectionContestedHouseId;
   } | null>(null);
+  const [confirmReopen, setConfirmReopen] = useState(false);
+  const [showJudgePanelInVoting, setShowJudgePanelInVoting] = useState(false);
+  const [activeHouseId, setActiveHouseId] = useState<ElectionContestedHouseId>('commons');
 
   const commissionMembers = world.electoralCommission || [];
   const isElectoralCommissioner =
-    !isRoyalAdmin && commissionMembers.some((s) => s.userId === me.userId);
+    !isRoyalAdmin &&
+    (commissionMembers.some((s) => s.userId === me.userId) ||
+      world.electoralCommissionPresidentId === me.userId ||
+      world.electoralCommissionVicePresidentId === me.userId);
   const canManageElections = isElectoralCommissioner || isRoyalAdmin;
 
-  const isLordOrPeer =
-    isPeerageTitle(me.royalTitle) ||
-    (world.lordsSeats || []).some((s) => s.userId === me.userId);
+  const isMonarchOrCrown = isMonarchCitizen(me) || Boolean(me.isRoyalty);
+  const hasCivilRegistry = hasActiveCivilRegistry(me);
+  const hasNobilityTitle = hasValidNobilityTitle(me.royalTitle);
   const isImprisoned = isCitizenCurrentlyImprisoned(me);
 
   const citizensById = useMemo(
@@ -218,22 +239,67 @@ export function ElectionsView({
     if (initialSub?.startsWith('internal')) {
       setElecTab('internal');
     } else if (initialSub === 'map') {
-      setElecTab('general');
-      if (mapSectionRef.current) {
-        mapSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
+      setElecTab('tally_map');
+      const timer = window.setTimeout(() => {
+        mapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 120);
+      return () => window.clearTimeout(timer);
+    } else if (initialSub === 'schedule') {
+      setElecTab('schedule');
+    } else if (initialSub === 'calendar') {
+      setElecTab('calendar');
     }
   }, [initialSub]);
 
   const activeElection =
     elections.find((e) => e.id === selectedElectionId) || elections[0] || null;
+
+  const contestedHouses = useMemo<ElectionContestedHouseId[]>(
+    () => (activeElection ? getElectionContestedHouseIds(activeElection) : []),
+    [activeElection]
+  );
+
+  useEffect(() => {
+    if (!contestedHouses.length) return;
+    setActiveHouseId((prev) => (contestedHouses.includes(prev) ? prev : contestedHouses[0]));
+  }, [activeElection?.id, contestedHouses]);
+
+  const effectiveHouseId: ElectionContestedHouseId = contestedHouses.includes(activeHouseId)
+    ? activeHouseId
+    : contestedHouses[0] || 'commons';
+
   const calendarElection = useMemo(
     () => pickUnifiedCalendarElection(elections),
     [elections]
   );
-  const candidates = [...(activeElection?.candidates || [])].sort(
-    (a, b) => (b.votesCount || 0) - (a.votesCount || 0)
+
+  const fallbackHouseId = getHouseIdFromOffice(activeElection?.office);
+  const houseCandidates = useMemo(() => {
+    if (!activeElection) return [];
+    return [...(activeElection.candidates || [])]
+      .filter((c) => (c.houseId || fallbackHouseId) === effectiveHouseId)
+      .sort((a, b) => (b.votesCount || 0) - (a.votesCount || 0));
+  }, [activeElection, effectiveHouseId, fallbackHouseId]);
+
+  const approvedHouseCandidates = useMemo(
+    () =>
+      houseCandidates.filter(
+        (c) => c.status === 'approved' && !isUnaffiliatedParty(c.party)
+      ),
+    [houseCandidates]
   );
+  const nonApprovedHouseCandidates = useMemo(
+    () => houseCandidates.filter((c) => c.status !== 'approved' || isUnaffiliatedParty(c.party)),
+    [houseCandidates]
+  );
+  const candidatesForDisplay =
+    activeElection?.status === 'voting' ? approvedHouseCandidates : houseCandidates;
+
+  const overdueAlert = useMemo(
+    () => getOverdueElectionAlert(activeElection, londonNow),
+    [activeElection, londonNow]
+  );
+
   const commissionBulletin = gazette.filter((g) => g.type === 'electoral_commission');
 
   const hp =
@@ -264,6 +330,7 @@ export function ElectionsView({
     if (houses.includes('commons')) return { office: 'commons_mps', nationScope: 'uk' };
     if (houses.includes('lords')) return { office: 'lords_peers', nationScope: 'uk' };
     if (houses.length === 1) {
+      if (houses[0] === 'england') return { office: 'fm_england', nationScope: 'england' };
       if (houses[0] === 'scotland') return { office: 'fm_scotland', nationScope: 'scotland' };
       if (houses[0] === 'wales') return { office: 'fm_wales', nationScope: 'wales' };
       if (houses[0] === 'northern_ireland') return { office: 'fm_ni', nationScope: 'northern_ireland' };
@@ -353,10 +420,12 @@ export function ElectionsView({
 
   async function handleJudgeCandidate(
     candidateUserId: string,
-    decision: 'approved' | 'rejected' | 'revoked'
+    decision: 'approved' | 'rejected' | 'revoked',
+    houseId: ElectionContestedHouseId = effectiveHouseId
   ) {
     if (!activeElection || !canManageElections) return;
-    const reason = (judgeReasons[`${activeElection.id}_${candidateUserId}`] || '').trim();
+    const reasonKey = `${activeElection.id}_${houseId}_${candidateUserId}`;
+    const reason = (judgeReasons[reasonKey] || '').trim();
     if ((decision === 'rejected' || decision === 'revoked') && reason.length < 3) {
       onNotify('Informe uma justificativa oficial antes de indeferir ou cassar a candidatura.');
       return;
@@ -368,12 +437,13 @@ export function ElectionsView({
         candidateUserId,
         decision,
         reason,
-        sessionToken
+        sessionToken,
+        houseId
       );
       onSnapshot(next);
       setJudgeReasons((prev) => ({
         ...prev,
-        [`${activeElection.id}_${candidateUserId}`]: '',
+        [reasonKey]: '',
       }));
       const msg =
         decision === 'approved'
@@ -415,10 +485,17 @@ export function ElectionsView({
     if (!activeElection) return;
     setBusy(true);
     try {
-      const next = await registerAsCandidate(activeElection.id, manifesto, sessionToken);
+      const next = await registerAsCandidate(
+        activeElection.id,
+        manifesto,
+        sessionToken,
+        effectiveHouseId
+      );
       onSnapshot(next);
       setManifesto('');
-      onNotify('Candidatura registrada e encaminhada para análise da Comissão Eleitoral!');
+      onNotify(
+        `Candidatura para ${getContestedHouseLabel(effectiveHouseId)} registrada e encaminhada para análise da Comissão Eleitoral!`
+      );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao registrar candidatura.');
     } finally {
@@ -426,14 +503,14 @@ export function ElectionsView({
     }
   }
 
-  async function handleVote(candidateId: string) {
+  async function handleVote(candidateId: string, houseId: ElectionContestedHouseId = effectiveHouseId) {
     if (!activeElection) return;
     setBusy(true);
     try {
-      const next = await castElectionBallot(activeElection.id, candidateId, sessionToken);
+      const next = await castElectionBallot(activeElection.id, candidateId, sessionToken, houseId);
       onSnapshot(next);
       setConfirmCandidate(null);
-      onNotify('Voto confirmado na urna britânica!');
+      onNotify(`Voto confirmado na urna de ${getContestedHouseLabel(houseId)}!`);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Não foi possível votar.');
     } finally {
@@ -483,14 +560,17 @@ export function ElectionsView({
     try {
       const next = await advanceElectionPhase(activeElection.id, nextStatus, sessionToken);
       onSnapshot(next);
+      if (nextStatus === 'candidacy') {
+        setConfirmReopen(false);
+      }
       onNotify(
         nextStatus === 'candidacy'
-          ? 'Pleito reaberto manualmente para candidaturas pela Coroa!'
+          ? 'Pleito reaberto para candidaturas em nova rodada (votos anteriores zerados)!'
           : nextStatus === 'campaign'
           ? 'Campanha eleitoral iniciada!'
           : nextStatus === 'voting'
           ? 'Urnas abertas em todo o Reino Unido!'
-          : 'Apuração concluída pela Comissão Eleitoral!'
+          : 'Apuração oficial concluída pela Comissão Eleitoral!'
       );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao avançar fase.');
@@ -531,25 +611,69 @@ export function ElectionsView({
     }
   }
 
-  const totalVotes = candidates.reduce((acc, c) => acc + (c.votesCount || 0), 0);
-  const alreadyCandidate = candidates.some((c) => c.userId === me.userId);
+  const totalVotes = useMemo(() => {
+    const agg = activeElection?.totalVotesByHouse?.[effectiveHouseId];
+    const sumFromCands = (
+      activeElection?.status === 'voting' ? approvedHouseCandidates : houseCandidates
+    ).reduce((acc, c) => acc + (c.votesCount || 0), 0);
+    if (typeof agg === 'number' && agg >= sumFromCands) return agg;
+    return sumFromCands;
+  }, [activeElection, effectiveHouseId, approvedHouseCandidates, houseCandidates]);
+
+  const alreadyCandidate = houseCandidates.some((c) => c.userId === me.userId);
+  const hasVotedInHouse = Boolean(
+    activeElection &&
+      (activeElection.votedHouses?.includes(effectiveHouseId) ||
+        (!activeElection.votedHouses &&
+          contestedHouses.length === 1 &&
+          activeElection.hasVoted))
+  );
 
   let candidacyBlockReason: string | null = null;
   if (activeElection) {
     if (isImprisoned) {
       candidacyBlockReason =
         'Você cumpre pena no Sistema Penitenciário e está suspenso(a) de concorrer a eleições.';
-    } else if (activeElection.office === 'lords_peers' && !isLordOrPeer) {
+    } else if (!hasCivilRegistry) {
       candidacyBlockReason =
-        'Apenas jogadores agraciados pelo Monarca com o título temporário de "Par do Reino (Barão/Baronesa)" podem concorrer à Casa dos Lordes.';
-    } else {
-      const scopeCheck = canPartyRunInScope(me.party, activeElection.nationScope);
-      if (!scopeCheck.ok && activeElection.office !== 'lords_peers') {
-        candidacyBlockReason =
-          scopeCheck.reason || 'Seu partido não atua nesta abrangência eleitoral.';
-      }
+        'É necessário possuir Registro Civil ativo (emitido pelo Cartório Real) para registrar candidatura.';
+    } else if (isUnaffiliatedParty(me.party)) {
+      candidacyBlockReason =
+        'É obrigatório estar filiado a um Partido Político registrado para se candidatar. Candidaturas independentes não são permitidas.';
+    } else if (effectiveHouseId === 'lords' && !hasNobilityTitle) {
+      candidacyBlockReason =
+        'Apenas cidadãos com título de nobreza ou pariato válido no perfil podem concorrer à Casa dos Lordes.';
+    } else if (isRegionalHouseId(effectiveHouseId) && me.nation !== effectiveHouseId) {
+      candidacyBlockReason = `Esta disputa é exclusiva para residentes com Registro Civil vinculado a ${getNation(effectiveHouseId).name}. Seu domicílio atual é ${getNation(me.nation).name}.`;
     }
   }
+
+  let voterBlockReason: string | null = null;
+  if (activeElection && activeElection.status === 'voting') {
+    if (isMonarchOrCrown) {
+      voterBlockReason =
+        'A Coroa mantém neutralidade política e não participa de votações';
+    } else if (isImprisoned) {
+      voterBlockReason =
+        'Cidadãos cumprindo pena no Sistema Penitenciário estão temporariamente impedidos de votar.';
+    } else if (!hasCivilRegistry) {
+      voterBlockReason =
+        'Você precisa emitir seu Registro Civil ativo no Cartório Real para participar da votação.';
+    } else if (isRegionalHouseId(effectiveHouseId) && me.nation !== effectiveHouseId) {
+      voterBlockReason = `Apenas eleitores com Registro Civil vinculado a ${getNation(effectiveHouseId).name} podem votar para ${getContestedHouseLabel(effectiveHouseId)}.`;
+    }
+  }
+
+  const ballotGlobalBlockReason =
+    activeElection?.status === 'voting'
+      ? isMonarchOrCrown
+        ? 'A Coroa mantém neutralidade política e não participa de votações.'
+        : isImprisoned
+        ? 'Cidadãos cumprindo pena no Sistema Penitenciário estão temporariamente impedidos de votar.'
+        : !hasCivilRegistry
+        ? 'Você precisa emitir seu Registro Civil ativo no Cartório Real para participar da votação.'
+        : null
+      : null;
 
   return (
     <div className="space-y-5">
@@ -1015,18 +1139,101 @@ export function ElectionsView({
                       Apurar & Empossar Eleitos
                     </button>
                   )}
-                  {isRoyalAdmin && activeElection.status !== 'candidacy' && (
+                  {canManageElections && activeElection.status !== 'candidacy' && (
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => handleAdvancePhase('candidacy')}
-                      className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold"
+                      onClick={() => setConfirmReopen(true)}
+                      className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5"
                     >
-                      Reabrir Pleito Manualmente (Coroa)
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Reabrir para Candidaturas</span>
                     </button>
                   )}
                 </div>
               </div>
+
+              {/* Alerta visual quando o horário de Londres ultrapassa o fim previsto da etapa */}
+              {canManageElections && overdueAlert && (
+                <div className="p-3.5 rounded-2xl bg-amber-500/15 border border-amber-400/55 text-amber-100 text-xs flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                    <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                    <div className="space-y-0.5">
+                      <div className="font-bold text-amber-200">
+                        Prazo encerrado · {overdueAlert.stageTitle} (Londres: {overdueAlert.deadlineLabel})
+                      </div>
+                      <p className="text-amber-100/90 leading-relaxed">{overdueAlert.message}</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleAdvancePhase(overdueAlert.recommendedAction)}
+                    className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold shrink-0"
+                  >
+                    {overdueAlert.recommendedLabel}
+                  </button>
+                </div>
+              )}
+
+              {/* Seletor de Casa / Parlamento para eleições multi-casa */}
+              {contestedHouses.length > 1 && (
+                <div className="space-y-2">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                    Casas e Parlamentos neste Pleito (urnas e contagem independentes)
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {contestedHouses.map((hId) => {
+                      const selected = hId === effectiveHouseId;
+                      const voted = Boolean(activeElection.votedHouses?.includes(hId));
+                      const hVotes =
+                        typeof activeElection.totalVotesByHouse?.[hId] === 'number'
+                          ? activeElection.totalVotesByHouse[hId]
+                          : (activeElection.candidates || [])
+                              .filter(
+                                (c) =>
+                                  c.status === 'approved' &&
+                                  (c.houseId || fallbackHouseId) === hId
+                              )
+                              .reduce((acc, c) => acc + (c.votesCount || 0), 0);
+                      return (
+                        <button
+                          key={hId}
+                          type="button"
+                          onClick={() => setActiveHouseId(hId)}
+                          className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-2 transition-all ${
+                            selected
+                              ? 'bg-[#d4af37] text-[#0b1120] border-[#d4af37] shadow-xs'
+                              : 'bg-[#0b1120] text-slate-200 border-white/15 hover:border-[#d4af37]/50'
+                          }`}
+                        >
+                          <span>{getContestedHouseLabel(hId)}</span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num ${
+                              selected ? 'bg-[#0b1120]/20 text-[#0b1120]' : 'bg-white/10 text-slate-300'
+                            }`}
+                          >
+                            {activeElection.status === 'voting'
+                              ? `${getHouseSeatCapacity(hId)} vag. · Voto secreto`
+                              : `${getHouseSeatCapacity(hId)} vag. · ${hVotes} voto(s)`}
+                          </span>
+                          {voted && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded-full text-[9px] font-extrabold ${
+                                selected
+                                  ? 'bg-emerald-900/30 text-emerald-950'
+                                  : 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                              }`}
+                            >
+                              Votou
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {canManageElections && editingCalendar && (
                 <form
@@ -1125,53 +1332,102 @@ export function ElectionsView({
               })()}
 
               {activeElection.status === 'finished' &&
-                (activeElection.winners?.length || activeElection.winnerName) && (
-                  <div className="p-4 rounded-2xl bg-amber-500/15 border border-amber-400/40 text-xs space-y-2">
+                (activeElection.winners?.length ||
+                  activeElection.winnersByHouse ||
+                  activeElection.winnerName) && (
+                  <div className="p-4 rounded-2xl bg-amber-500/15 border border-amber-400/40 text-xs space-y-3">
                     <div className="flex items-center gap-2 font-bold text-amber-200">
                       <Award className="w-4 h-4" />
                       <span>
-                        Eleitos & Empossados ({activeElection.winners?.length || 1} vaga(s)):
+                        Eleitos &amp; Empossados — {getContestedHouseLabel(effectiveHouseId)}:
                       </span>
                     </div>
-                    <div className="flex flex-wrap gap-2">
-                      {(
-                        activeElection.winners || [
-                          {
-                            userId: 'w',
-                            politicalName: activeElection.winnerName || '',
-                            party: activeElection.winnerParty || 'IND',
-                            votesCount: 0,
-                          },
-                        ]
-                      ).map((w) => {
-                        const unaffiliated = isUnaffiliatedParty(w.party);
-                        const wParty = getParty(w.party);
-                        return (
-                          <span
-                            key={w.userId}
-                            className="px-2.5 py-1 rounded-lg text-white text-xs font-bold"
-                            style={{ backgroundColor: unaffiliated ? '#475569' : wParty.color }}
-                          >
-                            {w.politicalName} ({unaffiliated ? 'Sem partido' : wParty.shortName}) · {w.votesCount} voto(s)
-                          </span>
+                    {(() => {
+                      const blankCount = activeElection.blankVotesByHouse?.[effectiveHouseId] || 0;
+                      const houseWinners =
+                        activeElection.winnersByHouse?.[effectiveHouseId] ||
+                        (activeElection.winners || []).filter(
+                          (w) => (w.houseId || fallbackHouseId) === effectiveHouseId
                         );
-                      })}
-                    </div>
+                      const displayWinners =
+                        houseWinners.length > 0
+                          ? houseWinners
+                          : contestedHouses.length === 1 && activeElection.winnerName
+                          ? [
+                              {
+                                userId: 'w',
+                                politicalName: activeElection.winnerName || '',
+                                party: activeElection.winnerParty || 'IND',
+                                votesCount: 0,
+                              },
+                            ]
+                          : [];
+
+                      return (
+                        <div className="space-y-2.5">
+                          {displayWinners.length === 0 ? (
+                            <div className="text-[11px] text-amber-100/80">
+                              Nenhum candidato deferido com votos registrados para esta Casa/Parlamento.
+                            </div>
+                          ) : (
+                            <div className="flex flex-wrap gap-2">
+                              {displayWinners.map((w) => {
+                                const unaffiliated = isUnaffiliatedParty(w.party);
+                                const wParty = getParty(w.party);
+                                return (
+                                  <div
+                                    key={`${effectiveHouseId}-${w.userId}`}
+                                    className="flex flex-col gap-1"
+                                  >
+                                    <span
+                                      className="px-2.5 py-1 rounded-lg text-white text-xs font-bold inline-flex items-center gap-1.5"
+                                      style={{ backgroundColor: unaffiliated ? '#475569' : wParty.color }}
+                                    >
+                                      <span>
+                                        {w.politicalName} ({unaffiliated ? 'Registro anterior' : wParty.shortName}) · {w.votesCount} voto(s)
+                                      </span>
+                                    </span>
+                                    {w.tieBreakReason && (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-[10px] font-semibold text-amber-200">
+                                        <Scale className="w-3 h-3 shrink-0" />
+                                        <span>Desempate: {w.tieBreakReason}</span>
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                          <div className="text-[11px] text-amber-100/85 flex items-center gap-1.5">
+                            <span className="px-2 py-0.5 rounded bg-[#0b1120]/60 border border-amber-300/30 font-mono-num font-semibold">
+                              Votos em Branco: {blankCount}
+                            </span>
+                            <span className="text-amber-100/65">
+                              (contabilizados separadamente, sem atribuição a candidatos)
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
 
-              {activeElection.status === 'candidacy' && !isMonarchCitizen(me) && !alreadyCandidate && (
+              {activeElection.status === 'candidacy' && !isMonarchOrCrown && !alreadyCandidate && (
                 candidacyBlockReason ? (
                   <div className="p-4 rounded-2xl bg-rose-500/15 border border-rose-400/40 text-rose-100 text-xs flex items-start gap-2.5">
                     <ShieldAlert className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" />
                     <div>
-                      <strong>Candidatura indisponível para este pleito:</strong>{' '}
+                      <strong>
+                        Candidatura indisponível para {getContestedHouseLabel(effectiveHouseId)}:
+                      </strong>{' '}
                       {candidacyBlockReason}
                     </div>
                   </div>
                 ) : (
                   <div className="p-4 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-2.5">
-                    <div className="text-xs font-bold">Lançar minha Candidatura</div>
+                    <div className="text-xs font-bold">
+                      Lançar minha Candidatura · {getContestedHouseLabel(effectiveHouseId)}
+                    </div>
                     <input
                       type="text"
                       maxLength={240}
@@ -1192,182 +1448,321 @@ export function ElectionsView({
                 )
               )}
 
-              {isMonarchCitizen(me) && activeElection.status === 'candidacy' && (
+              {isMonarchOrCrown && activeElection.status === 'candidacy' && (
                 <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-100 text-xs">
-                  O Monarca permanece suprapartidário e não concorre a cargos eletivos — outros jogadores devem se candidatar antes de abrir as urnas.
+                  A Coroa permanece suprapartidária e não concorre a cargos eletivos — outros cidadãos devem se candidatar antes de abrir as urnas.
                 </div>
               )}
 
-              <div className="space-y-3">
-                <div className="flex items-center justify-between text-xs text-[var(--ink-soft)]">
-                  <span className="flex items-center gap-1.5">
-                    <Users className="w-4 h-4" />
-                    <span>Candidaturas Registradas ({candidates.length})</span>
-                  </span>
-                  <span className="font-mono-num font-bold">Total de votos: {totalVotes}</span>
-                </div>
+              {/* Votação Unificada — Cédula Oficial Britânica (voto secreto) */}
+              {activeElection.status === 'voting' && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#0b1120] border border-[#d4af37]/35 text-xs">
+                    <span className="flex items-center gap-2 font-bold text-[#f5d77a]">
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>Voto secreto — apuração oculta até o encerramento oficial</span>
+                    </span>
+                    <span className="text-[11px] text-slate-300">
+                      Urnas abertas em todo o Reino Unido
+                    </span>
+                  </div>
 
-                {candidates.length === 0 ? (
-                  <p className="text-xs text-[var(--ink-soft)] py-4">
-                    Nenhum candidato inscrito ainda.
-                  </p>
-                ) : (
-                  <div className="space-y-2.5">
-                    {candidates.map((cand) => {
-                      const cit = citizensById.get(cand.userId);
-                      const unaffiliated = isUnaffiliatedParty(cand.party);
-                      const partyObj = getParty(cand.party);
-                      const barColor = unaffiliated ? '#64748B' : partyObj.color;
-                      const pct =
-                        totalVotes > 0 ? Math.round((cand.votesCount / totalVotes) * 100) : 0;
-                      const st = cand.status || 'pending';
-                      const statusMeta = CANDIDATE_STATUS_META[st];
-                      const blockedFromVote = st === 'rejected' || st === 'revoked';
-                      const reasonKey = `${activeElection.id}_${cand.userId}`;
-                      return (
-                        <div
-                          key={cand.userId}
-                          className="p-4 rounded-2xl border border-[var(--line)] bg-[var(--paper)] space-y-2.5"
-                        >
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="flex items-start gap-3 min-w-0">
-                              <CitizenAvatar
-                                avatarUrl={cit?.avatarUrl}
-                                avatar={cit?.avatar}
-                                name={cand.politicalName}
-                                partyColor={barColor}
-                                sizeClass="w-11 h-11"
-                                textClass="text-lg"
-                                roundedClass="rounded-xl"
-                              />
-                              <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  {!unaffiliated ? (
-                                    <span
-                                      className="px-2 py-0.5 rounded text-[10px] font-bold text-white"
-                                      style={{ backgroundColor: partyObj.color }}
-                                    >
-                                      {partyObj.code}
+                  {ballotGlobalBlockReason ? (
+                    <div className="p-3.5 rounded-2xl bg-amber-500/15 border border-amber-400/45 text-amber-100 text-xs flex items-start gap-2.5">
+                      <ShieldAlert className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                      <span className="font-semibold">{ballotGlobalBlockReason}</span>
+                    </div>
+                  ) : (
+                    <BritishBallotPaper
+                      election={activeElection}
+                      world={world}
+                      me={me}
+                      citizens={citizens}
+                      sessionToken={sessionToken}
+                      onSnapshot={onSnapshot}
+                      onNotify={onNotify}
+                    />
+                  )}
+
+                  {/* Gestão recolhível para Comissão/Admin sem exibir contagens de votos */}
+                  {canManageElections && houseCandidates.length > 0 && (
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setShowJudgePanelInVoting((v) => !v)}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#0b1120] border border-[#d4af37]/35 text-xs font-bold text-[#f5d77a] flex items-center justify-between"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Gavel className="w-3.5 h-3.5" />
+                          <span>
+                            Gestão &amp; Julgamento de Candidaturas ({houseCandidates.length} · {nonApprovedHouseCandidates.length} fora da urna)
+                          </span>
+                        </span>
+                        {showJudgePanelInVoting ? (
+                          <ChevronUp className="w-4 h-4" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4" />
+                        )}
+                      </button>
+
+                      {showJudgePanelInVoting && (
+                        <div className="mt-2.5 space-y-2.5 p-3 rounded-2xl bg-[#0b1120]/70 border border-white/10">
+                          <p className="text-[11px] text-slate-300">
+                            Candidaturas pendentes, indeferidas, cassadas ou sem partido ficam ocultas da Cédula Oficial. Contagens de votos permanecem sigilosas até o encerramento.
+                          </p>
+                          {houseCandidates.map((cand) => {
+                            const st = cand.status || 'pending';
+                            const statusMeta = CANDIDATE_STATUS_META[st];
+                            const candHouse = cand.houseId || fallbackHouseId;
+                            const reasonKey = `${activeElection.id}_${candHouse}_${cand.userId}`;
+                            const unaffiliated = isUnaffiliatedParty(cand.party);
+                            const partyObj = getParty(cand.party);
+                            return (
+                              <div
+                                key={`${candHouse}-mgmt-${cand.userId}`}
+                                className="p-3 rounded-xl bg-[var(--card)] border border-[var(--line)] space-y-2"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    {!unaffiliated && (
+                                      <span
+                                        className="px-2 py-0.5 rounded text-[10px] font-bold text-white"
+                                        style={{ backgroundColor: partyObj.color }}
+                                      >
+                                        {partyObj.code}
+                                      </span>
+                                    )}
+                                    <span className="font-bold text-white">{cand.politicalName}</span>
+                                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${statusMeta.className}`}>
+                                      {statusMeta.label}
                                     </span>
-                                  ) : (
-                                    <span className="text-[11px] font-medium text-[var(--ink-soft)]">
-                                      Sem partido
-                                    </span>
-                                  )}
-                                  <span className="font-bold text-sm">{cand.politicalName}</span>
-                                  <span
-                                    className={`px-2 py-0.5 rounded text-[10px] font-bold ${statusMeta.className}`}
-                                  >
-                                    {statusMeta.label}
+                                    {unaffiliated && (
+                                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 text-rose-200 border border-rose-400/30">
+                                        Sem filiação partidária
+                                      </span>
+                                    )}
+                                  </div>
+                                  <span className="text-[11px] text-[var(--ink-soft)]">
+                                    {getNation(cand.nation).name}
                                   </span>
                                 </div>
-                                <div className="text-[11px] text-[var(--ink-soft)] mt-0.5">
-                                  {getNation(cand.nation).name} · {cand.constituency}
+                                {cand.judgmentReason && (
+                                  <div className="text-[11px] text-slate-300">
+                                    <strong>Motivo:</strong> {cand.judgmentReason}
+                                  </div>
+                                )}
+                                <input
+                                  type="text"
+                                  value={judgeReasons[reasonKey] || ''}
+                                  onChange={(e) =>
+                                    setJudgeReasons((p) => ({
+                                      ...p,
+                                      [reasonKey]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Justificativa oficial (obrigatória para indeferir ou cassar)..."
+                                  className="w-full px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--paper)] text-xs"
+                                />
+                                <div className="flex flex-wrap gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => handleJudgeCandidate(cand.userId, 'approved', candHouse)}
+                                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center gap-1"
+                                  >
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    <span>Deferir</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => handleJudgeCandidate(cand.userId, 'rejected', candHouse)}
+                                    className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold flex items-center gap-1"
+                                  >
+                                    <XCircle className="w-3.5 h-3.5" />
+                                    <span>Indeferir</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => handleJudgeCandidate(cand.userId, 'revoked', candHouse)}
+                                    className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold flex items-center gap-1"
+                                  >
+                                    <Ban className="w-3.5 h-3.5" />
+                                    <span>Cassar</span>
+                                  </button>
                                 </div>
-                              {cand.manifesto && <p className="text-xs mt-1">{cand.manifesto}</p>}
-                              {cand.judgmentReason && (
-                                <div className="mt-1.5 p-2 rounded-lg bg-[var(--card)] border border-[var(--line)] text-[11px] text-[var(--ink-soft)]">
-                                  <strong className="text-amber-300">
-                                    Decisão da Comissão ({cand.judgedBy || 'Comissão Eleitoral'}):
-                                  </strong>{' '}
-                                  {cand.judgmentReason}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Lista de Candidaturas nas fases de candidatura, campanha e resultado */}
+              {activeElection.status !== 'voting' && (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-soft)]">
+                    <span className="flex items-center gap-1.5">
+                      <Users className="w-4 h-4" />
+                      <span>
+                        Candidaturas Registradas — {getContestedHouseLabel(effectiveHouseId)} ({houseCandidates.length})
+                      </span>
+                    </span>
+                    {activeElection.status === 'finished' && (
+                      <span className="font-mono-num font-bold">Total de votos: {totalVotes}</span>
+                    )}
+                  </div>
+
+                  {candidatesForDisplay.length === 0 ? (
+                    <p className="text-xs text-[var(--ink-soft)] py-4">
+                      Nenhum candidato inscrito nesta Casa/Parlamento ainda.
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {candidatesForDisplay.map((cand) => {
+                        const cit = citizensById.get(cand.userId);
+                        const unaffiliated = isUnaffiliatedParty(cand.party);
+                        const partyObj = getParty(cand.party);
+                        const barColor = unaffiliated ? '#64748B' : partyObj.color;
+                        const houseVotesMap = activeElection.votesByHouse?.[effectiveHouseId];
+                        const candVotes =
+                          typeof houseVotesMap?.[cand.userId] === 'number'
+                            ? houseVotesMap[cand.userId]
+                            : cand.votesCount || 0;
+                        const pct = totalVotes > 0 ? Math.round((candVotes / totalVotes) * 100) : 0;
+                        const st = cand.status || 'pending';
+                        const statusMeta = CANDIDATE_STATUS_META[st];
+                        const candHouse = cand.houseId || fallbackHouseId;
+                        const reasonKey = `${activeElection.id}_${candHouse}_${cand.userId}`;
+                        return (
+                          <div
+                            key={`${candHouse}-${cand.userId}`}
+                            className="p-4 rounded-2xl border border-[var(--line)] bg-[var(--paper)] space-y-2.5"
+                          >
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="flex items-start gap-3 min-w-0">
+                                <CitizenAvatar
+                                  avatarUrl={cit?.avatarUrl}
+                                  avatar={cit?.avatar}
+                                  name={cand.politicalName}
+                                  partyColor={barColor}
+                                  sizeClass="w-11 h-11"
+                                  textClass="text-lg"
+                                  roundedClass="rounded-xl"
+                                />
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    {!unaffiliated && (
+                                      <span
+                                        className="px-2 py-0.5 rounded text-[10px] font-bold text-white"
+                                        style={{ backgroundColor: partyObj.color }}
+                                      >
+                                        {partyObj.code}
+                                      </span>
+                                    )}
+                                    <span className="font-bold text-sm">{cand.politicalName}</span>
+                                    <span
+                                      className={`px-2 py-0.5 rounded text-[10px] font-bold ${statusMeta.className}`}
+                                    >
+                                      {statusMeta.label}
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] text-[var(--ink-soft)] mt-0.5">
+                                    {getNation(cand.nation).name} · {cand.constituency}
+                                  </div>
+                                  {cand.manifesto && <p className="text-xs mt-1">{cand.manifesto}</p>}
+                                  {cand.judgmentReason && (
+                                    <div className="mt-1.5 p-2 rounded-lg bg-[var(--card)] border border-[var(--line)] text-[11px] text-[var(--ink-soft)]">
+                                      <strong className="text-amber-300">
+                                        Decisão da Comissão ({cand.judgedBy || 'Comissão Eleitoral'}):
+                                      </strong>{' '}
+                                      {cand.judgmentReason}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                              {activeElection.status === 'finished' && (
+                                <div className="text-right shrink-0">
+                                  <div className="font-mono-num text-sm font-bold">
+                                    {candVotes} votos
+                                  </div>
+                                  <div className="font-mono-num text-[11px] text-[var(--ink-soft)]">
+                                    {pct}%
+                                  </div>
                                 </div>
                               )}
-                              </div>
-                            </div>
-                            <div className="text-right shrink-0">
-                              <div className="font-mono-num text-sm font-bold">
-                                {cand.votesCount} votos
-                              </div>
-                              <div className="font-mono-num text-[11px] text-[var(--ink-soft)]">
-                                {pct}%
-                              </div>
-                            </div>
-                          </div>
-
-                            <div className="w-full h-2 rounded-full bg-[var(--line)] overflow-hidden">
-                              <div
-                                className="h-full transition-all duration-300"
-                                style={{ width: `${pct}%`, backgroundColor: barColor }}
-                              />
                             </div>
 
-                          {canManageElections && (
-                            <div className="p-3 rounded-xl bg-[var(--card)] border border-[var(--line)] space-y-2">
-                              <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-300">
-                                <Gavel className="w-3.5 h-3.5" />
-                                <span>Julgar Candidatura (Comissão Eleitoral)</span>
-                              </div>
-                              <input
-                                type="text"
-                                value={judgeReasons[reasonKey] || ''}
-                                onChange={(e) =>
-                                  setJudgeReasons((p) => ({
-                                    ...p,
-                                    [reasonKey]: e.target.value,
-                                  }))
-                                }
-                                placeholder="Justificativa oficial (obrigatória para indeferir ou cassar)..."
-                                className="w-full px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--paper)] text-xs"
-                              />
-                              <div className="flex flex-wrap gap-2">
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => handleJudgeCandidate(cand.userId, 'approved')}
-                                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center gap-1"
-                                >
-                                  <CheckCircle2 className="w-3.5 h-3.5" />
-                                  <span>Deferir</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => handleJudgeCandidate(cand.userId, 'rejected')}
-                                  className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold flex items-center gap-1"
-                                >
-                                  <XCircle className="w-3.5 h-3.5" />
-                                  <span>Indeferir</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => handleJudgeCandidate(cand.userId, 'revoked')}
-                                  className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold flex items-center gap-1"
-                                >
-                                  <Ban className="w-3.5 h-3.5" />
-                                  <span>Cassar</span>
-                                </button>
-                              </div>
-                            </div>
-                          )}
-
-                          {activeElection.status === 'voting' &&
-                            !activeElection.hasVoted &&
-                            !isImprisoned &&
-                            !blockedFromVote && (
-                              <div className="pt-1 flex justify-end">
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => setConfirmCandidate(cand)}
-                                  className="px-4 py-1.5 rounded-xl bg-[#012169] hover:bg-[#0B2358] text-white text-xs font-bold"
-                                >
-                                  Votar neste Candidato
-                                </button>
+                            {activeElection.status === 'finished' && (
+                              <div className="w-full h-2 rounded-full bg-[var(--line)] overflow-hidden">
+                                <div
+                                  className="h-full transition-all duration-300"
+                                  style={{ width: `${pct}%`, backgroundColor: barColor }}
+                                />
                               </div>
                             )}
-                          {activeElection.status === 'voting' && blockedFromVote && (
-                            <div className="text-[11px] text-rose-300 font-semibold">
-                              Votação bloqueada: candidatura {statusMeta.label.toLowerCase()} pela Comissão Eleitoral.
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+
+                            {canManageElections && (
+                              <div className="p-3 rounded-xl bg-[var(--card)] border border-[var(--line)] space-y-2">
+                                <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-300">
+                                  <Gavel className="w-3.5 h-3.5" />
+                                  <span>Julgar Candidatura (Comissão Eleitoral)</span>
+                                </div>
+                                <input
+                                  type="text"
+                                  value={judgeReasons[reasonKey] || ''}
+                                  onChange={(e) =>
+                                    setJudgeReasons((p) => ({
+                                      ...p,
+                                      [reasonKey]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Justificativa oficial (obrigatória para indeferir ou cassar)..."
+                                  className="w-full px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--paper)] text-xs"
+                                />
+                                <div className="flex flex-wrap gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => handleJudgeCandidate(cand.userId, 'approved', candHouse)}
+                                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center gap-1"
+                                  >
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    <span>Deferir</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => handleJudgeCandidate(cand.userId, 'rejected', candHouse)}
+                                    className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold flex items-center gap-1"
+                                  >
+                                    <XCircle className="w-3.5 h-3.5" />
+                                    <span>Indeferir</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => handleJudgeCandidate(cand.userId, 'revoked', candHouse)}
+                                    className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold flex items-center gap-1"
+                                  >
+                                    <Ban className="w-3.5 h-3.5" />
+                                    <span>Cassar</span>
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
             </>
           )}
         </div>
@@ -1488,7 +1883,9 @@ export function ElectionsView({
               <strong className="text-amber-300">
                 {confirmCandidate.politicalName} ({getPartyCodeOrLabel(confirmCandidate.party)})
               </strong>{' '}
-              para <strong>{activeElection.title}</strong>?
+              para{' '}
+              <strong>{getContestedHouseLabel(confirmCandidate.houseId || effectiveHouseId)}</strong>{' '}
+              ({sanitizeElectionTitlePt(activeElection.title)})?
             </p>
             <div className="flex gap-2">
               <button
@@ -1501,10 +1898,56 @@ export function ElectionsView({
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => handleVote(confirmCandidate.userId)}
+                onClick={() =>
+                  handleVote(
+                    confirmCandidate.userId,
+                    confirmCandidate.houseId || effectiveHouseId
+                  )
+                }
                 className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold"
               >
                 CONFIRMAR VOTO
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Confirmação de Reabertura (sem window.confirm) */}
+      {confirmReopen && activeElection && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setConfirmReopen(false)}
+        >
+          <div
+            className="max-w-sm w-full rounded-3xl bg-[#0B1E45] border border-amber-400/50 p-6 space-y-4 text-white text-center shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <AlertTriangle className="w-10 h-10 mx-auto text-amber-300" />
+            <h3 className="font-display text-lg font-bold">Reabrir Pleito para Candidaturas?</h3>
+            <p className="text-xs text-blue-100 leading-relaxed">
+              Esta ação iniciará uma nova rodada (rodada {(activeElection.round || 1) + 1}) para{' '}
+              <strong>{sanitizeElectionTitlePt(activeElection.title)}</strong> e{' '}
+              <strong className="text-amber-300">
+                zerará todos os votos computados anteriormente
+              </strong>{' '}
+              para garantir uma nova votação limpa. Deseja continuar?
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmReopen(false)}
+                className="flex-1 py-2.5 rounded-xl bg-white/15 text-xs font-semibold"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleAdvancePhase('candidacy')}
+                className="flex-1 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold"
+              >
+                Confirmar Reabertura
               </button>
             </div>
           </div>
@@ -1871,8 +2314,15 @@ export function ElectionsView({
               </p>
               <div className="p-3 rounded-xl bg-[#111c36] border border-[#d4af37]/25 text-[11px] text-slate-200 space-y-1">
                 <div className="font-bold text-[#f5d77a]">Cadeiras da União</div>
-                <div>• Câmara dos Comuns: 7 cadeiras</div>
-                <div>• Casa dos Lordes: 7 cadeiras</div>
+                <div>• Casa dos Comuns: 7 cadeiras</div>
+                <div>• Casa dos Lordes: 7 cadeiras (título de nobreza obrigatório)</div>
+              </div>
+              <div className="p-3 rounded-xl bg-[#111c36] border border-[#d4af37]/25 text-[11px] text-slate-200 space-y-1">
+                <div className="font-bold text-[#f5d77a]">Parlamentos Regionais</div>
+                <div>• Assembleia da Inglaterra: 7 cadeiras</div>
+                <div>• Parlamento da Escócia: 7 cadeiras</div>
+                <div>• Parlamento do País de Gales: 7 cadeiras</div>
+                <div>• Assembleia da Irlanda do Norte: 7 cadeiras</div>
               </div>
               {isRoyalAdmin && (
                 <button
@@ -1921,6 +2371,8 @@ export function ElectionsView({
             <ElectionTallyPanel
               election={activeElection}
               citizens={citizens}
+              activeHouseId={effectiveHouseId}
+              onChangeHouseId={setActiveHouseId}
               onJumpToMap={() =>
                 mapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
               }

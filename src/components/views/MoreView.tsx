@@ -1988,6 +1988,7 @@ export function MoreView({
           world={world}
           me={me}
           citizens={citizens}
+          elections={snapshot?.elections || []}
           sessionToken={sessionToken}
           onSnapshot={onSnapshot}
           onNotify={onNotify}

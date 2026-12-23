@@ -588,8 +588,8 @@ export function PowersView({
       onNotify(
         house === 'commons'
           ? role === 'vice'
-            ? 'Você assumiu a Vice-Presidência da Câmara dos Comuns!'
-            : 'Você assumiu a Presidência da Câmara dos Comuns!'
+            ? 'Você assumiu a Vice-Presidência da Casa dos Comuns!'
+            : 'Você assumiu a Presidência da Casa dos Comuns!'
           : role === 'vice'
           ? 'Você assumiu a Vice-Presidência da Casa dos Lordes!'
           : 'Você assumiu a Presidência da Casa dos Lordes!'
@@ -978,7 +978,7 @@ export function PowersView({
       setBudgetDocUrl('');
       setBudgetPdfName('');
       setBudgetPdfDataUrl('');
-      onNotify('Orçamento do Governo enviado à Câmara dos Comuns!');
+      onNotify('Orçamento do Governo enviado à Casa dos Comuns!');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao enviar orçamento.');
     } finally {
@@ -1440,7 +1440,7 @@ export function PowersView({
         {[
           { id: 'crown' as const, label: 'Coroa Real', icon: Crown, separated: true },
           { id: 'executive' as const, label: '10 Downing Street', icon: Building2 },
-          { id: 'commons' as const, label: 'Câmara dos Comuns', icon: Landmark },
+          { id: 'commons' as const, label: 'Casa dos Comuns', icon: Landmark },
           { id: 'lords' as const, label: 'Casa dos Lordes', icon: ScrollText },
           ...(!isEnglandResident
             ? [
@@ -1564,7 +1564,7 @@ export function PowersView({
           {crownSub === 'convite' && (
             <>
           <div className="p-4 rounded-2xl bg-[#0D1D3A] border border-[#D4AF37]/30 text-xs leading-relaxed text-slate-200">
-            <strong className="text-[#D4AF37]">Separação de Poderes Multijogador:</strong> A Família Real não vota na Câmara dos Comuns nem nos Lordes, não nomeia Ministros de Downing Street e não julga processos judiciais. Seu papel constitucional é o Discurso do Trono, o <strong>Convite Real ao Primeiro-Ministro</strong> indicado pela maioria parlamentar, a <strong>Sanção Real / Veto Real</strong> após a aprovação das duas Casas e a concessão de <strong>Títulos de Nobreza</strong>.
+            <strong className="text-[#D4AF37]">Separação de Poderes Multijogador:</strong> A Família Real não vota na Casa dos Comuns nem nos Lordes, não nomeia Ministros de Downing Street e não julga processos judiciais. Seu papel constitucional é o Discurso do Trono, o <strong>Convite Real ao Primeiro-Ministro</strong> indicado pela maioria parlamentar, a <strong>Sanção Real / Veto Real</strong> após a aprovação das duas Casas e a concessão de <strong>Títulos de Nobreza</strong>.
           </div>
 
           {/* Convite Real Parlamentar ao Primeiro-Ministro */}
@@ -1584,7 +1584,7 @@ export function PowersView({
                         Convite Real para Formação de Governo (Primeiro-Ministro)
                       </h3>
                       <p className="text-xs text-[var(--ink-soft)]">
-                        No sistema parlamentarista britânico, o líder da maioria ou coalizão na Câmara dos Comuns é convidado pela Monarca e aceita o convite para assumir 10 Downing Street.
+                        No sistema parlamentarista britânico, o líder da maioria ou coalizão na Casa dos Comuns é convidado pela Monarca e aceita o convite para assumir 10 Downing Street.
                       </p>
                     </div>
                   </div>
@@ -3897,7 +3897,7 @@ export function PowersView({
                   disabled={busy}
                   className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"
                 >
-                  {reviseBudgetId ? 'Reenviar Orçamento Revisado aos Comuns' : 'Enviar Orçamento à Câmara dos Comuns'}
+                  {reviseBudgetId ? 'Reenviar Orçamento Revisado aos Comuns' : 'Enviar Orçamento à Casa dos Comuns'}
                 </button>
               </form>
             )}
@@ -4010,14 +4010,14 @@ export function PowersView({
         </div>
       )}
 
-      {/* 3. CÂMARA DOS COMUNS (7 ASSENTOS) */}
+      {/* 3. CASA DOS COMUNS (7 ASSENTOS) */}
       {sub === 'commons' && (
         <div className="space-y-5">
           <InstitutionBanner
             src={UK_ASSETS.westminster}
-            alt="Palácio de Westminster — Câmara dos Comuns"
+            alt="Palácio de Westminster — Casa dos Comuns"
             subtitle="Casa Baixa · Parlamento da União (Westminster)"
-            title="Câmara dos Comuns"
+            title="Casa dos Comuns"
           />
 
           <div className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-[#0D1D3A] border border-[#1E3560] overflow-x-auto no-scrollbar">
@@ -4051,7 +4051,7 @@ export function PowersView({
             <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-900/40 to-blue-900/40 border border-emerald-400/40 flex flex-wrap items-center justify-between gap-3">
               <div className="space-y-0.5 text-xs">
                 <div className="font-bold text-emerald-300">
-                  Orçamento em Votação na Câmara dos Comuns · {activeVotingBudget.title}
+                  Orçamento em Votação na Casa dos Comuns · {activeVotingBudget.title}
                 </div>
                 <div className="text-[var(--ink-soft)] font-mono-num">
                   Total: {formatGBP(activeVotingBudget.totalGBP)} · Sim {activeVotingBudget.yesVotes} / Reprovar {activeVotingBudget.noVotes}
@@ -4140,7 +4140,7 @@ export function PowersView({
           </div>
 
           <HemicycleBar
-            title="Bancadas da Câmara dos Comuns"
+            title="Bancadas da Casa dos Comuns"
             subtitle={`Presidência: ${world.speakerCommonsName || 'Vaga'} · Vice-Presidência: ${world.viceSpeakerCommonsName || 'Vaga'}`}
             capacity={COMMONS_SEATS_CAPACITY}
             seats={world.commonsSeats || []}
@@ -4149,13 +4149,13 @@ export function PowersView({
             president={{
               userId: world.speakerCommonsUserId,
               nome: world.speakerCommonsName,
-              titleLabel: 'Presidente da Câmara dos Comuns',
+              titleLabel: 'Presidente da Casa dos Comuns',
               emptyLabel: 'Vago — Deputados podem assumir',
             }}
             vicePresident={{
               userId: world.viceSpeakerCommonsUserId,
               nome: world.viceSpeakerCommonsName,
-              titleLabel: 'Vice-Presidente da Câmara dos Comuns',
+              titleLabel: 'Vice-Presidente da Casa dos Comuns',
               emptyLabel: 'Cargo Vago',
             }}
             canClaimLeadership={isCommonsMP && !isRoyalAdmin}
@@ -4167,7 +4167,7 @@ export function PowersView({
           {isCommonsMP && (!world.speakerCommonsUserId || !world.viceSpeakerCommonsUserId) && (
             <div className="p-4 rounded-2xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-100 flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs">
-                <strong>Você ocupa um assento na Câmara dos Comuns!</strong> Assuma um dos cargos vagos da Mesa Diretora para conduzir as sessões plenárias.
+                <strong>Você ocupa um assento na Casa dos Comuns!</strong> Assuma um dos cargos vagos da Mesa Diretora para conduzir as sessões plenárias.
               </div>
               <div className="flex flex-wrap gap-2">
                 {!world.speakerCommonsUserId && !isCommonsSpeaker && (
@@ -4198,10 +4198,10 @@ export function PowersView({
 
           {commonsSub === 'plenario' && (
             <>
-          {/* Plenário & Sessão ao Vivo (Voz + Texto) — Câmara dos Comuns */}
+          {/* Plenário & Sessão ao Vivo (Voz + Texto) — Casa dos Comuns */}
           <LiveSessionPanel
             institutionId="commons"
-            institutionName="Câmara dos Comuns"
+            institutionName="Casa dos Comuns"
             me={me}
             world={world}
             citizens={citizens}
@@ -4211,9 +4211,9 @@ export function PowersView({
             isVicePresident={world.viceSpeakerCommonsUserId === me.userId}
             userRoleTitle={
               world.speakerCommonsUserId === me.userId
-                ? 'Presidente da Câmara dos Comuns'
+                ? 'Presidente da Casa dos Comuns'
                 : world.viceSpeakerCommonsUserId === me.userId
-                ? 'Vice-Presidente da Câmara dos Comuns'
+                ? 'Vice-Presidente da Casa dos Comuns'
                 : isCommonsMP
                 ? 'Membro do Parlamento (Deputado)'
                 : 'Cidadão Observador'
@@ -4303,7 +4303,7 @@ export function PowersView({
                     disabled={busy}
                     className="w-full py-2.5 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold"
                   >
-                    Protocolar na Câmara dos Comuns
+                    Protocolar na Casa dos Comuns
                   </button>
                 </>
               )}
@@ -4313,7 +4313,7 @@ export function PowersView({
             <div className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
               <h3 className="font-display text-lg font-bold">Em Debate nos Comuns ({commonsBills.length})</h3>
               {commonsBills.length === 0 ? (
-                <p className="text-xs text-[var(--ink-soft)]">Nenhum projeto em debate na Câmara dos Comuns agora.</p>
+                <p className="text-xs text-[var(--ink-soft)]">Nenhum projeto em debate na Casa dos Comuns agora.</p>
               ) : (
                 <div className="space-y-3">
                   {commonsBills.map((bill) => {
@@ -4377,7 +4377,7 @@ export function PowersView({
             <>
           {renderSessionPanel(
             'commons',
-            'Câmara dos Comuns',
+            'Casa dos Comuns',
             commonsBills,
             !isRoyalAdmin && (isCommonsSpeaker || isPM || ((world.commonsSeats || []).length > 0 && isCommonsMP && !world.speakerCommonsUserId)),
             isCommonsMP

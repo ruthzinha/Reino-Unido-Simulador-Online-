@@ -159,10 +159,10 @@ export function getCitizenOffices(citizen: Citizen, world: WorldState): string[]
     offices.push(getGenderedDeputyPM(g));
   }
   if (world.speakerCommonsUserId === citizen.userId) {
-    offices.push('Presidente da Câmara dos Comuns');
+    offices.push('Presidente da Casa dos Comuns');
   }
   if (world.viceSpeakerCommonsUserId === citizen.userId) {
-    offices.push('Vice-Presidente da Câmara dos Comuns');
+    offices.push('Vice-Presidente da Casa dos Comuns');
   }
   if (world.lordSpeakerUserId === citizen.userId) {
     offices.push(inflectGender(g, 'Lorde Presidente (Lord Speaker)', 'Lady Presidente (Lord Speaker)', 'Lorde Presidente (Lord Speaker)'));
@@ -258,6 +258,12 @@ export function getCitizenOffices(citizen: Citizen, world: WorldState): string[]
       offices.push(`Parlamentar Regional · ${getNation(natId).assemblyName}`);
     }
   }
+  if (world.nations?.england?.firstMinisterId === citizen.userId) {
+    offices.push(`${getGenderedPM(g)} Regional da Inglaterra`);
+  }
+  if ((world.devolvedSeats?.england || []).some((s) => s.userId === citizen.userId)) {
+    offices.push('Parlamentar Regional · Assembleia da Inglaterra');
+  }
 
   if (
     (world.supremeCourt || []).some((s) => s.userId === citizen.userId) &&
@@ -345,10 +351,10 @@ export function getResignableOffices(
     offices.push(getGenderedDeputyPM(g));
   }
   if (world.speakerCommonsUserId === uid) {
-    offices.push('Presidente da Câmara dos Comuns');
+    offices.push('Presidente da Casa dos Comuns');
   }
   if (world.viceSpeakerCommonsUserId === uid) {
-    offices.push('Vice-Presidente da Câmara dos Comuns');
+    offices.push('Vice-Presidente da Casa dos Comuns');
   }
   if (world.lordSpeakerUserId === uid) {
     offices.push(inflectGender(g, 'Lorde Presidente (Lord Speaker)', 'Lady Presidente (Lord Speaker)', 'Lorde Presidente (Lord Speaker)'));
@@ -443,6 +449,12 @@ export function getResignableOffices(
     if ((world.devolvedSeats?.[natId] || []).some((s) => s.userId === uid)) {
       offices.push(`Parlamentar Regional · ${getNation(natId).assemblyName}`);
     }
+  }
+  if (world.nations?.england?.firstMinisterId === uid) {
+    offices.push(`${getGenderedPM(g)} Regional da Inglaterra`);
+  }
+  if ((world.devolvedSeats?.england || []).some((s) => s.userId === uid)) {
+    offices.push('Parlamentar Regional · Assembleia da Inglaterra');
   }
   if (
     (world.supremeCourt || []).some((s) => s.userId === uid) &&

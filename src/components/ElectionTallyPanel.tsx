@@ -1,16 +1,29 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BarChart3, Map as MapIcon, Trophy } from 'lucide-react';
+import { BarChart3, Lock, Map as MapIcon, Scale, Trophy } from 'lucide-react';
 import {
   getNation,
   getParty,
   isUnaffiliatedParty,
 } from '../data/ukData';
-import type { Citizen, Election, ElectionCandidate } from '../types/game';
+import type {
+  Citizen,
+  Election,
+  ElectionCandidate,
+  ElectionContestedHouseId,
+} from '../types/game';
+import {
+  getContestedHouseLabel,
+  getElectionContestedHouseIds,
+  getHouseIdFromOffice,
+  sanitizeElectionTitlePt,
+} from '../utils/electionCalendar';
 import { CitizenAvatar } from './UkSymbols';
 
 interface ElectionTallyPanelProps {
   election: Election | null;
   citizens: Citizen[];
+  activeHouseId?: ElectionContestedHouseId;
+  onChangeHouseId?: (houseId: ElectionContestedHouseId) => void;
   onJumpToMap?: () => void;
 }
 
@@ -19,9 +32,39 @@ const NEUTRAL_UNAFFILIATED_BAR = '#64748B';
 export function ElectionTallyPanel({
   election,
   citizens,
+  activeHouseId,
+  onChangeHouseId,
   onJumpToMap,
 }: ElectionTallyPanelProps) {
   const [animateBars, setAnimateBars] = useState(false);
+
+  const contestedHouses = useMemo<ElectionContestedHouseId[]>(
+    () => (election ? getElectionContestedHouseIds(election) : []),
+    [election]
+  );
+
+  const [localHouseId, setLocalHouseId] = useState<ElectionContestedHouseId>(
+    contestedHouses[0] || 'commons'
+  );
+
+  useEffect(() => {
+    if (!contestedHouses.length) return;
+    if (!contestedHouses.includes(localHouseId)) {
+      setLocalHouseId(contestedHouses[0]);
+    }
+  }, [contestedHouses, localHouseId]);
+
+  const effectiveHouseId: ElectionContestedHouseId =
+    activeHouseId && contestedHouses.includes(activeHouseId)
+      ? activeHouseId
+      : contestedHouses.includes(localHouseId)
+      ? localHouseId
+      : contestedHouses[0] || 'commons';
+
+  const handleSelectHouse = (houseId: ElectionContestedHouseId) => {
+    setLocalHouseId(houseId);
+    onChangeHouseId?.(houseId);
+  };
 
   const citizensById = useMemo(
     () => new Map(citizens.map((c) => [c.userId, c])),
@@ -30,15 +73,48 @@ export function ElectionTallyPanel({
 
   const validCandidates = useMemo<ElectionCandidate[]>(() => {
     if (!election) return [];
+    const fallbackHouse = getHouseIdFromOffice(election.office);
     return [...(election.candidates || [])]
-      .filter((c) => c.status !== 'rejected' && c.status !== 'revoked')
+      .filter(
+        (c) =>
+          c.status === 'approved' &&
+          !isUnaffiliatedParty(c.party) &&
+          (c.houseId || fallbackHouse) === effectiveHouseId
+      )
       .sort((a, b) => (b.votesCount || 0) - (a.votesCount || 0));
-  }, [election]);
+  }, [election, effectiveHouseId]);
 
-  const totalVotes = useMemo(
-    () => validCandidates.reduce((acc, c) => acc + (c.votesCount || 0), 0),
-    [validCandidates]
+  const houseWinnersById = useMemo(() => {
+    const map = new Map<string, { tieBreakReason?: string }>();
+    if (!election) return map;
+    const list =
+      election.winnersByHouse?.[effectiveHouseId] ||
+      (election.winners || []).filter(
+        (w) => (w.houseId || getHouseIdFromOffice(election.office)) === effectiveHouseId
+      );
+    for (const w of list) {
+      map.set(w.userId, { tieBreakReason: w.tieBreakReason });
+    }
+    return map;
+  }, [election, effectiveHouseId]);
+
+  const blankVotes = useMemo(
+    () => election?.blankVotesByHouse?.[effectiveHouseId] || 0,
+    [election, effectiveHouseId]
   );
+
+  const validTotalVotes = useMemo(() => {
+    const houseVotesMap = election?.votesByHouse?.[effectiveHouseId];
+    return validCandidates.reduce((acc, c) => {
+      const v =
+        typeof houseVotesMap?.[c.userId] === 'number'
+          ? houseVotesMap[c.userId]
+          : c.votesCount || 0;
+      return acc + v;
+    }, 0);
+  }, [election, effectiveHouseId, validCandidates]);
+
+  const totalVotes = validTotalVotes;
 
   const maxVotes = useMemo(
     () => Math.max(1, ...validCandidates.map((c) => c.votesCount || 0)),
@@ -49,17 +125,19 @@ export function ElectionTallyPanel({
     setAnimateBars(false);
     const id = window.setTimeout(() => setAnimateBars(true), 50);
     return () => window.clearTimeout(id);
-  }, [election?.id, totalVotes]);
+  }, [election?.id, effectiveHouseId, totalVotes]);
 
   if (!election) {
     return null;
   }
 
+  const isSecretVoting = election.status === 'voting';
+
   const statusMeta =
     election.status === 'voting'
-      ? { label: 'Apuração ao Vivo', cls: 'bg-emerald-500 text-slate-950' }
+      ? { label: 'Voto Secreto · Urnas Abertas', cls: 'bg-amber-400 text-slate-950' }
       : election.status === 'finished'
-      ? { label: 'Resultado Oficial', cls: 'bg-amber-400 text-slate-950' }
+      ? { label: 'Resultado Oficial', cls: 'bg-emerald-400 text-slate-950' }
       : election.status === 'campaign'
       ? { label: 'Fase de Campanha', cls: 'bg-sky-500 text-slate-950' }
       : { label: 'Fase de Candidaturas', cls: 'bg-blue-600 text-white' };
@@ -80,24 +158,45 @@ export function ElectionTallyPanel({
                 {statusMeta.label}
               </span>
               <span className="text-[11px] text-slate-300">
+                {getContestedHouseLabel(effectiveHouseId)}
+                {' · '}
                 {election.nationScope === 'uk' ? 'Todo o Reino Unido' : getNation(election.nationScope).name}
               </span>
             </div>
             <h3 className="font-display text-lg sm:text-xl font-bold mt-0.5 truncate">
-              Painel de Apuração · {election.title}
+              Painel de Apuração · {sanitizeElectionTitlePt(election.title)}
             </h3>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <div className="px-3.5 py-1.5 rounded-xl bg-black/35 border border-[#d4af37]/25 text-right">
-            <div className="text-[10px] uppercase tracking-wider text-slate-300">
-              Votos Apurados
+          {isSecretVoting ? (
+            <div className="px-3.5 py-2 rounded-xl bg-black/35 border border-[#d4af37]/35 flex items-center gap-2 text-xs font-bold text-[#f5d77a]">
+              <Lock className="w-3.5 h-3.5" />
+              <span>Apuração Sigilosa</span>
             </div>
-            <div className="font-mono-num text-base font-extrabold text-[#f5d77a]">
-              {totalVotes}
-            </div>
-          </div>
+          ) : (
+            <>
+              <div className="px-3.5 py-1.5 rounded-xl bg-black/35 border border-[#d4af37]/25 text-right">
+                <div className="text-[10px] uppercase tracking-wider text-slate-300">
+                  Votos Válidos
+                </div>
+                <div className="font-mono-num text-base font-extrabold text-[#f5d77a]">
+                  {totalVotes}
+                </div>
+              </div>
+              {election.status === 'finished' && (
+                <div className="px-3.5 py-1.5 rounded-xl bg-black/35 border border-white/15 text-right">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-300">
+                    Em Branco
+                  </div>
+                  <div className="font-mono-num text-base font-extrabold text-slate-200">
+                    {blankVotes}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
           {onJumpToMap && (
             <button
               type="button"
@@ -111,13 +210,65 @@ export function ElectionTallyPanel({
         </div>
       </div>
 
-      {validCandidates.length === 0 ? (
+      {/* Mini abas por Casa / Parlamento quando o pleito for multi-casa */}
+      {contestedHouses.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2">
+          {contestedHouses.map((hId) => {
+            const active = hId === effectiveHouseId;
+            const hVotes =
+              typeof election.totalVotesByHouse?.[hId] === 'number'
+                ? election.totalVotesByHouse[hId]
+                : (election.candidates || [])
+                    .filter(
+                      (c) =>
+                        c.status === 'approved' &&
+                        (c.houseId || getHouseIdFromOffice(election.office)) === hId
+                    )
+                    .reduce((acc, c) => acc + (c.votesCount || 0), 0);
+            return (
+              <button
+                key={hId}
+                type="button"
+                onClick={() => handleSelectHouse(hId)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 ${
+                  active
+                    ? 'bg-[#d4af37] text-[#0b1120] border-[#d4af37]'
+                    : 'bg-[#111c36] text-slate-200 border-white/15 hover:border-[#d4af37]/50'
+                }`}
+              >
+                <span>{getContestedHouseLabel(hId)}</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num ${
+                    active ? 'bg-[#0b1120]/20 text-[#0b1120]' : 'bg-white/10 text-slate-300'
+                  }`}
+                >
+                  {isSecretVoting ? 'Voto secreto' : hVotes}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {isSecretVoting ? (
+        <div className="rounded-2xl bg-black/35 border border-[#d4af37]/30 px-5 py-10 text-center space-y-3">
+          <div className="w-12 h-12 rounded-2xl bg-[#d4af37]/15 border border-[#d4af37]/40 flex items-center justify-center mx-auto">
+            <Lock className="w-6 h-6 text-[#f5d77a]" />
+          </div>
+          <h4 className="font-display text-lg font-bold text-white">
+            Voto Secreto — Urnas Abertas
+          </h4>
+          <p className="text-xs text-slate-300 max-w-md mx-auto leading-relaxed">
+            A contagem de votos, porcentagens e o mapa regional serão revelados somente após o encerramento oficial do pleito pela Comissão Eleitoral.
+          </p>
+        </div>
+      ) : validCandidates.length === 0 ? (
         <div className="py-8 text-center text-xs text-blue-100/75">
-          Nenhum candidato habilitado na apuração deste pleito ainda.
+          Nenhum candidato partidário com candidatura deferida nesta Casa/Parlamento ainda.
         </div>
       ) : (
         <>
-          {/* Gráfico de Colunas Animado ("Estilo TV / Globo") */}
+          {/* Gráfico de Colunas Animado */}
           <div className="rounded-2xl bg-black/25 border border-white/10 p-4 sm:p-5">
             <div className="flex items-end justify-around gap-2 sm:gap-4 min-h-[240px] pt-4">
               {tvColumns.map((cand, index) => {
@@ -125,10 +276,13 @@ export function ElectionTallyPanel({
                 const unaffiliated = isUnaffiliatedParty(cand.party);
                 const partyObj = getParty(cand.party);
                 const barColor = unaffiliated ? NEUTRAL_UNAFFILIATED_BAR : partyObj.color;
-                const votes = cand.votesCount || 0;
+                const houseVotesMap = election.votesByHouse?.[effectiveHouseId];
+                const votes =
+                  typeof houseVotesMap?.[cand.userId] === 'number'
+                    ? houseVotesMap[cand.userId]
+                    : cand.votesCount || 0;
                 const pctExact = totalVotes > 0 ? (votes / totalVotes) * 100 : 0;
                 const pctLabel = totalVotes > 0 ? pctExact.toFixed(1).replace('.', ',') : '0,0';
-                // Relative height to leader so columns look crisp and dramatic even in small elections
                 const heightPct =
                   votes > 0
                     ? Math.max(18, Math.round((votes / maxVotes) * 100))
@@ -136,10 +290,9 @@ export function ElectionTallyPanel({
 
                 return (
                   <div
-                    key={cand.userId}
+                    key={`${effectiveHouseId}-${cand.userId}`}
                     className="flex-1 min-w-[54px] max-w-[120px] flex flex-col items-center gap-2"
                   >
-                    {/* Porcentagem + Foto do Jogador no topo da coluna */}
                     <div className="flex flex-col items-center text-center gap-1">
                       <span className="font-mono-num text-xs sm:text-sm font-extrabold text-amber-300">
                         {pctLabel}%
@@ -165,7 +318,6 @@ export function ElectionTallyPanel({
                       </div>
                     </div>
 
-                    {/* Coluna Animada */}
                     <div className="w-full h-28 sm:h-32 rounded-xl bg-white/5 border border-white/10 flex items-end overflow-hidden p-1">
                       <div
                         className="w-full rounded-lg transition-all duration-700 ease-out relative overflow-hidden"
@@ -178,7 +330,6 @@ export function ElectionTallyPanel({
                       </div>
                     </div>
 
-                    {/* Nome, Votos e Partido */}
                     <div className="text-center w-full space-y-0.5">
                       <div className="text-[11px] sm:text-xs font-bold text-white truncate">
                         {cand.politicalName}
@@ -212,13 +363,18 @@ export function ElectionTallyPanel({
               const unaffiliated = isUnaffiliatedParty(cand.party);
               const partyObj = getParty(cand.party);
               const barColor = unaffiliated ? NEUTRAL_UNAFFILIATED_BAR : partyObj.color;
-              const votes = cand.votesCount || 0;
+              const houseVotesMap = election.votesByHouse?.[effectiveHouseId];
+              const votes =
+                typeof houseVotesMap?.[cand.userId] === 'number'
+                  ? houseVotesMap[cand.userId]
+                  : cand.votesCount || 0;
               const pctExact = totalVotes > 0 ? (votes / totalVotes) * 100 : 0;
               const pctLabel = totalVotes > 0 ? pctExact.toFixed(1).replace('.', ',') : '0,0';
+              const winnerMeta = houseWinnersById.get(cand.userId);
 
               return (
                 <div
-                  key={cand.userId}
+                  key={`${effectiveHouseId}-${cand.userId}`}
                   className="p-3 rounded-2xl bg-black/25 border border-white/10 space-y-2"
                 >
                   <div className="flex items-center justify-between gap-3">
@@ -252,10 +408,21 @@ export function ElectionTallyPanel({
                               Sem partido
                             </span>
                           )}
+                          {winnerMeta && election.status === 'finished' && (
+                            <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[10px] font-bold shrink-0">
+                              Eleito(a)
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] text-blue-200/75 truncate">
                           {getNation(cand.nation).name} · {cand.constituency}
                         </div>
+                        {winnerMeta?.tieBreakReason && (
+                          <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-[10px] font-semibold text-amber-200">
+                            <Scale className="w-3 h-3 shrink-0" />
+                            <span>Desempate: {winnerMeta.tieBreakReason}</span>
+                          </div>
+                        )}
                       </div>
                     </div>
 

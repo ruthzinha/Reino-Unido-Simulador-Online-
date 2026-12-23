@@ -122,13 +122,15 @@
     },
     "Election": {
       "title": "Election",
-      "description": "UK general or devolved parliamentary election.",
+      "description": "UK general or devolved parliamentary election supporting multiple isolated houses and atomic counters.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "title": { "type": "string", "minLength": 3, "maxLength": 120 },
-        "office": { "type": "string", "enum": ["pm_commons", "commons_mps", "lords_peers", "fm_scotland", "fm_wales", "fm_ni", "mayor_london"] },
+        "office": { "type": "string", "enum": ["pm_commons", "commons_mps", "lords_peers", "fm_england", "fm_scotland", "fm_wales", "fm_ni", "mayor_london"] },
         "nationScope": { "type": "string", "enum": ["uk", "england", "scotland", "wales", "northern_ireland"] },
+        "contestedHouses": { "type": "array" },
+        "round": { "type": "number" },
         "status": { "type": "string", "enum": ["candidacy", "campaign", "voting", "finished"] },
         "winnerId": { "type": "string", "maxLength": 128 },
         "winnerName": { "type": "string", "maxLength": 80 },
@@ -141,15 +143,18 @@
     },
     "ElectionCandidate": {
       "title": "ElectionCandidate",
-      "description": "Registered candidate standing in a UK election.",
+      "description": "Registered candidate standing in a UK election house.",
       "type": "object",
       "properties": {
+        "electionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "houseId": { "type": "string", "enum": ["commons", "lords", "england", "scotland", "wales", "northern_ireland"] },
         "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "politicalName": { "type": "string", "maxLength": 80 },
         "party": { "type": "string", "maxLength": 16 },
         "nation": { "type": "string", "enum": ["england", "scotland", "wales", "northern_ireland"] },
         "constituency": { "type": "string", "maxLength": 80 },
         "manifesto": { "type": "string", "maxLength": 240 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "revoked"] },
         "votesCount": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
@@ -157,11 +162,13 @@
     },
     "ElectionBallot": {
       "title": "ElectionBallot",
-      "description": "Single-user ballot cast in a UK election.",
+      "description": "Single-user immutable ballot cast per house and round in a UK election.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "candidateId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "houseId": { "type": "string", "enum": ["commons", "lords", "england", "scotland", "wales", "northern_ireland"] },
+        "round": { "type": "number" },
         "nation": { "type": "string", "enum": ["england", "scotland", "wales", "northern_ireland"] },
         "createdAt": { "type": "string", "format": "date-time" }
       },

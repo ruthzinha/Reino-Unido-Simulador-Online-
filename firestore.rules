@@ -52,6 +52,39 @@ service cloud.firestore {
         get(/databases/$(database)/documents/world/uk_state).data.supremeCourtPresidentId == request.auth.uid;
     }
 
+    function isElectoralCommissioner() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/cargos/westminster) && (
+          get(/databases/$(database)/documents/cargos/westminster).data.get('electoralCommissionPresidentId', '') == request.auth.uid ||
+          get(/databases/$(database)/documents/cargos/westminster).data.get('electoralCommissionVicePresidentId', '') == request.auth.uid ||
+          request.auth.uid in get(/databases/$(database)/documents/cargos/westminster).data.get('electoralCommissionIds', [])
+        );
+    }
+
+    function canManageElections() {
+      return isRoyalAdmin() || isElectoralCommissioner();
+    }
+
+    function isPartyMember(partyCode) {
+      return isSignedIn() &&
+        partyCode != 'IND' &&
+        exists(/databases/$(database)/documents/jogadores/$(request.auth.uid)) &&
+        (
+          get(/databases/$(database)/documents/jogadores/$(request.auth.uid)).data.get('party', 'IND') == partyCode ||
+          get(/databases/$(database)/documents/jogadores/$(request.auth.uid)).data.get('partido', 'IND') == partyCode
+        );
+    }
+
+    function isPartyOfficer(partyCode) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/mundo_estado/reino_unido) &&
+        partyCode in get(/databases/$(database)/documents/mundo_estado/reino_unido).data.get('parties', {}) && (
+          get(/databases/$(database)/documents/mundo_estado/reino_unido).data.parties[partyCode].get('presidentId', '') == request.auth.uid ||
+          get(/databases/$(database)/documents/mundo_estado/reino_unido).data.parties[partyCode].get('vicePresidentId', '') == request.auth.uid ||
+          get(/databases/$(database)/documents/mundo_estado/reino_unido).data.parties[partyCode].get('secretaryGeneralId', '') == request.auth.uid
+        );
+    }
+
     // ==================== VALIDATION BLUEPRINTS ====================
     function isValidWorldState(d) {
       return d.keys().hasAll(['epoch', 'day', 'monarchName', 'treasuryBalance', 'bankRate', 'gdpGrowth', 'inflation', 'unemployment', 'publicDebtPct', 'parliamentDissolved', 'christmasMode', 'updatedAt'])
@@ -569,26 +602,100 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Private Party Headquarters Chat (`partidos_chat/{partyCode}/mensagens/{messageId}`)
+    match /partidos_chat/{partyCode}/mensagens/{messageId} {
+      allow get: if isValidId(partyCode) && isValidId(messageId) && isPartyMember(partyCode);
+      allow list: if isValidId(partyCode) && isPartyMember(partyCode);
+      allow create: if isValidId(partyCode) &&
+        isValidId(messageId) &&
+        isPartyMember(partyCode) &&
+        incoming().id == messageId &&
+        incoming().partyCode == partyCode &&
+        incoming().authorId == request.auth.uid &&
+        incoming().authorName is string && incoming().authorName.size() >= 1 && incoming().authorName.size() <= 80 &&
+        incoming().text is string && incoming().text.size() >= 1 && incoming().text.size() <= 1000 &&
+        incoming().createdAt == request.time &&
+        incoming().expiresAt is timestamp &&
+        incoming().expiresAt > request.time &&
+        incoming().expiresAt <= request.time + duration.value(8, 'd');
+      allow update: if false;
+      allow delete: if isValidId(partyCode) &&
+        isValidId(messageId) &&
+        isPartyMember(partyCode) && (
+          existing().authorId == request.auth.uid ||
+          isPartyOfficer(partyCode) ||
+          (existing().expiresAt is timestamp && existing().expiresAt <= request.time)
+        );
+    }
+
     // Real-Time Elections (`eleicoes`), Candidates (`candidatos`), Votes (`votos`)
     match /eleicoes/{electionId} {
       allow get: if isValidId(electionId) && isSignedIn();
       allow list: if isSignedIn();
-      allow create, update: if isValidId(electionId) && isSignedIn() && incoming().updatedAt == request.time;
+      allow create: if isValidId(electionId) &&
+        canManageElections() &&
+        incoming().id == electionId &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().status == 'candidacy' &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(electionId) &&
+        incoming().updatedAt == request.time && (
+          (canManageElections() && incoming().createdBy == existing().createdBy) ||
+          (
+            isSignedIn() &&
+            existing().status == 'voting' &&
+            incoming().status == 'voting' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['totalVotesByHouse', 'blankVotesByHouse', 'votesByHouse', 'votesByNation', 'updatedAtMs', 'updatedAt'])
+          )
+        );
       allow delete: if isValidId(electionId) && isRoyalAdmin();
     }
 
     match /candidatos/{candidateId} {
       allow get: if isValidId(candidateId) && isSignedIn();
       allow list: if isSignedIn();
-      allow create: if isValidId(candidateId) && isSignedIn() && incoming().userId == request.auth.uid && incoming().createdAt == request.time;
-      allow update: if isValidId(candidateId) && isSignedIn() && incoming().userId == existing().userId;
-      allow delete: if isValidId(candidateId) && isRoyalAdmin();
+      allow create: if isValidId(candidateId) &&
+        isSignedIn() &&
+        incoming().userId == request.auth.uid &&
+        incoming().votesCount == 0 &&
+        incoming().get('status', 'pending') == 'pending' &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/eleicoes/$(incoming().electionId)) &&
+        get(/databases/$(database)/documents/eleicoes/$(incoming().electionId)).data.status == 'candidacy';
+      allow update: if isValidId(candidateId) &&
+        isSignedIn() &&
+        incoming().userId == existing().userId && (
+          canManageElections() ||
+          (
+            existing().get('status', 'pending') == 'approved' &&
+            exists(/databases/$(database)/documents/eleicoes/$(existing().electionId)) &&
+            get(/databases/$(database)/documents/eleicoes/$(existing().electionId)).data.status == 'voting' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['votesCount']) &&
+            incoming().votesCount == existing().votesCount + 1
+          )
+        );
+      allow delete: if isValidId(candidateId) && canManageElections();
     }
 
     match /votos/{voteId} {
       allow get: if isValidId(voteId) && isSignedIn();
-      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isRoyalAdmin());
-      allow create: if isValidId(voteId) && isSignedIn() && incoming().userId == request.auth.uid && incoming().createdAt == request.time;
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        canManageElections()
+      );
+      allow create: if isValidId(voteId) &&
+        isSignedIn() &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time && (
+          incoming().kind != 'eleicao' || (
+            exists(/databases/$(database)/documents/eleicoes/$(incoming().targetId)) &&
+            get(/databases/$(database)/documents/eleicoes/$(incoming().targetId)).data.status == 'voting' &&
+            incoming().houseId in ['commons', 'lords', 'england', 'scotland', 'wales', 'northern_ireland'] &&
+            (incoming().candidateId == '__BLANK__' || isValidId(incoming().candidateId)) &&
+            incoming().get('round', 1) == get(/databases/$(database)/documents/eleicoes/$(incoming().targetId)).data.get('round', 1) &&
+            voteId == ('eleicao__' + incoming().targetId + '__r' + string(incoming().get('round', 1)) + '__' + incoming().houseId + '__' + request.auth.uid)
+          )
+        );
       allow update, delete: if false;
     }
 

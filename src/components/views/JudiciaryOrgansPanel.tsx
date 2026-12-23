@@ -132,7 +132,7 @@ const SABATINA_ORGAN_LABELS: Record<SabatinaEntry['organ'], string> = {
 };
 
 const SELECTABLE_OFFICES: Array<{ value: ElectionOffice; label: string }> = [
-  { value: 'commons_mps', label: 'Câmara dos Comuns (Casa Baixa)' },
+  { value: 'commons_mps', label: 'Casa dos Comuns (Casa Baixa)' },
   { value: 'lords_peers', label: 'Casa dos Lordes' },
   { value: 'pm_commons', label: 'Primeiro-Ministro (10 Downing Street)' },
   { value: 'fm_scotland', label: 'Parlamento da Escócia (Edimburgo)' },
@@ -141,7 +141,7 @@ const SELECTABLE_OFFICES: Array<{ value: ElectionOffice; label: string }> = [
 ];
 
 const OFFICE_LABELS: Partial<Record<ElectionOffice, string>> = {
-  commons_mps: 'Câmara dos Comuns (Casa Baixa)',
+  commons_mps: 'Casa dos Comuns (Casa Baixa)',
   lords_peers: 'Casa dos Lordes',
   pm_commons: 'Primeiro-Ministro (10 Downing Street)',
   fm_scotland: 'Parlamento da Escócia (Edimburgo)',
@@ -247,7 +247,7 @@ export function JudiciaryOrgansPanel({
 
   // Comissão Eleitoral
   const [selectedElecId, setSelectedElecId] = useState<string>(elections[0]?.id || '');
-  const [elecTitle, setElecTitle] = useState('Eleição Geral da Câmara dos Comuns');
+  const [elecTitle, setElecTitle] = useState('Eleição Geral da Casa dos Comuns');
   const [elecOffice, setElecOffice] = useState<ElectionOffice>('commons_mps');
   const [elecScope, setElecScope] = useState<'uk' | NationId>('uk');
   const [candStart, setCandStart] = useState('');
