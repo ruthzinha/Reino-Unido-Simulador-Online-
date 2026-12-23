@@ -108,6 +108,7 @@ import { InstitutionInternalElectionBanner } from '../InternalElectionPanel';
 import { LiveSessionPanel } from '../LiveSessionPanel';
 import { LegalDocumentEditor, LegalDocumentView } from '../LegalDocumentEditor';
 import { CitizenAvatar, CrownSvg, GiftBoxSvg, InstitutionBanner } from '../UkSymbols';
+import { InstitutionLogo } from '../InstitutionLogo';
 import { DevolvedExecutivePanel } from './DevolvedExecutivePanel';
 import { DevolvedLegislaturePanel } from './DevolvedLegislaturePanel';
 import { JudiciaryOrgansPanel, type OrganSubTab } from './JudiciaryOrgansPanel';
@@ -2786,17 +2787,13 @@ export function PowersView({
                           className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex items-center justify-between gap-3 text-xs"
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            {inst.logoUrl || isNsi ? (
-                              <img
-                                src={inst.logoUrl || NSI_OFFICIAL_LOGO_URL}
-                                alt={inst.name}
-                                className="w-10 h-10 rounded-xl object-cover border border-[#d4af37]/45 shrink-0"
-                              />
-                            ) : (
-                              <div className="w-10 h-10 rounded-xl bg-[#081736] border border-[#d4af37]/30 flex items-center justify-center text-[#d4af37] shrink-0">
-                                <Landmark className="w-4 h-4" />
-                              </div>
-                            )}
+                            <InstitutionLogo
+                              company={inst}
+                              sizeClass="w-10 h-10"
+                              roundedClass="rounded-xl"
+                              borderClass="border border-[#d4af37]/45"
+                              textClass="text-sm"
+                            />
                             <div className="min-w-0">
                               <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
                                 {isNsi ? 'Instituição Estatal' : 'Banco Comercial'}

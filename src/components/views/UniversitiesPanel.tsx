@@ -39,6 +39,7 @@ import {
   isUniversityProfessorOrExecutive,
 } from '../../utils/universityHelpers';
 import { BritishDiplomaCard, ExpandedDiplomaModal } from '../UkIdentityCard';
+import { InstitutionLogo } from '../InstitutionLogo';
 
 interface UniversitiesPanelProps {
   world: WorldState;
@@ -478,32 +479,40 @@ export const UniversitiesPanel: React.FC<UniversitiesPanelProps> = ({
                 >
                   {/* University Header */}
                   <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                            isPublic
-                              ? 'bg-amber-500/20 text-amber-300 border border-amber-400/40'
-                              : 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
-                          }`}
-                        >
-                          {isPublic ? 'Instituição Pública' : 'Instituição Privada'}
-                        </span>
-                        <span className="text-[11px] font-mono-num text-[var(--ink-soft)]">
-                          {uni.companyNumber || uni.id}
-                        </span>
-                        <span className="text-[11px] text-[var(--ink-soft)]">
-                          · {pubMeta ? `${pubMeta.city}, ` : ''}
-                          {getNation(uni.nation).name}
-                        </span>
-                      </div>
-                      <h3 className="font-display text-lg font-bold flex items-center gap-2">
-                        <Building2 className="w-4 h-4 text-amber-300 shrink-0" />
-                        {uni.name}
-                      </h3>
-                      {pubMeta && (
-                        <div className="text-[11px] text-sky-300 font-semibold">{pubMeta.prestige}</div>
-                      )}
+                    <div className="flex items-start gap-3.5 min-w-0">
+                      <InstitutionLogo
+                        company={uni}
+                        sizeClass="w-14 h-14 sm:w-16 sm:h-16"
+                        roundedClass="rounded-2xl"
+                        borderClass="border border-[#d4af37]/55"
+                        textClass="text-lg"
+                        showShadow
+                      />
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              isPublic
+                                ? 'bg-amber-500/20 text-amber-300 border border-amber-400/40'
+                                : 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                            }`}
+                          >
+                            {isPublic ? 'Instituição Pública' : 'Instituição Privada'}
+                          </span>
+                          <span className="text-[11px] font-mono-num text-[var(--ink-soft)]">
+                            {uni.companyNumber || uni.id}
+                          </span>
+                          <span className="text-[11px] text-[var(--ink-soft)]">
+                            · {pubMeta ? `${pubMeta.city}, ` : ''}
+                            {getNation(uni.nation).name}
+                          </span>
+                        </div>
+                        <h3 className="font-display text-lg font-bold text-white leading-tight">
+                          {uni.name}
+                        </h3>
+                        {pubMeta && (
+                          <div className="text-[11px] text-sky-300 font-semibold">{pubMeta.prestige}</div>
+                        )}
                       <div className="text-xs text-[var(--ink-soft)] flex flex-wrap gap-x-4 gap-y-1">
                         <span>
                           Mantenedora / Dono: <strong className="text-white">{uni.ownerName}</strong>
@@ -519,6 +528,7 @@ export const UniversitiesPanel: React.FC<UniversitiesPanelProps> = ({
                         </span>
                       </div>
                     </div>
+                  </div>
 
                     {/* Financial Badges */}
                     <div className="flex flex-wrap gap-2 text-right">

@@ -102,6 +102,7 @@ import {
 import { resizeImageToDataUrl } from '../../utils/imageUpload';
 import { formatDateTimePtBR } from '../../utils/moderation';
 import { CitizenAvatar } from '../UkSymbols';
+import { InstitutionLogo } from '../InstitutionLogo';
 
 type HubTab = 'minhas' | 'todas' | 'junta';
 type SheetTab = 'visao_geral' | 'dinheiro' | 'equipe' | 'acoes' | 'socios';
@@ -518,17 +519,13 @@ export function CompaniesView({
         className="w-full text-left rounded-2xl bg-[#0a1128] hover:bg-[#101c3d] border border-[#d4af37]/35 hover:border-[#d4af37]/75 p-4 transition-all shadow-sm group"
       >
         <div className="flex items-start gap-3.5">
-          {c.logoUrl || isNsICompany(c) ? (
-            <img
-              src={c.logoUrl || NSI_OFFICIAL_LOGO_URL}
-              alt={c.name}
-              className="w-14 h-14 rounded-xl object-cover border border-[#d4af37]/50 shrink-0"
-            />
-          ) : (
-            <div className="w-14 h-14 rounded-xl bg-gradient-to-br from-[#13295b] to-[#08132d] border border-[#d4af37]/45 flex items-center justify-center shrink-0 text-[#d4af37] font-display font-bold text-lg">
-              {initials || <Building2 className="w-6 h-6" />}
-            </div>
-          )}
+          <InstitutionLogo
+            company={c}
+            sizeClass="w-14 h-14"
+            roundedClass="rounded-xl"
+            borderClass="border border-[#d4af37]/50"
+            textClass="text-lg"
+          />
 
           <div className="min-w-0 flex-1 space-y-1.5">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -727,17 +724,14 @@ export function CompaniesView({
           <div className="flex flex-col sm:flex-row sm:items-center gap-4">
             {/* Logo quadrada + ícone dourado de câmera para alterar foto */}
             <div className="relative w-20 h-20 shrink-0">
-              {comp.logoUrl || isNsICompany(comp) ? (
-                <img
-                  src={comp.logoUrl || NSI_OFFICIAL_LOGO_URL}
-                  alt={comp.name}
-                  className="w-20 h-20 rounded-2xl object-cover border-2 border-[#d4af37]/60 shadow-md"
-                />
-              ) : (
-                <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-[#162b5c] to-[#081126] border-2 border-[#d4af37]/50 flex items-center justify-center text-[#d4af37] font-display font-bold text-2xl shadow-md">
-                  {initials || <Building2 className="w-8 h-8" />}
-                </div>
-              )}
+              <InstitutionLogo
+                company={comp}
+                sizeClass="w-20 h-20"
+                roundedClass="rounded-2xl"
+                borderClass="border-2 border-[#d4af37]/60"
+                textClass="text-2xl"
+                showShadow
+              />
               {canManage && (
                 <>
                   <input

@@ -19,6 +19,7 @@ import {
   isBrokerageCompany,
 } from '../../utils/banking';
 import { formatRelativeTime } from '../../utils/citizenOffices';
+import { InstitutionLogo } from '../InstitutionLogo';
 
 export type TelaBolsa = 'principal' | 'acoes' | 'carteira' | 'corretoras' | 'pregao';
 
@@ -478,17 +479,13 @@ export function StockExchangeView({
                           className="w-full p-3.5 flex flex-wrap items-center justify-between gap-3 text-left hover:bg-white/5 transition-colors"
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            {c.logoUrl ? (
-                              <img
-                                src={c.logoUrl}
-                                alt={c.name}
-                                className="w-10 h-10 rounded-lg object-cover border border-[#d4af37]/30 shrink-0"
-                              />
-                            ) : (
-                              <div className="w-10 h-10 rounded-lg bg-[#0b1120] border border-[#d4af37]/35 flex items-center justify-center font-display font-bold text-[#d4af37] shrink-0">
-                                {initial}
-                              </div>
-                            )}
+                            <InstitutionLogo
+                              company={c}
+                              sizeClass="w-10 h-10"
+                              roundedClass="rounded-lg"
+                              borderClass="border border-[#d4af37]/35"
+                              textClass="text-sm"
+                            />
                             <div className="min-w-0">
                               <div className="flex flex-wrap items-center gap-2">
                                 <span className="font-mono-num text-xs font-bold text-[#d4af37]">
@@ -611,17 +608,13 @@ export function StockExchangeView({
                       >
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <div className="flex items-center gap-3 min-w-0">
-                            {company.logoUrl ? (
-                              <img
-                                src={company.logoUrl}
-                                alt={company.name}
-                                className="w-10 h-10 rounded-lg object-cover border border-[#d4af37]/30 shrink-0"
-                              />
-                            ) : (
-                              <div className="w-10 h-10 rounded-lg bg-[#0b1120] border border-[#d4af37]/35 flex items-center justify-center font-display font-bold text-[#d4af37] shrink-0">
-                                {initial}
-                              </div>
-                            )}
+                            <InstitutionLogo
+                              company={company}
+                              sizeClass="w-10 h-10"
+                              roundedClass="rounded-lg"
+                              borderClass="border border-[#d4af37]/35"
+                              textClass="text-sm"
+                            />
                             <div className="min-w-0">
                               <div className="font-bold text-sm text-white truncate">
                                 <span className="font-mono-num text-[#d4af37] mr-1.5">
@@ -718,17 +711,13 @@ export function StockExchangeView({
                       >
                         <div className="flex items-start justify-between gap-3">
                           <div className="flex items-start gap-3 min-w-0">
-                            {b.logoUrl ? (
-                              <img
-                                src={b.logoUrl}
-                                alt={b.name}
-                                className="w-11 h-11 rounded-xl object-cover border border-[#d4af37]/35 shrink-0"
-                              />
-                            ) : (
-                              <div className="w-11 h-11 rounded-xl bg-[#0b1120] border border-[#d4af37]/35 flex items-center justify-center font-display text-base font-bold text-[#d4af37] shrink-0">
-                                {initial}
-                              </div>
-                            )}
+                            <InstitutionLogo
+                              company={b}
+                              sizeClass="w-11 h-11"
+                              roundedClass="rounded-xl"
+                              borderClass="border border-[#d4af37]/40"
+                              textClass="text-base"
+                            />
                             <div className="min-w-0">
                               <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
                                 Corretora de Valores

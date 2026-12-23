@@ -9,6 +9,7 @@ import {
   NSI_OFFICIAL_LOGO_URL,
   NSI_OFFICIAL_NAME,
 } from './banking';
+import { OFFICIAL_INSTITUTION_LOGOS, matchOfficialInstitutionKey } from './institutionLogos';
 
 export function buildDefaultPublicUniversities(now = Date.now()): Company[] {
   return PUBLIC_UNIVERSITIES_UK.map((uni) => {
@@ -31,11 +32,19 @@ export function buildDefaultPublicUniversities(now = Date.now()): Company[] {
       createdAt: now,
     }));
 
+    const crestKey = matchOfficialInstitutionKey({
+      id: uni.companyId,
+      companyNumber: uni.companyNumber,
+      name: uni.name,
+      sector: 'education',
+    });
+
     return {
       id: uni.companyId,
       companyNumber: uni.companyNumber,
       name: uni.name,
       sector: 'education',
+      logoUrl: crestKey ? OFFICIAL_INSTITUTION_LOGOS[crestKey].url : undefined,
       ownerId: 'system',
       ownerName: 'Coroa & Ministério da Educação',
       isStateOwned: true,
@@ -116,10 +125,17 @@ export function ensurePublicUniversitiesInList(companies: Company[]): Company[] 
       };
     }
     const def = defaults.find((d) => d.id === c.id);
-    if (!def) return c;
+    if (!def) {
+      const crestKey = matchOfficialInstitutionKey(c);
+      if (crestKey && (!c.logoUrl || !c.logoUrl.trim())) {
+        return { ...c, logoUrl: OFFICIAL_INSTITUTION_LOGOS[crestKey].url };
+      }
+      return c;
+    }
     return {
       ...def,
       ...c,
+      logoUrl: c.logoUrl && c.logoUrl.trim() ? c.logoUrl : def.logoUrl,
       isStateOwned: true,
       isPublicUniversity: true,
       authorized: true,

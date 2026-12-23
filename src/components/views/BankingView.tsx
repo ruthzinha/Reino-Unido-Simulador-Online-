@@ -87,6 +87,7 @@ import {
   resolveTransferRecipient,
 } from '../../utils/banking';
 import { formatRelativeTime } from '../../utils/citizenOffices';
+import { InstitutionLogo } from '../InstitutionLogo';
 
 export type BankingTabId =
   | 'minha_conta'
@@ -2061,17 +2062,13 @@ export function BankingView({
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex items-start gap-3 min-w-0">
-                          {bk.logoUrl ? (
-                            <img
-                              src={bk.logoUrl}
-                              alt={bk.name}
-                              className="w-12 h-12 rounded-xl object-cover border border-[#d4af37]/40 shrink-0"
-                            />
-                          ) : (
-                            <div className="w-12 h-12 rounded-xl bg-[#0b1120] border border-[#d4af37]/30 flex items-center justify-center text-[#d4af37] shrink-0">
-                              <Landmark className="w-5 h-5" />
-                            </div>
-                          )}
+                          <InstitutionLogo
+                            company={bk}
+                            sizeClass="w-12 h-12"
+                            roundedClass="rounded-xl"
+                            borderClass="border border-[#d4af37]/45"
+                            textClass="text-base"
+                          />
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
@@ -2464,13 +2461,22 @@ export function BankingView({
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
-                            Corretora de Valores
-                          </div>
-                          <h4 className="font-display text-base font-bold text-white">{b.name}</h4>
-                          <div className="text-[11px] text-slate-400">
-                            Gestão: {b.ownerName} · {(b.clients || []).length} investidor(es)
+                        <div className="flex items-start gap-3 min-w-0">
+                          <InstitutionLogo
+                            company={b}
+                            sizeClass="w-11 h-11"
+                            roundedClass="rounded-xl"
+                            borderClass="border border-[#d4af37]/40"
+                            textClass="text-base"
+                          />
+                          <div className="min-w-0">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
+                              Corretora de Valores
+                            </div>
+                            <h4 className="font-display text-base font-bold text-white truncate">{b.name}</h4>
+                            <div className="text-[11px] text-slate-400">
+                              Gestão: {b.ownerName} · {(b.clients || []).length} investidor(es)
+                            </div>
                           </div>
                         </div>
                         {isActive && (
