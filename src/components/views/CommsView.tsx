@@ -1307,27 +1307,6 @@ export function CommsView({
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <select
-                      disabled={
-                        sub === 'instituicoes' &&
-                        (officialAuthorOptions.find((o) => o.key === postAsKey) || officialAuthorOptions[0])?.type === 'crown'
-                      }
-                      value={
-                        sub === 'instituicoes' &&
-                        (officialAuthorOptions.find((o) => o.key === postAsKey) || officialAuthorOptions[0])?.type === 'crown'
-                          ? 'coroa'
-                          : postTag
-                      }
-                      onChange={(e) => setPostTag(e.target.value as AgoraPost['tag'])}
-                      className="px-2.5 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper-2)] text-xs text-white disabled:opacity-60"
-                    >
-                      <option value="debate">Debate</option>
-                      <option value="campanha">Campanha</option>
-                      <option value="economia">Economia</option>
-                      <option value="coroa">Coroa</option>
-                      <option value="imprensa">Imprensa</option>
-                    </select>
-
                     <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-400/40 bg-[var(--paper-2)] hover:bg-[#1A3873] text-xs font-semibold text-amber-200">
                       <ImagePlus className="w-3.5 h-3.5" />
                       <span>Anexar Foto</span>

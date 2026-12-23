@@ -312,7 +312,7 @@ export function CompaniesView({
   });
   const [buildNumber, setBuildNumber] = useState('14');
   const [buildCustomName, setBuildCustomName] = useState('');
-  const [propSaleDrafts, setPropSaleDrafts] = useState<Record<string, string>>({});
+  const [propSaleDrafts, setPropSaleDrafts] = useState<Record<string, number>>({});
   const [propRentDrafts, setPropRentDrafts] = useState<Record<string, string>>({});
   const [propIntervalDrafts, setPropIntervalDrafts] = useState<Record<string, string>>({});
 
@@ -1686,8 +1686,9 @@ export function CompaniesView({
                     {companyBuiltProps.map((prop) => {
                       const saleDraft =
                         propSaleDrafts[prop.id] ??
-                        String(prop.salePriceGBP || prop.estimatedValueGBP || 1500);
-                      const parsedSale = Math.max(100, Math.round(Number(saleDraft) || 1500));
+                        (prop.salePriceGBP || prop.estimatedValueGBP || 1500);
+                      const parsedSale = Number.isFinite(saleDraft) ? Math.round(saleDraft) : 0;
+                      const isPropOwner = prop.ownerId === me.userId || comp.ownerId === me.userId;
                       const rentDraft =
                         propRentDrafts[prop.id] ?? String(prop.rentPriceGBP || 100);
                       const parsedRent = Math.max(10, Math.round(Number(rentDraft) || 100));
@@ -1699,6 +1700,39 @@ export function CompaniesView({
                       const msRemaining = Math.max(0, lastCharged + intervalDays * 86_400_000 - nowTs);
                       const daysRemaining = Math.ceil(msRemaining / 86_400_000);
                       const canCharge = Boolean(prop.tenantId && msRemaining <= 0);
+
+                      const handleCompanySaleUpdate = async (nextForSale: boolean) => {
+                        if (busy) return;
+                        if (!isPropOwner) {
+                          onNotify('Apenas o atual proprietário deste imóvel pode colocar à venda ou editar o anúncio.');
+                          return;
+                        }
+                        if (parsedSale < 100 || parsedSale > 50_000_000) {
+                          onNotify('Informe um preço de venda válido entre £100 e £50.000.000.');
+                          return;
+                        }
+                        setBusy(true);
+                        try {
+                          const next = await companyManageProperty(
+                            comp.id,
+                            prop.id,
+                            { mode: 'sale', forSale: nextForSale, salePriceGBP: parsedSale },
+                            sessionToken
+                          );
+                          onSnapshot(next);
+                          onNotify(
+                            nextForSale
+                              ? `Imóvel anunciado à venda por ${formatGBP(parsedSale)}!`
+                              : prop.forSale
+                              ? 'Imóvel retirado da venda.'
+                              : `Preço de venda salvo em ${formatGBP(parsedSale)}.`
+                          );
+                        } catch (err) {
+                          onNotify(err instanceof Error ? err.message : 'Erro ao atualizar venda.');
+                        } finally {
+                          setBusy(false);
+                        }
+                      };
 
                       return (
                         <div
@@ -1732,51 +1766,62 @@ export function CompaniesView({
                             <span className="text-[11px] text-slate-300 font-semibold min-w-[60px]">
                               Venda:
                             </span>
-                            <input
-                              type="number"
-                              min={100}
-                              max={50000000}
-                              value={saleDraft}
-                              onChange={(e) =>
-                                setPropSaleDrafts((prev) => ({ ...prev, [prop.id]: e.target.value }))
-                              }
-                              className="w-28 px-2.5 py-1.5 rounded-lg bg-[#0a1128] border border-white/15 font-mono-num text-white text-xs"
-                            />
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={async () => {
-                                setBusy(true);
-                                try {
-                                  const next = await companyManageProperty(
-                                    comp.id,
-                                    prop.id,
-                                    { mode: 'sale', forSale: !prop.forSale, salePriceGBP: parsedSale },
-                                    sessionToken
-                                  );
-                                  onSnapshot(next);
-                                  onNotify(
-                                    !prop.forSale
-                                      ? `Imóvel anunciado à venda por ${formatGBP(parsedSale)}!`
-                                      : 'Imóvel retirado da venda.'
-                                  );
-                                } catch (err) {
-                                  onNotify(err instanceof Error ? err.message : 'Erro ao atualizar venda.');
-                                } finally {
-                                  setBusy(false);
-                                }
-                              }}
-                              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold ${
-                                prop.forSale
-                                  ? 'bg-rose-600/85 hover:bg-rose-600 text-white'
-                                  : 'bg-[#d4af37] hover:bg-[#f5d77a] text-[#0a1128]'
-                              }`}
-                            >
-                              {prop.forSale ? 'Retirar da Venda' : 'Colocar à Venda'}
-                            </button>
-                            {prop.forSale && (
-                              <span className="text-[10px] font-bold text-emerald-300">
-                                Anunciado por {formatGBP(prop.salePriceGBP || parsedSale)}
+                            {isPropOwner ? (
+                              <>
+                                <div className="inline-flex items-center rounded-lg bg-[#0a1128] border border-white/15 px-2 py-1">
+                                  <span className="text-[11px] font-bold text-[#d4af37] mr-1">£</span>
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    value={saleDraft > 0 ? saleDraft.toLocaleString('pt-BR') : ''}
+                                    placeholder="0"
+                                    onChange={(e) => {
+                                      const digits = e.target.value.replace(/\D/g, '');
+                                      const nextNum = digits
+                                        ? Math.min(50_000_000, Number.parseInt(digits, 10) || 0)
+                                        : 0;
+                                      setPropSaleDrafts((prev) => ({ ...prev, [prop.id]: nextNum }));
+                                    }}
+                                    className="w-24 bg-transparent font-mono-num text-white text-xs outline-none"
+                                  />
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => handleCompanySaleUpdate(Boolean(prop.forSale))}
+                                  className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold disabled:opacity-50"
+                                >
+                                  {busy ? 'Processando...' : 'Salvar Preço'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => handleCompanySaleUpdate(!prop.forSale)}
+                                  className={`px-3 py-1.5 rounded-lg text-[11px] font-bold disabled:opacity-50 ${
+                                    prop.forSale
+                                      ? 'bg-rose-600/85 hover:bg-rose-600 text-white'
+                                      : 'bg-[#d4af37] hover:bg-[#f5d77a] text-[#0a1128]'
+                                  }`}
+                                >
+                                  {busy
+                                    ? 'Processando...'
+                                    : prop.forSale
+                                    ? 'Retirar da Venda'
+                                    : 'Colocar à Venda'}
+                                </button>
+                                {prop.forSale && (
+                                  <span className="text-[10px] font-bold text-emerald-300">
+                                    Anunciado por {formatGBP(prop.salePriceGBP || parsedSale)}
+                                  </span>
+                                )}
+                              </>
+                            ) : (
+                              <span className="text-[11px] text-slate-400">
+                                Apenas o proprietário pode colocar à venda ou editar o preço (
+                                {prop.forSale
+                                  ? `Anunciado por ${formatGBP(prop.salePriceGBP || parsedSale)}`
+                                  : 'Não anunciado'}
+                                ).
                               </span>
                             )}
                           </div>

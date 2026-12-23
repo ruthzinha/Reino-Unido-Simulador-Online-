@@ -6787,6 +6787,10 @@ async function startServer() {
   app.post('/api/properties/buy', (req: Request, res: Response) => {
     const me = requireAuth(req, res);
     if (!me) return;
+    if (getServerBankAccounts(me).length === 0) {
+      res.status(400).json({ error: 'É necessário abrir uma conta no banco para comprar imóveis.' });
+      return;
+    }
     const propId = cleanStr(req.body?.propertyId, 32);
     const prop = PROPERTY_PRICES[propId];
     if (!prop) {
@@ -6798,7 +6802,7 @@ async function startServer() {
       return;
     }
     if (me.balanceGBP < prop.priceGBP) {
-      res.status(400).json({ error: 'Saldo insuficiente.' });
+      res.status(400).json({ error: 'Saldo insuficiente na sua conta bancária.' });
       return;
     }
     me.balanceGBP -= prop.priceGBP;
@@ -7122,11 +7126,20 @@ async function startServer() {
   app.post('/api/properties/buy-listed', (req: Request, res: Response) => {
     const me = requireAuth(req, res);
     if (!me) return;
+    const buyerAccounts = getServerBankAccounts(me);
+    if (buyerAccounts.length === 0) {
+      res.status(400).json({ error: 'É necessário abrir uma conta no banco para comprar imóveis.' });
+      return;
+    }
     const listingId = cleanStr(req.body?.listingId, 120);
     dbState.propertyRentals = dbState.propertyRentals || [];
     const listing = dbState.propertyRentals.find((r) => r.id === listingId);
-    if (!listing || !listing.forSale || !listing.salePriceGBP || listing.ownerId === me.userId) {
+    if (!listing || !listing.forSale || !listing.salePriceGBP) {
       res.status(400).json({ error: 'Imóvel indisponível para compra.' });
+      return;
+    }
+    if (listing.ownerId === me.userId) {
+      res.status(400).json({ error: 'Você já é o proprietário deste imóvel e não pode comprá-lo.' });
       return;
     }
     if (me.ownedProperties.includes(listing.propertyId)) {
@@ -7144,14 +7157,15 @@ async function startServer() {
       res.status(400).json({ error: 'O vendedor não definiu uma Conta Bancária Principal.' });
       return;
     }
-    if (me.balanceGBP < listing.salePriceGBP) {
-      res.status(400).json({ error: 'Saldo insuficiente para comprar este imóvel.' });
+    const exactSalePrice = Math.round(Number(listing.salePriceGBP) || 0);
+    if (exactSalePrice < 100 || me.balanceGBP < exactSalePrice) {
+      res.status(400).json({ error: 'Saldo insuficiente na sua conta bancária para comprar este imóvel.' });
       return;
     }
     const now = Date.now();
-    me.balanceGBP -= listing.salePriceGBP;
+    me.balanceGBP -= exactSalePrice;
     me.ownedProperties = [...me.ownedProperties, listing.propertyId];
-    seller.balanceGBP += listing.salePriceGBP;
+    seller.balanceGBP += exactSalePrice;
     seller.ownedProperties = seller.ownedProperties.filter((id) => id !== listing.propertyId);
     if (seller.residencePropertyId === listing.propertyId) {
       seller.residencePropertyId = undefined;
@@ -7164,14 +7178,31 @@ async function startServer() {
         tenant.residencePropertyName = undefined;
       }
     }
-    dbState.propertyRentals = dbState.propertyRentals.filter((r) => r.id !== listing.id);
+    dbState.propertyRentals = dbState.propertyRentals.map((r) =>
+      r.id === listing.id
+        ? {
+            ...r,
+            id: `${me.userId}__${listing.propertyId}`,
+            ownerId: me.userId,
+            ownerName: me.politicalName,
+            forRent: false,
+            forSale: false,
+            salePriceGBP: exactSalePrice,
+            tenantId: null,
+            tenantName: null,
+            rentedAt: null,
+            lastRentChargedAt: null,
+            updatedAt: now,
+          }
+        : r
+    );
     dbState.transactions.unshift({
       id: newId('tx'),
       fromId: me.userId,
       fromName: me.politicalName,
       toId: seller.userId,
       toName: `${seller.politicalName} · ${sellerPrimary.bankName}`,
-      amountGBP: listing.salePriceGBP,
+      amountGBP: exactSalePrice,
       category: 'property',
       description: `Compra definitiva de ${listing.propertyName} creditada na Conta Principal ${sellerPrimary.bankName} (${sellerPrimary.accountNumber})`,
       claimed: true,
@@ -7180,7 +7211,7 @@ async function startServer() {
     pushNotification(
       seller.userId,
       'Imóvel Vendido!',
-      `${me.politicalName} comprou "${listing.propertyName}" por £${listing.salePriceGBP}. Valor creditado na conta ${sellerPrimary.bankName} (${sellerPrimary.accountNumber}).`,
+      `${me.politicalName} comprou "${listing.propertyName}" por £${exactSalePrice}. Valor creditado na conta ${sellerPrimary.bankName} (${sellerPrimary.accountNumber}).`,
       'more'
     );
     commitAndBroadcast();

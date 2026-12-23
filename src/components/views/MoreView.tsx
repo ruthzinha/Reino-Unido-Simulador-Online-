@@ -258,7 +258,7 @@ export function MoreView({
   // Properties, Rentals & Sales state
   const [rentPriceDrafts, setRentPriceDrafts] = useState<Record<string, string>>({});
   const [rentIntervalDrafts, setRentIntervalDrafts] = useState<Record<string, string>>({});
-  const [salePriceDrafts, setSalePriceDrafts] = useState<Record<string, string>>({});
+  const [salePriceDrafts, setSalePriceDrafts] = useState<Record<string, number>>({});
 
   // Lottery state
   const [lotNums, setLotNums] = useState<number[]>([3, 7, 14]);
@@ -828,6 +828,11 @@ export function MoreView({
   }
 
   async function handleBuyProperty(propId: string) {
+    if (busy) return;
+    if (!primaryBankAccount) {
+      onNotify('É necessário abrir uma conta no banco para comprar imóveis.');
+      return;
+    }
     setBusy(true);
     try {
       const next = await buyProperty(propId, sessionToken);
@@ -907,13 +912,19 @@ export function MoreView({
   }
 
   async function handleManagePropertySale(propertyId: string, forSale: boolean, salePriceGBP: number) {
+    if (busy) return;
+    const exactPrice = Number.isFinite(salePriceGBP) ? Math.round(salePriceGBP) : 0;
+    if (exactPrice < 100 || exactPrice > 50_000_000) {
+      onNotify('Informe um preço de venda válido entre £100 e £50.000.000.');
+      return;
+    }
     setBusy(true);
     try {
-      const next = await managePropertySale(propertyId, { forSale, salePriceGBP }, sessionToken);
+      const next = await managePropertySale(propertyId, { forSale, salePriceGBP: exactPrice }, sessionToken);
       onSnapshot(next);
       onNotify(
         forSale
-          ? `Casa colocada à venda por ${formatGBP(salePriceGBP)}!`
+          ? `Casa colocada à venda por ${formatGBP(exactPrice)}!`
           : 'Casa retirada do anúncio de venda.'
       );
     } catch (err) {
@@ -924,6 +935,11 @@ export function MoreView({
   }
 
   async function handleBuyListedProperty(listingId: string) {
+    if (busy) return;
+    if (!primaryBankAccount) {
+      onNotify('É necessário abrir uma conta no banco para comprar imóveis.');
+      return;
+    }
     setBusy(true);
     try {
       const next = await buyListedProperty(listingId, sessionToken);
@@ -1344,12 +1360,13 @@ export function MoreView({
       {/* IMÓVEIS, MORADIA, VENDA & ALUGUÉIS */}
       {sub === 'properties' && (() => {
         const myOwnedIds = me.ownedProperties || [];
+        const hasActiveBankAccount = Boolean(primaryBankAccount);
         const myRentedListings = propertyRentals.filter((r) => r.tenantId === me.userId);
         const marketRentalListings = propertyRentals.filter(
           (r) => r.forRent && !r.tenantId && (Boolean(r.ownerCompanyId) || r.ownerId !== me.userId)
         );
         const marketSaleListings = propertyRentals.filter(
-          (r) => r.forSale && (r.salePriceGBP || 0) >= 100 && (Boolean(r.ownerCompanyId) || r.ownerId !== me.userId)
+          (r) => r.forSale && (r.salePriceGBP || 0) >= 100
         );
         const activeNationObj = getNation(me.nation);
         const nowTs = Date.now();
@@ -1368,6 +1385,21 @@ export function MoreView({
                   </p>
                 </div>
               </div>
+
+              {!hasActiveBankAccount && (
+                <div className="p-3.5 rounded-xl bg-amber-500/15 border border-amber-400/45 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div className="text-amber-100">
+                    <strong>Conta bancária obrigatória:</strong> É necessário abrir uma conta no banco para comprar imóveis ou anunciar casas à venda.
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => goSub('bank')}
+                    className="px-3 py-1.5 rounded-lg bg-[#d4af37] hover:bg-[#e5c453] text-[#071124] font-bold whitespace-nowrap"
+                  >
+                    Abrir Conta no Banco
+                  </button>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                 <div className="p-3.5 rounded-xl bg-[var(--paper)] border border-amber-400/35 flex items-center justify-between gap-3">
@@ -1393,7 +1425,7 @@ export function MoreView({
                       <div className="font-bold text-white truncate">
                         {primaryBankAccount
                           ? `${primaryBankAccount.bankName} · Ag ${primaryBankAccount.branchCode} · Conta ${primaryBankAccount.accountNumber}`
-                          : 'Nenhuma conta principal definida'}
+                          : 'Nenhuma conta aberta'}
                       </div>
                     </div>
                   </div>
@@ -1402,7 +1434,7 @@ export function MoreView({
                     onClick={() => goSub('bank')}
                     className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 border border-[var(--line)] text-[11px] font-bold text-white whitespace-nowrap shrink-0"
                   >
-                    {primaryBankAccount ? 'Gerenciar Banco' : 'Definir Conta'}
+                    {primaryBankAccount ? 'Gerenciar Banco' : 'Abrir Conta'}
                   </button>
                 </div>
               </div>
@@ -1445,8 +1477,10 @@ export function MoreView({
                       Math.min(365, Math.round(Number(draftInterval) || 20))
                     );
                     const draftSalePrice =
-                      salePriceDrafts[p.id] ?? String(listing?.salePriceGBP ?? p.priceGBP);
-                    const parsedSalePrice = Math.max(100, Math.round(Number(draftSalePrice) || p.priceGBP));
+                      salePriceDrafts[p.id] ?? (listing?.salePriceGBP ?? p.priceGBP);
+                    const parsedSalePrice = Number.isFinite(draftSalePrice)
+                      ? Math.round(draftSalePrice)
+                      : 0;
 
                     const intervalDays = Math.max(1, listing?.rentIntervalDays || 20);
                     const lastCharged = listing?.lastRentChargedAt || listing?.rentedAt || 0;
@@ -1605,18 +1639,23 @@ export function MoreView({
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
                             <label className="text-[11px] text-[var(--ink-soft)] shrink-0">
-                              Preço (£):
+                              Preço:
                             </label>
-                            <input
-                              type="number"
-                              min={100}
-                              max={50000000}
-                              value={draftSalePrice}
-                              onChange={(e) =>
-                                setSalePriceDrafts((prev) => ({ ...prev, [p.id]: e.target.value }))
-                              }
-                              className="w-28 px-2.5 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] font-mono-num text-white text-xs"
-                            />
+                            <div className="inline-flex items-center rounded-lg bg-[var(--paper)] border border-[var(--line)] px-2 py-1">
+                              <span className="text-[11px] font-bold text-amber-300 mr-1">£</span>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                value={draftSalePrice > 0 ? draftSalePrice.toLocaleString('pt-BR') : ''}
+                                placeholder="0"
+                                onChange={(e) => {
+                                  const digits = e.target.value.replace(/\D/g, '');
+                                  const nextNum = digits ? Math.min(50_000_000, Number.parseInt(digits, 10) || 0) : 0;
+                                  setSalePriceDrafts((prev) => ({ ...prev, [p.id]: nextNum }));
+                                }}
+                                className="w-24 bg-transparent font-mono-num text-white text-xs outline-none"
+                              />
+                            </div>
                             <button
                               type="button"
                               disabled={busy}
@@ -1627,9 +1666,9 @@ export function MoreView({
                                   parsedSalePrice
                                 )
                               }
-                              className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold whitespace-nowrap"
+                              className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold whitespace-nowrap disabled:opacity-50"
                             >
-                              Salvar Preço
+                              {busy ? 'Processando...' : 'Salvar Preço'}
                             </button>
                             <button
                               type="button"
@@ -1637,13 +1676,17 @@ export function MoreView({
                               onClick={() =>
                                 handleManagePropertySale(p.id, !listing?.forSale, parsedSalePrice)
                               }
-                              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap ${
+                              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap disabled:opacity-50 ${
                                 listing?.forSale
                                   ? 'bg-rose-600/80 hover:bg-rose-600 text-white'
                                   : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
                               }`}
                             >
-                              {listing?.forSale ? 'Retirar da Venda' : 'Colocar à Venda'}
+                              {busy
+                                ? 'Processando...'
+                                : listing?.forSale
+                                ? 'Retirar da Venda'
+                                : 'Colocar à Venda'}
                             </button>
                           </div>
                         </div>
@@ -1729,13 +1772,21 @@ export function MoreView({
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                   {marketSaleListings.map((r) => {
                     const nat = getNation(r.nation);
+                    const isOwner =
+                      r.ownerId === me.userId ||
+                      Boolean(
+                        r.ownerCompanyId &&
+                          companies.some((c) => c.id === r.ownerCompanyId && c.ownerId === me.userId)
+                      );
                     const alreadyOwned = myOwnedIds.includes(r.propertyId);
+                    const exactSalePrice = Math.round(Number(r.salePriceGBP) || 0);
+                    const hasFunds = me.balanceGBP >= exactSalePrice;
                     return (
                       <div key={`sale_${r.id}`} className="bg-[var(--card)] border border-amber-400/35 rounded-2xl p-4 space-y-3">
                         <div className="flex items-center justify-between gap-2 text-[11px]">
                           <span className="font-bold text-amber-300">{nat.name} · {r.tier}</span>
                           <span className="font-mono-num font-bold text-emerald-300">
-                            {formatGBP(r.salePriceGBP || 0)}
+                            {formatGBP(exactSalePrice)}
                           </span>
                         </div>
                         <div>
@@ -1751,16 +1802,36 @@ export function MoreView({
                             )}
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          disabled={busy || alreadyOwned}
-                          onClick={() => handleBuyListedProperty(r.id)}
-                          className="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold whitespace-nowrap disabled:opacity-50"
-                        >
-                          {alreadyOwned
-                            ? 'Você já possui este modelo'
-                            : `Comprar Imóvel (${formatGBP(r.salePriceGBP || 0)})`}
-                        </button>
+                        {isOwner ? (
+                          <div className="w-full py-2 px-3 text-center rounded-xl bg-white/5 border border-white/10 text-[11px] font-bold text-amber-200">
+                            Seu imóvel anunciado à venda
+                          </div>
+                        ) : !hasActiveBankAccount ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onNotify('É necessário abrir uma conta no banco para comprar imóveis.')
+                            }
+                            className="w-full py-2 rounded-xl bg-slate-700/80 hover:bg-slate-700 text-amber-200 text-xs font-bold whitespace-nowrap"
+                          >
+                            Abra uma conta no banco para comprar
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busy || alreadyOwned || !hasFunds}
+                            onClick={() => handleBuyListedProperty(r.id)}
+                            className="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold whitespace-nowrap disabled:opacity-50"
+                          >
+                            {busy
+                              ? 'Processando...'
+                              : alreadyOwned
+                              ? 'Você já possui este modelo'
+                              : !hasFunds
+                              ? `Saldo insuficiente (${formatGBP(exactSalePrice)})`
+                              : `Comprar Imóvel (${formatGBP(exactSalePrice)})`}
+                          </button>
+                        )}
                       </div>
                     );
                   })}
@@ -1848,14 +1919,28 @@ export function MoreView({
                             </button>
                           )}
                         </div>
+                      ) : !hasActiveBankAccount ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onNotify('É necessário abrir uma conta no banco para comprar imóveis.')
+                          }
+                          className="w-full py-2 rounded-xl bg-slate-700/80 hover:bg-slate-700 text-amber-200 text-xs font-bold"
+                        >
+                          Abra uma conta no banco para comprar
+                        </button>
                       ) : (
                         <button
                           type="button"
-                          disabled={busy}
+                          disabled={busy || me.balanceGBP < p.priceGBP}
                           onClick={() => handleBuyProperty(p.id)}
-                          className="w-full py-2 rounded-xl bg-[#012169] hover:bg-[#0B2358] text-white text-xs font-bold"
+                          className="w-full py-2 rounded-xl bg-[#012169] hover:bg-[#0B2358] text-white text-xs font-bold disabled:opacity-50"
                         >
-                          Comprar por {formatGBP(p.priceGBP)}
+                          {busy
+                            ? 'Processando...'
+                            : me.balanceGBP < p.priceGBP
+                            ? `Saldo insuficiente (${formatGBP(p.priceGBP)})`
+                            : `Comprar por ${formatGBP(p.priceGBP)}`}
                         </button>
                       )}
                     </div>

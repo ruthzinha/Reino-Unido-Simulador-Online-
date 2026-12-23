@@ -2475,18 +2475,18 @@ export async function fsCreateAgoraPost(
     id,
     authorId: me.userId,
     authorName: me.politicalName,
-    authorHandle: me.handle,
+    ...(me.handle ? { authorHandle: me.handle } : {}),
     authorParty: me.party,
-    authorTitle: me.royalTitle || me.roleBadge,
-    authorAvatar: me.avatar,
-    authorAvatarUrl: me.avatarUrl,
+    ...((me.royalTitle || me.roleBadge) ? { authorTitle: me.royalTitle || me.roleBadge } : {}),
+    ...(me.avatar ? { authorAvatar: me.avatar } : {}),
+    ...(me.avatarUrl ? { authorAvatarUrl: me.avatarUrl } : {}),
     authorVerified: Boolean(me.verified || me.isRoyalty || isOfficialInstitutionPost),
     postAsType,
     ...(postAsId ? { postAsId } : {}),
     ...(postAsLabel ? { postAsLabel } : {}),
     ...(postAsBadge ? { postAsBadge } : {}),
-    journalCompanyId: journal?.id,
-    journalName: journal?.name,
+    ...(journal?.id ? { journalCompanyId: journal.id } : {}),
+    ...(journal?.name ? { journalName: journal.name } : {}),
     content: fullContent,
     imageUrl: imageUrl || '',
     ...att,
@@ -2497,13 +2497,17 @@ export async function fsCreateAgoraPost(
     createdAt: Date.now(),
   };
 
+  const firestorePostPayload: Record<string, unknown> = {
+    ...Object.fromEntries(
+      Object.entries(post).filter(([, value]) => value !== undefined)
+    ),
+    content: firestoreSummaryContent,
+    createdAtMs: post.createdAt,
+    createdAt: firestoreMod.serverTimestamp(),
+  };
+
   try {
-    await firestoreMod.setDoc(firestoreMod.doc(db, 'posts', id), {
-      ...post,
-      content: firestoreSummaryContent,
-      createdAtMs: post.createdAt,
-      createdAt: firestoreMod.serverTimestamp(),
-    });
+    await firestoreMod.setDoc(firestoreMod.doc(db, 'posts', id), firestorePostPayload);
     if (fullContent.length > 500) {
       const bodiesRef = firestoreMod.doc(db, 'extras', 'post_bodies');
       const prevBodies = await firestoreMod.getDoc(bodiesRef);
@@ -5016,19 +5020,39 @@ export async function fsCompleteCourseOrBar(kind: 'course' | 'bar', courseId?: s
 
 export async function fsBuyProperty(propertyId: string): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
   const prop = UK_PROPERTIES_CATALOG.find((p) => p.id === propertyId);
   if (!prop) throw new Error('Imóvel não encontrado.');
-  if ((me.ownedProperties || []).includes(propertyId)) throw new Error('Você já possui este imóvel.');
-  if (me.balanceGBP < prop.priceGBP) throw new Error('Saldo insuficiente.');
+
+  const compList = await getExtrasArray<Company>('companies');
+  const buyerPrimaryAcc = getCitizenPrimaryBankAccount(me, compList);
+  if (!buyerPrimaryAcc) {
+    throw new Error('É necessário abrir uma conta no banco para comprar imóveis.');
+  }
+
   const { firestoreMod, db } = getActiveBundleOrThrow();
+  const userRef = firestoreMod.doc(db, 'jogadores', me.userId);
+  const freshSnap = await firestoreMod.getDoc(userRef);
+  const freshMe = freshSnap.exists()
+    ? docToCitizen(freshSnap.id, freshSnap.data() as Record<string, unknown>)
+    : me;
+
+  if ((freshMe.ownedProperties || []).includes(propertyId)) {
+    throw new Error('Você já possui este imóvel.');
+  }
+  const exactPrice = Math.round(Number(prop.priceGBP) || 0);
+  if (freshMe.balanceGBP < exactPrice) {
+    throw new Error('Saldo insuficiente na sua conta bancária.');
+  }
+
   const now = Date.now();
   const updated: Citizen = {
-    ...me,
-    balanceGBP: me.balanceGBP - prop.priceGBP,
-    ownedProperties: [...(me.ownedProperties || []), propertyId],
+    ...freshMe,
+    balanceGBP: freshMe.balanceGBP - exactPrice,
+    ownedProperties: [...(freshMe.ownedProperties || []), propertyId],
     updatedAt: now,
   };
-  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
+  await firestoreMod.updateDoc(userRef, {
     balanceGBP: updated.balanceGBP,
     ownedProperties: updated.ownedProperties,
     updatedAt: firestoreMod.serverTimestamp(),
@@ -5036,7 +5060,7 @@ export async function fsBuyProperty(propertyId: string): Promise<GameSnapshot> {
 
   // Garante que o registro do imóvel já nasça salvo com o ownerId correto do comprador
   const rentals = await getExtrasArray<PropertyRentalListing>('propertyRentals');
-  const listingId = `${me.userId}__${propertyId}`;
+  const listingId = `${freshMe.userId}__${propertyId}`;
   const existing = rentals.find((r) => r.id === listingId);
   const ownershipRecord: PropertyRentalListing = {
     id: listingId,
@@ -5045,17 +5069,17 @@ export async function fsBuyProperty(propertyId: string): Promise<GameSnapshot> {
     location: prop.location,
     nation: prop.nation,
     tier: prop.tier,
-    ownerId: me.userId,
-    ownerName: me.politicalName,
+    ownerId: freshMe.userId,
+    ownerName: freshMe.politicalName,
     forRent: Boolean(existing?.forRent),
-    rentPriceGBP: existing?.rentPriceGBP ?? Math.max(50, Math.round(prop.priceGBP * 0.05)),
+    rentPriceGBP: existing?.rentPriceGBP ?? Math.max(50, Math.round(exactPrice * 0.05)),
     rentIntervalDays: existing?.rentIntervalDays ?? 20,
     tenantId: existing?.tenantId ?? null,
     tenantName: existing?.tenantName ?? null,
     rentedAt: existing?.rentedAt ?? null,
     lastRentChargedAt: existing?.lastRentChargedAt ?? null,
-    forSale: Boolean(existing?.forSale),
-    salePriceGBP: existing?.salePriceGBP ?? prop.priceGBP,
+    forSale: false,
+    salePriceGBP: existing?.salePriceGBP ?? exactPrice,
     updatedAt: now,
   };
   const nextRentals = existing
@@ -5063,10 +5087,27 @@ export async function fsBuyProperty(propertyId: string): Promise<GameSnapshot> {
     : [ownershipRecord, ...rentals];
   await setExtrasArray('propertyRentals', nextRentals);
 
+  const txList = await getExtrasArray<BankTransaction>('transactions');
+  const tx: BankTransaction = {
+    id: genId('tx'),
+    fromId: freshMe.userId,
+    fromName: `${freshMe.politicalName} · ${buyerPrimaryAcc.bankName}`,
+    toId: 'treasury',
+    toName: 'Registro de Imóveis UK',
+    amountGBP: exactPrice,
+    category: 'property',
+    description: `Aquisição de ${prop.name} debitada da conta ${buyerPrimaryAcc.bankName} (${buyerPrimaryAcc.accountNumber})`,
+    claimed: true,
+    createdAt: now,
+  };
+  const nextTx = [tx, ...txList];
+  await setExtrasArray('transactions', nextTx);
+
   return buildUpdatedSnapshot({
     currentUser: updated,
-    citizens: (snap.citizens || []).map((c) => (c.userId === me.userId ? updated : c)),
+    citizens: (snap.citizens || []).map((c) => (c.userId === freshMe.userId ? updated : c)),
     propertyRentals: nextRentals,
+    transactions: nextTx.filter((t) => freshMe.isRoyalty || t.fromId === freshMe.userId || t.toId === freshMe.userId),
   });
 }
 
@@ -5534,20 +5575,25 @@ export async function fsManagePropertySale(
   const existing = rentals.find(
     (r) => r.id === listingId || (r.propertyId === propertyId && r.ownerId === me.userId && !r.ownerCompanyId)
   );
+  if (existing && (existing.ownerId !== me.userId || Boolean(existing.ownerCompanyId))) {
+    throw new Error('Apenas o atual proprietário deste imóvel pode gerenciar o anúncio de venda.');
+  }
   const catalogProp = UK_PROPERTIES_CATALOG.find((p) => p.id === propertyId);
   if (!catalogProp && !existing) throw new Error('Imóvel não encontrado.');
   if (!(me.ownedProperties || []).includes(propertyId)) {
-    throw new Error('Você não é o proprietário deste imóvel.');
+    throw new Error('Apenas o atual proprietário pode colocar este imóvel à venda ou editar o anúncio.');
   }
-  const salePriceGBP = Math.round(Number(payload.salePriceGBP) || 0);
+  const rawPrice = Number(payload.salePriceGBP);
+  const salePriceGBP = Number.isFinite(rawPrice) ? Math.round(rawPrice) : 0;
   if (salePriceGBP < 100 || salePriceGBP > 50_000_000) {
     throw new Error('Defina um preço de venda válido entre £100 e £50.000.000.');
   }
   if (payload.forSale) {
-    const primaryAcc = getCitizenPrimaryBankAccount(me);
+    const compList = await getExtrasArray<Company>('companies');
+    const primaryAcc = getCitizenPrimaryBankAccount(me, compList);
     if (!primaryAcc) {
       throw new Error(
-        'Configure e defina uma Conta Bancária Principal na aba Banco antes de colocar sua casa à venda.'
+        'Abra e defina uma Conta Bancária Principal na aba Banco antes de colocar sua casa à venda.'
       );
     }
   }
@@ -5584,27 +5630,42 @@ export async function fsManagePropertySale(
 export async function fsBuyListedProperty(listingId: string): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
   assertNotImprisoned(me);
+
+  const compList = await getExtrasArray<Company>('companies');
+  const buyerPrimaryAcc = getCitizenPrimaryBankAccount(me, compList);
+  if (!buyerPrimaryAcc) {
+    throw new Error('É necessário abrir uma conta no banco para comprar imóveis.');
+  }
+
   const rentals = await getExtrasArray<PropertyRentalListing>('propertyRentals');
   const listing = rentals.find((r) => r.id === listingId);
-  if (!listing || !listing.forSale || !listing.salePriceGBP) {
+  const exactSalePrice = Math.round(Number(listing?.salePriceGBP) || 0);
+  if (!listing || !listing.forSale || exactSalePrice < 100) {
     throw new Error('Este imóvel não está mais disponível para venda.');
   }
-  if (!listing.ownerCompanyId && listing.ownerId === me.userId) {
-    throw new Error('Você já é o proprietário deste imóvel.');
-  }
-  if ((me.ownedProperties || []).includes(listing.propertyId)) {
-    throw new Error('Você já possui este imóvel em seu patrimônio.');
-  }
-  if (me.balanceGBP < listing.salePriceGBP) {
-    throw new Error(`Saldo insuficiente para comprar este imóvel (£${listing.salePriceGBP}).`);
+  if (listing.ownerId === me.userId) {
+    throw new Error('Você já é o proprietário deste imóvel e não pode comprá-lo.');
   }
 
   const { firestoreMod, db } = getActiveBundleOrThrow();
+  const buyerRef = firestoreMod.doc(db, 'jogadores', me.userId);
+  const freshBuyerSnap = await firestoreMod.getDoc(buyerRef);
+  const freshMe = freshBuyerSnap.exists()
+    ? docToCitizen(freshBuyerSnap.id, freshBuyerSnap.data() as Record<string, unknown>)
+    : me;
+
+  if ((freshMe.ownedProperties || []).includes(listing.propertyId)) {
+    throw new Error('Você já possui este imóvel em seu patrimônio.');
+  }
+  if (freshMe.balanceGBP < exactSalePrice) {
+    throw new Error(`Saldo insuficiente na sua conta bancária para comprar este imóvel (${formatGBP(exactSalePrice)}).`);
+  }
+
   const now = Date.now();
-  const nextBuyerBalance = me.balanceGBP - listing.salePriceGBP;
-  const nextBuyerOwned = [...(me.ownedProperties || []), listing.propertyId];
+  const nextBuyerBalance = freshMe.balanceGBP - exactSalePrice;
+  const nextBuyerOwned = [...(freshMe.ownedProperties || []), listing.propertyId];
   const updatedMe: Citizen = {
-    ...me,
+    ...freshMe,
     balanceGBP: nextBuyerBalance,
     ownedProperties: nextBuyerOwned,
     updatedAt: now,
@@ -5613,7 +5674,7 @@ export async function fsBuyListedProperty(listingId: string): Promise<GameSnapsh
   let nextCompanies = snap.companies;
   let nextRentals: PropertyRentalListing[];
   let nextCitizens = (snap.citizens || []).map((c) => {
-    if (c.userId === me.userId) return updatedMe;
+    if (c.userId === freshMe.userId) return updatedMe;
     if (listing.tenantId && c.userId === listing.tenantId && c.residencePropertyId === listing.id) {
       return { ...c, residencePropertyId: undefined, residencePropertyName: undefined };
     }
@@ -5624,18 +5685,20 @@ export async function fsBuyListedProperty(listingId: string): Promise<GameSnapsh
   let txDesc = `Compra definitiva de ${listing.propertyName}`;
 
   if (listing.ownerCompanyId) {
-    const compList = await getExtrasArray<Company>('companies');
     const compIdx = compList.findIndex((c) => c.id === listing.ownerCompanyId);
     if (compIdx === -1) throw new Error('Imobiliária vendedora não localizada.');
     const comp = compList[compIdx];
+    if (comp.ownerId === freshMe.userId) {
+      throw new Error('Você já é o proprietário deste imóvel e não pode comprá-lo.');
+    }
 
     const batch = firestoreMod.writeBatch(db);
-    batch.update(firestoreMod.doc(db, 'jogadores', me.userId), {
+    batch.update(buyerRef, {
       balanceGBP: nextBuyerBalance,
       ownedProperties: nextBuyerOwned,
       updatedAt: firestoreMod.serverTimestamp(),
     });
-    if (listing.tenantId && listing.tenantId !== me.userId) {
+    if (listing.tenantId && listing.tenantId !== freshMe.userId) {
       const tenant = (snap.citizens || []).find((c) => c.userId === listing.tenantId);
       if (tenant && tenant.residencePropertyId === listing.id) {
         batch.update(firestoreMod.doc(db, 'jogadores', tenant.userId), {
@@ -5649,14 +5712,14 @@ export async function fsBuyListedProperty(listingId: string): Promise<GameSnapsh
 
     const nextComp: Company = {
       ...comp,
-      cashGBP: (comp.cashGBP || 0) + listing.salePriceGBP,
+      cashGBP: (comp.cashGBP || 0) + exactSalePrice,
       serviceLogs: [
         {
           id: genId('svc'),
-          actorId: me.userId,
-          actorName: me.politicalName,
+          actorId: freshMe.userId,
+          actorName: freshMe.politicalName,
           title: `Venda de imóvel: ${listing.propertyName}`,
-          amountGBP: listing.salePriceGBP,
+          amountGBP: exactSalePrice,
           createdAt: now,
         },
         ...(comp.serviceLogs || []),
@@ -5669,13 +5732,14 @@ export async function fsBuyListedProperty(listingId: string): Promise<GameSnapsh
     // Transfere o registro completo da casa para o comprador (preservando endereço, cidade e metadados)
     const transferredRecord: PropertyRentalListing = {
       ...listing,
-      id: `${me.userId}__${listing.propertyId}`,
-      ownerId: me.userId,
-      ownerName: me.politicalName,
+      id: `${freshMe.userId}__${listing.propertyId}`,
+      ownerId: freshMe.userId,
+      ownerName: freshMe.politicalName,
       ownerCompanyId: null,
       ownerCompanyName: comp.name,
       forRent: false,
       forSale: false,
+      salePriceGBP: exactSalePrice,
       tenantId: null,
       tenantName: null,
       rentedAt: null,
@@ -5687,13 +5751,13 @@ export async function fsBuyListedProperty(listingId: string): Promise<GameSnapsh
 
     txToId = comp.id;
     txToName = comp.name;
-    txDesc = `Compra definitiva de ${listing.propertyName} creditada no caixa da imobiliária ${comp.name}`;
+    txDesc = `Compra definitiva de ${listing.propertyName} debitada da conta ${buyerPrimaryAcc.bankName} e creditada no caixa de ${comp.name}`;
 
-    if (comp.ownerId && comp.ownerId !== me.userId) {
+    if (comp.ownerId && comp.ownerId !== freshMe.userId) {
       await pushNotificationDoc(
         comp.ownerId,
         'Imóvel Vendido pela Imobiliária!',
-        `${me.politicalName} comprou "${listing.propertyName}" por ${formatGBP(listing.salePriceGBP)}. O valor foi creditado no caixa de ${comp.name}.`,
+        `${freshMe.politicalName} comprou "${listing.propertyName}" por ${formatGBP(exactSalePrice)}. O valor foi creditado no caixa de ${comp.name}.`,
         'more'
       );
     }
@@ -5708,14 +5772,14 @@ export async function fsBuyListedProperty(listingId: string): Promise<GameSnapsh
     if (!(seller.ownedProperties || []).includes(listing.propertyId)) {
       throw new Error('Este imóvel não pertence mais ao vendedor.');
     }
-    const sellerPrimaryAcc = getCitizenPrimaryBankAccount(seller);
+    const sellerPrimaryAcc = getCitizenPrimaryBankAccount(seller, compList);
     if (!sellerPrimaryAcc) {
       throw new Error(
         'O vendedor ainda não definiu uma Conta Bancária Principal para receber o pagamento.'
       );
     }
 
-    const nextSellerBalance = seller.balanceGBP + listing.salePriceGBP;
+    const nextSellerBalance = seller.balanceGBP + exactSalePrice;
     const nextSellerOwned = (seller.ownedProperties || []).filter((id) => id !== listing.propertyId);
     const sellerWasLivingHere = seller.residencePropertyId === listing.propertyId;
     const updatedSeller: Citizen = {
@@ -5728,7 +5792,7 @@ export async function fsBuyListedProperty(listingId: string): Promise<GameSnapsh
     };
 
     const batch = firestoreMod.writeBatch(db);
-    batch.update(firestoreMod.doc(db, 'jogadores', me.userId), {
+    batch.update(buyerRef, {
       balanceGBP: nextBuyerBalance,
       ownedProperties: nextBuyerOwned,
       updatedAt: firestoreMod.serverTimestamp(),
@@ -5743,7 +5807,7 @@ export async function fsBuyListedProperty(listingId: string): Promise<GameSnapsh
       sellerUpdate.residencePropertyName = '';
     }
     batch.update(firestoreMod.doc(db, 'jogadores', seller.userId), sellerUpdate);
-    if (listing.tenantId && listing.tenantId !== me.userId) {
+    if (listing.tenantId && listing.tenantId !== freshMe.userId) {
       const tenant = (snap.citizens || []).find((c) => c.userId === listing.tenantId);
       if (tenant && tenant.residencePropertyId === listing.id) {
         batch.update(firestoreMod.doc(db, 'jogadores', tenant.userId), {
@@ -5755,37 +5819,33 @@ export async function fsBuyListedProperty(listingId: string): Promise<GameSnapsh
     }
     await batch.commit();
 
-    const isCatalogProp = UK_PROPERTIES_CATALOG.some((p) => p.id === listing.propertyId);
-    if (isCatalogProp) {
-      nextRentals = rentals.filter((r) => r.id !== listing.id);
-    } else {
-      const transferredRecord: PropertyRentalListing = {
-        ...listing,
-        id: `${me.userId}__${listing.propertyId}`,
-        ownerId: me.userId,
-        ownerName: me.politicalName,
-        ownerCompanyId: null,
-        forRent: false,
-        forSale: false,
-        tenantId: null,
-        tenantName: null,
-        rentedAt: null,
-        lastRentChargedAt: null,
-        updatedAt: now,
-      };
-      nextRentals = rentals.map((r) => (r.id === listing.id ? transferredRecord : r));
-    }
+    const transferredRecord: PropertyRentalListing = {
+      ...listing,
+      id: `${freshMe.userId}__${listing.propertyId}`,
+      ownerId: freshMe.userId,
+      ownerName: freshMe.politicalName,
+      ownerCompanyId: null,
+      forRent: false,
+      forSale: false,
+      salePriceGBP: exactSalePrice,
+      tenantId: null,
+      tenantName: null,
+      rentedAt: null,
+      lastRentChargedAt: null,
+      updatedAt: now,
+    };
+    nextRentals = rentals.map((r) => (r.id === listing.id ? transferredRecord : r));
     await setExtrasArray('propertyRentals', nextRentals);
 
     txToId = seller.userId;
     txToName = `${seller.politicalName} · ${sellerPrimaryAcc.bankName}`;
-    txDesc = `Compra definitiva de ${listing.propertyName} creditada na Conta Principal ${sellerPrimaryAcc.bankName} (${sellerPrimaryAcc.accountNumber})`;
+    txDesc = `Compra definitiva de ${listing.propertyName} debitada de ${buyerPrimaryAcc.bankName} e creditada na Conta Principal ${sellerPrimaryAcc.bankName} (${sellerPrimaryAcc.accountNumber})`;
     nextCitizens = nextCitizens.map((c) => (c.userId === seller.userId ? updatedSeller : c));
 
     await pushNotificationDoc(
       seller.userId,
       'Imóvel Vendido!',
-      `${me.politicalName} comprou sua casa "${listing.propertyName}" por £${listing.salePriceGBP}. O valor foi depositado na sua conta principal (${sellerPrimaryAcc.bankName} · ${sellerPrimaryAcc.accountNumber}).`,
+      `${freshMe.politicalName} comprou sua casa "${listing.propertyName}" por ${formatGBP(exactSalePrice)}. O valor foi depositado na sua conta principal (${sellerPrimaryAcc.bankName} · ${sellerPrimaryAcc.accountNumber}).`,
       'more'
     );
   }
@@ -5793,11 +5853,11 @@ export async function fsBuyListedProperty(listingId: string): Promise<GameSnapsh
   const txList = await getExtrasArray<BankTransaction>('transactions');
   const tx: BankTransaction = {
     id: genId('tx'),
-    fromId: me.userId,
-    fromName: me.politicalName,
+    fromId: freshMe.userId,
+    fromName: `${freshMe.politicalName} · ${buyerPrimaryAcc.bankName}`,
     toId: txToId,
     toName: txToName,
-    amountGBP: listing.salePriceGBP,
+    amountGBP: exactSalePrice,
     category: 'property',
     description: txDesc,
     claimed: true,
@@ -5811,7 +5871,7 @@ export async function fsBuyListedProperty(listingId: string): Promise<GameSnapsh
     citizens: nextCitizens,
     companies: nextCompanies,
     propertyRentals: nextRentals,
-    transactions: nextTx.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId),
+    transactions: nextTx.filter((t) => freshMe.isRoyalty || t.fromId === freshMe.userId || t.toId === freshMe.userId),
   });
 }
 
@@ -13252,7 +13312,11 @@ export async function fsCompanyManageProperty(
 
   const now = Date.now();
   if (payload.mode === 'sale') {
-    const salePriceGBP = Math.round(Number(payload.salePriceGBP) || listing.salePriceGBP || listing.estimatedValueGBP || 1000);
+    if (listing.ownerId !== me.userId && comp.ownerId !== me.userId) {
+      throw new Error('Apenas o atual proprietário deste imóvel pode colocá-lo à venda ou editar o anúncio.');
+    }
+    const rawPrice = Number(payload.salePriceGBP);
+    const salePriceGBP = Number.isFinite(rawPrice) ? Math.round(rawPrice) : 0;
     if (salePriceGBP < 100 || salePriceGBP > 50_000_000) {
       throw new Error('Informe um preço de venda válido entre £100 e £50.000.000.');
     }
