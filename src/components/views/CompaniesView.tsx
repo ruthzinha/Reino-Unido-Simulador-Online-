@@ -54,6 +54,7 @@ import {
   getSectorLabel,
   getStreetsForCity,
   isRealEstateSector,
+  parseFlexibleDecimal,
   type NationId,
 } from '../../data/ukData';
 import type {
@@ -1960,9 +1961,12 @@ export function CompaniesView({
           (comp.ownerId === me.userId || comp.presidentId === me.userId || isRoyalAdmin) && (() => {
             const baseRate = Number(world.bankRate ?? 4.75);
             const maxSavingsRate = Math.round((baseRate + 2) * 100) / 100;
-            const parsedLoan = Number(bankRatesDraft.loanRate);
-            const parsedSavings = Number(bankRatesDraft.savingsRate);
-            const parsedFee = Number(bankRatesDraft.transferFee);
+            const rawLoan = parseFlexibleDecimal(bankRatesDraft.loanRate);
+            const rawSavings = parseFlexibleDecimal(bankRatesDraft.savingsRate);
+            const rawFee = parseFlexibleDecimal(bankRatesDraft.transferFee);
+            const parsedLoan = Number.isFinite(rawLoan) ? Math.round(rawLoan * 100) / 100 : NaN;
+            const parsedSavings = Number.isFinite(rawSavings) ? Math.round(rawSavings * 100) / 100 : NaN;
+            const parsedFee = Number.isFinite(rawFee) ? Math.round(rawFee * 100) / 100 : NaN;
             const savingsExceedsCap = Number.isFinite(parsedSavings) && parsedSavings > maxSavingsRate;
 
             return (
@@ -2036,14 +2040,14 @@ export function CompaniesView({
                       Taxa de juros para empréstimos (%)
                     </label>
                     <input
-                      type="number"
-                      step="0.1"
-                      min={0}
+                      type="text"
+                      inputMode="decimal"
                       required
                       value={bankRatesDraft.loanRate}
                       onChange={(e) =>
                         setBankRatesDraft((prev) => ({ ...prev, loanRate: e.target.value }))
                       }
+                      placeholder="8,50"
                       className="w-full px-3 py-2 rounded-lg bg-[#0a1128] border border-[#d4af37]/35 font-mono-num text-white"
                     />
                     <div className="text-[10px] text-slate-400">
@@ -2056,15 +2060,14 @@ export function CompaniesView({
                       Taxa de rendimento para poupança (%)
                     </label>
                     <input
-                      type="number"
-                      step="0.1"
-                      min={0}
-                      max={maxSavingsRate}
+                      type="text"
+                      inputMode="decimal"
                       required
                       value={bankRatesDraft.savingsRate}
                       onChange={(e) =>
                         setBankRatesDraft((prev) => ({ ...prev, savingsRate: e.target.value }))
                       }
+                      placeholder="4,00"
                       className={`w-full px-3 py-2 rounded-lg bg-[#0a1128] border font-mono-num text-white ${
                         savingsExceedsCap ? 'border-rose-500' : 'border-[#d4af37]/35'
                       }`}
@@ -2079,14 +2082,14 @@ export function CompaniesView({
                       Tarifa de manutenção/transferência (£)
                     </label>
                     <input
-                      type="number"
-                      step="0.5"
-                      min={0}
+                      type="text"
+                      inputMode="decimal"
                       required
                       value={bankRatesDraft.transferFee}
                       onChange={(e) =>
                         setBankRatesDraft((prev) => ({ ...prev, transferFee: e.target.value }))
                       }
+                      placeholder="5,00"
                       className="w-full px-3 py-2 rounded-lg bg-[#0a1128] border border-[#d4af37]/35 font-mono-num text-white"
                     />
                     <div className="text-[10px] text-slate-400">

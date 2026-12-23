@@ -30,6 +30,7 @@ import {
   isRoyalExclusiveTitle,
   isTemporaryLordsPeerageTitle,
   isUnaffiliatedParty,
+  parseFlexibleDecimal,
   type DevolvedNationId,
   type NationId,
   type RegionalMinistryId,
@@ -8875,6 +8876,10 @@ export async function fsProposeBudget(payload: {
     payload.publicDebtServiceGBP +
     salariesSum +
     stateTransfersSum;
+  const parsedTax = parseFlexibleDecimal(payload.taxRatePct ?? 20);
+  const safeTaxRate = Number.isFinite(parsedTax)
+    ? Math.min(80, Math.max(1, Math.round(parsedTax * 100) / 100))
+    : 20;
   const att = cleanAttachmentInput(payload);
   const budgets: GovernmentBudget[] = [...(snap.world.budgets || [])];
   const existingIdx = payload.reviseBudgetId ? budgets.findIndex((b) => b.id === payload.reviseBudgetId && b.status === 'rejected') : -1;
@@ -8883,7 +8888,7 @@ export async function fsProposeBudget(payload: {
       ...budgets[existingIdx],
       title: payload.title || budgets[existingIdx].title,
       summary: payload.summary || budgets[existingIdx].summary,
-      taxRatePct: payload.taxRatePct ?? budgets[existingIdx].taxRatePct ?? 20,
+      taxRatePct: payload.taxRatePct !== undefined ? safeTaxRate : (budgets[existingIdx].taxRatePct ?? 20),
       totalGBP,
       allocations: {
         educationGBP: payload.educationGBP,
@@ -8908,7 +8913,7 @@ export async function fsProposeBudget(payload: {
       cycle: snap.world.cycle,
       title: (payload.title || `Orçamento do Mandato · ${formatRealAccessShortDate()}`).slice(0, 120),
       summary: (payload.summary || 'Diretrizes fiscais, salários públicos e repasses às estatais.').slice(0, 500),
-      taxRatePct: payload.taxRatePct ?? 20,
+      taxRatePct: safeTaxRate,
       totalGBP,
       allocations: {
         educationGBP: payload.educationGBP,
@@ -9686,9 +9691,19 @@ export async function fsUpdateNotaryFees(feesPatch: Partial<NotaryFeesConfig>): 
   const { snap, me } = requireSnapshotAndMe();
   const auth = getNotaryAuthority(snap.world, me);
   if (!auth.canConfigureFees) {
-    throw new Error('Somente o(a) Responsável pelo Cartório Público (ou o Administrador enquanto vago) pode configurar as taxas cartoriais.');
+    throw new Error('Somente o(a) Responsável pelo Cartório Público ou a Administração Real pode configurar as taxas cartoriais.');
   }
-  const nextFees = getNotaryFees({ ...getNotaryFees(snap.world.notaryFees), ...feesPatch });
+  const currentFees = getNotaryFees(snap.world.notaryFees);
+  const sanitizedPatch: Partial<NotaryFeesConfig> = {};
+  (Object.keys(feesPatch) as Array<keyof NotaryFeesConfig>).forEach((k) => {
+    const raw = feesPatch[k];
+    const num = parseFlexibleDecimal(raw);
+    if (!Number.isFinite(num) || num < 0) {
+      throw new Error('Informe valores válidos (maiores ou iguais a £0) para todas as taxas do Cartório.');
+    }
+    sanitizedPatch[k] = Math.round(num * 100) / 100;
+  });
+  const nextFees = getNotaryFees({ ...currentFees, ...sanitizedPatch });
   const { firestoreMod, db } = getActiveBundleOrThrow();
   await firestoreMod.setDoc(
     firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
@@ -9696,6 +9711,173 @@ export async function fsUpdateNotaryFees(feesPatch: Partial<NotaryFeesConfig>): 
     { merge: true }
   );
   return buildUpdatedSnapshot({ world: { ...snap.world, notaryFees: nextFees } });
+}
+
+export async function fsDeleteNotaryCertificate(docId: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const docsList = await getExtrasArray<NotaryDocument>('notaryDocs');
+  const targetDoc = docsList.find((d) => d.id === docId);
+  if (!targetDoc) {
+    throw new Error('Certidão não encontrada no acervo do Cartório.');
+  }
+  if (targetDoc.type !== 'nascimento' && targetDoc.type !== 'irmandade') {
+    throw new Error('Apenas Certidões de Nascimento e de Irmandade podem ser excluídas por aqui.');
+  }
+
+  const auth = getNotaryAuthority(snap.world, me);
+  const isLinked =
+    targetDoc.holderUserId === me.userId ||
+    targetDoc.authorId === me.userId ||
+    (targetDoc.involvedUserIds || []).includes(me.userId) ||
+    Boolean(
+      targetDoc.birthDetails &&
+        (targetDoc.birthDetails.childUserId === me.userId ||
+          targetDoc.birthDetails.parents.some((p) => p.userId === me.userId))
+    );
+  if (!isLinked && !auth.canManage) {
+    throw new Error('Você não tem permissão para excluir esta certidão.');
+  }
+
+  const nextDocs = docsList.filter((d) => d.id !== docId);
+  const citizensMap = new Map<string, Citizen>();
+  for (const c of snap.citizens || []) {
+    citizensMap.set(c.userId, c);
+  }
+  const modifiedUserIds = new Set<string>();
+  const updatedLinksMap = new Map<string, NonNullable<Citizen['familyLinks']>>();
+
+  const getMutableLinks = (uid: string): NonNullable<Citizen['familyLinks']> => {
+    if (!updatedLinksMap.has(uid)) {
+      const base = citizensMap.get(uid)?.familyLinks || [];
+      updatedLinksMap.set(uid, [...base]);
+    }
+    return updatedLinksMap.get(uid)!;
+  };
+
+  const removeLink = (
+    uid: string,
+    predicate: (l: NonNullable<Citizen['familyLinks']>[number]) => boolean
+  ) => {
+    if (!citizensMap.has(uid)) return;
+    const prev = getMutableLinks(uid);
+    const filtered = prev.filter((l) => !predicate(l));
+    if (filtered.length !== prev.length) {
+      updatedLinksMap.set(uid, filtered);
+      modifiedUserIds.add(uid);
+    }
+  };
+
+  const hasOtherSiblingDoc = (uidA: string, uidB: string) =>
+    nextDocs.some((d) => {
+      if (d.type === 'irmandade') {
+        const ids = d.involvedUserIds || [];
+        return ids.includes(uidA) && ids.includes(uidB);
+      }
+      return false;
+    });
+
+  const hasOtherBirthParentLink = (childId: string, parentId: string) =>
+    nextDocs.some(
+      (d) =>
+        d.type === 'nascimento' &&
+        d.birthDetails?.childUserId === childId &&
+        d.birthDetails.parents.some((p) => p.userId === parentId)
+    );
+
+  const shareRemainingBirthParent = (uidA: string, uidB: string) => {
+    const parentsA = new Set<string>();
+    const parentsB = new Set<string>();
+    for (const d of nextDocs) {
+      if (d.type !== 'nascimento' || !d.birthDetails) continue;
+      if (d.birthDetails.childUserId === uidA) {
+        d.birthDetails.parents.forEach((p) => parentsA.add(p.userId));
+      }
+      if (d.birthDetails.childUserId === uidB) {
+        d.birthDetails.parents.forEach((p) => parentsB.add(p.userId));
+      }
+    }
+    for (const p of parentsA) {
+      if (parentsB.has(p)) return true;
+    }
+    return false;
+  };
+
+  if (targetDoc.type === 'irmandade') {
+    const involved = Array.from(
+      new Set([
+        ...(targetDoc.involvedUserIds || []),
+        ...(targetDoc.holderUserId ? [targetDoc.holderUserId] : []),
+      ])
+    ).filter((id) => citizensMap.has(id));
+
+    for (let i = 0; i < involved.length; i++) {
+      for (let j = i + 1; j < involved.length; j++) {
+        const a = involved[i];
+        const b = involved[j];
+        if (!hasOtherSiblingDoc(a, b) && !shareRemainingBirthParent(a, b)) {
+          removeLink(a, (l) => l.relation === 'irmao' && l.targetUserId === b);
+          removeLink(b, (l) => l.relation === 'irmao' && l.targetUserId === a);
+        }
+      }
+    }
+  } else if (targetDoc.type === 'nascimento') {
+    const childId = targetDoc.birthDetails?.childUserId || targetDoc.holderUserId || '';
+    const parentIds = targetDoc.birthDetails?.parents.map((p) => p.userId) || [];
+
+    if (childId && parentIds.length > 0) {
+      for (const pId of parentIds) {
+        if (!hasOtherBirthParentLink(childId, pId)) {
+          removeLink(childId, (l) => l.relation === 'pai_mae' && l.targetUserId === pId);
+          removeLink(pId, (l) => l.relation === 'filho' && l.targetUserId === childId);
+        }
+      }
+
+      // Remove sibling links derived solely from those shared parents
+      const childLinks = citizensMap.get(childId)?.familyLinks || [];
+      const childSibIds = childLinks.filter((l) => l.relation === 'irmao').map((l) => l.targetUserId);
+      for (const sibId of childSibIds) {
+        if (!hasOtherSiblingDoc(childId, sibId) && !shareRemainingBirthParent(childId, sibId)) {
+          removeLink(childId, (l) => l.relation === 'irmao' && l.targetUserId === sibId);
+          removeLink(sibId, (l) => l.relation === 'irmao' && l.targetUserId === childId);
+        }
+      }
+    } else if (targetDoc.involvedUserIds && targetDoc.involvedUserIds.length > 1) {
+      // Fallback for legacy birth certificates without structured birthDetails
+      const ids = targetDoc.involvedUserIds.filter((id) => citizensMap.has(id));
+      for (const a of ids) {
+        for (const b of ids) {
+          if (a === b) continue;
+          removeLink(a, (l) => (l.relation === 'pai_mae' || l.relation === 'filho') && l.targetUserId === b);
+        }
+      }
+    }
+  }
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await setExtrasArray('notaryDocs', nextDocs);
+
+  for (const uid of modifiedUserIds) {
+    const nextLinks = updatedLinksMap.get(uid) || [];
+    await firestoreMod
+      .updateDoc(firestoreMod.doc(db, 'jogadores', uid), {
+        familyLinks: nextLinks,
+        updatedAt: firestoreMod.serverTimestamp(),
+      })
+      .catch(() => {});
+  }
+
+  const nextCitizens = (snap.citizens || []).map((c) =>
+    modifiedUserIds.has(c.userId)
+      ? { ...c, familyLinks: updatedLinksMap.get(c.userId) || [] }
+      : c
+  );
+  const nextMe = nextCitizens.find((c) => c.userId === me.userId) || me;
+
+  return buildUpdatedSnapshot({
+    currentUser: nextMe,
+    citizens: nextCitizens,
+    notaryDocs: nextDocs,
+  });
 }
 
 export async function fsRegisterBirthCertificate(payload: {
@@ -10155,9 +10337,9 @@ export async function fsNotaryMarriageRespond(
 
 export async function fsNotaryDivorce(): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
-  if (me.maritalStatus !== 'casado' || !me.spouseId) throw new Error('Você não possui casamento ativo.');
+  if (me.maritalStatus !== 'casado') throw new Error('Você não possui casamento ativo.');
   const fees = getNotaryFees(snap.world.notaryFees);
-  const partnerId = me.spouseId;
+  const partnerId = me.spouseId || '';
   const partnerName = me.spouseName || 'Cônjuge';
   const chargeRes = await chargeNotaryFee(
     snap,
@@ -10172,12 +10354,14 @@ export async function fsNotaryDivorce(): Promise<GameSnapshot> {
     spouseName: null,
     updatedAt: firestoreMod.serverTimestamp(),
   });
-  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', partnerId), {
-    maritalStatus: 'divorciado',
-    spouseId: null,
-    spouseName: null,
-    updatedAt: firestoreMod.serverTimestamp(),
-  }).catch(() => {});
+  if (partnerId) {
+    await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', partnerId), {
+      maritalStatus: 'divorciado',
+      spouseId: null,
+      spouseName: null,
+      updatedAt: firestoreMod.serverTimestamp(),
+    }).catch(() => {});
+  }
 
   const docsList = await getExtrasArray<NotaryDocument>('notaryDocs');
   const item: NotaryDocument = {
@@ -10189,7 +10373,7 @@ export async function fsNotaryDivorce(): Promise<GameSnapshot> {
     parties: `${me.politicalName} & ${partnerName}`,
     body: `Dissolução do vínculo matrimonial averbada no Cartório Público do Reino Unido.`,
     holderUserId: me.userId,
-    involvedUserIds: [me.userId, partnerId],
+    involvedUserIds: partnerId ? [me.userId, partnerId] : [me.userId],
     feePaidGBP: chargeRes.feePaid,
     signatureStatus: 'pending_royal',
     authorId: me.userId,
@@ -10203,7 +10387,11 @@ export async function fsNotaryDivorce(): Promise<GameSnapshot> {
   return buildUpdatedSnapshot({
     currentUser: updatedMe,
     citizens: chargeRes.nextCitizens.map((c) =>
-      c.userId === me.userId ? updatedMe : c.userId === partnerId ? { ...c, maritalStatus: 'divorciado', spouseId: null, spouseName: null } : c
+      c.userId === me.userId
+        ? updatedMe
+        : partnerId && c.userId === partnerId
+        ? { ...c, maritalStatus: 'divorciado', spouseId: null, spouseName: null }
+        : c
     ),
     world: chargeRes.nextWorld,
     notaryDocs: nextDocs,
@@ -11773,12 +11961,16 @@ export async function fsProposeRegionalBudget(
   };
   const allocSum = Object.values(cleanAllocs).reduce((s, v) => s + v, 0);
   const salUnitSum = cleanSalaries.firstMinister + cleanSalaries.presidingOfficer + cleanSalaries.secretaries + cleanSalaries.members;
-  const newBudget: RegionalBudget = {
+    const parsedRegTax = parseFlexibleDecimal(payload.taxRatePct);
+    const safeRegTax = Number.isFinite(parsedRegTax)
+      ? Math.min(80, Math.max(1, Math.round(parsedRegTax * 100) / 100))
+      : (natState.taxRate || 20);
+    const newBudget: RegionalBudget = {
     id: genId('rbud'),
     cycle: snap.world.cycle,
     title: (payload.title || `Orçamento de ${getNation(devId).name} · ${formatRealAccessShortDate()}`).trim().slice(0, 120),
     summary: (payload.summary || 'Distribuição das verbas das 6 Secretarias Regionais e folha do Parlamento Regional.').trim().slice(0, 500),
-    taxRatePct: Math.min(80, Math.max(1, Math.round(Number(payload.taxRatePct) || natState.taxRate || 20))),
+    taxRatePct: safeRegTax,
     totalGBP: allocSum + salUnitSum,
     ministryAllocations: cleanAllocs,
     officeSalariesGBP: cleanSalaries,

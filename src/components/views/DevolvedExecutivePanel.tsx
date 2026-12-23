@@ -18,6 +18,7 @@ import {
   getParty,
   getPartyCodeOrLabel,
   isUnaffiliatedParty,
+  parseFlexibleDecimal,
   type DevolvedNationId,
   type RegionalMinistryId,
 } from '../../data/ukData';
@@ -304,18 +305,24 @@ export function DevolvedExecutivePanel({
         culture: Math.max(0, Number(budAllocs.culture) || 0),
         infrastructure_housing: Math.max(0, Number(budAllocs.infrastructure_housing) || 0),
       };
+      const parsedTax = parseFlexibleDecimal(budTaxRate);
+      if (!Number.isFinite(parsedTax) || parsedTax < 1 || parsedTax > 80) {
+        onNotify('Informe uma alíquota regional válida entre 1% e 80%.');
+        setBusy(false);
+        return;
+      }
       const next = await proposeRegionalBudget(
         nationId,
         {
           title: budTitle,
           summary: budSummary,
-          taxRatePct: Number(budTaxRate) || 20,
+          taxRatePct: Math.round(parsedTax * 100) / 100,
           ministryAllocations,
           officeSalariesGBP: {
-            firstMinister: Math.max(0, Number(salFM) || 0),
-            presidingOfficer: Math.max(0, Number(salPresiding) || 0),
-            secretaries: Math.max(0, Number(salSec) || 0),
-            members: Math.max(0, Number(salMp) || 0),
+            firstMinister: Math.max(0, parseFlexibleDecimal(salFM) || 0),
+            presidingOfficer: Math.max(0, parseFlexibleDecimal(salPresiding) || 0),
+            secretaries: Math.max(0, parseFlexibleDecimal(salSec) || 0),
+            members: Math.max(0, parseFlexibleDecimal(salMp) || 0),
           },
         },
         sessionToken
@@ -1169,11 +1176,11 @@ export function DevolvedExecutivePanel({
                   className="sm:col-span-4 px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--card)]"
                 />
                 <input
-                  type="number"
-                  min={1}
-                  max={80}
+                  type="text"
+                  inputMode="decimal"
                   value={budTaxRate}
                   onChange={(e) => setBudTaxRate(e.target.value)}
+                  placeholder="20"
                   title="Alíquota %"
                   className="sm:col-span-2 px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--card)] font-mono-num"
                 />

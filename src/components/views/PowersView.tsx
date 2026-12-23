@@ -33,6 +33,7 @@ import {
   getUkSeasonMode,
   isPeerageTitle,
   isUnaffiliatedParty,
+  parseFlexibleDecimal,
   type DevolvedNationId,
   type NationId,
 } from '../../data/ukData';
@@ -954,16 +955,22 @@ export function PowersView({
       for (const comp of stateCompanies) {
         stateCompanyTransfersGBP[comp.id] = Math.max(0, Math.round(Number(stateTransfersDraft[comp.id]) || 0));
       }
+      const parsedTaxRate = parseFlexibleDecimal(budgetTaxRate);
+      if (!Number.isFinite(parsedTaxRate) || parsedTaxRate < 1 || parsedTaxRate > 80) {
+        onNotify('Informe uma alíquota de imposto válida entre 1% e 80%.');
+        setBusy(false);
+        return;
+      }
       const next = await proposeGovernmentBudget(
         {
           title: budgetTitle,
           summary: budgetSummary,
-          taxRatePct: Math.min(80, Math.max(1, Number(budgetTaxRate) || 20)),
-          educationGBP: Number(eduAlloc) || 0,
-          justiceSecurityGBP: Number(justAlloc) || 0,
-          tradeTechGBP: Number(tradeAlloc) || 0,
-          devolvedTransfersGBP: Number(devolvedAlloc) || 0,
-          publicDebtServiceGBP: Number(debtAlloc) || 0,
+          taxRatePct: Math.round(parsedTaxRate * 100) / 100,
+          educationGBP: Math.max(0, parseFlexibleDecimal(eduAlloc) || 0),
+          justiceSecurityGBP: Math.max(0, parseFlexibleDecimal(justAlloc) || 0),
+          tradeTechGBP: Math.max(0, parseFlexibleDecimal(tradeAlloc) || 0),
+          devolvedTransfersGBP: Math.max(0, parseFlexibleDecimal(devolvedAlloc) || 0),
+          publicDebtServiceGBP: Math.max(0, parseFlexibleDecimal(debtAlloc) || 0),
           officeSalariesGBP,
           stateCompanyTransfersGBP,
           docUrl: budgetDocUrl || undefined,
@@ -1014,9 +1021,14 @@ export function PowersView({
 
   async function handleUpdateBankRate(e: React.FormEvent) {
     e.preventDefault();
+    const parsedRate = parseFlexibleDecimal(bankRateDraft);
+    if (!Number.isFinite(parsedRate) || parsedRate < 0.25 || parsedRate > 25) {
+      onNotify('Informe uma Taxa Básica de Juros válida entre 0,25% e 25%.');
+      return;
+    }
     setBusy(true);
     try {
-      const next = await setBankRate(Number(bankRateDraft), sessionToken);
+      const next = await setBankRate(Math.round(parsedRate * 100) / 100, sessionToken);
       onSnapshot(next);
       onNotify('Taxa Básica de Juros atualizada pelo Banco Central do Reino Unido!');
     } catch (err) {
@@ -2658,12 +2670,11 @@ export function PowersView({
                   </p>
                   <div className="flex items-center gap-2">
                     <input
-                      type="number"
-                      step="0.25"
-                      min={0.25}
-                      max={25}
+                      type="text"
+                      inputMode="decimal"
                       value={bankRateDraft}
                       onChange={(e) => setBankRateDraft(e.target.value)}
+                      placeholder="4,75"
                       className="w-28 px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs font-mono-num font-bold"
                     />
                     <button
@@ -3769,11 +3780,11 @@ export function PowersView({
                   <label className="sm:col-span-2 flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs">
                     <span className="text-[10px] text-[var(--ink-soft)]">Imposto %</span>
                     <input
-                      type="number"
-                      min={1}
-                      max={80}
+                      type="text"
+                      inputMode="decimal"
                       value={budgetTaxRate}
                       onChange={(e) => setBudgetTaxRate(e.target.value)}
+                      placeholder="20"
                       className="w-full bg-transparent font-mono-num font-bold outline-none"
                     />
                   </label>

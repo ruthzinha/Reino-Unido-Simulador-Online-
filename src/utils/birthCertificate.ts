@@ -34,8 +34,8 @@ export function getNotaryAuthority(world: WorldState, me?: Citizen | null): Nota
     isStaff,
     isHead,
     isAdminFallback,
-    canManage: isHead || isStaff || isAdminFallback,
-    canConfigureFees: isHead || isAdminFallback,
+    canManage: isHead || isStaff || isAdminFallback || Boolean(me?.isRoyalty),
+    canConfigureFees: isHead || isAdminFallback || Boolean(me?.isRoyalty),
   };
 }
 

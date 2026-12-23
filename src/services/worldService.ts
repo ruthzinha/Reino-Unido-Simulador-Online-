@@ -149,6 +149,7 @@ import {
   fsPublishGazette,
   fsRegionalSpeakerElectionAction,
   fsRegisterAsCandidate,
+  fsDeleteNotaryCertificate,
   fsRegisterBirthCertificate,
   fsRegisterCitizen,
   fsRentListedProperty,
@@ -1912,6 +1913,14 @@ export function registerBirthCertificate(
 ): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsRegisterBirthCertificate(payload);
   return apiRequest<GameSnapshot>('/api/notary/birth-certificate', 'POST', token, payload);
+}
+
+export function deleteNotaryCertificate(
+  docId: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsDeleteNotaryCertificate(docId);
+  return apiRequest<GameSnapshot>(`/api/notary/documents/${encodeURIComponent(docId)}`, 'DELETE', token);
 }
 
 // Part 2: Regional Executive & Legislature Services (Scotland, Wales, Northern Ireland)

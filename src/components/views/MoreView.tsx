@@ -43,6 +43,7 @@ import {
   getSectorLabel,
   getUkSeasonMode,
   isUnaffiliatedParty,
+  parseFlexibleDecimal,
   type NationId,
   type SeasonalPreviewMode,
 } from '../../data/ukData';
@@ -73,6 +74,7 @@ import {
   createOpinionPoll,
   deleteFictionalPerson,
   deleteMyAccount,
+  deleteNotaryCertificate,
   divorceCivilMarriage,
   leaveRentedProperty,
   managePropertyRental,
@@ -268,7 +270,10 @@ export function MoreView({
 
   // Notary & Civil Registry state
   const [notarySubTab, setNotarySubTab] = useState<'civil' | 'gestao'>('civil');
-  const [notaryCivilSection, setNotaryCivilSection] = useState<'fam' | 'atos'>('fam');
+  const [notaryCivilSection, setNotaryCivilSection] = useState<'fam' | 'divorcio' | 'atos'>('fam');
+  const [confirmDivorceModal, setConfirmDivorceModal] = useState(false);
+  const [confirmDeleteNotaryDoc, setConfirmDeleteNotaryDoc] = useState<NotaryDocument | null>(null);
+  const [deletingNotaryDocId, setDeletingNotaryDocId] = useState<string | null>(null);
   const [notType, setNotType] = useState<NotaryDocument['type']>('procuracao');
   const [notTitle, setNotTitle] = useState('');
   const [notParties, setNotParties] = useState(me.politicalName);
@@ -356,8 +361,8 @@ export function MoreView({
   const [pollAnswerDrafts, setPollAnswerDrafts] = useState<Record<string, Record<string, number>>>({});
 
   // Profile state
-  const [profileSubTab, setProfileSubTab] = useState<'docs' | 'diplomas' | 'edit'>(
-    initialSub === 'profile_edit' ? 'edit' : 'docs'
+  const [profileSubTab, setProfileSubTab] = useState<'resumo' | 'docs' | 'cargos' | 'patrimonio' | 'edit'>(
+    initialSub === 'profile_edit' ? 'edit' : 'resumo'
   );
   const [profName, setProfName] = useState(me.politicalName);
   const [profGender, setProfGender] = useState<GenderType>(me.gender || 'masculino');
@@ -658,10 +663,31 @@ export function MoreView({
     try {
       const next = await divorceCivilMarriage(sessionToken);
       onSnapshot(next);
-      onNotify('Divórcio civil averbado no Cartório.');
+      setConfirmDivorceModal(false);
+      onNotify('Divórcio civil averbado no Cartório e atualizado no perfil de ambos os cônjuges.');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao registrar divórcio.');
     } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDeleteNotaryCert(doc: NotaryDocument) {
+    setDeletingNotaryDocId(doc.id);
+    setBusy(true);
+    try {
+      const next = await deleteNotaryCertificate(doc.id, sessionToken);
+      onSnapshot(next);
+      setConfirmDeleteNotaryDoc(null);
+      onNotify(
+        doc.type === 'nascimento'
+          ? 'Certidão de Nascimento excluída e vínculos familiares removidos de todos os perfis envolvidos.'
+          : 'Certidão de Irmandade excluída e vínculo removido de ambos os perfis.'
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao excluir certidão.');
+    } finally {
+      setDeletingNotaryDocId(null);
       setBusy(false);
     }
   }
@@ -756,18 +782,27 @@ export function MoreView({
 
   async function handleSaveNotaryFees(e: React.FormEvent) {
     e.preventDefault();
+    const keys: Array<keyof NotaryFeesConfig> = [
+      'surnameGBP',
+      'birthCertGBP',
+      'marriageGBP',
+      'divorceGBP',
+      'siblingGBP',
+      'procuracaoGBP',
+      'certidaoGBP',
+      'contratoGBP',
+    ];
+    const parsed: Partial<NotaryFeesConfig> = {};
+    for (const k of keys) {
+      const n = parseFlexibleDecimal(feeDraft[k]);
+      if (!Number.isFinite(n) || n < 0) {
+        onNotify('Informe valores válidos (maiores ou iguais a £0) para todas as taxas do Cartório.');
+        return;
+      }
+      parsed[k] = Math.round(n * 100) / 100;
+    }
     setBusy(true);
     try {
-      const parsed: Partial<NotaryFeesConfig> = {
-        surnameGBP: Math.max(0, Number(feeDraft.surnameGBP) || 0),
-        birthCertGBP: Math.max(0, Number(feeDraft.birthCertGBP) || 0),
-        marriageGBP: Math.max(0, Number(feeDraft.marriageGBP) || 0),
-        divorceGBP: Math.max(0, Number(feeDraft.divorceGBP) || 0),
-        siblingGBP: Math.max(0, Number(feeDraft.siblingGBP) || 0),
-        procuracaoGBP: Math.max(0, Number(feeDraft.procuracaoGBP) || 0),
-        certidaoGBP: Math.max(0, Number(feeDraft.certidaoGBP) || 0),
-        contratoGBP: Math.max(0, Number(feeDraft.contratoGBP) || 0),
-      };
       const next = await updateNotaryFees(parsed, sessionToken);
       onSnapshot(next);
       onNotify('Tabela de taxas do Cartório Público atualizada!');
@@ -2207,7 +2242,18 @@ export function MoreView({
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
-                    Certidões Civis, Nascimento & Família
+                    Certidões Civis, Nascimento &amp; Família
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNotaryCivilSection('divorcio')}
+                    className={`px-3 py-1.5 rounded-xl font-bold transition-colors whitespace-nowrap ${
+                      notaryCivilSection === 'divorcio'
+                        ? 'bg-[#012169] text-white border border-[#D4AF37]/40 shadow-xs'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Divórcio
                   </button>
                   <button
                     type="button"
@@ -2218,7 +2264,7 @@ export function MoreView({
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
-                    Atos, Identidade & Acervo Oficial ({notaryDocs.length})
+                    Atos, Identidade &amp; Acervo Oficial ({notaryDocs.length})
                   </button>
                 </div>
 
@@ -2621,11 +2667,10 @@ export function MoreView({
                           </button>
                           <button
                             type="button"
-                            disabled={busy}
-                            onClick={handleDivorce}
-                            className="px-4 py-2 rounded-xl bg-rose-600 text-white font-bold"
+                            onClick={() => setNotaryCivilSection('divorcio')}
+                            className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold"
                           >
-                            Averbar Divórcio ({formatGBP(notaryFees.divorceGBP)})
+                            Ir para Divórcio ({formatGBP(notaryFees.divorceGBP)})
                           </button>
                         </div>
                       </div>
@@ -2837,6 +2882,138 @@ export function MoreView({
                 </div>
                 </>
               )}
+
+              {notaryCivilSection === 'divorcio' && (() => {
+                const divorceDocs = notaryDocs
+                  .filter((d) => d.type === 'divorcio')
+                  .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+                const isMarried = me.maritalStatus === 'casado';
+                return (
+                  <div className="space-y-5">
+                    <div className="rounded-2xl bg-[var(--card)] border border-[#D4AF37]/35 p-5 sm:p-6 space-y-4">
+                      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--line)] pb-3">
+                        <div className="space-y-1">
+                          <h3 className="font-display text-lg font-bold text-white">
+                            Divórcio Civil · Cartório Público do Reino Unido
+                          </h3>
+                          <p className="text-xs text-[var(--ink-soft)] leading-relaxed">
+                            O registro de divórcio dissolve o vínculo matrimonial, atualiza automaticamente o estado civil para divorciado(a) no perfil de ambos os cônjuges e publica a averbação no acervo público.
+                          </p>
+                        </div>
+                        <span className="px-3 py-1 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#F5D77A] font-bold font-mono-num text-xs shrink-0">
+                          Taxa: {formatGBP(notaryFees.divorceGBP)}
+                        </span>
+                      </div>
+
+                      {isMarried ? (
+                        <div className="p-4 rounded-2xl bg-[var(--paper)] border border-rose-400/35 space-y-3 text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <div className="text-[10px] font-bold uppercase tracking-wider text-rose-300">
+                                Casamento Ativo Identificado
+                              </div>
+                              <div className="text-sm font-bold text-white mt-0.5">
+                                {me.politicalName} &amp; {me.spouseName || 'Cônjuge'}
+                              </div>
+                              <div className="text-[var(--ink-soft)] mt-0.5">
+                                Estado civil atual: <strong>{getGenderedMaritalStatus(me.maritalStatus, me.gender, me.spouseName)}</strong>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => setConfirmDivorceModal(true)}
+                              className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs transition-colors disabled:opacity-50"
+                            >
+                              Solicitar e Averbar Divórcio ({formatGBP(notaryFees.divorceGBP)})
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="p-4 rounded-2xl bg-[var(--paper)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-3 text-xs">
+                          <div className="space-y-1">
+                            <div className="font-bold text-white">Nenhum casamento civil ativo</div>
+                            <p className="text-[var(--ink-soft)]">
+                              Seu estado civil atual é <strong>{getGenderedMaritalStatus(me.maritalStatus, me.gender, me.spouseName)}</strong>. Apenas cidadãos casados podem solicitar averbação de divórcio.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setNotaryCivilSection('fam')}
+                            className="px-3.5 py-2 rounded-xl bg-[#012169] hover:bg-[#0B2358] border border-[#D4AF37]/40 text-white font-bold"
+                          >
+                            Ver Casamento Civil
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="rounded-2xl bg-[var(--card)] border border-[var(--line)] p-5 space-y-3">
+                      <h4 className="font-display text-base font-bold text-white">
+                        Registro Público de Divórcios Averbados ({divorceDocs.length})
+                      </h4>
+                      {divorceDocs.length === 0 ? (
+                        <p className="text-xs text-[var(--ink-soft)]">
+                          Nenhuma averbação de divórcio registrada até o momento.
+                        </p>
+                      ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          {divorceDocs.map((d) => {
+                            const isRoyalSigned = d.signatureStatus === 'signed';
+                            return (
+                              <div
+                                key={d.id}
+                                className="p-4 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2 text-xs"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300 font-mono-num">
+                                    {d.crownNumber || d.protocol}
+                                  </span>
+                                  <span
+                                    className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase border ${
+                                      isRoyalSigned
+                                        ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+                                        : 'bg-amber-500/20 border-amber-400/40 text-amber-200'
+                                    }`}
+                                  >
+                                    {isRoyalSigned ? 'Selo Real' : 'Aguardando Real'}
+                                  </span>
+                                </div>
+                                <div className="font-bold text-sm text-white">{d.title}</div>
+                                <div className="text-[var(--ink-soft)]">Partes: {d.parties}</div>
+                                <div className="text-[11px] text-[var(--ink-soft)]">
+                                  Averbado em {new Date(d.createdAt).toLocaleDateString('pt-BR')}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCertPreview({
+                                      title: d.title,
+                                      subtitle: 'Chancelaria da Coroa · Averbação de Divórcio Civil',
+                                      protocol: d.protocol,
+                                      crownNumber: d.crownNumber,
+                                      issuedAt: d.createdAt,
+                                      parties: d.parties,
+                                      body: d.body,
+                                      signatureStatus: d.signatureStatus || 'pending_royal',
+                                      royalSignedBy: d.royalSignedBy,
+                                      royalSignedAt: d.royalSignedAt,
+                                      royalSealCode: d.royalSealCode,
+                                    })
+                                  }
+                                  className="px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold"
+                                >
+                                  Visualizar Averbação
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {notaryCivilSection === 'atos' && (
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -3157,38 +3334,60 @@ export function MoreView({
                             <p className="whitespace-pre-line">{displayBody}</p>
                             <AttachmentBadges docUrl={d.docUrl} pdfName={d.pdfName} pdfDataUrl={d.pdfDataUrl} />
                             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setCertPreview({
-                                    title: d.type === 'nascimento' ? 'CERTIDÃO DE NASCIMENTO' : d.title,
-                                    subtitle: `Chancelaria da Coroa · Cartório Real (${d.type.toUpperCase()})`,
-                                    protocol: d.protocol,
-                                    crownNumber: d.crownNumber,
-                                    issuedAt: d.createdAt,
-                                    parties: displayParties,
-                                    body: displayBody,
-                                    metadata: birthRows || [
-                                      { label: 'Nº Registro Oficial', value: d.crownNumber || `CHC-${d.protocol}` },
-                                      { label: 'Partes / Titular', value: displayParties, fullWidth: true },
-                                      ...(displayFiliation ? [{ label: 'Filiação', value: displayFiliation, fullWidth: true }] : []),
-                                      ...(birthDayMonthLabel
-                                        ? [{ label: 'Data de Nascimento', value: birthDayMonthLabel }]
-                                        : []),
-                                      { label: 'Data de Emissão', value: new Date(d.createdAt).toLocaleDateString('pt-BR') },
-                                      { label: 'Registrador / Cartório', value: `Cartório Real · ${d.authorName}` },
-                                    ],
-                                    signatureStatus: d.signatureStatus || 'pending_royal',
-                                    royalSignedBy: d.royalSignedBy,
-                                    royalSignedAt: d.royalSignedAt,
-                                    royalSealCode: d.royalSealCode,
-                                    citizenIdentity: holderCitizen,
-                                  })
-                                }
-                                className="px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold"
-                              >
-                                Visualizar Documento Oficial
-                              </button>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCertPreview({
+                                      title: d.type === 'nascimento' ? 'CERTIDÃO DE NASCIMENTO' : d.title,
+                                      subtitle: `Chancelaria da Coroa · Cartório Real (${d.type.toUpperCase()})`,
+                                      protocol: d.protocol,
+                                      crownNumber: d.crownNumber,
+                                      issuedAt: d.createdAt,
+                                      parties: displayParties,
+                                      body: displayBody,
+                                      metadata: birthRows || [
+                                        { label: 'Nº Registro Oficial', value: d.crownNumber || `CHC-${d.protocol}` },
+                                        { label: 'Partes / Titular', value: displayParties, fullWidth: true },
+                                        ...(displayFiliation ? [{ label: 'Filiação', value: displayFiliation, fullWidth: true }] : []),
+                                        ...(birthDayMonthLabel
+                                          ? [{ label: 'Data de Nascimento', value: birthDayMonthLabel }]
+                                          : []),
+                                        { label: 'Data de Emissão', value: new Date(d.createdAt).toLocaleDateString('pt-BR') },
+                                        { label: 'Registrador / Cartório', value: `Cartório Real · ${d.authorName}` },
+                                      ],
+                                      signatureStatus: d.signatureStatus || 'pending_royal',
+                                      royalSignedBy: d.royalSignedBy,
+                                      royalSignedAt: d.royalSignedAt,
+                                      royalSealCode: d.royalSealCode,
+                                      citizenIdentity: holderCitizen,
+                                    })
+                                  }
+                                  className="px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold"
+                                >
+                                  Visualizar Documento Oficial
+                                </button>
+                                {(d.type === 'nascimento' || d.type === 'irmandade') &&
+                                  (notaryAuth.canManage ||
+                                    d.holderUserId === me.userId ||
+                                    d.authorId === me.userId ||
+                                    (d.involvedUserIds || []).includes(me.userId) ||
+                                    Boolean(
+                                      d.birthDetails &&
+                                        (d.birthDetails.childUserId === me.userId ||
+                                          d.birthDetails.parents.some((p) => p.userId === me.userId))
+                                    )) && (
+                                    <button
+                                      type="button"
+                                      disabled={deletingNotaryDocId === d.id}
+                                      onClick={() => setConfirmDeleteNotaryDoc(d)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600/20 hover:bg-rose-600/35 border border-rose-400/40 text-rose-200 text-[10px] font-bold disabled:opacity-50"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                      <span>{deletingNotaryDocId === d.id ? 'Excluindo...' : 'Excluir Certidão'}</span>
+                                    </button>
+                                  )}
+                              </div>
                               <span
                                 className={`font-serif italic text-[11px] ${
                                   isRoyalSigned ? 'text-emerald-200' : 'text-amber-200/90'
@@ -3352,11 +3551,11 @@ export function MoreView({
                             <span className="text-[11px] text-[var(--ink-soft)] block mb-1">{item.label}</span>
                             {notaryAuth.canConfigureFees ? (
                               <input
-                                type="number"
-                                min={0}
-                                step={1}
+                                type="text"
+                                inputMode="decimal"
                                 value={feeDraft[k]}
                                 onChange={(e) => setFeeDraft((prev) => ({ ...prev, [k]: e.target.value }))}
+                                placeholder="0,00"
                                 className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--card)] font-mono-num font-bold"
                               />
                             ) : (
@@ -3401,6 +3600,88 @@ export function MoreView({
               royalSealCode={certPreview?.royalSealCode}
               citizenIdentity={certPreview?.citizenIdentity}
             />
+
+            {/* Modal de Confirmação de Divórcio Civil */}
+            {confirmDivorceModal && (
+              <div
+                className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
+                role="dialog"
+                aria-modal="true"
+              >
+                <div className="w-full max-w-md rounded-2xl bg-[#0b1120] border border-[#d4af37]/45 p-5 space-y-4 text-white shadow-2xl">
+                  <div className="space-y-1.5">
+                    <h4 className="font-display text-lg font-bold text-[#F5D77A]">
+                      Confirmar Averbação de Divórcio
+                    </h4>
+                    <p className="text-xs text-slate-300 leading-relaxed">
+                      Deseja dissolver o casamento civil com <strong>{me.spouseName || 'seu cônjuge'}</strong>?
+                      O estado civil será alterado para <strong>divorciado(a)</strong> no perfil de ambos e será cobrada a taxa cartorial de <strong>{formatGBP(notaryFees.divorceGBP)}</strong>.
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setConfirmDivorceModal(false)}
+                      className="px-4 py-2 rounded-xl border border-white/20 text-xs font-bold text-slate-200 hover:bg-white/10"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleDivorce}
+                      className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold disabled:opacity-50"
+                    >
+                      {busy ? 'Averbando...' : 'Confirmar Divórcio'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Modal de Confirmação de Exclusão de Certidão no Cartório */}
+            {confirmDeleteNotaryDoc && (
+              <div
+                className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
+                role="dialog"
+                aria-modal="true"
+              >
+                <div className="w-full max-w-md rounded-2xl bg-[#0b1120] border border-[#d4af37]/45 p-5 space-y-4 text-white shadow-2xl">
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-rose-500/20 border border-rose-400/40 flex items-center justify-center shrink-0">
+                      <Trash2 className="w-5 h-5 text-rose-300" />
+                    </div>
+                    <div className="space-y-1">
+                      <h4 className="font-display text-lg font-bold text-[#F5D77A]">
+                        Excluir {confirmDeleteNotaryDoc.type === 'nascimento' ? 'Certidão de Nascimento' : 'Certidão de Irmandade'}
+                      </h4>
+                      <p className="text-xs text-slate-300 leading-relaxed">
+                        Deseja excluir <strong>{confirmDeleteNotaryDoc.title}</strong> do acervo do Cartório? O vínculo familiar também será desfeito <strong>em todos os perfis envolvidos</strong>.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
+                    <button
+                      type="button"
+                      disabled={deletingNotaryDocId === confirmDeleteNotaryDoc.id}
+                      onClick={() => setConfirmDeleteNotaryDoc(null)}
+                      className="px-4 py-2 rounded-xl border border-white/20 text-xs font-bold text-slate-200 hover:bg-white/10"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingNotaryDocId === confirmDeleteNotaryDoc.id}
+                      onClick={() => handleDeleteNotaryCert(confirmDeleteNotaryDoc)}
+                      className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold disabled:opacity-50"
+                    >
+                      {deletingNotaryDocId === confirmDeleteNotaryDoc.id ? 'Excluindo...' : 'Confirmar Exclusão'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         );
       })()}
@@ -3865,473 +4146,280 @@ export function MoreView({
       )}
 
       {/* MEU PERFIL, DOCUMENTOS & DIPLOMAS */}
-      {sub === 'profile' && (
-        <div className="space-y-6">
-          {/* Profile Hero Summary */}
-          <div className="rounded-3xl bg-gradient-to-br from-[#0B1E45] via-[#132B5E] to-[#3A0E20] border border-[#D4AF37]/35 p-5 sm:p-7 text-white shadow-xl space-y-5">
-            {/* 1. Topo do Card: Foto, Nome, Verificado/Coroa, @arroba e Localização */}
-            <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5 text-center sm:text-left">
-              <div className="mx-auto sm:mx-0 shrink-0">
-                <CitizenAvatar
-                  avatarUrl={liveMe.avatarUrl}
-                  avatar={liveMe.avatar}
-                  name={liveMe.politicalName}
-                  partyColor={getParty(liveMe.party).color}
-                  sizeClass="w-20 h-20 sm:w-24 sm:h-24"
-                  textClass="text-4xl sm:text-5xl"
-                  roundedClass="rounded-2xl"
-                />
-              </div>
+      {sub === 'profile' && (() => {
+        const myOwnedPropIds = liveMe.ownedProperties || [];
+        const myOwnedCompanies = companies.filter(
+          (c) => c.ownerId === liveMe.userId || c.presidentId === liveMe.userId
+        );
+        const myEmployedCompanies = companies.filter(
+          (c) =>
+            c.ownerId !== liveMe.userId &&
+            c.presidentId !== liveMe.userId &&
+            (c.employees || []).some((e) => e.userId === liveMe.userId)
+        );
+        const myLiquidBalance = liveMe.balanceGBP || 0;
+        const mySavingsBalance =
+          (liveMe.savingsGBP || 0) + (liveMe.savingsAccount?.balanceGBP || 0);
+        const canDeleteProfileDoc = (doc: NotaryDocument) =>
+          doc.holderUserId === liveMe.userId ||
+          doc.authorId === liveMe.userId ||
+          (doc.involvedUserIds || []).includes(liveMe.userId) ||
+          Boolean(
+            doc.birthDetails &&
+              (doc.birthDetails.childUserId === liveMe.userId ||
+                doc.birthDetails.parents.some((p) => p.userId === liveMe.userId))
+          );
 
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                  <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
-                    {liveMe.politicalName}
-                    {liveMe.familySurname ? ` ${liveMe.familySurname}` : ''}
-                  </h2>
-                  {liveMe.verified && (
-                    <BadgeCheck className="w-5 h-5 text-sky-400 shrink-0" aria-label="Perfil verificado" />
-                  )}
-                  {(liveMe.isRoyalty || liveMe.isRoyalMember) && (
-                    <CrownSvg className="w-5 h-5 shrink-0" />
-                  )}
+        return (
+          <div className="space-y-5">
+            {/* Profile Hero Summary */}
+            <div className="rounded-3xl bg-gradient-to-br from-[#0B1E45] via-[#132B5E] to-[#3A0E20] border border-[#D4AF37]/35 p-5 sm:p-7 text-white shadow-xl space-y-5">
+              {/* 1. Topo do Card: Foto, Nome, Verificado/Coroa, @arroba, Localização e botão único Editar Perfil */}
+              <div className="flex flex-col sm:flex-row sm:items-start gap-4 sm:gap-5 text-center sm:text-left">
+                <div className="mx-auto sm:mx-0 shrink-0">
+                  <CitizenAvatar
+                    avatarUrl={liveMe.avatarUrl}
+                    avatar={liveMe.avatar}
+                    name={liveMe.politicalName}
+                    partyColor={getParty(liveMe.party).color}
+                    sizeClass="w-20 h-20 sm:w-24 sm:h-24"
+                    textClass="text-4xl sm:text-5xl"
+                    roundedClass="rounded-2xl"
+                  />
                 </div>
 
-                <div className="text-xs sm:text-sm font-mono-num text-[#F5D77A]/90">
-                  @{liveMe.handle || liveMe.userId.slice(0, 8)}
-                </div>
-
-                <div className="inline-flex items-center justify-center sm:justify-start gap-1.5 text-xs text-blue-100/85">
-                  <MapPin className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
-                  <span>
-                    {getNation(liveMe.nation).name} — {liveMe.constituency || getNation(liveMe.nation).capital}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* 2. Faixa de Status / Cargo Atual & Lema */}
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 pt-4 border-t border-white/10">
-              <span className="inline-flex items-center justify-center gap-2 px-3.5 py-1.5 rounded-xl bg-[#071124]/65 border border-[#D4AF37]/45 text-xs font-bold text-[#F5D77A] w-fit mx-auto sm:mx-0">
-                {(liveMe.isRoyalty || liveMe.isRoyalMember) ? (
-                  <CrownSvg className="w-3.5 h-3.5 shrink-0" />
-                ) : (
-                  <Award className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
-                )}
-                <span>
-                  {myOffices[0] || getGenderedCitizenNoun(liveMe.gender)}
-                  {(liveMe.isRoyalty || liveMe.isRoyalMember) ? ' · Família Real' : ''}
-                </span>
-              </span>
-
-              {liveMe.slogan && (
-                <p className="text-xs italic text-blue-100/80 text-center sm:text-left sm:ml-2">
-                  “{liveMe.slogan}”
-                </p>
-              )}
-            </div>
-
-            {/* 3. Grade de Dados e Patrimônio (3 colunas limpas) */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="rounded-2xl bg-[#071124]/55 border border-white/10 px-4 py-3 text-center sm:text-left">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-300">
-                  Saldo Patrimonial
-                </div>
-                <div className="mt-1 font-mono-num text-base sm:text-lg font-bold text-[#F5D77A]">
-                  {formatGBP(
-                    (liveMe.balanceGBP || 0) +
-                      (liveMe.savingsGBP || 0) +
-                      (liveMe.savingsAccount?.balanceGBP || 0)
-                  )}
-                </div>
-              </div>
-
-              <div className="rounded-2xl bg-[#071124]/55 border border-white/10 px-4 py-3 text-center sm:text-left">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-300">
-                  Pontuação
-                </div>
-                <div className="mt-1 font-mono-num text-base sm:text-lg font-bold text-emerald-300">
-                  {liveMe.popularity || 0} pts
-                </div>
-              </div>
-
-              <div className="rounded-2xl bg-[#071124]/55 border border-white/10 px-4 py-3 text-center sm:text-left">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-300">
-                  Status Civil / Partido
-                </div>
-                <div className="mt-1 flex flex-wrap items-center justify-center sm:justify-start gap-1.5 text-xs font-bold text-white">
-                  {!isUnaffiliatedParty(liveMe.party) ? (
-                    <span
-                      className="px-2 py-0.5 rounded text-[10px] font-bold text-white"
-                      style={{ backgroundColor: getParty(liveMe.party).color }}
-                    >
-                      {getParty(liveMe.party).shortName}
-                    </span>
-                  ) : (
-                    <span className="text-slate-200">Sem Partido</span>
-                  )}
-                  <span className="text-slate-400">·</span>
-                  <span className="text-blue-100/90 font-semibold truncate">
-                    {liveMe.ukIdNumber
-                      ? liveMe.ukIdNumber
-                      : getGenderedMaritalStatus(liveMe.maritalStatus, liveMe.gender, liveMe.spouseName)}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* 4. Barra de Ações Unificada (simétrica, sem botões duplicados) */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-4 border-t border-white/15" role="tablist">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={profileSubTab === 'docs'}
-                onClick={() => setProfileSubTab('docs')}
-                className={`w-full px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors border ${
-                  profileSubTab === 'docs'
-                    ? 'bg-[#D4AF37] text-[#071124] border-[#F5D77A] shadow-sm'
-                    : 'bg-[#071124]/45 text-blue-100/85 border-white/15 hover:bg-white/10 hover:text-white'
-                }`}
-              >
-                <FileCheck2 className="w-4 h-4 shrink-0" />
-                <span>Documentos</span>
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={profileSubTab === 'diplomas'}
-                onClick={() => setProfileSubTab('diplomas')}
-                className={`w-full px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors border ${
-                  profileSubTab === 'diplomas'
-                    ? 'bg-[#D4AF37] text-[#071124] border-[#F5D77A] shadow-sm'
-                    : 'bg-[#071124]/45 text-blue-100/85 border-white/15 hover:bg-white/10 hover:text-white'
-                }`}
-              >
-                <GraduationCap className="w-4 h-4 shrink-0" />
-                <span>Certificados e Diplomas</span>
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={profileSubTab === 'edit'}
-                onClick={() => setProfileSubTab('edit')}
-                className={`w-full px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors border ${
-                  profileSubTab === 'edit'
-                    ? 'bg-[#D4AF37] text-[#071124] border-[#F5D77A] shadow-sm'
-                    : 'bg-[#071124]/45 text-blue-100/85 border-white/15 hover:bg-white/10 hover:text-white'
-                }`}
-              >
-                <Edit3 className="w-4 h-4 shrink-0" />
-                <span>Editar Perfil &amp; Conta</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Conteúdo das Abas Documentos / Certificados e Diplomas */}
-          {(profileSubTab === 'docs' || profileSubTab === 'diplomas') && (
-            <div className="bg-[var(--card)] border border-[var(--line)] rounded-3xl p-5 sm:p-6">
-              <ProfileDocumentsSection
-                citizen={liveMe}
-                citizens={citizens}
-                fictionalPeople={world.fictionalPeople}
-                companies={companies}
-                notaryDocs={notaryDocs}
-                incorporationCertificates={incorporationCerts}
-                activeTab={profileSubTab as ProfileCredentialsTab}
-                onTabChange={(nextTab) => setProfileSubTab(nextTab)}
-                showTabsBar={false}
-                variant="page"
-              />
-            </div>
-          )}
-
-          {/* Aba Editar Perfil & Conta */}
-          {profileSubTab === 'edit' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              <form onSubmit={handleSaveProfile} className="lg:col-span-7 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
-                <h3 className="font-display text-lg font-bold">Editar Meu Perfil Político</h3>
-
-                <div className="p-4 rounded-2xl bg-[var(--paper)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3.5">
-                    <CitizenAvatar
-                      avatarUrl={profAvatarUrl}
-                      avatar={profAvatar}
-                      name={profName}
-                      partyColor={getParty(me.party).color}
-                      sizeClass="w-16 h-16"
-                      textClass="text-3xl"
-                    />
-                    <div>
-                      <div className="font-bold text-sm">{profName || me.politicalName}</div>
-                      <div className="text-xs text-[var(--ink-soft)]">
-                        @{profHandle || me.handle || me.userId.slice(0, 8)} · {getNation(profNation).name} · {getGenderLabel(profGender)}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <label className="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#012169] hover:bg-[#0B2358] text-white text-xs font-bold">
-                      <Camera className="w-3.5 h-3.5" />
-                      <span>{profAvatarUrl ? 'Mudar Foto de Perfil' : 'Colocar Foto de Perfil'}</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={handleProfilePhotoPick}
-                        className="hidden"
-                      />
-                    </label>
-                    {profAvatarUrl && (
-                      <button
-                        type="button"
-                        onClick={() => setProfAvatarUrl('')}
-                        className="px-3 py-2 rounded-xl border border-[var(--line)] text-xs font-semibold hover:bg-[var(--paper-2)]"
-                      >
-                        Remover Foto
-                      </button>
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                    <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
+                      {liveMe.politicalName}
+                      {liveMe.familySurname ? ` ${liveMe.familySurname}` : ''}
+                    </h2>
+                    {liveMe.verified && (
+                      <BadgeCheck className="w-5 h-5 text-sky-400 shrink-0" aria-label="Perfil verificado" />
+                    )}
+                    {(liveMe.isRoyalty || liveMe.isRoyalMember) && (
+                      <CrownSvg className="w-5 h-5 shrink-0" />
                     )}
                   </div>
+
+                  <div className="text-xs sm:text-sm font-mono-num text-[#F5D77A]/90">
+                    @{liveMe.handle || liveMe.userId.slice(0, 8)}
+                  </div>
+
+                  <div className="inline-flex items-center justify-center sm:justify-start gap-1.5 text-xs text-blue-100/85">
+                    <MapPin className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
+                    <span>
+                      {getNation(liveMe.nation).name} — {liveMe.constituency || getNation(liveMe.nation).capital}
+                    </span>
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <label className="block">
-                    <span className="text-xs text-[var(--ink-soft)]">Nome no Jogo</span>
-                    <input
-                      type="text"
-                      required
-                      value={profName}
-                      onChange={(e) => setProfName(e.target.value)}
-                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="text-xs text-[var(--ink-soft)]">Gênero (Flexão de Títulos & Documentos)</span>
-                    <select
-                      value={profGender}
-                      onChange={(e) => setProfGender(e.target.value as GenderType)}
-                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                <div className="mx-auto sm:mx-0 shrink-0">
+                  {profileSubTab === 'edit' ? (
+                    <button
+                      type="button"
+                      onClick={() => setProfileSubTab('resumo')}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-bold whitespace-nowrap transition-colors"
                     >
-                      {GENDER_OPTIONS.map((g) => (
-                        <option key={g.value} value={g.value}>
-                          {g.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="block">
-                    <span className="text-xs text-[var(--ink-soft)]">@Nome de Usuário na Rede Britânia</span>
-                    <input
-                      type="text"
-                      value={profHandle}
-                      onChange={(e) => setProfHandle(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
-                      placeholder="ex: ruth_uk"
-                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs font-mono-num"
-                    />
-                  </label>
-                  <div className="block">
-                    <span className="text-xs text-[var(--ink-soft)]">Filiação Partidária</span>
-                    <div className="mt-1 flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs">
-                      <span className="font-bold truncate">
-                        {isUnaffiliatedParty(me.party) ? 'Sem partido' : getParty(me.party).name}
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Voltar ao Perfil</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setProfileSubTab('edit')}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#F5D77A] text-[#071124] text-xs font-bold whitespace-nowrap shadow-sm transition-colors"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>Editar Perfil</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* 2. Faixa de Status / Cargo Atual & Lema */}
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 pt-4 border-t border-white/10">
+                <span className="inline-flex items-center justify-center gap-2 px-3.5 py-1.5 rounded-xl bg-[#071124]/65 border border-[#D4AF37]/45 text-xs font-bold text-[#F5D77A] w-fit mx-auto sm:mx-0">
+                  {(liveMe.isRoyalty || liveMe.isRoyalMember) ? (
+                    <CrownSvg className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <Award className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
+                  )}
+                  <span>
+                    {myOffices[0] || getGenderedCitizenNoun(liveMe.gender)}
+                    {(liveMe.isRoyalty || liveMe.isRoyalMember) ? ' · Família Real' : ''}
+                  </span>
+                </span>
+
+                {liveMe.slogan && (
+                  <p className="text-xs italic text-blue-100/80 text-center sm:text-left sm:ml-2">
+                    “{liveMe.slogan}”
+                  </p>
+                )}
+              </div>
+
+              {/* 3. Grade de Dados e Patrimônio (3 colunas limpas) */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="rounded-2xl bg-[#071124]/55 border border-white/10 px-4 py-3 text-center sm:text-left">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-300">
+                    Saldo Patrimonial
+                  </div>
+                  <div className="mt-1 font-mono-num text-base sm:text-lg font-bold text-[#F5D77A]">
+                    {formatGBP(myLiquidBalance + mySavingsBalance)}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-[#071124]/55 border border-white/10 px-4 py-3 text-center sm:text-left">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-300">
+                    Pontuação
+                  </div>
+                  <div className="mt-1 font-mono-num text-base sm:text-lg font-bold text-emerald-300">
+                    {liveMe.popularity || 0} pts
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-[#071124]/55 border border-white/10 px-4 py-3 text-center sm:text-left">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-300">
+                    Status Civil / Partido
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center justify-center sm:justify-start gap-1.5 text-xs font-bold text-white">
+                    {!isUnaffiliatedParty(liveMe.party) ? (
+                      <span
+                        className="px-2 py-0.5 rounded text-[10px] font-bold text-white"
+                        style={{ backgroundColor: getParty(liveMe.party).color }}
+                      >
+                        {getParty(liveMe.party).shortName}
                       </span>
-                      <div className="flex items-center gap-2 shrink-0">
-                        {!isUnaffiliatedParty(me.party) && !me.isRoyalty && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => handleAffiliateParty('IND')}
-                            className="text-rose-300 font-bold hover:underline"
-                          >
-                            Desfiliar
-                          </button>
-                        )}
+                    ) : (
+                      <span className="text-slate-200">Sem Partido</span>
+                    )}
+                    <span className="text-slate-400">·</span>
+                    <span className="text-blue-100/90 font-semibold truncate">
+                      {getGenderedMaritalStatus(liveMe.maritalStatus, liveMe.gender, liveMe.spouseName)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Abas Horizontais Roláveis (Modelo Partido) */}
+            {profileSubTab !== 'edit' && (
+              <div
+                className="flex flex-nowrap items-center gap-1.5 overflow-x-auto scrollbar-hide p-1.5 rounded-2xl bg-[#0b1120] border border-[#d4af37]/25"
+                role="tablist"
+                aria-label="Seções do Perfil"
+              >
+                {[
+                  { id: 'resumo' as const, label: 'Resumo', icon: User },
+                  { id: 'docs' as const, label: 'Documentos / Cartório', icon: FileCheck2 },
+                  { id: 'cargos' as const, label: 'Cargos & Títulos', icon: Award },
+                  { id: 'patrimonio' as const, label: 'Patrimônio / Empresas', icon: Briefcase },
+                ].map((item) => {
+                  const Icon = item.icon;
+                  const active = profileSubTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setProfileSubTab(item.id)}
+                      className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors border ${
+                        active
+                          ? 'bg-[#D4AF37] text-[#071124] border-[#F5D77A] shadow-xs'
+                          : 'bg-transparent border-transparent text-slate-300 hover:text-white hover:bg-white/5'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* ABA: RESUMO */}
+            {profileSubTab === 'resumo' && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <div className="lg:col-span-7 bg-[var(--card)] border border-[var(--line)] rounded-3xl p-5 sm:p-6 space-y-4">
+                  <div className="space-y-1.5">
+                    <h3 className="font-display text-lg font-bold text-white">Biografia &amp; Perfil Civil</h3>
+                    <p className="text-xs text-[var(--ink-soft)] leading-relaxed whitespace-pre-line">
+                      {liveMe.bio?.trim() || 'Nenhuma biografia cadastrada ainda. Use o botão "Editar Perfil" no topo para adicionar uma apresentação.'}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-[var(--line)] text-xs">
+                    <div className="p-3.5 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-1">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Registro Civil
+                      </div>
+                      <div className="font-mono-num font-bold text-white">
+                        {liveMe.ukIdNumber || 'Aguardando emissão no Cartório'}
+                      </div>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-1">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Estado Civil
+                      </div>
+                      <div className="font-bold text-white">
+                        {getGenderedMaritalStatus(liveMe.maritalStatus, liveMe.gender, liveMe.spouseName)}
+                      </div>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-1">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Filiação Partidária
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-white truncate">
+                          {isUnaffiliatedParty(liveMe.party) ? 'Sem Partido' : getParty(liveMe.party).name}
+                        </span>
                         <button
                           type="button"
                           onClick={() => goSub('parties')}
-                          className="text-sky-300 font-bold hover:underline"
+                          className="text-[11px] font-bold text-[#F5D77A] hover:underline shrink-0"
                         >
-                          Partidos →
+                          Ver Partidos →
                         </button>
                       </div>
                     </div>
-                  </div>
-                  <label className="block">
-                    <span className="text-xs text-[var(--ink-soft)]">Nação & Capital</span>
-                    <select
-                      value={profNation}
-                      onChange={(e) => {
-                        const nextNat = e.target.value as NationId;
-                        setProfNation(nextNat);
-                        const natObj = getNation(nextNat);
-                        if (natObj.defaultConstituencies.length > 0) {
-                          setProfConst(natObj.defaultConstituencies[0]);
-                        }
-                      }}
-                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                    >
-                      {UK_NATIONS.map((n) => (
-                        <option key={n.id} value={n.id}>
-                          {n.name} ({n.capital})
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="block">
-                    <span className="text-xs text-[var(--ink-soft)]">Distrito Eleitoral</span>
-                    <select
-                      value={profConst}
-                      onChange={(e) => setProfConst(e.target.value)}
-                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                    >
-                      {getNation(profNation).defaultConstituencies.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-                <input
-                  type="text"
-                  value={profSlogan}
-                  onChange={(e) => setProfSlogan(e.target.value)}
-                  placeholder="Slogan político"
-                  className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                />
-                <textarea
-                  rows={3}
-                  value={profBio}
-                  onChange={(e) => setProfBio(e.target.value)}
-                  placeholder="Biografia..."
-                  className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                />
-                <div>
-                  <span className="text-xs text-[var(--ink-soft)] block mb-1.5">Emblema alternativo</span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {UK_AVATARS.map((av) => (
-                      <button
-                        key={av}
-                        type="button"
-                        onClick={() => setProfAvatar(av)}
-                        className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-colors ${
-                          profAvatar === av
-                            ? 'border-[#D4AF37] bg-[#D4AF37]/15 text-[#D4AF37]'
-                            : 'border-[#1E3560] bg-[#081530] text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        <VectorAvatarIcon
-                          code={av}
-                          className={`w-4 h-4 ${profAvatar === av ? 'text-[#D4AF37]' : 'text-slate-400'}`}
-                        />
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <button type="submit" disabled={busy} className="px-5 py-2.5 rounded-xl bg-[#012169] hover:bg-[#0B2358] text-white text-xs font-bold">
-                  Salvar Alterações
-                </button>
-              </form>
-
-              <div className="lg:col-span-5 space-y-4">
-                {notaryDocs.some(
-                  (d) =>
-                    d.type === 'identidade' &&
-                    (d.holderUserId === liveMe.userId ||
-                      d.authorId === liveMe.userId ||
-                      (d.involvedUserIds || []).includes(liveMe.userId))
-                ) ? (
-                  <UkIdentityCard citizen={liveMe} isSelf onClick={() => setProfileSubTab('docs')} />
-                ) : (
-                  <div className="rounded-2xl border border-dashed border-[var(--line)] bg-[var(--card)] p-4 text-xs text-[var(--ink-soft)] space-y-2">
-                    <div className="font-bold text-white">Documento de Identidade Não Emitido</div>
-                    <p>
-                      Nenhum documento oficial aparece automaticamente no perfil. Solicite sua cédula de identidade ou certidões no Cartório Real.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setNotarySubTab('civil');
-                        setNotaryCivilSection('atos');
-                        goSub('notary');
-                      }}
-                      className="px-3 py-1.5 rounded-lg bg-[#012169] text-white text-[11px] font-bold"
-                    >
-                      Ir para o Cartório Real
-                    </button>
-                  </div>
-                )}
-
-                <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
-                  <h3 className="font-display text-lg font-bold">Credenciais, Cargo & Conta</h3>
-                  <div className="text-xs space-y-2">
-                    <div>
-                      <strong>Cargo / Título Atual:</strong>{' '}
-                      {myOffices[0] || getGenderedCitizenNoun(liveMe.gender)}
+                    <div className="p-3.5 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-1">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Gênero
+                      </div>
+                      <div className="font-bold text-white">{getGenderLabel(liveMe.gender)}</div>
                     </div>
-                    {me.isRoyalMember && (
-                      <div><strong>Casa Real:</strong> {me.royalHouseRole || 'Membro da Família Real'} (pode outorgar títulos)</div>
-                    )}
-                    <div><strong>Formação:</strong> {me.universityDegree || 'Nenhuma concluída ainda'}</div>
-                    <div><strong>Ordem dos Advogados:</strong> {me.approvedBar ? 'Habilitado(a)' : 'Não habilitado(a)'}</div>
-                    {me.bankName && (
-                      <div><strong>Banco:</strong> {me.bankName} ({me.bankAccountNumber})</div>
-                    )}
                   </div>
 
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setProfileSubTab('docs')}
-                      className="flex-1 py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold"
-                    >
-                      Ver Documentos
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setProfileSubTab('diplomas')}
-                      className="flex-1 py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold"
-                    >
-                      Ver Diplomas ({(me.universityDiplomas || []).length})
-                    </button>
-                  </div>
-
-                  {!isRoyalAdmin && resignableOffices.length > 0 && (
-                    <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-400/35 space-y-2 text-xs">
-                      <div className="font-bold text-amber-200">Renunciar ao Cargo Público</div>
-                      {!confirmResign ? (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmResign(true)}
-                          className="w-full py-2 rounded-lg bg-amber-500 text-slate-950 font-bold"
-                        >
-                          Renunciar ao Cargo
-                        </button>
-                      ) : (
-                        <div className="space-y-2">
-                          <p className="text-[11px] text-amber-100">
-                            Confirma sua renúncia de <strong>{resignableOffices.join(', ')}</strong>? O cargo ficará vago imediatamente no banco e uma nota será publicada na Gazeta Oficial do Reino Unido.
-                          </p>
-                          <div className="flex gap-2">
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={handleResignOffice}
-                              className="flex-1 py-1.5 rounded-lg bg-rose-600 text-white font-bold"
-                            >
-                              Confirmar Renúncia
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmResign(false)}
-                              className="px-3 py-1.5 rounded-lg border border-[var(--line)] text-white"
-                            >
-                              Cancelar
-                            </button>
-                          </div>
-                        </div>
-                      )}
+                  {(liveMe.familyLinks || []).length > 0 && (
+                    <div className="pt-3 border-t border-[var(--line)] space-y-2">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#F5D77A]">
+                        Vínculos Familiares Registrados ({(liveMe.familyLinks || []).length})
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {(liveMe.familyLinks || []).map((l) => (
+                          <span
+                            key={l.id}
+                            className="px-3 py-1 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-[11px] text-white"
+                          >
+                            <strong className="text-[#F5D77A]">
+                              {l.relation === 'pai_mae'
+                                ? 'Filiação'
+                                : l.relation === 'filho'
+                                ? 'Filho(a)'
+                                : 'Irmão/Irmã'}
+                              :
+                            </strong>{' '}
+                            {l.targetName}
+                          </span>
+                        ))}
+                      </div>
                     </div>
                   )}
+                </div>
+
+                <div className="lg:col-span-5 bg-[var(--card)] border border-[var(--line)] rounded-3xl p-5 sm:p-6 space-y-4">
+                  <h3 className="font-display text-lg font-bold text-white">Sessão &amp; Segurança</h3>
 
                   {isRealRoyalOwner && (
                     <div className="p-3.5 rounded-xl bg-amber-500/15 border border-amber-400/40 space-y-2 text-xs">
@@ -4358,7 +4446,7 @@ export function MoreView({
                   </button>
 
                   {!isRealRoyalOwner && (
-                    <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 space-y-2 text-xs">
+                    <div className="p-3.5 rounded-xl bg-rose-500/15 border border-rose-400/40 space-y-2 text-xs">
                       <div className="font-bold text-rose-200 flex items-center gap-1.5">
                         <AlertTriangle className="w-4 h-4" /> Excluir Minha Conta
                       </div>
@@ -4433,10 +4521,482 @@ export function MoreView({
                   )}
                 </div>
               </div>
-            </div>
-          )}
-        </div>
-      )}
+            )}
+
+            {/* ABA: DOCUMENTOS / CARTÓRIO */}
+            {profileSubTab === 'docs' && (
+              <div className="bg-[var(--card)] border border-[var(--line)] rounded-3xl p-5 sm:p-6">
+                <ProfileDocumentsSection
+                  citizen={liveMe}
+                  citizens={citizens}
+                  fictionalPeople={world.fictionalPeople}
+                  companies={companies}
+                  notaryDocs={notaryDocs}
+                  incorporationCertificates={incorporationCerts}
+                  activeTab="docs"
+                  onTabChange={(nextTab) => setProfileSubTab(nextTab === 'diplomas' ? 'cargos' : 'docs')}
+                  showTabsBar={false}
+                  variant="page"
+                  canDeleteDoc={canDeleteProfileDoc}
+                  onDeleteCertificate={handleDeleteNotaryCert}
+                  deletingDocId={deletingNotaryDocId}
+                />
+              </div>
+            )}
+
+            {/* ABA: CARGOS & TÍTULOS */}
+            {profileSubTab === 'cargos' && (
+              <div className="space-y-5">
+                <div className="bg-[var(--card)] border border-[var(--line)] rounded-3xl p-5 sm:p-6 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-display text-lg font-bold text-white">Cargos Públicos &amp; Títulos</h3>
+                    <span className="text-[11px] font-mono-num text-[#F5D77A]">
+                      {myOffices.length} ativo(s)
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    {myOffices.length > 0 ? (
+                      myOffices.map((cargo) => (
+                        <span
+                          key={cargo}
+                          className="px-3 py-1.5 rounded-xl bg-[#071124]/70 border border-[#D4AF37]/45 text-xs font-bold text-[#F5D77A]"
+                        >
+                          {cargo}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="text-xs text-[var(--ink-soft)]">
+                        Nenhum cargo público ocupado atualmente ({getGenderedCitizenNoun(liveMe.gender)}).
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 text-xs">
+                    {me.isRoyalMember && (
+                      <div className="p-3.5 rounded-2xl bg-[var(--paper)] border border-[#D4AF37]/30">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">Casa Real</div>
+                        <div className="mt-1 font-bold text-white">{me.royalHouseRole || 'Membro da Família Real'}</div>
+                      </div>
+                    )}
+                    <div className="p-3.5 rounded-2xl bg-[var(--paper)] border border-[var(--line)]">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Ordem dos Advogados</div>
+                      <div className="mt-1 font-bold text-white">
+                        {me.approvedBar ? 'Habilitado(a) na Suprema Corte' : 'Não habilitado(a)'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {!isRoyalAdmin && resignableOffices.length > 0 && (
+                    <div className="p-4 rounded-2xl bg-amber-500/15 border border-amber-400/35 space-y-2 text-xs">
+                      <div className="font-bold text-amber-200">Renunciar ao Cargo Público</div>
+                      {!confirmResign ? (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmResign(true)}
+                          className="px-4 py-2 rounded-xl bg-amber-500 text-slate-950 font-bold"
+                        >
+                          Renunciar ao Cargo
+                        </button>
+                      ) : (
+                        <div className="space-y-2">
+                          <p className="text-[11px] text-amber-100">
+                            Confirma sua renúncia de <strong>{resignableOffices.join(', ')}</strong>? O cargo ficará vago imediatamente e uma nota será publicada na Gazeta Oficial do Reino Unido.
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={handleResignOffice}
+                              className="px-4 py-1.5 rounded-lg bg-rose-600 text-white font-bold"
+                            >
+                              Confirmar Renúncia
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmResign(false)}
+                              className="px-4 py-1.5 rounded-lg border border-[var(--line)] text-white"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="bg-[var(--card)] border border-[var(--line)] rounded-3xl p-5 sm:p-6">
+                  <ProfileDocumentsSection
+                    citizen={liveMe}
+                    citizens={citizens}
+                    fictionalPeople={world.fictionalPeople}
+                    companies={companies}
+                    notaryDocs={notaryDocs}
+                    incorporationCertificates={incorporationCerts}
+                    activeTab="diplomas"
+                    onTabChange={(nextTab) => setProfileSubTab(nextTab === 'docs' ? 'docs' : 'cargos')}
+                    showTabsBar={false}
+                    variant="page"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* ABA: PATRIMÔNIO / EMPRESAS */}
+            {profileSubTab === 'patrimonio' && (
+              <div className="space-y-5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="bg-[var(--card)] border border-[#D4AF37]/30 rounded-2xl p-5 space-y-1">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Conta Corrente
+                    </div>
+                    <div className="font-mono-num text-xl font-bold text-[#F5D77A]">
+                      {formatGBP(myLiquidBalance)}
+                    </div>
+                    <div className="text-[11px] text-[var(--ink-soft)]">
+                      {me.bankName ? `${me.bankName}${me.bankAccountNumber ? ` · ${me.bankAccountNumber}` : ''}` : 'Banco não vinculado'}
+                    </div>
+                  </div>
+                  <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-1">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Poupança &amp; Reservas
+                    </div>
+                    <div className="font-mono-num text-xl font-bold text-emerald-300">
+                      {formatGBP(mySavingsBalance)}
+                    </div>
+                    <div className="text-[11px] text-[var(--ink-soft)]">
+                      Score de Crédito: <strong className="font-mono-num text-white">{me.creditScore || 650}</strong>
+                    </div>
+                  </div>
+                  <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-1">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Ativos Registrados
+                    </div>
+                    <div className="font-mono-num text-xl font-bold text-white">
+                      {myOwnedCompanies.length} empresa(s) · {myOwnedPropIds.length} imóvel(is)
+                    </div>
+                    <div className="flex items-center gap-3 pt-1 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => goSub('bank')}
+                        className="text-[#F5D77A] font-bold hover:underline"
+                      >
+                        Banco →
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => goSub('companies')}
+                        className="text-sky-300 font-bold hover:underline"
+                      >
+                        Empresas →
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => goSub('properties')}
+                        className="text-emerald-300 font-bold hover:underline"
+                      >
+                        Imóveis →
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-[var(--card)] border border-[var(--line)] rounded-3xl p-5 sm:p-6 space-y-4">
+                  <h3 className="font-display text-lg font-bold text-white">
+                    Minhas Empresas &amp; Vínculos Profissionais ({myOwnedCompanies.length + myEmployedCompanies.length})
+                  </h3>
+                  {myOwnedCompanies.length === 0 && myEmployedCompanies.length === 0 ? (
+                    <p className="text-xs text-[var(--ink-soft)]">
+                      Você ainda não possui empresas registradas nem vínculos empregatícios ativos.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {myOwnedCompanies.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => {
+                            if (onNavigate) onNavigate('more', `companies:${c.id}`);
+                            else goSub('companies');
+                          }}
+                          className="text-left p-4 rounded-2xl bg-[var(--paper)] hover:bg-white/5 border border-[#D4AF37]/30 transition-colors space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-sm text-white truncate">{c.name}</span>
+                            <span className="px-2 py-0.5 rounded bg-[#D4AF37]/20 border border-[#D4AF37]/40 text-[#F5D77A] text-[10px] font-bold shrink-0">
+                              {c.ownerId === liveMe.userId ? 'Proprietário(a)' : 'Direção'}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-[var(--ink-soft)]">
+                            {getSectorLabel(c.sector)} · Caixa: <strong className="font-mono-num text-emerald-300">{formatGBP(c.cashGBP || 0)}</strong>
+                          </div>
+                        </button>
+                      ))}
+                      {myEmployedCompanies.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => {
+                            if (onNavigate) onNavigate('more', `companies:${c.id}`);
+                            else goSub('companies');
+                          }}
+                          className="text-left p-4 rounded-2xl bg-[var(--paper)] hover:bg-white/5 border border-[var(--line)] transition-colors space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-sm text-white truncate">{c.name}</span>
+                            <span className="px-2 py-0.5 rounded bg-sky-500/20 border border-sky-400/40 text-sky-200 text-[10px] font-bold shrink-0">
+                              Equipe
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-[var(--ink-soft)]">{getSectorLabel(c.sector)}</div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {myOwnedPropIds.length > 0 && (
+                  <div className="bg-[var(--card)] border border-[var(--line)] rounded-3xl p-5 sm:p-6 space-y-3">
+                    <h3 className="font-display text-lg font-bold text-white">
+                      Imóveis de Sua Propriedade ({myOwnedPropIds.length})
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                      {myOwnedPropIds.map((pid) => {
+                        const prop = UK_PROPERTIES_CATALOG.find((p) => p.id === pid);
+                        return (
+                          <div key={pid} className="p-3.5 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-1">
+                            <div className="font-bold text-white">{prop?.name || pid}</div>
+                            {prop && (
+                              <div className="text-[var(--ink-soft)]">
+                                {getNation(prop.nation).name} · Valor ref.: <strong className="font-mono-num text-[#F5D77A]">{formatGBP(prop.priceGBP)}</strong>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TELA FOCADA DE EDIÇÃO DE PERFIL (aberta pelo botão único "Editar Perfil" no topo) */}
+            {profileSubTab === 'edit' && (
+              <form
+                onSubmit={async (e) => {
+                  await handleSaveProfile(e);
+                  setProfileSubTab('resumo');
+                }}
+                className="bg-[var(--card)] border border-[#D4AF37]/30 rounded-3xl p-5 sm:p-7 space-y-5 max-w-3xl mx-auto"
+              >
+                <div className="flex items-center justify-between gap-2 border-b border-[var(--line)] pb-3">
+                  <h3 className="font-display text-xl font-bold text-white">Editar Perfil</h3>
+                  <button
+                    type="button"
+                    onClick={() => setProfileSubTab('resumo')}
+                    className="text-xs font-bold text-slate-300 hover:text-white"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+
+                <div className="p-4 rounded-2xl bg-[var(--paper)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3.5">
+                    <CitizenAvatar
+                      avatarUrl={profAvatarUrl}
+                      avatar={profAvatar}
+                      name={profName}
+                      partyColor={getParty(me.party).color}
+                      sizeClass="w-16 h-16"
+                      textClass="text-3xl"
+                    />
+                    <div>
+                      <div className="font-bold text-sm">{profName || me.politicalName}</div>
+                      <div className="text-xs text-[var(--ink-soft)]">
+                        @{profHandle || me.handle || me.userId.slice(0, 8)} · {getNation(profNation).name} · {getGenderLabel(profGender)}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#012169] hover:bg-[#0B2358] text-white text-xs font-bold">
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>{profAvatarUrl ? 'Mudar Foto de Perfil' : 'Colocar Foto de Perfil'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleProfilePhotoPick}
+                        className="hidden"
+                      />
+                    </label>
+                    {profAvatarUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setProfAvatarUrl('')}
+                        className="px-3 py-2 rounded-xl border border-[var(--line)] text-xs font-semibold hover:bg-[var(--paper-2)]"
+                      >
+                        Remover Foto
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="block">
+                    <span className="text-xs text-[var(--ink-soft)]">Nome no Jogo</span>
+                    <input
+                      type="text"
+                      required
+                      value={profName}
+                      onChange={(e) => setProfName(e.target.value)}
+                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-xs text-[var(--ink-soft)]">Gênero (Flexão de Títulos &amp; Documentos)</span>
+                    <select
+                      value={profGender}
+                      onChange={(e) => setProfGender(e.target.value as GenderType)}
+                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                    >
+                      {GENDER_OPTIONS.map((g) => (
+                        <option key={g.value} value={g.value}>
+                          {g.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="text-xs text-[var(--ink-soft)]">@Nome de Usuário na Rede Britânia</span>
+                    <input
+                      type="text"
+                      value={profHandle}
+                      onChange={(e) => setProfHandle(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
+                      placeholder="ex: ruth_uk"
+                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs font-mono-num"
+                    />
+                  </label>
+                  <div className="block">
+                    <span className="text-xs text-[var(--ink-soft)]">Filiação Partidária</span>
+                    <div className="mt-1 flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs">
+                      <span className="font-bold truncate">
+                        {isUnaffiliatedParty(me.party) ? 'Sem partido' : getParty(me.party).name}
+                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {!isUnaffiliatedParty(me.party) && !me.isRoyalty && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleAffiliateParty('IND')}
+                            className="text-rose-300 font-bold hover:underline"
+                          >
+                            Desfiliar
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => goSub('parties')}
+                          className="text-sky-300 font-bold hover:underline"
+                        >
+                          Partidos →
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  <label className="block">
+                    <span className="text-xs text-[var(--ink-soft)]">Nação &amp; Capital</span>
+                    <select
+                      value={profNation}
+                      onChange={(e) => {
+                        const nextNat = e.target.value as NationId;
+                        setProfNation(nextNat);
+                        const natObj = getNation(nextNat);
+                        if (natObj.defaultConstituencies.length > 0) {
+                          setProfConst(natObj.defaultConstituencies[0]);
+                        }
+                      }}
+                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                    >
+                      {UK_NATIONS.map((n) => (
+                        <option key={n.id} value={n.id}>
+                          {n.name} ({n.capital})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="text-xs text-[var(--ink-soft)]">Distrito Eleitoral</span>
+                    <select
+                      value={profConst}
+                      onChange={(e) => setProfConst(e.target.value)}
+                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                    >
+                      {getNation(profNation).defaultConstituencies.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <input
+                  type="text"
+                  value={profSlogan}
+                  onChange={(e) => setProfSlogan(e.target.value)}
+                  placeholder="Slogan político"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                />
+                <textarea
+                  rows={3}
+                  value={profBio}
+                  onChange={(e) => setProfBio(e.target.value)}
+                  placeholder="Biografia..."
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                />
+                <div>
+                  <span className="text-xs text-[var(--ink-soft)] block mb-1.5">Emblema alternativo</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {UK_AVATARS.map((av) => (
+                      <button
+                        key={av}
+                        type="button"
+                        onClick={() => setProfAvatar(av)}
+                        className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-colors ${
+                          profAvatar === av
+                            ? 'border-[#D4AF37] bg-[#D4AF37]/15 text-[#D4AF37]'
+                            : 'border-[#1E3560] bg-[#081530] text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        <VectorAvatarIcon
+                          code={av}
+                          className={`w-4 h-4 ${profAvatar === av ? 'text-[#D4AF37]' : 'text-slate-400'}`}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--line)]">
+                  <button
+                    type="button"
+                    onClick={() => setProfileSubTab('resumo')}
+                    className="px-4 py-2.5 rounded-xl border border-[var(--line)] text-xs font-bold text-slate-200 hover:bg-white/5"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="px-5 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#F5D77A] text-[#071124] text-xs font-bold disabled:opacity-50"
+                  >
+                    {busy ? 'Salvando...' : 'Salvar Alterações'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        );
+      })()}
 
       {/* PAINEL DA COROA (ADMIN) */}
       {sub === 'royal_admin' && isRoyalAdmin && (

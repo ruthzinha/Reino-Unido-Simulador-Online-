@@ -1,7 +1,36 @@
 import React, { useState } from 'react';
 import { Award, Compass, Crown, Landmark, Scale, ScrollText, Shield, User } from 'lucide-react';
 
-export function UnionJackSvg({ className = 'w-7 h-5' }: { className?: string }) {
+export function UnionJackSvg({
+  className = 'w-7 h-5',
+  circular = false,
+}: {
+  className?: string;
+  circular?: boolean;
+}) {
+  const flagPaths = (
+    <>
+      <rect width="60" height="36" fill="#012169" />
+      <path d="M0,0 L60,36 M60,0 L0,36" stroke="#FFFFFF" strokeWidth="7" />
+      <path d="M0,0 L30,18 M60,36 L30,18 M60,0 L30,18 M0,36 L30,18" stroke="#C8102E" strokeWidth="3.2" />
+      <path d="M30,0 V36 M0,18 H60" stroke="#FFFFFF" strokeWidth="10" />
+      <path d="M30,0 V36 M0,18 H60" stroke="#C8102E" strokeWidth="6" />
+    </>
+  );
+
+  if (circular) {
+    return (
+      <svg
+        viewBox="0 0 60 36"
+        preserveAspectRatio="xMidYMid slice"
+        className={`${className} w-full h-full object-cover shrink-0 block`}
+        aria-label="Bandeira do Reino Unido (Union Jack)"
+      >
+        {flagPaths}
+      </svg>
+    );
+  }
+
   return (
     <svg
       viewBox="0 0 60 36"
@@ -11,13 +40,7 @@ export function UnionJackSvg({ className = 'w-7 h-5' }: { className?: string }) 
       <clipPath id="ujClip">
         <rect width="60" height="36" rx="2" />
       </clipPath>
-      <g clipPath="url(#ujClip)">
-        <rect width="60" height="36" fill="#012169" />
-        <path d="M0,0 L60,36 M60,0 L0,36" stroke="#FFFFFF" strokeWidth="7" />
-        <path d="M0,0 L30,18 M60,36 L30,18 M60,0 L30,18 M0,36 L30,18" stroke="#C8102E" strokeWidth="3.2" />
-        <path d="M30,0 V36 M0,18 H60" stroke="#FFFFFF" strokeWidth="10" />
-        <path d="M30,0 V36 M0,18 H60" stroke="#C8102E" strokeWidth="6" />
-      </g>
+      <g clipPath="url(#ujClip)">{flagPaths}</g>
     </svg>
   );
 }

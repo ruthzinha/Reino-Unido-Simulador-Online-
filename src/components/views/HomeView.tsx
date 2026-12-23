@@ -512,14 +512,6 @@ export function HomeView({
                     </div>
                   </div>
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() => onNavigate('more', 'profile_edit')}
-                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-semibold shrink-0 transition-colors whitespace-nowrap"
-                >
-                  Editar Perfil
-                </button>
               </div>
 
               {/* Offices */}

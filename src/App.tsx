@@ -1087,87 +1087,15 @@ function ReinoUnidoApp() {
 
       {/* Governa-style Deep Royal Navy Topbar with Gold Bottom Border */}
       <header className="sticky top-0 z-30 bg-[#081736]/95 backdrop-blur-md border-b-[3px] border-[#E0AE49] shadow-md overflow-hidden">
-
-        <div className="max-w-6xl mx-auto px-3 sm:px-6 h-15 flex items-center justify-between gap-2 sm:gap-4 relative z-20">
-          {/* Zone 1: Round Seal + Wordmark + London Clock */}
-          <button
-            type="button"
-            onClick={() => navigateToRoot('home')}
-            className="flex items-center gap-2 text-left whitespace-nowrap shrink-0"
-          >
-            <div className="w-8 h-8 rounded-full bg-[#012169] border border-amber-300/60 flex items-center justify-center overflow-hidden shadow-xs">
-              <UnionJackSvg className="w-6 h-4" />
-            </div>
-            <div>
-              <span className="font-display text-base sm:text-lg font-bold tracking-tight text-white block leading-none">
-                Reino Unido
-              </span>
-              <span className="text-[10px] font-mono-num text-amber-200/80 block mt-0.5">
-                {clock}
-              </span>
-            </div>
-          </button>
-
-          {/* Zone 2: Main Social & Political Navigation Links */}
-          <nav className="hidden md:flex items-center gap-5 text-sm font-medium">
-            {[
-              { id: 'home', label: 'Início' },
-              { id: 'comms', label: SOCIAL_NETWORK_NAME },
-              { id: 'powers', label: 'Poderes' },
-              { id: 'elections', label: 'Eleições' },
-              { id: 'gazette', label: 'Gazeta' },
-              { id: 'more', label: 'Mais' },
-            ].map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => navigateToRoot(item.id as MainTab)}
-                className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
-                  !fromQuickAccess && tab === item.id
-                    ? 'border-[#E0AE49] text-white font-bold'
-                    : 'border-transparent text-blue-100/75 hover:text-white'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </nav>
-
-          {/* Zone 3: Governa-inspired Utility Actions + + Criar + Coroa/Perfil */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {isRealRoyalOwner && (
-              <button
-                type="button"
-                onClick={() => setCitizenPreviewMode((v) => !v)}
-                title={citizenPreviewMode ? 'Voltar ao Modo Coroa Admin' : 'Simular Cidadão Comum'}
-                className={`hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors ${
-                  citizenPreviewMode
-                    ? 'bg-sky-500/25 border-sky-300/50 text-sky-200'
-                    : 'bg-white/10 border-white/20 text-amber-200 hover:bg-white/20'
-                }`}
-              >
-                <Eye className="w-3.5 h-3.5" />
-                <span>{citizenPreviewMode ? 'Modo Cidadão' : 'Ver Cidadão'}</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setCreateOpen(true)}
-              aria-label="Criar"
-              title="Criar publicação, empresa, lei..."
-              className="hidden md:inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#D4AF37] hover:bg-[#E8C966] text-[#071124] text-xs font-bold whitespace-nowrap transition-colors"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Criar</span>
-            </button>
-
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 h-16 grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-4 relative z-20">
+          {/* Esquerda: Metade dos ícones e ações */}
+          <div className="flex items-center justify-start gap-1.5 sm:gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setDirectoryOpen(true)}
               aria-label="Buscar Cidadãos e Jornais"
               title="Buscar Cidadãos e Jornais"
-              className="w-8 h-8 rounded-full bg-white/10 border border-[#D4AF37]/25 text-slate-300 hover:text-[#D4AF37] hover:bg-white/15 flex items-center justify-center transition-colors"
+              className="w-8 h-8 rounded-full bg-white/10 border border-[#D4AF37]/25 text-slate-300 hover:text-[#D4AF37] hover:bg-white/15 flex items-center justify-center shrink-0 transition-colors"
             >
               <Search className="w-4 h-4" strokeWidth={1.75} />
             </button>
@@ -1177,9 +1105,68 @@ function ReinoUnidoApp() {
               onClick={() => setTutorialOpen(true)}
               aria-label="Guia do Reino Unido"
               title="Como jogar"
-              className="w-8 h-8 rounded-full bg-white/10 border border-[#D4AF37]/25 text-slate-300 hover:text-[#D4AF37] hover:bg-white/15 flex items-center justify-center transition-colors"
+              className="w-8 h-8 rounded-full bg-white/10 border border-[#D4AF37]/25 text-slate-300 hover:text-[#D4AF37] hover:bg-white/15 flex items-center justify-center shrink-0 transition-colors"
             >
               <BookOpen className="w-4 h-4" strokeWidth={1.75} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setDarkMode((d) => !d)}
+              aria-label="Alternar paleta noturna"
+              title="Alternar paleta de cores"
+              className="hidden sm:flex w-8 h-8 rounded-full bg-white/10 border border-[#D4AF37]/25 text-slate-300 hover:text-[#D4AF37] hover:bg-white/15 items-center justify-center shrink-0 transition-colors"
+            >
+              {darkMode ? <Sun className="w-4 h-4" strokeWidth={1.75} /> : <Moon className="w-4 h-4" strokeWidth={1.75} />}
+            </button>
+
+            {isRealRoyalOwner && (
+              <button
+                type="button"
+                onClick={() => setCitizenPreviewMode((v) => !v)}
+                title={citizenPreviewMode ? 'Voltar ao Modo Coroa Admin' : 'Simular Cidadão Comum'}
+                className={`hidden lg:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border shrink-0 transition-colors whitespace-nowrap ${
+                  citizenPreviewMode
+                    ? 'bg-sky-500/25 border-sky-300/50 text-sky-200'
+                    : 'bg-white/10 border-white/20 text-amber-200 hover:bg-white/20'
+                }`}
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>{citizenPreviewMode ? 'Modo Cidadão' : 'Ver Cidadão'}</span>
+              </button>
+            )}
+          </div>
+
+          {/* Centro Exato: Bandeira Circular + Título "Reino Unido" + Data/Hora de Londres */}
+          <button
+            type="button"
+            onClick={() => navigateToRoot('home')}
+            className="flex items-center justify-center gap-2 sm:gap-2.5 text-left whitespace-nowrap shrink-0 px-1 group"
+          >
+            <div className="w-9 h-9 rounded-full border-2 border-[#E0AE49]/85 overflow-hidden shadow-sm shrink-0 bg-[#012169]">
+              <UnionJackSvg circular className="w-full h-full object-cover" />
+            </div>
+            <div className="flex flex-col items-start leading-none">
+              <span className="font-display text-sm sm:text-lg font-bold tracking-tight text-white group-hover:text-amber-200 transition-colors leading-none">
+                Reino Unido
+              </span>
+              <span className="text-[9px] sm:text-[10px] font-mono-num text-amber-200/85 mt-0.5 leading-none">
+                {clock}
+              </span>
+            </div>
+          </button>
+
+          {/* Direita: Metade dos ícones e ações */}
+          <div className="flex items-center justify-end gap-1.5 sm:gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => setCreateOpen(true)}
+              aria-label="Criar"
+              title="Criar publicação, empresa, lei..."
+              className="hidden md:inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#D4AF37] hover:bg-[#E8C966] text-[#071124] text-xs font-bold whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Criar</span>
             </button>
 
             <button
@@ -1187,7 +1174,7 @@ function ReinoUnidoApp() {
               onClick={handleOpenNotifications}
               aria-label="Notificações"
               title="Notificações"
-              className="relative w-8 h-8 rounded-full bg-white/10 border border-[#D4AF37]/25 text-slate-300 hover:text-[#D4AF37] hover:bg-white/15 flex items-center justify-center transition-colors"
+              className="relative w-8 h-8 rounded-full bg-white/10 border border-[#D4AF37]/25 text-slate-300 hover:text-[#D4AF37] hover:bg-white/15 flex items-center justify-center shrink-0 transition-colors"
             >
               <Bell className="w-4 h-4" strokeWidth={1.75} />
               {totalBellUnread > 0 && (
@@ -1202,7 +1189,7 @@ function ReinoUnidoApp() {
               onClick={() => setDarkMode((d) => !d)}
               aria-label="Alternar paleta noturna"
               title="Alternar paleta de cores"
-              className="w-8 h-8 rounded-full bg-white/10 border border-[#D4AF37]/25 text-slate-300 hover:text-[#D4AF37] hover:bg-white/15 flex items-center justify-center transition-colors"
+              className="sm:hidden w-8 h-8 rounded-full bg-white/10 border border-[#D4AF37]/25 text-slate-300 hover:text-[#D4AF37] hover:bg-white/15 flex items-center justify-center shrink-0 transition-colors"
             >
               {darkMode ? <Sun className="w-4 h-4" strokeWidth={1.75} /> : <Moon className="w-4 h-4" strokeWidth={1.75} />}
             </button>
@@ -1211,7 +1198,9 @@ function ReinoUnidoApp() {
               <button
                 type="button"
                 onClick={() => navigateTo('more', 'royal_admin')}
-                className="px-3 py-1.5 rounded-full bg-[#D4AF37] hover:bg-[#E8C966] text-[#071124] text-xs font-bold whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-colors"
+                title="Painel da Coroa"
+                aria-label="Painel da Coroa"
+                className="w-8 h-8 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-full bg-[#D4AF37] hover:bg-[#E8C966] text-[#071124] text-xs font-bold whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 transition-colors"
               >
                 <CrownSvg className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Painel da Coroa</span>
@@ -1220,13 +1209,39 @@ function ReinoUnidoApp() {
               <button
                 type="button"
                 onClick={() => navigateTo('more', 'profile')}
-                className="px-3 py-1.5 rounded-full bg-[#0F244D] hover:bg-[#17336B] border border-[#D4AF37]/45 text-[#E8C966] text-xs font-bold whitespace-nowrap shrink-0 transition-colors"
+                className="px-2.5 sm:px-3 py-1.5 rounded-full bg-[#0F244D] hover:bg-[#17336B] border border-[#D4AF37]/45 text-[#E8C966] text-[11px] sm:text-xs font-bold whitespace-nowrap shrink-0 transition-colors"
               >
-                Meu Perfil
+                <span className="sm:hidden">Perfil</span>
+                <span className="hidden sm:inline">Meu Perfil</span>
               </button>
             )}
           </div>
         </div>
+
+        {/* Barra de Navegação Desktop Centralizada */}
+        <nav className="hidden md:flex items-center justify-center gap-6 border-t border-white/10 bg-[#06122B]/70 h-9 px-6 text-xs font-medium relative z-20">
+          {[
+            { id: 'home', label: 'Início' },
+            { id: 'comms', label: SOCIAL_NETWORK_NAME },
+            { id: 'powers', label: 'Poderes' },
+            { id: 'elections', label: 'Eleições' },
+            { id: 'gazette', label: 'Gazeta' },
+            { id: 'more', label: 'Mais' },
+          ].map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => navigateToRoot(item.id as MainTab)}
+              className={`h-full px-1 inline-flex items-center transition-colors whitespace-nowrap shrink-0 border-b-2 ${
+                !fromQuickAccess && tab === item.id
+                  ? 'border-[#E0AE49] text-white font-bold'
+                  : 'border-transparent text-blue-100/75 hover:text-white'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </nav>
       </header>
 
       {/* Global Floating Voice Indicator (shown only when mic is active outside the plenary tab) */}

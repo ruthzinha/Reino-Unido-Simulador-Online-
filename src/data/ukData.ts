@@ -1062,16 +1062,38 @@ export const DEFAULT_NOTARY_FEES = {
   contratoGBP: 60,
 } as const;
 
+export function parseFlexibleDecimal(raw: string | number | null | undefined): number {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : NaN;
+  if (raw == null) return NaN;
+  const cleaned = String(raw)
+    .trim()
+    .replace(/\s+/g, '')
+    .replace(/£|%/g, '');
+  if (!cleaned) return NaN;
+  const normalized =
+    cleaned.includes(',') && cleaned.includes('.')
+      ? cleaned.lastIndexOf(',') > cleaned.lastIndexOf('.')
+        ? cleaned.replace(/\./g, '').replace(',', '.')
+        : cleaned.replace(/,/g, '')
+      : cleaned.replace(',', '.');
+  const num = Number(normalized);
+  return Number.isFinite(num) ? num : NaN;
+}
+
 export function getNotaryFees(raw?: Partial<Record<keyof typeof DEFAULT_NOTARY_FEES, number>> | null) {
+  const cleanFee = (v: unknown, fallback: number) => {
+    const n = parseFlexibleDecimal(v as number | string | null | undefined);
+    return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : fallback;
+  };
   return {
-    surnameGBP: typeof raw?.surnameGBP === 'number' && raw.surnameGBP >= 0 ? Math.round(raw.surnameGBP) : DEFAULT_NOTARY_FEES.surnameGBP,
-    birthCertGBP: typeof raw?.birthCertGBP === 'number' && raw.birthCertGBP >= 0 ? Math.round(raw.birthCertGBP) : DEFAULT_NOTARY_FEES.birthCertGBP,
-    marriageGBP: typeof raw?.marriageGBP === 'number' && raw.marriageGBP >= 0 ? Math.round(raw.marriageGBP) : DEFAULT_NOTARY_FEES.marriageGBP,
-    divorceGBP: typeof raw?.divorceGBP === 'number' && raw.divorceGBP >= 0 ? Math.round(raw.divorceGBP) : DEFAULT_NOTARY_FEES.divorceGBP,
-    siblingGBP: typeof raw?.siblingGBP === 'number' && raw.siblingGBP >= 0 ? Math.round(raw.siblingGBP) : DEFAULT_NOTARY_FEES.siblingGBP,
-    procuracaoGBP: typeof raw?.procuracaoGBP === 'number' && raw.procuracaoGBP >= 0 ? Math.round(raw.procuracaoGBP) : DEFAULT_NOTARY_FEES.procuracaoGBP,
-    certidaoGBP: typeof raw?.certidaoGBP === 'number' && raw.certidaoGBP >= 0 ? Math.round(raw.certidaoGBP) : DEFAULT_NOTARY_FEES.certidaoGBP,
-    contratoGBP: typeof raw?.contratoGBP === 'number' && raw.contratoGBP >= 0 ? Math.round(raw.contratoGBP) : DEFAULT_NOTARY_FEES.contratoGBP,
+    surnameGBP: cleanFee(raw?.surnameGBP, DEFAULT_NOTARY_FEES.surnameGBP),
+    birthCertGBP: cleanFee(raw?.birthCertGBP, DEFAULT_NOTARY_FEES.birthCertGBP),
+    marriageGBP: cleanFee(raw?.marriageGBP, DEFAULT_NOTARY_FEES.marriageGBP),
+    divorceGBP: cleanFee(raw?.divorceGBP, DEFAULT_NOTARY_FEES.divorceGBP),
+    siblingGBP: cleanFee(raw?.siblingGBP, DEFAULT_NOTARY_FEES.siblingGBP),
+    procuracaoGBP: cleanFee(raw?.procuracaoGBP, DEFAULT_NOTARY_FEES.procuracaoGBP),
+    certidaoGBP: cleanFee(raw?.certidaoGBP, DEFAULT_NOTARY_FEES.certidaoGBP),
+    contratoGBP: cleanFee(raw?.contratoGBP, DEFAULT_NOTARY_FEES.contratoGBP),
   };
 }
 

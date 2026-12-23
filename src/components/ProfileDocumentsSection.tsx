@@ -9,6 +9,7 @@ import {
   Paperclip,
   Scale,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react';
 import { getNation, getSectorLabel } from '../data/ukData';
 import type {
@@ -51,6 +52,9 @@ interface ProfileDocumentsSectionProps {
   onTabChange: (tab: ProfileCredentialsTab) => void;
   showTabsBar?: boolean;
   variant?: 'modal' | 'page';
+  canDeleteDoc?: (doc: NotaryDocument) => boolean;
+  onDeleteCertificate?: (doc: NotaryDocument) => Promise<void> | void;
+  deletingDocId?: string | null;
 }
 
 interface CertModalPayload {
@@ -119,9 +123,13 @@ export function ProfileDocumentsSection({
   onTabChange,
   showTabsBar = true,
   variant = 'modal',
+  canDeleteDoc,
+  onDeleteCertificate,
+  deletingDocId = null,
 }: ProfileDocumentsSectionProps) {
   const [certModal, setCertModal] = useState<CertModalPayload | null>(null);
   const [diplomaModal, setDiplomaModal] = useState<UniversityDiploma | null>(null);
+  const [confirmDeleteDoc, setConfirmDeleteDoc] = useState<NotaryDocument | null>(null);
 
   const nation = getNation(citizen.nation);
   const fullName = `${citizen.politicalName}${citizen.familySurname ? ` ${citizen.familySurname}` : ''}`;
@@ -479,12 +487,24 @@ export function ProfileDocumentsSection({
                     cardParties = dyn.parties;
                     cardBody = dyn.body;
                   }
+                  const allowDelete =
+                    Boolean(onDeleteCertificate) &&
+                    (doc.type === 'nascimento' || doc.type === 'irmandade') &&
+                    (canDeleteDoc ? canDeleteDoc(doc) : true);
+                  const isDeletingThis = deletingDocId === doc.id;
                   return (
-                    <button
+                    <div
                       key={doc.id}
-                      type="button"
+                      role="button"
+                      tabIndex={0}
                       onClick={() => openNotaryDocumentModal(doc)}
-                      className="text-left rounded-2xl overflow-hidden bg-[#FBF7EC] hover:bg-[#FDFBF5] text-[#111827] border-2 border-[#C5A059]/75 hover:border-[#9E2A2B] transition-all shadow-sm group"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          openNotaryDocumentModal(doc);
+                        }
+                      }}
+                      className="cursor-pointer text-left rounded-2xl overflow-hidden bg-[#FBF7EC] hover:bg-[#FDFBF5] text-[#111827] border-2 border-[#C5A059]/75 hover:border-[#9E2A2B] transition-all shadow-sm group"
                     >
                       <div className="px-4 py-2.5 bg-[#6F1D1B] text-[#FBF7EC] border-b border-[#C5A059]/70 flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
@@ -517,7 +537,7 @@ export function ProfileDocumentsSection({
                           {cardBody}
                         </p>
 
-                        <div className="pt-2 border-t border-[#D8C59B] flex items-center justify-between gap-2 text-[10px]">
+                        <div className="pt-2 border-t border-[#D8C59B] flex flex-wrap items-center justify-between gap-2 text-[10px]">
                           <span
                             className={`font-bold uppercase tracking-wider ${
                               isSigned ? 'text-emerald-800' : 'text-[#9E2A2B]'
@@ -525,16 +545,33 @@ export function ProfileDocumentsSection({
                           >
                             {isSigned ? 'Assinado · Selo Real' : 'Aguardando Assinatura Real'}
                           </span>
-                          <span className="inline-flex items-center gap-1 font-semibold text-[#112240] shrink-0">
-                            {(doc.docUrl || doc.pdfDataUrl) && (
-                              <Paperclip className="w-3 h-3 text-[#8C6D2F] mr-1" />
+                          <div className="flex items-center gap-2 shrink-0">
+                            {allowDelete && (
+                              <button
+                                type="button"
+                                disabled={isDeletingThis}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setConfirmDeleteDoc(doc);
+                                }}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-700/10 hover:bg-rose-700/20 border border-rose-700/35 text-rose-800 font-bold transition-colors disabled:opacity-50"
+                                title="Excluir certidão e desvincular parentesco"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>{isDeletingThis ? 'Excluindo...' : 'Excluir'}</span>
+                              </button>
                             )}
-                            <Maximize2 className="w-3 h-3" />
-                            Abrir
-                          </span>
+                            <span className="inline-flex items-center gap-1 font-semibold text-[#112240]">
+                              {(doc.docUrl || doc.pdfDataUrl) && (
+                                <Paperclip className="w-3 h-3 text-[#8C6D2F] mr-1" />
+                              )}
+                              <Maximize2 className="w-3 h-3" />
+                              Abrir
+                            </span>
+                          </div>
                         </div>
                       </div>
-                    </button>
+                    </div>
                   );
                 })}
               </div>
@@ -779,6 +816,53 @@ export function ProfileDocumentsSection({
         companies={companies}
         onClose={() => setDiplomaModal(null)}
       />
+
+      {/* Modal de Confirmação de Exclusão de Certidão */}
+      {confirmDeleteDoc && onDeleteCertificate && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-[#0b1120] border border-[#d4af37]/45 p-5 space-y-4 text-white shadow-2xl">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-500/20 border border-rose-400/40 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5 text-rose-300" />
+              </div>
+              <div className="space-y-1">
+                <h4 className="font-display text-lg font-bold text-[#F5D77A]">
+                  Excluir {confirmDeleteDoc.type === 'nascimento' ? 'Certidão de Nascimento' : 'Certidão de Irmandade'}
+                </h4>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Deseja realmente excluir <strong>{confirmDeleteDoc.title}</strong>? O documento será removido do acervo do Cartório e o vínculo familiar será desfeito <strong>no seu perfil e no perfil dos demais envolvidos</strong>.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
+              <button
+                type="button"
+                disabled={deletingDocId === confirmDeleteDoc.id}
+                onClick={() => setConfirmDeleteDoc(null)}
+                className="px-4 py-2 rounded-xl border border-white/20 text-xs font-bold text-slate-200 hover:bg-white/10"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={deletingDocId === confirmDeleteDoc.id}
+                onClick={async () => {
+                  const target = confirmDeleteDoc;
+                  setConfirmDeleteDoc(null);
+                  await onDeleteCertificate(target);
+                }}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold disabled:opacity-50"
+              >
+                {deletingDocId === confirmDeleteDoc.id ? 'Excluindo...' : 'Confirmar Exclusão'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
