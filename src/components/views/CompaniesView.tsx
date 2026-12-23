@@ -12,7 +12,6 @@ import {
   CheckCircle2,
   Coins,
   Copy,
-  Factory,
   FileCheck2,
   FilePlus2,
   FileSpreadsheet,
@@ -24,6 +23,7 @@ import {
   LineChart,
   Lock,
   MapPin,
+  Newspaper,
   Percent,
   PieChart,
   Plus,
@@ -80,10 +80,12 @@ import {
   companySaleAction,
   companyStockManage,
   companyTransferCash,
+  configureBankParameters,
   createCompany,
   depositCompanyCash,
   distributeCompanyDividends,
   executeCompanyAction,
+  executeLoanCollateral,
   launchCompanyIPO,
   manageCompanyEmployee,
   requestIncorporationCertificate,
@@ -91,7 +93,12 @@ import {
   updateCompanyMedia,
   updateCompanySharesOffer,
 } from '../../services/worldService';
-import { NSI_OFFICIAL_LOGO_URL, isCommercialBankCompany, isNsICompany } from '../../utils/banking';
+import {
+  NSI_OFFICIAL_LOGO_URL,
+  isBrokerageCompany,
+  isCommercialBankCompany,
+  isNsICompany,
+} from '../../utils/banking';
 import { resizeImageToDataUrl } from '../../utils/imageUpload';
 import { formatDateTimePtBR } from '../../utils/moderation';
 import { CitizenAvatar } from '../UkSymbols';
@@ -109,6 +116,8 @@ type SheetActionModal =
   | 'pedir_credito'
   | 'extrato'
   | 'construir_imoveis'
+  | 'gerenciar_taxas_banco'
+  | 'garantias_banco'
   | 'negociar_bolsa'
   | 'acoes_venda'
   | 'emitir_acoes'
@@ -315,6 +324,11 @@ export function CompaniesView({
   const [propSaleDrafts, setPropSaleDrafts] = useState<Record<string, number>>({});
   const [propRentDrafts, setPropRentDrafts] = useState<Record<string, string>>({});
   const [propIntervalDrafts, setPropIntervalDrafts] = useState<Record<string, string>>({});
+  const [bankRatesDraft, setBankRatesDraft] = useState<{
+    loanRate: string;
+    savingsRate: string;
+    transferFee: string;
+  }>({ loanRate: '8.5', savingsRate: '4.0', transferFee: '5' });
 
   const selectedCompany = useMemo(
     () => (activeCompId ? companies.find((c) => c.id === activeCompId) || null : null),
@@ -329,6 +343,11 @@ export function CompaniesView({
       setIpoTicker(selectedCompany.ticker || selectedCompany.name.replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase() || 'UKC');
       setSharesOfferInput(String(selectedCompany.availableShares || 0));
       setSelectedBankId(selectedCompany.bankId || '');
+      setBankRatesDraft({
+        loanRate: String(selectedCompany.loanInterestRatePct ?? 8.5),
+        savingsRate: String(selectedCompany.savingsInterestRatePct ?? 4.0),
+        transferFee: String(selectedCompany.transferFeeGBP ?? 5),
+      });
       const compNat = selectedCompany.nation || 'england';
       const firstCity = getCitiesForNation(compNat)[0] || '';
       setBuildNation(compNat);
@@ -782,18 +801,24 @@ export function CompaniesView({
 
               <div className="flex flex-wrap items-center gap-3 text-xs text-slate-300">
                 <span>
-                  {isNsICompany(comp)
-                    ? `Diretor(a)-Executivo(a): ${comp.presidentName || 'Cargo Vago'} · Vinculada ao Tesouro Nacional`
-                    : comp.isStateOwned
-                      ? `Presidência: ${comp.presidentName || 'A indicar'}`
-                      : `Proprietário: ${comp.ownerName}`}
+                  {(() => {
+                    const cleanPres =
+                      comp.presidentName && !/\bsalih\b/i.test(comp.presidentName)
+                        ? comp.presidentName
+                        : '';
+                    const cleanOwner =
+                      comp.ownerName && !/\bsalih\b/i.test(comp.ownerName)
+                        ? comp.ownerName
+                        : 'Proprietário';
+                    if (isNsICompany(comp)) {
+                      return `Diretor(a)-Executivo(a): ${cleanPres || 'Cargo Vago'} · Vinculada ao Tesouro Nacional`;
+                    }
+                    if (comp.isStateOwned) {
+                      return `Presidência: ${cleanPres || 'A indicar'}`;
+                    }
+                    return `Proprietário: ${cleanOwner}`;
+                  })()}
                 </span>
-                {comp.govPlantTitle && (
-                  <span className="inline-flex items-center gap-1 text-amber-200">
-                    <Factory className="w-3.5 h-3.5 text-[#d4af37]" />
-                    Concessão: {comp.govPlantTitle}
-                  </span>
-                )}
               </div>
             </div>
           </div>
@@ -1936,130 +1961,509 @@ export function CompaniesView({
           );
         })()}
 
+        {activeAction === 'gerenciar_taxas_banco' &&
+          isCommercialBankCompany(comp) &&
+          (comp.ownerId === me.userId || comp.presidentId === me.userId || isRoyalAdmin) && (() => {
+            const baseRate = Number(world.bankRate ?? 4.75);
+            const maxSavingsRate = Math.round((baseRate + 2) * 100) / 100;
+            const parsedLoan = Number(bankRatesDraft.loanRate);
+            const parsedSavings = Number(bankRatesDraft.savingsRate);
+            const parsedFee = Number(bankRatesDraft.transferFee);
+            const savingsExceedsCap = Number.isFinite(parsedSavings) && parsedSavings > maxSavingsRate;
+
+            return (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!Number.isFinite(parsedLoan) || parsedLoan < 0) {
+                    onNotify('Informe uma taxa de juros de empréstimo válida (0% ou maior).');
+                    return;
+                  }
+                  if (!Number.isFinite(parsedSavings) || parsedSavings < 0) {
+                    onNotify('Informe uma taxa de rendimento da poupança válida.');
+                    return;
+                  }
+                  if (savingsExceedsCap) {
+                    onNotify(
+                      `A taxa da poupança não pode ultrapassar ${maxSavingsRate.toFixed(2)}% (Taxa Básica BC ${baseRate.toFixed(2)}% + 2%).`
+                    );
+                    return;
+                  }
+                  if (!Number.isFinite(parsedFee) || parsedFee < 0) {
+                    onNotify('Informe uma tarifa de manutenção/transferência válida (£0 ou maior).');
+                    return;
+                  }
+                  setBusy(true);
+                  try {
+                    const next = await configureBankParameters(
+                      comp.id,
+                      {
+                        loanInterestRatePct: parsedLoan,
+                        savingsInterestRatePct: parsedSavings,
+                        transferFeeGBP: parsedFee,
+                      },
+                      sessionToken
+                    );
+                    onSnapshot(next);
+                    setActiveAction(null);
+                    onNotify('Taxas do banco comercial atualizadas com sucesso!');
+                  } catch (err) {
+                    onNotify(err instanceof Error ? err.message : 'Erro ao atualizar taxas do banco.');
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/55 p-4 sm:p-5 space-y-4 text-xs"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-[#d4af37]">
+                      Parâmetros do Banco Comercial
+                    </div>
+                    <div className="font-display text-lg font-bold text-white">
+                      Gerenciar Taxas do Banco
+                    </div>
+                    <p className="text-[11px] text-slate-300 mt-0.5">
+                      Defina livremente os juros para empréstimos e a tarifa de manutenção/transferência. A poupança respeita o teto vinculado à Taxa Básica do Banco Central.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveAction(null)}
+                    className="text-slate-400 hover:text-white text-xs shrink-0"
+                  >
+                    Fechar
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="p-3 rounded-xl bg-[#0f172a] border border-white/10 space-y-1.5">
+                    <label className="block text-[11px] font-semibold text-slate-200">
+                      Taxa de juros para empréstimos (%)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={0}
+                      required
+                      value={bankRatesDraft.loanRate}
+                      onChange={(e) =>
+                        setBankRatesDraft((prev) => ({ ...prev, loanRate: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 rounded-lg bg-[#0a1128] border border-[#d4af37]/35 font-mono-num text-white"
+                    />
+                    <div className="text-[10px] text-slate-400">
+                      Livre definição pelo proprietário do banco.
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-[#0f172a] border border-white/10 space-y-1.5">
+                    <label className="block text-[11px] font-semibold text-slate-200">
+                      Taxa de rendimento para poupança (%)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={0}
+                      max={maxSavingsRate}
+                      required
+                      value={bankRatesDraft.savingsRate}
+                      onChange={(e) =>
+                        setBankRatesDraft((prev) => ({ ...prev, savingsRate: e.target.value }))
+                      }
+                      className={`w-full px-3 py-2 rounded-lg bg-[#0a1128] border font-mono-num text-white ${
+                        savingsExceedsCap ? 'border-rose-500' : 'border-[#d4af37]/35'
+                      }`}
+                    />
+                    <div className={`text-[10px] ${savingsExceedsCap ? 'text-rose-300 font-bold' : 'text-emerald-300'}`}>
+                      Teto automático: BC ({baseRate.toFixed(2)}%) + 2% = máx. {maxSavingsRate.toFixed(2)}%
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-[#0f172a] border border-white/10 space-y-1.5">
+                    <label className="block text-[11px] font-semibold text-slate-200">
+                      Tarifa de manutenção/transferência (£)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min={0}
+                      required
+                      value={bankRatesDraft.transferFee}
+                      onChange={(e) =>
+                        setBankRatesDraft((prev) => ({ ...prev, transferFee: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 rounded-lg bg-[#0a1128] border border-[#d4af37]/35 font-mono-num text-white"
+                    />
+                    <div className="text-[10px] text-slate-400">
+                      Exibida aos cidadãos na comparação de bancos.
+                    </div>
+                  </div>
+                </div>
+
+                {savingsExceedsCap && (
+                  <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 text-rose-200 text-[11px] font-semibold">
+                    Não é possível salvar uma taxa de rendimento de poupança acima de {maxSavingsRate.toFixed(2)}% (Taxa Básica + 2%).
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={busy || savingsExceedsCap}
+                  className="w-full py-2.5 rounded-xl bg-[#d4af37] hover:bg-[#f5d77a] disabled:opacity-45 text-[#0a1128] font-bold"
+                >
+                  {busy ? 'Salvando...' : 'Salvar Taxas do Banco'}
+                </button>
+              </form>
+            );
+          })()}
+
+        {activeAction === 'garantias_banco' &&
+          isCommercialBankCompany(comp) &&
+          (comp.ownerId === me.userId || comp.presidentId === me.userId || isRoyalAdmin) && (() => {
+            const nowTs = Date.now();
+            const mortgagedLoans = (comp.loanRequests || []).filter(
+              (r) =>
+                r.status === 'approved' &&
+                r.loanLifecycleStatus !== 'paid' &&
+                r.loanLifecycleStatus !== 'seized' &&
+                Boolean(r.collateralPropertyId) &&
+                (typeof r.remainingDebtGBP === 'number' ? r.remainingDebtGBP : r.amountGBP) > 0
+            );
+            const bankRepossessedProps = propertyRentals.filter((r) => r.ownerCompanyId === comp.id);
+
+            return (
+              <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/55 p-4 sm:p-5 space-y-5 text-xs">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-[#d4af37]">
+                      Alienação Fiduciária &amp; Recuperação de Crédito
+                    </div>
+                    <div className="font-display text-lg font-bold text-white">
+                      Garantias Hipotecárias &amp; Imóveis Retomados
+                    </div>
+                    <p className="text-[11px] text-slate-300 mt-0.5">
+                      Execute garantias em caso de inadimplência após o vencimento e liste imóveis retomados à venda no mercado para recuperar a dívida.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveAction(null)}
+                    className="text-slate-400 hover:text-white text-xs shrink-0"
+                  >
+                    Fechar
+                  </button>
+                </div>
+
+                {/* Contratos com Garantia Ativa */}
+                <div className="space-y-2.5">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-sky-200">
+                    Empréstimos Ativos com Garantia de Imóvel ({mortgagedLoans.length})
+                  </div>
+                  {mortgagedLoans.length === 0 ? (
+                    <div className="p-3.5 rounded-xl bg-[#0f172a] border border-white/10 text-[11px] text-slate-400">
+                      Nenhum contrato ativo garantido por imóvel no momento.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {mortgagedLoans.map((req) => {
+                        const remDebt =
+                          typeof req.remainingDebtGBP === 'number' ? req.remainingDebtGBP : req.amountGBP;
+                        const dueAt =
+                          req.dueAt || (req.respondedAt || req.requestedAt) + (req.termDays || 7) * 86_400_000;
+                        const isOverdue = nowTs >= dueAt;
+                        const daysLeft = Math.max(0, Math.ceil((dueAt - nowTs) / 86_400_000));
+
+                        return (
+                          <div
+                            key={req.id}
+                            className={`p-3.5 rounded-xl bg-[#0f172a] border space-y-2.5 ${
+                              isOverdue ? 'border-rose-500/60' : 'border-white/10'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div>
+                                <div className="font-bold text-white text-sm">
+                                  {req.borrowerName} · Garantia: {req.collateralPropertyName}
+                                </div>
+                                <div className="text-[11px] text-slate-400">
+                                  Avaliação: <strong className="text-emerald-300">{formatGBP(req.collateralValueGBP || 0)}</strong> ·{' '}
+                                  {isOverdue ? (
+                                    <span className="text-rose-300 font-bold">
+                                      INADIMPLENTE (Prazo vencido)
+                                    </span>
+                                  ) : (
+                                    <span className="text-amber-200">
+                                      Vence em {daysLeft} dia(s) ({formatDateTimePtBR(dueAt)})
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="text-right font-mono-num">
+                                <div className="text-[10px] text-slate-400">Saldo Devedor</div>
+                                <div className="font-bold text-rose-300 text-sm">{formatGBP(remDebt)}</div>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={busy || !isOverdue}
+                              onClick={async () => {
+                                setBusy(true);
+                                try {
+                                  const next = await executeLoanCollateral(comp.id, req.id, sessionToken);
+                                  onSnapshot(next);
+                                  onNotify(`Garantia executada! "${req.collateralPropertyName}" transferido para a posse de ${comp.name}.`);
+                                } catch (err) {
+                                  onNotify(err instanceof Error ? err.message : 'Erro ao executar garantia.');
+                                } finally {
+                                  setBusy(false);
+                                }
+                              }}
+                              className="w-full py-2 px-3 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white text-[11px] font-bold"
+                            >
+                              {isOverdue
+                                ? 'Executar Garantia (Tomar Posse do Imóvel)'
+                                : `Aguardando vencimento (${daysLeft}d restantes)`}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Imóveis Retomados em Carteira */}
+                <div className="space-y-2.5 pt-2 border-t border-white/10">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#d4af37]">
+                      Imóveis Retomados em Posse do Banco ({bankRepossessedProps.length})
+                    </div>
+                    {onNavigate && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('more', 'properties')}
+                        className="text-[11px] text-sky-300 hover:text-sky-200 font-semibold"
+                      >
+                        Ver no Mercado Imobiliário →
+                      </button>
+                    )}
+                  </div>
+                  {bankRepossessedProps.length === 0 ? (
+                    <div className="p-3.5 rounded-xl bg-[#0f172a] border border-white/10 text-[11px] text-slate-400">
+                      Nenhum imóvel retomado por inadimplência no patrimônio deste banco.
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {bankRepossessedProps.map((prop) => {
+                        const saleDraft =
+                          propSaleDrafts[prop.id] ??
+                          (prop.salePriceGBP || prop.estimatedValueGBP || 1500);
+                        const parsedSale = Number.isFinite(saleDraft) ? Math.round(saleDraft) : 0;
+
+                        const handleBankSaleUpdate = async (nextForSale: boolean) => {
+                          if (busy) return;
+                          if (parsedSale < 100 || parsedSale > 50_000_000) {
+                            onNotify('Informe um preço de venda válido entre £100 e £50.000.000.');
+                            return;
+                          }
+                          setBusy(true);
+                          try {
+                            const next = await companyManageProperty(
+                              comp.id,
+                              prop.id,
+                              { mode: 'sale', forSale: nextForSale, salePriceGBP: parsedSale },
+                              sessionToken
+                            );
+                            onSnapshot(next);
+                            onNotify(
+                              nextForSale
+                                ? `Imóvel retomado anunciado à venda por ${formatGBP(parsedSale)}!`
+                                : prop.forSale
+                                ? 'Imóvel retirado da venda.'
+                                : `Preço de venda salvo em ${formatGBP(parsedSale)}.`
+                            );
+                          } catch (err) {
+                            onNotify(err instanceof Error ? err.message : 'Erro ao atualizar anúncio do imóvel.');
+                          } finally {
+                            setBusy(false);
+                          }
+                        };
+
+                        return (
+                          <div
+                            key={prop.id}
+                            className="p-3.5 rounded-xl bg-[#0f172a] border border-[#d4af37]/25 space-y-2.5"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div>
+                                <div className="text-[10px] font-bold uppercase text-amber-300">
+                                  Retomado por Execução · {getNation(prop.nation).name}
+                                </div>
+                                <div className="font-bold text-sm text-white">{prop.propertyName}</div>
+                                <div className="text-[11px] text-slate-400">
+                                  {prop.location}
+                                  {prop.seizedFromName ? ` · Ex-proprietário: ${prop.seizedFromName}` : ''}
+                                </div>
+                              </div>
+                              {prop.estimatedValueGBP ? (
+                                <div className="text-right font-mono-num text-[11px] text-emerald-300 font-bold">
+                                  Avaliado: {formatGBP(prop.estimatedValueGBP)}
+                                </div>
+                              ) : null}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
+                              <span className="text-[11px] text-slate-300 font-semibold min-w-[55px]">
+                                Venda:
+                              </span>
+                              <div className="inline-flex items-center rounded-lg bg-[#0a1128] border border-white/15 px-2 py-1">
+                                <span className="text-[11px] font-bold text-[#d4af37] mr-1">£</span>
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  value={saleDraft > 0 ? saleDraft.toLocaleString('pt-BR') : ''}
+                                  placeholder="0"
+                                  onChange={(e) => {
+                                    const digits = e.target.value.replace(/\D/g, '');
+                                    const nextNum = digits
+                                      ? Math.min(50_000_000, Number.parseInt(digits, 10) || 0)
+                                      : 0;
+                                    setPropSaleDrafts((prev) => ({ ...prev, [prop.id]: nextNum }));
+                                  }}
+                                  className="w-24 bg-transparent font-mono-num text-white text-xs outline-none"
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleBankSaleUpdate(Boolean(prop.forSale))}
+                                className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold disabled:opacity-50"
+                              >
+                                {busy ? 'Processando...' : 'Salvar Preço'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleBankSaleUpdate(!prop.forSale)}
+                                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold disabled:opacity-50 ${
+                                  prop.forSale
+                                    ? 'bg-rose-600/85 hover:bg-rose-600 text-white'
+                                    : 'bg-[#d4af37] hover:bg-[#f5d77a] text-[#0a1128]'
+                                }`}
+                              >
+                                {busy
+                                  ? 'Processando...'
+                                  : prop.forSale
+                                  ? 'Retirar da Venda'
+                                  : 'Colocar à Venda'}
+                              </button>
+                              {prop.forSale && (
+                                <span className="text-[10px] font-bold text-emerald-300">
+                                  Anunciado por {formatGBP(prop.salePriceGBP || parsedSale)}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
         {/* ============================================================== */}
         {/* ABA A) VISÃO GERAL                                             */}
         {/* ============================================================== */}
         {sheetTab === 'visao_geral' && (
           <div className="space-y-4">
-            {/* Grade 4x2 de botões com ícones dourados/azuis */}
-            <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/35 p-4 space-y-3">
-              <div className="text-xs font-bold uppercase tracking-wider text-[#d4af37]">
-                Ações Rápidas da Empresa
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!isOpenCapital) {
-                      onNotify('Negociação bloqueada: empresa em Capital Fechado. Abra o capital na aba Ações (IPO).');
-                      setSheetTab('acoes');
-                    } else {
-                      toggleAction('negociar_bolsa', 'acoes');
-                    }
-                  }}
-                  className={`${gridBtnCls} ${!isOpenCapital ? 'opacity-75' : ''}`}
-                >
-                  <div className={gridIconCls}>
-                    {isOpenCapital ? <LineChart className="w-5 h-5" /> : <Lock className="w-5 h-5" />}
-                  </div>
-                  <span className="text-xs font-bold text-white leading-tight">Negociar na Bolsa</span>
-                  {!isOpenCapital && (
-                    <span className="text-[10px] text-amber-300 font-semibold">Apenas Capital Aberto</span>
-                  )}
-                </button>
+            {/* Atalhos exclusivos do setor da empresa (sem duplicar botões das abas superiores) */}
+            {(() => {
+              const canManageBankRates =
+                isCommercialBankCompany(comp) &&
+                (comp.ownerId === me.userId || comp.presidentId === me.userId || isRoyalAdmin);
+              const showRealEstateBuild = isRealEstateSector(comp.sector);
+              const showMediaNewsroom = comp.sector === 'media' && (isOwnerOrPartner || isRoyalAdmin) && Boolean(onNavigate);
+              const showBrokerageStock = isBrokerageCompany(comp) && Boolean(onNavigate);
+              const hasExclusiveShortcuts =
+                showRealEstateBuild || canManageBankRates || showMediaNewsroom || showBrokerageStock;
 
-                <button
-                  type="button"
-                  onClick={() => toggleAction('emitir_nota')}
-                  className={gridBtnCls}
-                >
-                  <div className={gridIconCls}>
-                    <Receipt className="w-5 h-5" />
-                  </div>
-                  <span className="text-xs font-bold text-white leading-tight">Emitir nota</span>
-                </button>
+              if (!hasExclusiveShortcuts) return null;
 
-                {isRealEstateSector(comp.sector) && (
-                  <button
-                    type="button"
-                    onClick={() => toggleAction('construir_imoveis')}
-                    className={gridBtnCls}
-                  >
-                    <div className={gridIconCls}>
-                      <Home className="w-5 h-5" />
-                    </div>
-                    <span className="text-xs font-bold text-white leading-tight">Construir Imóveis</span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => toggleAction('extrato', 'dinheiro')}
-                  className={gridBtnCls}
-                >
-                  <div className={gridIconCls}>
-                    <FileSpreadsheet className="w-5 h-5" />
+              return (
+                <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/35 p-4 space-y-3">
+                  <div className="text-xs font-bold uppercase tracking-wider text-[#d4af37]">
+                    Ações Rápidas da Empresa
                   </div>
-                  <span className="text-xs font-bold text-white leading-tight">Extrato</span>
-                </button>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    {showRealEstateBuild && (
+                      <button
+                        type="button"
+                        onClick={() => toggleAction('construir_imoveis')}
+                        className={gridBtnCls}
+                      >
+                        <div className={gridIconCls}>
+                          <Home className="w-5 h-5" />
+                        </div>
+                        <span className="text-xs font-bold text-white leading-tight">Construir Imóveis</span>
+                      </button>
+                    )}
 
-                <button
-                  type="button"
-                  onClick={() => toggleAction('transferir', 'dinheiro')}
-                  className={gridBtnCls}
-                >
-                  <div className={gridIconCls}>
-                    <Send className="w-5 h-5" />
-                  </div>
-                  <span className="text-xs font-bold text-white leading-tight">Transferir</span>
-                </button>
+                    {canManageBankRates && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => toggleAction('gerenciar_taxas_banco')}
+                          className={gridBtnCls}
+                        >
+                          <div className={gridIconCls}>
+                            <Percent className="w-5 h-5" />
+                          </div>
+                          <span className="text-xs font-bold text-white leading-tight">Gerenciar Taxas do Banco</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleAction('garantias_banco')}
+                          className={gridBtnCls}
+                        >
+                          <div className={gridIconCls}>
+                            <Home className="w-5 h-5" />
+                          </div>
+                          <span className="text-xs font-bold text-white leading-tight">Garantias &amp; Retomados</span>
+                        </button>
+                      </>
+                    )}
 
-                <button
-                  type="button"
-                  onClick={() => toggleAction('depositar', 'dinheiro')}
-                  className={gridBtnCls}
-                >
-                  <div className={gridIconCls}>
-                    <ArrowDownLeft className="w-5 h-5" />
-                  </div>
-                  <span className="text-xs font-bold text-white leading-tight">Depositar</span>
-                </button>
+                    {showMediaNewsroom && onNavigate && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('comms', 'jornais')}
+                        className={gridBtnCls}
+                      >
+                        <div className={gridIconCls}>
+                          <Newspaper className="w-5 h-5" />
+                        </div>
+                        <span className="text-xs font-bold text-white leading-tight">Publicar na Redação</span>
+                      </button>
+                    )}
 
-                <button
-                  type="button"
-                  onClick={() => toggleAction('contratar', 'equipe')}
-                  className={gridBtnCls}
-                >
-                  <div className={gridIconCls}>
-                    <UserPlus className="w-5 h-5" />
+                    {showBrokerageStock && onNavigate && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('more', 'stock_exchange')}
+                        className={gridBtnCls}
+                      >
+                        <div className={gridIconCls}>
+                          <LineChart className="w-5 h-5" />
+                        </div>
+                        <span className="text-xs font-bold text-white leading-tight">Bolsa de Londres</span>
+                      </button>
+                    )}
                   </div>
-                  <span className="text-xs font-bold text-white leading-tight">Contratar</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={async () => {
-                    setBusy(true);
-                    try {
-                      const next = await manageCompanyEmployee(comp.id, { action: 'payroll' }, sessionToken);
-                      onSnapshot(next);
-                      onNotify('Folha salarial paga com sucesso!');
-                    } catch (err) {
-                      onNotify(err instanceof Error ? err.message : 'Erro ao pagar equipe.');
-                    } finally {
-                      setBusy(false);
-                    }
-                  }}
-                  className={gridBtnCls}
-                >
-                  <div className={gridIconCls}>
-                    <Banknote className="w-5 h-5" />
-                  </div>
-                  <span className="text-xs font-bold text-white leading-tight">Pagar equipe</span>
-                </button>
-              </div>
-            </div>
+                </div>
+              );
+            })()}
 
             {/* Cartão com detalhes do registro */}
             <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/35 p-4 space-y-3 text-xs">

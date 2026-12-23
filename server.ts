@@ -5746,6 +5746,54 @@ async function startServer() {
     res.json(buildUserSnapshot(me));
   });
 
+  app.post('/api/bank/configure', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    const bankId = cleanStr(req.body?.bankId, 80);
+    const params = req.body?.params || {};
+    const bank = (dbState.companies || []).find((c) => c.id === bankId);
+    if (!bank) {
+      res.status(404).json({ error: 'Banco ou instituição financeira não encontrada.' });
+      return;
+    }
+    const isOwner = bank.ownerId === me.userId;
+    const isPres = bank.presidentId === me.userId;
+    if (!isOwner && !isPres && !me.isRoyalty) {
+      res.status(403).json({ error: 'Apenas o proprietário ou administrador pode configurar as taxas.' });
+      return;
+    }
+    const baseRate = Number(dbState.world.bankRate ?? 4.75);
+    const maxSavingsRate = Math.round((baseRate + 2) * 100) / 100;
+    const nextLoan =
+      typeof params.loanInterestRatePct === 'number' && Number.isFinite(params.loanInterestRatePct)
+        ? Math.max(0, Math.round(params.loanInterestRatePct * 100) / 100)
+        : (bank.loanInterestRatePct ?? 8.5);
+    let nextSavings = bank.savingsInterestRatePct ?? 4.0;
+    if (typeof params.savingsInterestRatePct === 'number' && Number.isFinite(params.savingsInterestRatePct)) {
+      const roundedSavings = Math.max(0, Math.round(params.savingsInterestRatePct * 100) / 100);
+      if (bank.sector === 'bank' && roundedSavings > maxSavingsRate) {
+        res.status(400).json({
+          error: `A taxa de rendimento da poupança não pode exceder ${maxSavingsRate.toFixed(2)}% (Taxa Básica do Banco Central ${baseRate.toFixed(2)}% + 2%).`,
+        });
+        return;
+      }
+      nextSavings = roundedSavings;
+    }
+    const nextTransferFee =
+      typeof params.transferFeeGBP === 'number' && Number.isFinite(params.transferFeeGBP)
+        ? Math.max(0, Math.round(params.transferFeeGBP * 100) / 100)
+        : (bank.transferFeeGBP ?? 5);
+    bank.loanInterestRatePct = nextLoan;
+    bank.savingsInterestRatePct = nextSavings;
+    bank.transferFeeGBP = nextTransferFee;
+    if (typeof params.openingFeeGBP === 'number' && Number.isFinite(params.openingFeeGBP)) {
+      bank.openingFeeGBP = Math.max(0, Math.min(500, Math.round(params.openingFeeGBP)));
+    }
+    bank.updatedAt = Date.now();
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
   // Companies House & Companies
   app.post('/api/incorporation/request', (req: Request, res: Response) => {
     const me = requireAuth(req, res);

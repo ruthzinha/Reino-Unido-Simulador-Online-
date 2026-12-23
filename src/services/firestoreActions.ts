@@ -157,9 +157,11 @@ import {
   generateBranchCode,
   getCitizenCommercialAccounts,
   getCitizenInstantKeys,
+  getLoanCreditTerms,
   isBrokerageCompany,
   isCommercialBankCompany,
   isNsICompany,
+  isPropertyMortgagedByLoan,
   normalizeLookupKey,
   resolveTransferRecipient,
   roundGBP2,
@@ -5590,6 +5592,12 @@ export async function fsManagePropertySale(
   }
   if (payload.forSale) {
     const compList = await getExtrasArray<Company>('companies');
+    const mortgagedLoan = isPropertyMortgagedByLoan(me.userId, propertyId, compList);
+    if (mortgagedLoan) {
+      throw new Error(
+        `Este imóvel está vinculado como garantia (hipoteca) de um empréstimo ativo no ${mortgagedLoan.bankName} e não pode ser vendido ou transferido até a quitação da dívida.`
+      );
+    }
     const primaryAcc = getCitizenPrimaryBankAccount(me, compList);
     if (!primaryAcc) {
       throw new Error(
@@ -5686,7 +5694,7 @@ export async function fsBuyListedProperty(listingId: string): Promise<GameSnapsh
 
   if (listing.ownerCompanyId) {
     const compIdx = compList.findIndex((c) => c.id === listing.ownerCompanyId);
-    if (compIdx === -1) throw new Error('Imobiliária vendedora não localizada.');
+    if (compIdx === -1) throw new Error('Empresa vendedora não localizada.');
     const comp = compList[compIdx];
     if (comp.ownerId === freshMe.userId) {
       throw new Error('Você já é o proprietário deste imóvel e não pode comprá-lo.');
@@ -5736,7 +5744,7 @@ export async function fsBuyListedProperty(listingId: string): Promise<GameSnapsh
       ownerId: freshMe.userId,
       ownerName: freshMe.politicalName,
       ownerCompanyId: null,
-      ownerCompanyName: comp.name,
+      ownerCompanyName: null,
       forRent: false,
       forSale: false,
       salePriceGBP: exactSalePrice,
@@ -5744,6 +5752,12 @@ export async function fsBuyListedProperty(listingId: string): Promise<GameSnapsh
       tenantName: null,
       rentedAt: null,
       lastRentChargedAt: null,
+      mortgagedLoanId: null,
+      mortgagedBankId: null,
+      mortgagedBankName: null,
+      seizedFromUserId: null,
+      seizedFromName: null,
+      seizedAt: null,
       updatedAt: now,
     };
     nextRentals = rentals.map((r) => (r.id === listing.id ? transferredRecord : r));
@@ -5756,7 +5770,7 @@ export async function fsBuyListedProperty(listingId: string): Promise<GameSnapsh
     if (comp.ownerId && comp.ownerId !== freshMe.userId) {
       await pushNotificationDoc(
         comp.ownerId,
-        'Imóvel Vendido pela Imobiliária!',
+        isCommercialBankCompany(comp) ? 'Imóvel Retomado Vendido pelo Banco!' : 'Imóvel Vendido pela Imobiliária!',
         `${freshMe.politicalName} comprou "${listing.propertyName}" por ${formatGBP(exactSalePrice)}. O valor foi creditado no caixa de ${comp.name}.`,
         'more'
       );
@@ -6512,6 +6526,85 @@ export async function fsBankLoanAction(action: 'borrow' | 'repay', amountGBP: nu
     updatedAt: firestoreMod.serverTimestamp(),
   });
 
+  let nextCompanies = snap.companies;
+  let nextRentals = snap.propertyRentals;
+
+  if (action === 'repay') {
+    const compList = await getExtrasArray<Company>('companies');
+    const rentals = await getExtrasArray<PropertyRentalListing>('propertyRentals');
+    let remainingPay = actualAmt;
+    const releasedLoanIds = new Set<string>();
+    let anyCompUpdated = false;
+
+    const updatedCompanies = compList.map((comp) => {
+      if (remainingPay <= 0 || !Array.isArray(comp.loanRequests) || comp.loanRequests.length === 0) {
+        return comp;
+      }
+      let bankReceived = 0;
+      const nextReqs = comp.loanRequests.map((req) => {
+        if (
+          remainingPay <= 0 ||
+          req.borrowerId !== me.userId ||
+          req.status !== 'approved' ||
+          req.loanLifecycleStatus === 'paid' ||
+          req.loanLifecycleStatus === 'seized'
+        ) {
+          return req;
+        }
+        const remDebt = typeof req.remainingDebtGBP === 'number' ? req.remainingDebtGBP : req.amountGBP;
+        if (remDebt <= 0) return req;
+        const payHere = Math.min(remainingPay, remDebt);
+        remainingPay -= payHere;
+        bankReceived += payHere;
+        const nextRem = Math.max(0, remDebt - payHere);
+        const fullyPaid = nextRem <= 0;
+        if (fullyPaid && req.collateralPropertyId) {
+          releasedLoanIds.add(req.id);
+        }
+        return {
+          ...req,
+          paidAmountGBP: (req.paidAmountGBP || 0) + payHere,
+          remainingDebtGBP: nextRem,
+          loanLifecycleStatus: fullyPaid ? ('paid' as const) : ('active' as const),
+          collateralStatus:
+            fullyPaid && req.collateralPropertyId
+              ? ('released' as const)
+              : req.collateralStatus,
+        };
+      });
+      if (bankReceived > 0) {
+        anyCompUpdated = true;
+        return {
+          ...comp,
+          cashGBP: (comp.cashGBP || 0) + bankReceived,
+          loanRequests: nextReqs,
+          updatedAt: Date.now(),
+        };
+      }
+      return comp;
+    });
+
+    if (anyCompUpdated) {
+      await setExtrasArray('companies', updatedCompanies);
+      nextCompanies = updatedCompanies;
+    }
+    if (releasedLoanIds.size > 0) {
+      const updatedRentals = rentals.map((r) =>
+        r.mortgagedLoanId && releasedLoanIds.has(r.mortgagedLoanId)
+          ? {
+              ...r,
+              mortgagedLoanId: null,
+              mortgagedBankId: null,
+              mortgagedBankName: null,
+              updatedAt: Date.now(),
+            }
+          : r
+      );
+      await setExtrasArray('propertyRentals', updatedRentals);
+      nextRentals = updatedRentals;
+    }
+  }
+
   const txList = await getExtrasArray<BankTransaction>('transactions');
   const loanTx: BankTransaction = {
     id: genId('tx'),
@@ -6531,6 +6624,8 @@ export async function fsBankLoanAction(action: 'borrow' | 'repay', amountGBP: nu
   return buildUpdatedSnapshot({
     currentUser: updated,
     citizens: (snap.citizens || []).map((c) => (c.userId === me.userId ? updated : c)),
+    companies: nextCompanies,
+    propertyRentals: nextRentals,
     transactions: nextTx.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId),
   });
 }
@@ -6558,26 +6653,50 @@ export async function fsConfigureBankParameters(
     throw new Error('Apenas o proprietário, diretor-executivo ou administrador pode configurar as taxas.');
   }
 
+  const baseRate = Number(snap.world.bankRate ?? 4.75);
+  const maxSavingsRate = Math.round((baseRate + 2) * 100) / 100;
+
+  let nextLoanRate = bank.loanInterestRatePct ?? 8.5;
+  if (typeof params.loanInterestRatePct === 'number') {
+    if (!Number.isFinite(params.loanInterestRatePct) || params.loanInterestRatePct < 0) {
+      throw new Error('Informe uma taxa de juros de empréstimo válida (maior ou igual a 0%).');
+    }
+    nextLoanRate = Math.round(params.loanInterestRatePct * 100) / 100;
+  }
+
+  let nextSavingsRate = bank.savingsInterestRatePct ?? (isNsICompany(bank) ? 4.25 : 4.0);
+  if (typeof params.savingsInterestRatePct === 'number') {
+    if (!Number.isFinite(params.savingsInterestRatePct) || params.savingsInterestRatePct < 0) {
+      throw new Error('Informe uma taxa de rendimento da poupança válida (maior ou igual a 0%).');
+    }
+    const roundedSavings = Math.round(params.savingsInterestRatePct * 100) / 100;
+    if (isCommercialBankCompany(bank) && roundedSavings > maxSavingsRate) {
+      throw new Error(
+        `A taxa de rendimento da poupança não pode exceder ${maxSavingsRate.toFixed(2)}% (Taxa Básica do Banco Central ${baseRate.toFixed(2)}% + 2%).`
+      );
+    }
+    nextSavingsRate = roundedSavings;
+  }
+
+  let nextTransferFee = bank.transferFeeGBP ?? 5;
+  if (typeof params.transferFeeGBP === 'number') {
+    if (!Number.isFinite(params.transferFeeGBP) || params.transferFeeGBP < 0) {
+      throw new Error('Informe uma tarifa de manutenção/transferência válida (maior ou igual a £0).');
+    }
+    nextTransferFee = Math.round(params.transferFeeGBP * 100) / 100;
+  }
+
   const updatedBank: Company = {
     ...bank,
-    loanInterestRatePct:
-      typeof params.loanInterestRatePct === 'number'
-        ? Math.max(0.5, Math.min(50, Math.round(params.loanInterestRatePct * 10) / 10))
-        : (bank.loanInterestRatePct ?? 8.5),
-    savingsInterestRatePct:
-      typeof params.savingsInterestRatePct === 'number'
-        ? Math.max(0.1, Math.min(25, Math.round(params.savingsInterestRatePct * 100) / 100))
-        : (bank.savingsInterestRatePct ?? (isNsICompany(bank) ? 4.25 : 4.0)),
-    transferFeeGBP:
-      typeof params.transferFeeGBP === 'number'
-        ? Math.max(0, Math.min(100, Math.round(params.transferFeeGBP)))
-        : (bank.transferFeeGBP ?? 5),
+    loanInterestRatePct: nextLoanRate,
+    savingsInterestRatePct: nextSavingsRate,
+    transferFeeGBP: nextTransferFee,
     openingFeeGBP:
-      typeof params.openingFeeGBP === 'number'
+      typeof params.openingFeeGBP === 'number' && Number.isFinite(params.openingFeeGBP)
         ? Math.max(0, Math.min(500, Math.round(params.openingFeeGBP)))
         : (bank.openingFeeGBP ?? 25),
     commissionPct:
-      typeof params.commissionPct === 'number'
+      typeof params.commissionPct === 'number' && Number.isFinite(params.commissionPct)
         ? Math.max(0.1, Math.min(20, Math.round(params.commissionPct * 10) / 10))
         : (bank.commissionPct ?? 1.5),
     updatedAt: Date.now(),
@@ -6593,13 +6712,16 @@ export async function fsConfigureBankParameters(
 export async function fsRequestBankLoan(
   bankId: string,
   amountGBP: number,
-  reason: string
+  reason: string,
+  options?: {
+    collateralPropertyId?: string;
+    termDays?: number;
+  }
 ): Promise<GameSnapshot> {
-  const { snap, me } = requireSnapshotAndMe();
+  const { me } = requireSnapshotAndMe();
   assertNotImprisoned(me);
   const amt = Math.round(amountGBP);
   if (amt <= 0) throw new Error('Valor do empréstimo deve ser maior que £0.');
-  if (amt > 100000) throw new Error('Valor máximo por solicitação de empréstimo é de £100.000.');
   if (!reason.trim()) throw new Error('Informe o motivo do pedido de empréstimo.');
 
   const list = await getExtrasArray<Company>('companies');
@@ -6617,7 +6739,52 @@ export async function fsRequestBankLoan(
     throw new Error('Você já possui uma solicitação de empréstimo pendente de análise neste banco.');
   }
 
-  const interestRate = bank.loanInterestRatePct ?? Math.max(4.75, (snap.world.bankRate || 4.75) + 3.5);
+  const termDays = Math.max(1, Math.min(90, Math.round(Number(options?.termDays) || 7)));
+  const cleanCollateralId = (options?.collateralPropertyId || '').trim();
+  let collateralPropertyId: string | null = null;
+  let collateralPropertyName: string | null = null;
+  let collateralValueGBP: number | null = null;
+  let collateralListingId: string | null = null;
+
+  if (cleanCollateralId) {
+    if (!(me.ownedProperties || []).includes(cleanCollateralId)) {
+      throw new Error('Você só pode oferecer como garantia uma casa de sua propriedade.');
+    }
+    const alreadyMortgaged = isPropertyMortgagedByLoan(me.userId, cleanCollateralId, list);
+    if (alreadyMortgaged) {
+      throw new Error(
+        `Este imóvel já está vinculado como garantia de um empréstimo no ${alreadyMortgaged.bankName}.`
+      );
+    }
+    const rentals = await getExtrasArray<PropertyRentalListing>('propertyRentals');
+    const listing = rentals.find(
+      (r) => r.propertyId === cleanCollateralId && r.ownerId === me.userId && !r.ownerCompanyId
+    );
+    if (listing?.forSale) {
+      throw new Error('Retire este imóvel da venda antes de vinculá-lo como garantia de empréstimo.');
+    }
+    const catalogProp = UK_PROPERTIES_CATALOG.find((p) => p.id === cleanCollateralId);
+    if (!listing && !catalogProp) {
+      throw new Error('Imóvel selecionado para garantia não foi encontrado.');
+    }
+    collateralPropertyId = cleanCollateralId;
+    collateralPropertyName = catalogProp?.name || listing!.propertyName;
+    collateralValueGBP = Math.max(
+      100,
+      Math.round(listing?.estimatedValueGBP || listing?.salePriceGBP || catalogProp?.priceGBP || 1500)
+    );
+    collateralListingId = listing?.id || `${me.userId}__${cleanCollateralId}`;
+  }
+
+  const terms = getLoanCreditTerms(bank, Boolean(collateralPropertyId), collateralValueGBP || 0);
+  if (amt > terms.maxAmountGBP) {
+    throw new Error(
+      collateralPropertyId
+        ? `Valor máximo com esta garantia imobiliária é de ${formatGBP(terms.maxAmountGBP)}.`
+        : `Valor máximo por solicitação sem garantia é de ${formatGBP(terms.maxAmountGBP)}. Ofereça uma casa como garantia para liberar valores maiores.`
+    );
+  }
+
   const newRequest: BankLoanRequest = {
     id: genId('loan_req'),
     bankId: bank.id,
@@ -6626,7 +6793,16 @@ export async function fsRequestBankLoan(
     borrowerName: me.politicalName,
     borrowerCreditScore: me.creditScore || 500,
     amountGBP: amt,
-    interestRatePct: interestRate,
+    interestRatePct: terms.effectiveRatePct,
+    remainingDebtGBP: amt,
+    paidAmountGBP: 0,
+    termDays,
+    collateralPropertyId,
+    collateralPropertyName,
+    collateralValueGBP,
+    collateralListingId,
+    collateralStatus: collateralPropertyId ? 'pledged' : 'none',
+    loanLifecycleStatus: 'pending',
     reason: reason.trim().slice(0, 300),
     status: 'pending',
     requestedAt: Date.now(),
@@ -6646,7 +6822,7 @@ export async function fsRequestBankLoan(
     await pushNotificationDoc(
       bank.ownerId,
       `Nova Solicitação de Empréstimo · ${bank.name}`,
-      `${me.politicalName} solicitou empréstimo de £${amt} (Score: ${me.creditScore} pts). Avalie na Fila de Empréstimos.`,
+      `${me.politicalName} solicitou empréstimo de ${formatGBP(amt)}${collateralPropertyName ? ` com garantia do imóvel "${collateralPropertyName}"` : ''} (Score: ${me.creditScore} pts).`,
       'more'
     );
   }
@@ -6682,10 +6858,13 @@ export async function fsReviewBankLoanRequest(
   }
 
   const { firestoreMod, db } = getActiveBundleOrThrow();
+  const now = Date.now();
+  const termDays = Math.max(1, Math.min(90, Math.round(targetReq.termDays || 7)));
 
   let nextBankCash = bank.cashGBP || 0;
   let updatedMe = { ...me };
   let updatedBorrower: Citizen | null = null;
+  let nextRentals = snap.propertyRentals;
   let newTx: BankTransaction | null = null;
 
   if (decision === 'approved') {
@@ -6702,7 +6881,7 @@ export async function fsReviewBankLoanRequest(
         ...bComp,
         cashGBP: (bComp.cashGBP || 0) + targetReq.amountGBP,
         loanDebtGBP: (bComp.loanDebtGBP || 0) + targetReq.amountGBP,
-        updatedAt: Date.now(),
+        updatedAt: now,
       };
       newTx = {
         id: genId('tx'),
@@ -6714,7 +6893,7 @@ export async function fsReviewBankLoanRequest(
         category: 'loan',
         description: `Crédito Empresarial Aprovado (${bank.name} · Taxa ${targetReq.interestRatePct}% · ${targetReq.reason})`,
         claimed: true,
-        createdAt: Date.now(),
+        createdAt: now,
       };
       const txList = await getExtrasArray<BankTransaction>('transactions');
       await setExtrasArray('transactions', [newTx, ...txList].slice(0, 150));
@@ -6728,7 +6907,12 @@ export async function fsReviewBankLoanRequest(
     } else {
       const borrowerSnap = await firestoreMod.getDoc(firestoreMod.doc(db, 'jogadores', targetReq.borrowerId));
       if (!borrowerSnap.exists()) throw new Error('Correntista solicitante não encontrado no cadastro.');
-      const borrowerData = borrowerSnap.data() as Citizen;
+      const borrowerData = docToCitizen(borrowerSnap.id, borrowerSnap.data() as Record<string, unknown>);
+
+      if (targetReq.collateralPropertyId && !(borrowerData.ownedProperties || []).includes(targetReq.collateralPropertyId)) {
+        throw new Error('O solicitante não possui mais o imóvel oferecido em garantia.');
+      }
+
       const newBorrowerBalance = (borrowerData.balanceGBP || 0) + targetReq.amountGBP;
       const newBorrowerLoan = (borrowerData.loanGBP || 0) + targetReq.amountGBP;
       const newCreditScore = Math.min(1000, (borrowerData.creditScore || 500) + 15);
@@ -6750,6 +6934,54 @@ export async function fsReviewBankLoanRequest(
         updatedMe = updatedBorrower;
       }
 
+      if (targetReq.collateralPropertyId) {
+        const rentals = await getExtrasArray<PropertyRentalListing>('propertyRentals');
+        const listingIdx = rentals.findIndex(
+          (r) =>
+            (targetReq.collateralListingId && r.id === targetReq.collateralListingId) ||
+            (r.propertyId === targetReq.collateralPropertyId && r.ownerId === borrowerData.userId && !r.ownerCompanyId)
+        );
+        const catalogProp = UK_PROPERTIES_CATALOG.find((p) => p.id === targetReq.collateralPropertyId);
+        if (listingIdx >= 0) {
+          const updatedListing: PropertyRentalListing = {
+            ...rentals[listingIdx],
+            forSale: false,
+            mortgagedLoanId: targetReq.id,
+            mortgagedBankId: bank.id,
+            mortgagedBankName: bank.name,
+            updatedAt: now,
+          };
+          nextRentals = rentals.map((r, idx) => (idx === listingIdx ? updatedListing : r));
+        } else if (catalogProp) {
+          const newListing: PropertyRentalListing = {
+            id: `${borrowerData.userId}__${catalogProp.id}`,
+            propertyId: catalogProp.id,
+            propertyName: catalogProp.name,
+            location: catalogProp.location,
+            nation: catalogProp.nation,
+            tier: catalogProp.tier,
+            estimatedValueGBP: catalogProp.priceGBP,
+            ownerId: borrowerData.userId,
+            ownerName: borrowerData.politicalName,
+            forRent: false,
+            rentPriceGBP: Math.max(50, Math.round(catalogProp.priceGBP * 0.05)),
+            rentIntervalDays: 20,
+            tenantId: null,
+            tenantName: null,
+            rentedAt: null,
+            lastRentChargedAt: null,
+            forSale: false,
+            salePriceGBP: catalogProp.priceGBP,
+            mortgagedLoanId: targetReq.id,
+            mortgagedBankId: bank.id,
+            mortgagedBankName: bank.name,
+            updatedAt: now,
+          };
+          nextRentals = [newListing, ...rentals];
+        }
+        await setExtrasArray('propertyRentals', nextRentals || rentals);
+      }
+
       newTx = {
         id: genId('tx'),
         fromId: bank.id,
@@ -6758,9 +6990,9 @@ export async function fsReviewBankLoanRequest(
         toName: targetReq.borrowerName,
         amountGBP: targetReq.amountGBP,
         category: 'loan',
-        description: `Empréstimo Comercial Aprovado (${bank.name} · Taxa ${targetReq.interestRatePct}% · ${targetReq.reason})`,
+        description: `Empréstimo Comercial Aprovado (${bank.name} · Taxa ${targetReq.interestRatePct}%${targetReq.collateralPropertyName ? ` · Garantia: ${targetReq.collateralPropertyName}` : ''} · ${targetReq.reason})`,
         claimed: true,
-        createdAt: Date.now(),
+        createdAt: now,
       };
       const txList = await getExtrasArray<BankTransaction>('transactions');
       await setExtrasArray('transactions', [newTx, ...txList].slice(0, 150));
@@ -6768,7 +7000,7 @@ export async function fsReviewBankLoanRequest(
       await pushNotificationDoc(
         targetReq.borrowerId,
         `Empréstimo Aprovado · ${bank.name}`,
-        `Seu pedido de empréstimo de £${targetReq.amountGBP} foi aprovado por ${me.politicalName}! Os fundos foram liberados no seu saldo bancário.`,
+        `Seu pedido de empréstimo de ${formatGBP(targetReq.amountGBP)} foi aprovado por ${me.politicalName}! Prazo de quitação: ${termDays} dia(s).`,
         'more'
       );
     }
@@ -6776,7 +7008,7 @@ export async function fsReviewBankLoanRequest(
     await pushNotificationDoc(
       targetReq.borrowerId,
       `Empréstimo Recusado · ${bank.name}`,
-      `Sua solicitação de empréstimo de £${targetReq.amountGBP} foi recusada por ${me.politicalName}.${rejectionReason ? ` Motivo: ${rejectionReason}` : ''}`,
+      `Sua solicitação de empréstimo de ${formatGBP(targetReq.amountGBP)} foi recusada por ${me.politicalName}.${rejectionReason ? ` Motivo: ${rejectionReason}` : ''}`,
       'more'
     );
   }
@@ -6784,7 +7016,20 @@ export async function fsReviewBankLoanRequest(
   const updatedReq: BankLoanRequest = {
     ...targetReq,
     status: decision,
-    respondedAt: Date.now(),
+    remainingDebtGBP: decision === 'approved' ? targetReq.amountGBP : 0,
+    paidAmountGBP: 0,
+    termDays,
+    dueAt: decision === 'approved' ? now + termDays * 86_400_000 : undefined,
+    loanLifecycleStatus: decision === 'approved' ? 'active' : 'rejected',
+    collateralStatus:
+      decision === 'approved'
+        ? targetReq.collateralPropertyId
+          ? 'pledged'
+          : 'none'
+        : targetReq.collateralPropertyId
+        ? 'released'
+        : 'none',
+    respondedAt: now,
     respondedByName: me.politicalName,
     rejectionReason: decision === 'rejected' ? (rejectionReason?.trim() || 'Recusado pela mesa de crédito') : undefined,
   };
@@ -6794,7 +7039,7 @@ export async function fsReviewBankLoanRequest(
     ...bank,
     cashGBP: nextBankCash,
     loanRequests: nextRequests,
-    updatedAt: Date.now(),
+    updatedAt: now,
   };
 
   const nextList = list.map((c) => (c.id === bank.id ? updatedBank : c));
@@ -6812,7 +7057,329 @@ export async function fsReviewBankLoanRequest(
     currentUser: updatedMe,
     citizens: nextCitizens,
     companies: nextList,
+    propertyRentals: nextRentals,
     transactions: allCurrentTx.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId),
+  });
+}
+
+export async function fsRepayBankLoan(
+  bankId: string,
+  requestId: string,
+  amountGBP: number
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const amt = Math.round(amountGBP);
+  if (amt <= 0) throw new Error('Informe um valor válido para amortização.');
+  if (me.balanceGBP < amt) throw new Error('Saldo insuficiente na sua conta bancária.');
+
+  const list = await getExtrasArray<Company>('companies');
+  const bank = list.find((c) => c.id === bankId);
+  if (!bank) throw new Error('Banco credor não encontrado.');
+
+  const requests = bank.loanRequests || [];
+  const targetReq = requests.find((r) => r.id === requestId && r.borrowerId === me.userId);
+  if (!targetReq || targetReq.status !== 'approved' || targetReq.loanLifecycleStatus === 'seized') {
+    throw new Error('Contrato de empréstimo ativo não encontrado.');
+  }
+
+  const currentRem = typeof targetReq.remainingDebtGBP === 'number' ? targetReq.remainingDebtGBP : targetReq.amountGBP;
+  if (currentRem <= 0 || targetReq.loanLifecycleStatus === 'paid') {
+    throw new Error('Este empréstimo já foi totalmente quitado.');
+  }
+
+  const actualPay = Math.min(amt, currentRem);
+  const nextRem = Math.max(0, currentRem - actualPay);
+  const fullyPaid = nextRem <= 0;
+  const now = Date.now();
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const nextBalance = me.balanceGBP - actualPay;
+  const nextLoanTotal = Math.max(0, (me.loanGBP || 0) - actualPay);
+  const nextScore = Math.min(1000, (me.creditScore || 500) + (fullyPaid ? 20 : 5));
+
+  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
+    balanceGBP: nextBalance,
+    loanGBP: nextLoanTotal,
+    creditScore: nextScore,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+
+  const updatedMe: Citizen = {
+    ...me,
+    balanceGBP: nextBalance,
+    loanGBP: nextLoanTotal,
+    creditScore: nextScore,
+    updatedAt: now,
+  };
+
+  let nextRentals = snap.propertyRentals;
+  if (fullyPaid && targetReq.collateralPropertyId) {
+    const rentals = await getExtrasArray<PropertyRentalListing>('propertyRentals');
+    nextRentals = rentals.map((r) =>
+      r.mortgagedLoanId === targetReq.id ||
+      (r.propertyId === targetReq.collateralPropertyId && r.ownerId === me.userId && r.mortgagedBankId === bank.id)
+        ? {
+            ...r,
+            mortgagedLoanId: null,
+            mortgagedBankId: null,
+            mortgagedBankName: null,
+            updatedAt: now,
+          }
+        : r
+    );
+    await setExtrasArray('propertyRentals', nextRentals);
+  }
+
+  const updatedReq: BankLoanRequest = {
+    ...targetReq,
+    paidAmountGBP: (targetReq.paidAmountGBP || 0) + actualPay,
+    remainingDebtGBP: nextRem,
+    loanLifecycleStatus: fullyPaid ? 'paid' : 'active',
+    collateralStatus:
+      fullyPaid && targetReq.collateralPropertyId ? 'released' : targetReq.collateralStatus,
+  };
+
+  const updatedBank: Company = {
+    ...bank,
+    cashGBP: (bank.cashGBP || 0) + actualPay,
+    loanRequests: requests.map((r) => (r.id === requestId ? updatedReq : r)),
+    updatedAt: now,
+  };
+  const nextCompanies = list.map((c) => (c.id === bank.id ? updatedBank : c));
+  await setExtrasArray('companies', nextCompanies);
+
+  const txList = await getExtrasArray<BankTransaction>('transactions');
+  const tx: BankTransaction = {
+    id: genId('tx'),
+    fromId: me.userId,
+    fromName: me.politicalName,
+    toId: bank.id,
+    toName: bank.name,
+    amountGBP: actualPay,
+    category: 'loan',
+    description: fullyPaid
+      ? `Quitação integral de empréstimo (${bank.name})${targetReq.collateralPropertyName ? ` · Garantia liberada: ${targetReq.collateralPropertyName}` : ''}`
+      : `Amortização parcial de empréstimo (${bank.name})`,
+    claimed: true,
+    createdAt: now,
+  };
+  const nextTx = [tx, ...txList].slice(0, 150);
+  await setExtrasArray('transactions', nextTx);
+
+  return buildUpdatedSnapshot({
+    currentUser: updatedMe,
+    citizens: (snap.citizens || []).map((c) => (c.userId === me.userId ? updatedMe : c)),
+    companies: nextCompanies,
+    propertyRentals: nextRentals,
+    transactions: nextTx.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId),
+  });
+}
+
+export async function fsExecuteLoanCollateral(
+  bankId: string,
+  requestId: string
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const list = await getExtrasArray<Company>('companies');
+  const bank = list.find((c) => c.id === bankId);
+  if (!bank) throw new Error('Banco não encontrado.');
+
+  const isOwner = bank.ownerId === me.userId;
+  const isPres = bank.presidentId === me.userId;
+  if (!isOwner && !isPres && !me.isRoyalty) {
+    throw new Error('Apenas o proprietário ou a diretoria do banco credor pode executar a garantia.');
+  }
+
+  const requests = bank.loanRequests || [];
+  const targetReq = requests.find((r) => r.id === requestId);
+  if (!targetReq) throw new Error('Contrato de empréstimo não encontrado.');
+  if (targetReq.status !== 'approved' || targetReq.loanLifecycleStatus === 'paid' || targetReq.loanLifecycleStatus === 'seized') {
+    throw new Error('Este contrato não está ativo para execução de garantia.');
+  }
+  if (!targetReq.collateralPropertyId || targetReq.collateralStatus !== 'pledged') {
+    throw new Error('Este empréstimo não possui imóvel vinculado como garantia.');
+  }
+  const remDebt = typeof targetReq.remainingDebtGBP === 'number' ? targetReq.remainingDebtGBP : targetReq.amountGBP;
+  if (remDebt <= 0) {
+    throw new Error('A dívida deste empréstimo já foi quitada.');
+  }
+
+  const now = Date.now();
+  const dueAt = targetReq.dueAt || ((targetReq.respondedAt || targetReq.requestedAt) + (targetReq.termDays || 7) * 86_400_000);
+  if (now < dueAt) {
+    const remainingDays = Math.ceil((dueAt - now) / 86_400_000);
+    throw new Error(
+      `O prazo estipulado ainda não venceu (faltam ${remainingDays} dia(s)). A execução de garantia só ocorre em caso de inadimplência.`
+    );
+  }
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const borrowerRef = firestoreMod.doc(db, 'jogadores', targetReq.borrowerId);
+  const borrowerSnap = await firestoreMod.getDoc(borrowerRef);
+  if (!borrowerSnap.exists()) throw new Error('Mutuário não encontrado no cadastro.');
+  const borrower = docToCitizen(borrowerSnap.id, borrowerSnap.data() as Record<string, unknown>);
+
+  const nextOwnedProps = (borrower.ownedProperties || []).filter(
+    (id) => id !== targetReq.collateralPropertyId
+  );
+  const lostResidence =
+    borrower.residencePropertyId === targetReq.collateralPropertyId ||
+    (targetReq.collateralListingId && borrower.residencePropertyId === targetReq.collateralListingId);
+  const nextBorrowerLoan = Math.max(0, (borrower.loanGBP || 0) - remDebt);
+  const nextCreditScore = Math.max(100, (borrower.creditScore || 500) - 40);
+
+  const borrowerUpdate: Record<string, unknown> = {
+    ownedProperties: nextOwnedProps,
+    loanGBP: nextBorrowerLoan,
+    creditScore: nextCreditScore,
+    updatedAt: firestoreMod.serverTimestamp(),
+  };
+  if (lostResidence) {
+    borrowerUpdate.residencePropertyId = '';
+    borrowerUpdate.residencePropertyName = '';
+  }
+  await firestoreMod.updateDoc(borrowerRef, borrowerUpdate);
+
+  const updatedBorrower: Citizen = {
+    ...borrower,
+    ownedProperties: nextOwnedProps,
+    loanGBP: nextBorrowerLoan,
+    creditScore: nextCreditScore,
+    residencePropertyId: lostResidence ? undefined : borrower.residencePropertyId,
+    residencePropertyName: lostResidence ? undefined : borrower.residencePropertyName,
+    updatedAt: now,
+  };
+  const updatedMe = updatedBorrower.userId === me.userId ? updatedBorrower : me;
+
+  const rentals = await getExtrasArray<PropertyRentalListing>('propertyRentals');
+  const existingIdx = rentals.findIndex(
+    (r) =>
+      (targetReq.collateralListingId && r.id === targetReq.collateralListingId) ||
+      (r.propertyId === targetReq.collateralPropertyId && r.ownerId === borrower.userId && !r.ownerCompanyId)
+  );
+  const catalogProp = UK_PROPERTIES_CATALOG.find((p) => p.id === targetReq.collateralPropertyId);
+  const fallbackVal = Math.max(
+    100,
+    Math.round(targetReq.collateralValueGBP || remDebt || catalogProp?.priceGBP || 1500)
+  );
+
+  let seizedListing: PropertyRentalListing;
+  let nextRentals: PropertyRentalListing[];
+  if (existingIdx >= 0) {
+    const prev = rentals[existingIdx];
+    seizedListing = {
+      ...prev,
+      ownerId: bank.id,
+      ownerName: bank.name,
+      ownerCompanyId: bank.id,
+      ownerCompanyName: bank.name,
+      forRent: false,
+      forSale: false,
+      salePriceGBP: prev.estimatedValueGBP || prev.salePriceGBP || fallbackVal,
+      estimatedValueGBP: prev.estimatedValueGBP || fallbackVal,
+      tenantId: null,
+      tenantName: null,
+      rentedAt: null,
+      lastRentChargedAt: null,
+      mortgagedLoanId: null,
+      mortgagedBankId: null,
+      mortgagedBankName: null,
+      seizedFromUserId: borrower.userId,
+      seizedFromName: borrower.politicalName,
+      seizedAt: now,
+      updatedAt: now,
+    };
+    nextRentals = rentals.map((r, i) => (i === existingIdx ? seizedListing : r));
+  } else {
+    seizedListing = {
+      id: `${bank.id}__${targetReq.collateralPropertyId}`,
+      propertyId: targetReq.collateralPropertyId,
+      propertyName: targetReq.collateralPropertyName || catalogProp?.name || 'Imóvel Retomado',
+      location: catalogProp?.location || 'Reino Unido',
+      nation: catalogProp?.nation || bank.nation || 'england',
+      tier: catalogProp?.tier || 'Residencial',
+      estimatedValueGBP: fallbackVal,
+      ownerId: bank.id,
+      ownerName: bank.name,
+      ownerCompanyId: bank.id,
+      ownerCompanyName: bank.name,
+      forRent: false,
+      rentPriceGBP: Math.max(50, Math.round(fallbackVal * 0.05)),
+      rentIntervalDays: 20,
+      tenantId: null,
+      tenantName: null,
+      rentedAt: null,
+      lastRentChargedAt: null,
+      forSale: false,
+      salePriceGBP: fallbackVal,
+      mortgagedLoanId: null,
+      mortgagedBankId: null,
+      mortgagedBankName: null,
+      seizedFromUserId: borrower.userId,
+      seizedFromName: borrower.politicalName,
+      seizedAt: now,
+      updatedAt: now,
+    };
+    nextRentals = [seizedListing, ...rentals];
+  }
+  await setExtrasArray('propertyRentals', nextRentals);
+
+  const updatedReq: BankLoanRequest = {
+    ...targetReq,
+    remainingDebtGBP: 0,
+    loanLifecycleStatus: 'seized',
+    collateralStatus: 'seized',
+    seizedAt: now,
+    seizedByName: me.politicalName,
+  };
+  const updatedBank: Company = {
+    ...bank,
+    loanRequests: requests.map((r) => (r.id === requestId ? updatedReq : r)),
+    serviceLogs: [
+      {
+        id: genId('svc'),
+        actorId: me.userId,
+        actorName: me.politicalName,
+        title: `Garantia executada (hipoteca): ${seizedListing.propertyName} retomado de ${borrower.politicalName}`,
+        amountGBP: remDebt,
+        createdAt: now,
+      },
+      ...(bank.serviceLogs || []),
+    ].slice(0, 30),
+    updatedAt: now,
+  };
+  const nextCompanies = list.map((c) => (c.id === bank.id ? updatedBank : c));
+  await setExtrasArray('companies', nextCompanies);
+
+  const txList = await getExtrasArray<BankTransaction>('transactions');
+  const tx: BankTransaction = {
+    id: genId('tx'),
+    fromId: borrower.userId,
+    fromName: borrower.politicalName,
+    toId: bank.id,
+    toName: bank.name,
+    amountGBP: remDebt,
+    category: 'property',
+    description: `Execução automática de garantia imobiliária (${seizedListing.propertyName}) por inadimplência no empréstimo`,
+    claimed: true,
+    createdAt: now,
+  };
+  const nextTx = [tx, ...txList].slice(0, 150);
+  await setExtrasArray('transactions', nextTx);
+
+  await pushNotificationDoc(
+    borrower.userId,
+    `Garantia Executada · ${bank.name}`,
+    `Devido ao não pagamento do empréstimo no prazo estipulado, ${bank.name} executou a hipoteca e retomou a posse de "${seizedListing.propertyName}".`,
+    'more'
+  );
+
+  return buildUpdatedSnapshot({
+    currentUser: updatedMe,
+    citizens: (snap.citizens || []).map((c) => (c.userId === updatedBorrower.userId ? updatedBorrower : c)),
+    companies: nextCompanies,
+    propertyRentals: nextRentals,
+    transactions: nextTx.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId),
   });
 }
 
@@ -13302,18 +13869,24 @@ export async function fsCompanyManageProperty(
   if (compIdx === -1) throw new Error('Empresa não encontrada.');
   const comp = list[compIdx];
   assertCompanyManager(comp, me);
-  if (!isRealEstateSector(comp.sector)) {
-    throw new Error('Apenas imobiliárias podem gerenciar imóveis construídos.');
+  const isRealEstate = isRealEstateSector(comp.sector);
+  const isBank = isCommercialBankCompany(comp);
+  if (payload.mode === 'sale') {
+    if (!isRealEstate && !isBank) {
+      throw new Error('Apenas imobiliárias ou bancos credores podem anunciar imóveis próprios/retomados à venda.');
+    }
+  } else if (!isRealEstate) {
+    throw new Error('Apenas imobiliárias podem gerenciar aluguel de imóveis.');
   }
 
   const rentals = await getExtrasArray<PropertyRentalListing>('propertyRentals');
   const listing = rentals.find((r) => r.id === listingId && r.ownerCompanyId === comp.id);
-  if (!listing) throw new Error('Imóvel não encontrado no patrimônio desta imobiliária.');
+  if (!listing) throw new Error('Imóvel não encontrado no patrimônio desta empresa.');
 
   const now = Date.now();
   if (payload.mode === 'sale') {
-    if (listing.ownerId !== me.userId && comp.ownerId !== me.userId) {
-      throw new Error('Apenas o atual proprietário deste imóvel pode colocá-lo à venda ou editar o anúncio.');
+    if (listing.ownerId !== me.userId && comp.ownerId !== me.userId && comp.presidentId !== me.userId && !me.isRoyalty) {
+      throw new Error('Apenas o atual proprietário ou diretor responsável pode colocar este imóvel à venda.');
     }
     const rawPrice = Number(payload.salePriceGBP);
     const salePriceGBP = Number.isFinite(rawPrice) ? Math.round(rawPrice) : 0;

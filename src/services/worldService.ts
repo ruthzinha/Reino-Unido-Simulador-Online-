@@ -43,6 +43,8 @@ import {
   fsAwardPublicTender,
   fsBankLoanAction,
   fsConfigureBankParameters,
+  fsExecuteLoanCollateral,
+  fsRepayBankLoan,
   fsRequestBankLoan,
   fsReviewBankLoanRequest,
   fsCentralBankToggleBankLicense,
@@ -981,10 +983,16 @@ export function requestBankLoan(
   bankId: string,
   amountGBP: number,
   reason: string,
-  token?: string | null
+  token?: string | null,
+  options?: { collateralPropertyId?: string; termDays?: number }
 ): Promise<GameSnapshot> {
-  if (isFirebaseConnected()) return fsRequestBankLoan(bankId, amountGBP, reason);
-  return apiRequest<GameSnapshot>('/api/bank/loans/request', 'POST', token, { bankId, amountGBP, reason });
+  if (isFirebaseConnected()) return fsRequestBankLoan(bankId, amountGBP, reason, options);
+  return apiRequest<GameSnapshot>('/api/bank/loans/request', 'POST', token, {
+    bankId,
+    amountGBP,
+    reason,
+    ...(options || {}),
+  });
 }
 
 export function reviewBankLoanRequest(
@@ -1000,6 +1008,32 @@ export function reviewBankLoanRequest(
     requestId,
     decision,
     rejectionReason,
+  });
+}
+
+export function repayBankLoan(
+  bankId: string,
+  requestId: string,
+  amountGBP: number,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsRepayBankLoan(bankId, requestId, amountGBP);
+  return apiRequest<GameSnapshot>('/api/bank/loans/repay', 'POST', token, {
+    bankId,
+    requestId,
+    amountGBP,
+  });
+}
+
+export function executeLoanCollateral(
+  bankId: string,
+  requestId: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsExecuteLoanCollateral(bankId, requestId);
+  return apiRequest<GameSnapshot>('/api/bank/loans/foreclose', 'POST', token, {
+    bankId,
+    requestId,
   });
 }
 

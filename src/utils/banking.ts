@@ -1,9 +1,12 @@
+import { UK_PROPERTIES_CATALOG, type NationId } from '../data/ukData';
 import type {
   BankAccount,
   BankInstantKey,
   BankInstantKeyType,
+  BankLoanRequest,
   Citizen,
   Company,
+  PropertyRentalListing,
 } from '../types/game';
 
 function hashStringDeterministic(input: string): number {
@@ -289,3 +292,105 @@ export function filterFreshNotifications<T extends { createdAt?: unknown }>(
   });
 }
 
+export function isLoanRequestActiveOrPending(req: BankLoanRequest): boolean {
+  if (req.status === 'pending') return true;
+  if (req.status !== 'approved') return false;
+  if (req.loanLifecycleStatus === 'paid' || req.loanLifecycleStatus === 'seized') return false;
+  const rem = typeof req.remainingDebtGBP === 'number' ? req.remainingDebtGBP : req.amountGBP;
+  return rem > 0;
+}
+
+export function isPropertyMortgagedByLoan(
+  userId: string,
+  propertyId: string,
+  companies: Company[]
+): BankLoanRequest | null {
+  for (const c of companies) {
+    for (const r of c.loanRequests || []) {
+      if (
+        r.borrowerId === userId &&
+        r.collateralPropertyId === propertyId &&
+        r.collateralStatus !== 'released' &&
+        r.collateralStatus !== 'seized' &&
+        isLoanRequestActiveOrPending(r)
+      ) {
+        return r;
+      }
+    }
+  }
+  return null;
+}
+
+export interface CitizenOwnedPropertyOption {
+  propertyId: string;
+  listingId?: string;
+  name: string;
+  location: string;
+  nation: NationId;
+  tier: string;
+  commercialValueGBP: number;
+  isForSale: boolean;
+  mortgagedLoan: BankLoanRequest | null;
+}
+
+export function getCitizenOwnedPropertyOptions(
+  citizen: Citizen,
+  propertyRentals: PropertyRentalListing[],
+  companies: Company[]
+): CitizenOwnedPropertyOption[] {
+  const ownedIds = citizen.ownedProperties || [];
+  const results: CitizenOwnedPropertyOption[] = [];
+  for (const pid of ownedIds) {
+    const catalog = UK_PROPERTIES_CATALOG.find((p) => p.id === pid);
+    const listing = propertyRentals.find(
+      (r) => r.propertyId === pid && r.ownerId === citizen.userId && !r.ownerCompanyId
+    );
+    if (!catalog && !listing) continue;
+    const commercialValueGBP = Math.max(
+      100,
+      Math.round(listing?.estimatedValueGBP || listing?.salePriceGBP || catalog?.priceGBP || 1500)
+    );
+    results.push({
+      propertyId: pid,
+      listingId: listing?.id,
+      name: catalog?.name || listing!.propertyName,
+      location: catalog?.location || listing!.location,
+      nation: catalog?.nation || listing!.nation,
+      tier: catalog?.tier || listing!.tier,
+      commercialValueGBP,
+      isForSale: Boolean(listing?.forSale),
+      mortgagedLoan: isPropertyMortgagedByLoan(citizen.userId, pid, companies),
+    });
+  }
+  return results;
+}
+
+export function getLoanCreditTerms(
+  bank: Pick<Company, 'loanInterestRatePct'> | null | undefined,
+  hasCollateral: boolean,
+  collateralValueGBP = 0
+): {
+  baseRatePct: number;
+  effectiveRatePct: number;
+  maxAmountGBP: number;
+  discountPct: number;
+} {
+  const baseRatePct = Math.max(0, Number(bank?.loanInterestRatePct ?? 8.5));
+  if (!hasCollateral || collateralValueGBP <= 0) {
+    return {
+      baseRatePct,
+      effectiveRatePct: Math.round(baseRatePct * 100) / 100,
+      maxAmountGBP: 100_000,
+      discountPct: 0,
+    };
+  }
+  const discountPct = 25;
+  const effectiveRatePct = Math.max(0, Math.round(baseRatePct * 0.75 * 100) / 100);
+  const maxAmountGBP = Math.max(150_000, Math.min(1_000_000, Math.round(collateralValueGBP * 10)));
+  return {
+    baseRatePct,
+    effectiveRatePct,
+    maxAmountGBP,
+    discountPct,
+  };
+}

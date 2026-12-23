@@ -103,6 +103,7 @@ import {
   getCitizenCommercialAccounts,
   isBrokerageCompany,
   isCommercialBankCompany,
+  isPropertyMortgagedByLoan,
 } from '../../utils/banking';
 import { formatRelativeTime, getCitizenOffices, getResignableOffices } from '../../utils/citizenOffices';
 import {
@@ -1263,6 +1264,7 @@ export function MoreView({
           citizens={citizens}
           companies={companies}
           transactions={transactions}
+          propertyRentals={propertyRentals}
           isRoyalAdmin={isRoyalAdmin}
           sessionToken={sessionToken}
           onSnapshot={onSnapshot}
@@ -1488,12 +1490,17 @@ export function MoreView({
                     const msRemaining = Math.max(0, nextDueAt - nowTs);
                     const daysRemaining = Math.ceil(msRemaining / 86_400_000);
                     const canChargeNow = Boolean(listing?.tenantId && msRemaining <= 0);
+                    const mortgagedLoan = isPropertyMortgagedByLoan(me.userId, p.id, companies);
 
                     return (
                       <div
                         key={`own_${p.id}`}
                         className={`bg-[var(--card)] border rounded-2xl p-4 space-y-3 ${
-                          isLivingHere ? 'border-amber-400/60' : 'border-[var(--line)]'
+                          mortgagedLoan
+                            ? 'border-rose-400/50'
+                            : isLivingHere
+                            ? 'border-amber-400/60'
+                            : 'border-[var(--line)]'
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">
@@ -1503,6 +1510,11 @@ export function MoreView({
                             </div>
                             <div className="font-bold text-sm text-white mt-0.5">{p.name}</div>
                             <div className="text-xs text-[var(--ink-soft)]">{p.location}</div>
+                            {mortgagedLoan && (
+                              <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-400/35 text-[10px] font-bold text-rose-200">
+                                Garantia Ativa · {mortgagedLoan.bankName}
+                              </div>
+                            )}
                           </div>
                           {isLivingHere ? (
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#D4AF37] text-[#071124] text-[11px] font-bold whitespace-nowrap shrink-0">
@@ -1632,63 +1644,73 @@ export function MoreView({
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-semibold text-[var(--ink-soft)]">Venda Direta (Independente):</span>
                             <span className="font-bold text-white">
-                              {listing?.forSale
+                              {mortgagedLoan
+                                ? 'Bloqueada por Hipoteca'
+                                : listing?.forSale
                                 ? `À venda por ${formatGBP(listing.salePriceGBP || parsedSalePrice)}`
                                 : 'Não está à venda'}
                             </span>
                           </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <label className="text-[11px] text-[var(--ink-soft)] shrink-0">
-                              Preço:
-                            </label>
-                            <div className="inline-flex items-center rounded-lg bg-[var(--paper)] border border-[var(--line)] px-2 py-1">
-                              <span className="text-[11px] font-bold text-amber-300 mr-1">£</span>
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                value={draftSalePrice > 0 ? draftSalePrice.toLocaleString('pt-BR') : ''}
-                                placeholder="0"
-                                onChange={(e) => {
-                                  const digits = e.target.value.replace(/\D/g, '');
-                                  const nextNum = digits ? Math.min(50_000_000, Number.parseInt(digits, 10) || 0) : 0;
-                                  setSalePriceDrafts((prev) => ({ ...prev, [p.id]: nextNum }));
-                                }}
-                                className="w-24 bg-transparent font-mono-num text-white text-xs outline-none"
-                              />
+                          {mortgagedLoan ? (
+                            <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-400/30 text-[11px] text-rose-200">
+                              Este imóvel está vinculado como garantia de empréstimo ativo no{' '}
+                              <strong className="text-white">{mortgagedLoan.bankName}</strong>. Venda e
+                              transferência permanecem bloqueadas até a quitação da dívida.
                             </div>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() =>
-                                handleManagePropertySale(
-                                  p.id,
-                                  Boolean(listing?.forSale),
-                                  parsedSalePrice
-                                )
-                              }
-                              className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold whitespace-nowrap disabled:opacity-50"
-                            >
-                              {busy ? 'Processando...' : 'Salvar Preço'}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() =>
-                                handleManagePropertySale(p.id, !listing?.forSale, parsedSalePrice)
-                              }
-                              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap disabled:opacity-50 ${
-                                listing?.forSale
-                                  ? 'bg-rose-600/80 hover:bg-rose-600 text-white'
-                                  : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
-                              }`}
-                            >
-                              {busy
-                                ? 'Processando...'
-                                : listing?.forSale
-                                ? 'Retirar da Venda'
-                                : 'Colocar à Venda'}
-                            </button>
-                          </div>
+                          ) : (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <label className="text-[11px] text-[var(--ink-soft)] shrink-0">
+                                Preço:
+                              </label>
+                              <div className="inline-flex items-center rounded-lg bg-[var(--paper)] border border-[var(--line)] px-2 py-1">
+                                <span className="text-[11px] font-bold text-amber-300 mr-1">£</span>
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  value={draftSalePrice > 0 ? draftSalePrice.toLocaleString('pt-BR') : ''}
+                                  placeholder="0"
+                                  onChange={(e) => {
+                                    const digits = e.target.value.replace(/\D/g, '');
+                                    const nextNum = digits ? Math.min(50_000_000, Number.parseInt(digits, 10) || 0) : 0;
+                                    setSalePriceDrafts((prev) => ({ ...prev, [p.id]: nextNum }));
+                                  }}
+                                  className="w-24 bg-transparent font-mono-num text-white text-xs outline-none"
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  handleManagePropertySale(
+                                    p.id,
+                                    Boolean(listing?.forSale),
+                                    parsedSalePrice
+                                  )
+                                }
+                                className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold whitespace-nowrap disabled:opacity-50"
+                              >
+                                {busy ? 'Processando...' : 'Salvar Preço'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  handleManagePropertySale(p.id, !listing?.forSale, parsedSalePrice)
+                                }
+                                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap disabled:opacity-50 ${
+                                  listing?.forSale
+                                    ? 'bg-rose-600/80 hover:bg-rose-600 text-white'
+                                    : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                                }`}
+                              >
+                                {busy
+                                  ? 'Processando...'
+                                  : listing?.forSale
+                                  ? 'Retirar da Venda'
+                                  : 'Colocar à Venda'}
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </div>
                     );
@@ -1772,6 +1794,10 @@ export function MoreView({
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                   {marketSaleListings.map((r) => {
                     const nat = getNation(r.nation);
+                    const sellerComp = r.ownerCompanyId
+                      ? companies.find((c) => c.id === r.ownerCompanyId) || null
+                      : null;
+                    const sellerIsBank = Boolean(sellerComp && isCommercialBankCompany(sellerComp));
                     const isOwner =
                       r.ownerId === me.userId ||
                       Boolean(
@@ -1793,13 +1819,17 @@ export function MoreView({
                           <div className="font-bold text-sm text-white">{r.propertyName}</div>
                           <div className="text-xs text-[var(--ink-soft)]">{r.location}</div>
                           <div className="text-[11px] text-[var(--ink-soft)] mt-1">
-                            {r.ownerCompanyId ? 'Imobiliária:' : 'Vendedor:'}{' '}
+                            {sellerIsBank ? 'Banco Credor:' : r.ownerCompanyId ? 'Imobiliária:' : 'Vendedor:'}{' '}
                             <strong className="text-white">{r.ownerName}</strong>
-                            {r.isCompanyBuilt && (
+                            {r.seizedFromName ? (
+                              <span className="ml-1.5 text-[10px] font-semibold text-rose-300">
+                                · Imóvel Retomado
+                              </span>
+                            ) : r.isCompanyBuilt ? (
                               <span className="ml-1.5 text-[10px] font-semibold text-amber-300">
                                 · Obra Nova
                               </span>
-                            )}
+                            ) : null}
                           </div>
                         </div>
                         {isOwner ? (

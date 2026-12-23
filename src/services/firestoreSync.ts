@@ -51,29 +51,105 @@ let windsorCashMigrationInFlight = false;
 let windsorCashMigrationDone = false;
 let notifCleanupLastAttemptAt = 0;
 
-function persistWindsorCashAdjustmentIfNeeded(rawCompanies: Company[]): void {
+function hasRealAwardedConcession(companyId: string, worldTenders: WorldState['tenders']): boolean {
+  return (worldTenders || []).some((t) => t.status === 'awarded' && t.winnerCompanyId === companyId);
+}
+
+function isResidualTestText(text?: string | null): boolean {
+  return typeof text === 'string' && /\bsalih\b/i.test(text);
+}
+
+function sanitizeCompanyData(c: Company, worldTenders: WorldState['tenders']): { company: Company; changed: boolean } {
+  let changed = false;
+  const normalizedSector =
+    (c.sector as string) === 'energy' ? ('real_estate' as Company['sector']) : c.sector;
+  if (normalizedSector !== c.sector) changed = true;
+
+  const isWindsorToFix =
+    /banco\s*windsor/i.test(c.name || '') && !c.windsorCash5000Applied;
+  if (isWindsorToFix) changed = true;
+
+  const hasRealConcession = hasRealAwardedConcession(c.id, worldTenders);
+  const clearStalePlant = Boolean((c.govPlantTitle || c.govPlantId) && !hasRealConcession);
+  if (clearStalePlant) changed = true;
+
+  const clearResidualPresident = isResidualTestText(c.presidentName);
+  if (clearResidualPresident) changed = true;
+
+  const nextEmployees = Array.isArray(c.employees)
+    ? c.employees.filter((e) => !isResidualTestText(e.nome))
+    : c.employees;
+  if (Array.isArray(c.employees) && Array.isArray(nextEmployees) && nextEmployees.length !== c.employees.length) {
+    changed = true;
+  }
+
+  const nextPartners = Array.isArray(c.partners)
+    ? c.partners.filter((p) => !isResidualTestText(p.name))
+    : c.partners;
+  if (Array.isArray(c.partners) && Array.isArray(nextPartners) && nextPartners.length !== c.partners.length) {
+    changed = true;
+  }
+
+  const nextLogs = Array.isArray(c.serviceLogs)
+    ? c.serviceLogs.filter(
+        (l) =>
+          !isResidualTestText(l.actorName) &&
+          !isResidualTestText(l.title) &&
+          !(!hasRealConcession && /Concessão\s*\/\s*Planta do Governo assumida/i.test(l.title || ''))
+      )
+    : c.serviceLogs;
+  if (Array.isArray(c.serviceLogs) && Array.isArray(nextLogs) && nextLogs.length !== c.serviceLogs.length) {
+    changed = true;
+  }
+
+  const nextCompany: Company = {
+    ...c,
+    sector: normalizedSector,
+    ...(clearStalePlant ? { govPlantId: undefined, govPlantTitle: undefined } : {}),
+    ...(clearResidualPresident ? { presidentId: undefined, presidentName: undefined } : {}),
+    ...(isResidualTestText(c.ownerName) ? { ownerName: 'Proprietário' } : {}),
+    employees: nextEmployees,
+    partners: nextPartners,
+    serviceLogs: nextLogs,
+    ...(isWindsorToFix
+      ? {
+          cashGBP: 5000,
+          capitalGBP: Math.max(5000, c.capitalGBP || 0),
+          windsorCash5000Applied: true,
+        }
+      : {}),
+  };
+
+  if (clearStalePlant) {
+    delete nextCompany.govPlantId;
+    delete nextCompany.govPlantTitle;
+  }
+  if (clearResidualPresident) {
+    delete nextCompany.presidentId;
+    delete nextCompany.presidentName;
+  }
+
+  return { company: nextCompany, changed };
+}
+
+function persistCompanyCleanupIfNeeded(rawCompanies: Company[], worldTenders: WorldState['tenders']): void {
   if (windsorCashMigrationDone || windsorCashMigrationInFlight) return;
-  const needsFix = rawCompanies.some(
-    (c) => /banco\s*windsor/i.test(c.name || '') && !c.windsorCash5000Applied
-  );
-  if (!needsFix) {
+  let anyChanged = false;
+  const patched = rawCompanies.map((c) => {
+    const res = sanitizeCompanyData(c, worldTenders);
+    if (res.changed) {
+      anyChanged = true;
+      return { ...res.company, updatedAt: Date.now() };
+    }
+    return c;
+  });
+  if (!anyChanged) {
     windsorCashMigrationDone = true;
     return;
   }
   const bundle = getFirebaseBundle();
   if (!bundle?.auth?.currentUser) return;
   windsorCashMigrationInFlight = true;
-  const patched = rawCompanies.map((c) =>
-    /banco\s*windsor/i.test(c.name || '') && !c.windsorCash5000Applied
-      ? {
-          ...c,
-          cashGBP: 5000,
-          capitalGBP: Math.max(5000, c.capitalGBP || 0),
-          windsorCash5000Applied: true,
-          updatedAt: Date.now(),
-        }
-      : c
-  );
   const { firestoreMod, db } = bundle;
   firestoreMod
     .setDoc(
@@ -1157,35 +1233,27 @@ function assembleSnapshotFromSlices(
     bankCountsDoc && typeof bankCountsDoc.counts === 'object' && bankCountsDoc.counts
       ? bankCountsDoc.counts
       : {};
+  const worldTenders = world.tenders || [];
+  let anyCompanyCleaned = false;
   const rawCompanies = getExtra<Company>('companies').map((c) => {
-    const normalizedSector =
-      (c.sector as string) === 'energy' ? ('real_estate' as Company['sector']) : c.sector;
-    const isWindsorToFix =
-      /banco\s*windsor/i.test(c.name || '') && !c.windsorCash5000Applied;
+    const sanitized = sanitizeCompanyData(c, worldTenders);
+    if (sanitized.changed) anyCompanyCleaned = true;
     const countedVal = bankClientCountsMap[c.id];
     const resolvedTotalClientes =
       typeof countedVal === 'number' && Number.isFinite(countedVal)
         ? Math.max(0, Math.round(countedVal))
-        : typeof c.totalClientes === 'number' && Number.isFinite(c.totalClientes)
-        ? Math.max(0, Math.round(c.totalClientes))
-        : Array.isArray(c.clients)
-        ? c.clients.length
+        : typeof sanitized.company.totalClientes === 'number' && Number.isFinite(sanitized.company.totalClientes)
+        ? Math.max(0, Math.round(sanitized.company.totalClientes))
+        : Array.isArray(sanitized.company.clients)
+        ? sanitized.company.clients.length
         : 0;
     return {
-      ...c,
-      sector: normalizedSector,
+      ...sanitized.company,
       totalClientes: resolvedTotalClientes,
-      ...(isWindsorToFix
-        ? {
-            cashGBP: 5000,
-            capitalGBP: Math.max(5000, c.capitalGBP || 0),
-            windsorCash5000Applied: true,
-          }
-        : {}),
     };
   });
-  if (getExtra<Company>('companies').some((c) => /banco\s*windsor/i.test(c.name || '') && !c.windsorCash5000Applied)) {
-    persistWindsorCashAdjustmentIfNeeded(getExtra<Company>('companies'));
+  if (anyCompanyCleaned) {
+    persistCompanyCleanupIfNeeded(getExtra<Company>('companies'), worldTenders);
   }
   const companies = ensurePublicUniversitiesInList(rawCompanies).map((c) => {
     const countedVal = bankClientCountsMap[c.id];

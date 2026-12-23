@@ -74,6 +74,7 @@ interface CommsViewProps {
   onSnapshot: (snap: GameSnapshot) => void;
   onOpenProfile: (citizen: Citizen) => void;
   onOpenDirectory: () => void;
+  onNavigate?: (tab: 'home' | 'comms' | 'powers' | 'elections' | 'gazette' | 'more', sub?: string) => void;
   onClaimGift: (giftKey: string, label: string, rewardGBP: number) => Promise<void>;
   onNotify: (msg: string) => void;
 }
@@ -134,6 +135,7 @@ export function CommsView({
   onSnapshot,
   onOpenProfile,
   onOpenDirectory,
+  onNavigate,
   onClaimGift,
   onNotify,
 }: CommsViewProps) {
@@ -148,14 +150,13 @@ export function CommsView({
   const [sub, setSub] = useState<CommSub>(initialComm);
   const [feedFilter, setFeedFilter] = useState<FeedFilter>(initialFeedFilter);
   const [selectedJournalId, setSelectedJournalId] = useState<string | null>(null);
-  const [journalArticleText, setJournalArticleText] = useState('');
-  const [journalArticleImg, setJournalArticleImg] = useState('');
+  const [publishJournalId, setPublishJournalId] = useState<string>('');
   const [journalUploading, setJournalUploading] = useState(false);
 
   // Composer state
   const [postContent, setPostContent] = useState('');
   const [postImageUrl, setPostImageUrl] = useState('');
-  const [postTag, setPostTag] = useState<AgoraPost['tag']>(
+  const [postTag] = useState<AgoraPost['tag']>(
     initialSub === 'jornais' ? 'imprensa' : 'debate'
   );
   const [postAsKey, setPostAsKey] = useState<string>('personal');
@@ -199,6 +200,13 @@ export function CommsView({
         : null,
     [allMediaCompanies, selectedJournalId]
   );
+
+  const activePublishJournal = useMemo(() => {
+    if (activeJournal && myMediaCompanies.some((c) => c.id === activeJournal.id)) {
+      return activeJournal;
+    }
+    return myMediaCompanies.find((c) => c.id === publishJournalId) || myMediaCompanies[0] || null;
+  }, [activeJournal, myMediaCompanies, publishJournalId]);
 
   const canManageActiveJournal = Boolean(
     activeJournal &&
@@ -542,15 +550,15 @@ export function CommsView({
         sub === 'rede'
           ? { type: 'personal' as PostAuthorProfileType, id: me.userId, title: me.politicalName, isOfficial: false }
           : sub === 'jornais'
-          ? activeJournal && canManageActiveJournal
-            ? { type: 'journal' as PostAuthorProfileType, id: activeJournal.id, title: activeJournal.name, isOfficial: false }
+          ? activePublishJournal
+            ? { type: 'journal' as PostAuthorProfileType, id: activePublishJournal.id, title: activePublishJournal.name, isOfficial: false }
             : null
           : officialAuthorOptions.find((o) => o.key === postAsKey) || officialAuthorOptions[0] || null;
 
       if (!effectiveAuthor) {
         onNotify(
           sub === 'jornais'
-            ? 'Selecione um jornal que você possui ou edita para publicar.'
+            ? 'Apenas proprietários de jornais e empresas de mídia autorizadas podem publicar nesta aba.'
             : 'Você não possui cargo de liderança em nenhuma instituição para publicar aqui.'
         );
         return;
@@ -708,31 +716,6 @@ export function CommsView({
       onNotify(
         err instanceof Error ? err.message : 'Erro ao publicar na Gazeta Oficial do Reino Unido.'
       );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handlePublishJournalArticle(e: React.FormEvent) {
-    e.preventDefault();
-    if (!activeJournal || !canManageActiveJournal) return;
-    if (!journalArticleText.trim() && !journalArticleImg) return;
-    setBusy(true);
-    try {
-      const next = await createAgoraPost(
-        journalArticleText,
-        'imprensa',
-        sessionToken,
-        journalArticleImg || undefined,
-        activeJournal.id,
-        { postAsType: 'journal', postAsId: activeJournal.id }
-      );
-      onSnapshot(next);
-      setJournalArticleText('');
-      setJournalArticleImg('');
-      onNotify(`Matéria publicada como ${activeJournal.name}!`);
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao publicar matéria.');
     } finally {
       setBusy(false);
     }
@@ -960,125 +943,6 @@ export function CommsView({
                   </div>
                 </div>
               </div>
-
-              {canManageActiveJournal && myMediaCompanies.length > 0 && (
-                <form
-                  onSubmit={handlePublishJournalArticle}
-                  className="px-4 sm:px-5 pb-4 pt-3 border-t border-white/10 space-y-3"
-                >
-                  {/* Seletor de jornais (apenas se o jogador possuir/editar mais de 1 jornal) */}
-                  {myMediaCompanies.length > 1 && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#F5D77A]">
-                        Trocar Jornal:
-                      </span>
-                      {myMediaCompanies.map((jc) => (
-                        <button
-                          key={jc.id}
-                          type="button"
-                          onClick={() => setSelectedJournalId(jc.id)}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold transition-colors ${
-                            activeJournal.id === jc.id
-                              ? 'bg-[#D4AF37] text-[#071124] border-[#E8C966]'
-                              : 'bg-[#0D1D3A] text-slate-200 border-white/15 hover:border-[#D4AF37]/50'
-                          }`}
-                        >
-                          {jc.logoUrl ? (
-                            <img src={jc.logoUrl} alt="" className="w-4 h-4 rounded-full object-cover" />
-                          ) : (
-                            <Newspaper className="w-3.5 h-3.5" />
-                          )}
-                          <span>{jc.name}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* Cabeçalho exibe EXCLUSIVAMENTE logo e nome do jornal (nunca foto pessoal) */}
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-9 h-9 rounded-full overflow-hidden border border-[#F5D77A] bg-[#0D1D3A] flex items-center justify-center shrink-0">
-                        {activeJournal.logoUrl ? (
-                          <img src={activeJournal.logoUrl} alt={activeJournal.name} className="w-full h-full object-cover" />
-                        ) : (
-                          <span className="font-display text-xs font-bold text-[#F5D77A]">
-                            {activeJournal.name.slice(0, 2).toUpperCase()}
-                          </span>
-                        )}
-                      </div>
-                      <span className="text-xs font-bold text-white truncate">
-                        Publicar matéria como <span className="text-[#F5D77A]">{activeJournal.name}</span>
-                      </span>
-                    </div>
-                    <span className="px-2 py-0.5 rounded bg-[#D4AF37] text-[#071124] text-[10px] font-black tracking-wider shrink-0">
-                      MATÉRIA
-                    </span>
-                  </div>
-
-                  <textarea
-                    rows={3}
-                    value={journalArticleText}
-                    onChange={(e) => setJournalArticleText(e.target.value)}
-                    placeholder={`Escreva a manchete e o texto da matéria de ${activeJournal.name}...`}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#0D1D3A] border border-white/15 focus:border-[#D4AF37]/60 text-xs text-white outline-none"
-                  />
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs text-slate-200">
-                      <ImagePlus className="w-3.5 h-3.5 text-[#F5D77A]" />
-                      <span>{journalArticleImg ? 'Imagem anexada' : 'Anexar foto'}</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={async (e) => {
-                          const f = e.target.files?.[0];
-                          e.target.value = '';
-                          if (!f) return;
-                          try {
-                            setJournalArticleImg(await resizeImageToDataUrl(f, 820, false, 0.8));
-                          } catch (err) {
-                            onNotify(err instanceof Error ? err.message : 'Erro ao anexar foto.');
-                          }
-                        }}
-                        className="hidden"
-                      />
-                    </label>
-                    <button
-                      type="submit"
-                      disabled={busy || (!journalArticleText.trim() && !journalArticleImg)}
-                      className="px-4 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#E8C966] disabled:opacity-45 text-[#071124] text-xs font-bold flex items-center gap-1.5"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      <span>Publicar MATÉRIA</span>
-                    </button>
-                  </div>
-                </form>
-              )}
-            </div>
-          )}
-
-          {/* Quando nenhum jornal específico está filtrado mas o usuário é dono/editor, oferece atalho rápido para selecionar um dos seus jornais */}
-          {!activeJournal && myMediaCompanies.length > 0 && (
-            <div className="bg-[#071124] border border-[#D4AF37]/30 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-              <div className="text-xs text-slate-200">
-                <strong className="text-[#F5D77A]">Redação:</strong> selecione um dos seus jornais para publicar uma matéria oficial.
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {myMediaCompanies.map((jc) => (
-                  <button
-                    key={jc.id}
-                    type="button"
-                    onClick={() => setSelectedJournalId(jc.id)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#D4AF37] hover:bg-[#E8C966] text-[#071124] text-xs font-bold transition-colors"
-                  >
-                    {jc.logoUrl ? (
-                      <img src={jc.logoUrl} alt="" className="w-4 h-4 rounded-full object-cover" />
-                    ) : (
-                      <Newspaper className="w-3.5 h-3.5" />
-                    )}
-                    <span>Publicar como {jc.name}</span>
-                  </button>
-                ))}
-              </div>
             </div>
           )}
         </div>
@@ -1086,8 +950,8 @@ export function CommsView({
 
       {/* FEED INTEGRADO: REDE BRITÂNIA | JORNAIS | INSTITUIÇÕES */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* LEFT: Composer (Rede Britânia ou Instituições) */}
-        {(sub === 'rede' || (sub === 'instituicoes' && officialAuthorOptions.length > 0)) && (
+        {/* LEFT: Composer (Rede Britânia, Jornais ou Instituições) */}
+        {(sub === 'rede' || sub === 'jornais' || (sub === 'instituicoes' && officialAuthorOptions.length > 0)) && (
           <div className="lg:col-span-4 space-y-4">
             {sub === 'rede' && feedFilter === 'perfil' ? (
               <div className="bg-gradient-to-br from-[#0F2859] via-[#193A7A] to-[#561126] border border-amber-300/30 rounded-2xl p-5 space-y-4 text-white">
@@ -1096,56 +960,86 @@ export function CommsView({
                     avatarUrl={me.avatarUrl}
                     avatar={me.avatar}
                     name={me.politicalName}
-                      partyColor={myParty.color}
-                      sizeClass="w-16 h-16"
-                      textClass="text-3xl"
-                      roundedClass="rounded-full"
-                    />
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <h3 className="font-display text-lg font-bold truncate">
-                          {me.politicalName}
-                        </h3>
-                        {me.verified && <BadgeCheck className="w-4 h-4 text-sky-400 shrink-0" />}
-                        {(me.isRoyalty || me.isRoyalMember) && (
-                          <CrownSvg className="w-4 h-4 shrink-0" />
-                        )}
-                      </div>
-                      <div className="text-xs font-mono-num text-amber-200/85">
-                        @{me.handle || me.userId.slice(0, 8)}
-                      </div>
-                      <div className="text-[11px] text-blue-100/80 truncate">
-                        {myOffices[0] || getGenderedCitizenNoun(me.gender)} · {getNation(me.nation).name}
-                      </div>
+                    partyColor={myParty.color}
+                    sizeClass="w-16 h-16"
+                    textClass="text-3xl"
+                    roundedClass="rounded-full"
+                  />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <h3 className="font-display text-lg font-bold truncate">
+                        {me.politicalName}
+                      </h3>
+                      {me.verified && <BadgeCheck className="w-4 h-4 text-sky-400 shrink-0" />}
+                      {(me.isRoyalty || me.isRoyalMember) && (
+                        <CrownSvg className="w-4 h-4 shrink-0" />
+                      )}
                     </div>
-                  </div>
-
-                  {(me.slogan || me.bio) && (
-                    <div className="p-3 rounded-xl bg-black/25 text-xs space-y-1">
-                      {me.slogan && <div className="italic text-amber-200">“{me.slogan}”</div>}
-                      {me.bio && <p className="text-blue-100/85">{me.bio}</p>}
+                    <div className="text-xs font-mono-num text-amber-200/85">
+                      @{me.handle || me.userId.slice(0, 8)}
                     </div>
-                  )}
-
-                  <div className="grid grid-cols-3 gap-2 text-center bg-black/25 p-3 rounded-xl">
-                    <div>
-                      <div className="font-mono-num font-bold text-base">
-                        {posts.filter((p) => p.authorId === me.userId).length}
-                      </div>
-                      <div className="text-[10px] text-blue-200/75">Posts</div>
-                    </div>
-                    <div>
-                      <div className="font-mono-num font-bold text-base">{followersCount}</div>
-                      <div className="text-[10px] text-blue-200/75">Seguidores</div>
-                    </div>
-                    <div>
-                      <div className="font-mono-num font-bold text-base">{followingCount}</div>
-                      <div className="text-[10px] text-blue-200/75">Seguindo</div>
+                    <div className="text-[11px] text-blue-100/80 truncate">
+                      {myOffices[0] || getGenderedCitizenNoun(me.gender)} · {getNation(me.nation).name}
                     </div>
                   </div>
                 </div>
-              ) : null}
 
+                {(me.slogan || me.bio) && (
+                  <div className="p-3 rounded-xl bg-black/25 text-xs space-y-1">
+                    {me.slogan && <div className="italic text-amber-200">“{me.slogan}”</div>}
+                    {me.bio && <p className="text-blue-100/85">{me.bio}</p>}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-3 gap-2 text-center bg-black/25 p-3 rounded-xl">
+                  <div>
+                    <div className="font-mono-num font-bold text-base">
+                      {posts.filter((p) => p.authorId === me.userId).length}
+                    </div>
+                    <div className="text-[10px] text-blue-200/75">Posts</div>
+                  </div>
+                  <div>
+                    <div className="font-mono-num font-bold text-base">{followersCount}</div>
+                    <div className="text-[10px] text-blue-200/75">Seguidores</div>
+                  </div>
+                  <div>
+                    <div className="font-mono-num font-bold text-base">{followingCount}</div>
+                    <div className="text-[10px] text-blue-200/75">Seguindo</div>
+                  </div>
+                </div>
+              </div>
+            ) : null}
+
+            {sub === 'jornais' && myMediaCompanies.length === 0 ? (
+              <div className="bg-[var(--card)] border border-[#D4AF37]/40 rounded-2xl p-5 space-y-4 h-fit shadow-sm">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-xl bg-[#081530] border border-[#D4AF37]/50 flex items-center justify-center text-[#F5D77A] shrink-0">
+                    <Newspaper className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-display text-base font-bold text-white leading-tight">
+                      Redação &amp; Imprensa
+                    </h3>
+                    <div className="text-[11px] text-[#F5D77A]">
+                      Publicação exclusiva de jornais
+                    </div>
+                  </div>
+                </div>
+                <p className="text-xs text-slate-200 leading-relaxed">
+                  Apenas proprietários de jornais e empresas de mídia autorizadas podem publicar nesta aba. Registre sua empresa de mídia para publicar notícias e matérias.
+                </p>
+                {onNavigate && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('more', 'companies')}
+                    className="w-full py-2.5 px-4 rounded-xl bg-[#D4AF37] hover:bg-[#E8C966] text-[#071124] text-xs font-bold transition-colors flex items-center justify-center gap-2"
+                  >
+                    <Newspaper className="w-4 h-4" />
+                    <span>Registrar Jornal</span>
+                  </button>
+                )}
+              </div>
+            ) : (
               <form
                 onSubmit={handlePublishPost}
                 className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3.5 h-fit shadow-sm"
@@ -1172,6 +1066,58 @@ export function CommsView({
                       <div className="text-[11px] text-[var(--ink-soft)] truncate">
                         Publicando como <strong className="text-amber-200">{me.politicalName}</strong>
                       </div>
+                    </div>
+                  </div>
+                ) : sub === 'jornais' && activePublishJournal ? (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-11 h-11 rounded-full overflow-hidden border-2 border-[#F5D77A] bg-[#0D1D3A] flex items-center justify-center shrink-0">
+                          {activePublishJournal.logoUrl ? (
+                            <img
+                              src={activePublishJournal.logoUrl}
+                              alt={activePublishJournal.name}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <span className="font-display text-sm font-bold text-[#F5D77A]">
+                              {activePublishJournal.name.slice(0, 2).toUpperCase()}
+                            </span>
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <h3 className="font-display text-base font-bold leading-tight text-white truncate">
+                            Nova Publicação
+                          </h3>
+                          <div className="text-[11px] text-[var(--ink-soft)] truncate">
+                            Em nome de <strong className="text-[#F5D77A]">{activePublishJournal.name}</strong>
+                          </div>
+                        </div>
+                      </div>
+                      <span className="px-2 py-0.5 rounded bg-[#D4AF37] text-[#071124] text-[10px] font-black tracking-wider shrink-0">
+                        MATÉRIA
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-[#F5D77A]">
+                        Publicar pelo Jornal
+                      </label>
+                      <select
+                        value={activePublishJournal.id}
+                        onChange={(e) => {
+                          const nextId = e.target.value;
+                          setPublishJournalId(nextId);
+                          if (selectedJournalId) setSelectedJournalId(nextId);
+                        }}
+                        className="w-full px-3 py-2 rounded-xl bg-[var(--paper-2)] border border-[var(--line)] text-xs font-semibold text-white outline-none"
+                      >
+                        {myMediaCompanies.map((jc) => (
+                          <option key={jc.id} value={jc.id}>
+                            {jc.name} ({jc.companyNumber})
+                          </option>
+                        ))}
+                      </select>
                     </div>
                   </div>
                 ) : (() => {
@@ -1324,11 +1270,12 @@ export function CommsView({
                   </button>
                 </div>
               </form>
-            </div>
-          )}
+            )}
+          </div>
+        )}
 
             {/* RIGHT: Feed for active sub-tab */}
-            <div className={sub === 'jornais' || (sub === 'instituicoes' && officialAuthorOptions.length === 0) ? 'lg:col-span-12 space-y-3' : 'lg:col-span-8 space-y-3'}>
+            <div className={sub === 'instituicoes' && officialAuthorOptions.length === 0 ? 'lg:col-span-12 space-y-3' : 'lg:col-span-8 space-y-3'}>
               {sub === 'rede' && (
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">

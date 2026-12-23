@@ -1410,6 +1410,7 @@ function ReinoUnidoApp() {
             onSnapshot={applySnapshot}
             onOpenProfile={(c) => setProfileModalCitizen(c)}
             onOpenDirectory={() => setDirectoryOpen(true)}
+            onNavigate={navigateTo}
             onClaimGift={handleClaimGift}
             onNotify={showToast}
           />

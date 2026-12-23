@@ -1186,6 +1186,18 @@ export interface BankLoanRequest {
   borrowerCreditScore: number;
   amountGBP: number;
   interestRatePct: number;
+  remainingDebtGBP?: number;
+  paidAmountGBP?: number;
+  termDays?: number;
+  dueAt?: number;
+  collateralPropertyId?: string | null;
+  collateralPropertyName?: string | null;
+  collateralValueGBP?: number | null;
+  collateralListingId?: string | null;
+  collateralStatus?: 'none' | 'pledged' | 'released' | 'seized';
+  loanLifecycleStatus?: 'pending' | 'active' | 'paid' | 'seized' | 'rejected';
+  seizedAt?: number;
+  seizedByName?: string;
   reason: string;
   status: 'pending' | 'approved' | 'rejected';
   requestedAt: number;
@@ -1492,6 +1504,12 @@ export interface PropertyRentalListing {
   lastRentChargedAt?: number | null;
   forSale?: boolean;
   salePriceGBP?: number;
+  mortgagedLoanId?: string | null;
+  mortgagedBankId?: string | null;
+  mortgagedBankName?: string | null;
+  seizedFromUserId?: string | null;
+  seizedFromName?: string | null;
+  seizedAt?: number | null;
   updatedAt: number;
 }
 

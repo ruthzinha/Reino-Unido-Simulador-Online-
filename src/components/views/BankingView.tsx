@@ -13,6 +13,7 @@ import {
   Eye,
   EyeOff,
   History,
+  Home,
   KeyRound,
   Landmark,
   LineChart,
@@ -27,7 +28,7 @@ import {
   Wallet,
   XCircle,
 } from 'lucide-react';
-import { UK_ASSETS, formatGBP, getSectorLabel } from '../../data/ukData';
+import { UK_ASSETS, formatGBP, getNation, getSectorLabel } from '../../data/ukData';
 import type {
   BankAccount,
   BankInstantKeyType,
@@ -36,6 +37,7 @@ import type {
   Citizen,
   Company,
   GameSnapshot,
+  PropertyRentalListing,
   WorldState,
 } from '../../types/game';
 import {
@@ -45,14 +47,17 @@ import {
   centralBankToggleBankLicense,
   closeBankAccount,
   closeSavingsAccount,
+  companyManageProperty,
   configureBankParameters,
   createInstantKey,
   deleteInstantKey,
+  executeLoanCollateral,
   moveBankSavings,
   moveSavingsGilts,
   openBankAccount,
   openBrokerageAccount,
   openSavingsAccount,
+  repayBankLoan,
   requestBankLoan,
   reviewBankLoanRequest,
   sendBankTransfer,
@@ -71,10 +76,13 @@ import {
   generateCardNumberBlocks,
   getCitizenCommercialAccounts,
   getCitizenInstantKeys,
+  getCitizenOwnedPropertyOptions,
   getInstantKeyTypeLabel,
   getInstitutionClientCount,
+  getLoanCreditTerms,
   isBrokerageCompany,
   isCommercialBankCompany,
+  isLoanRequestActiveOrPending,
   isNsICompany,
   resolveTransferRecipient,
 } from '../../utils/banking';
@@ -95,6 +103,7 @@ interface BankingViewProps {
   citizens: Citizen[];
   companies: Company[];
   transactions: BankTransaction[];
+  propertyRentals?: PropertyRentalListing[];
   isRoyalAdmin: boolean;
   sessionToken: string | null;
   onSnapshot: (snap: GameSnapshot) => void;
@@ -136,6 +145,7 @@ export function BankingView({
   citizens,
   companies,
   transactions,
+  propertyRentals = [],
   isRoyalAdmin,
   sessionToken,
   onSnapshot,
@@ -173,7 +183,11 @@ export function BankingView({
   const [loanBankId, setLoanBankId] = useState('');
   const [loanReqAmount, setLoanReqAmount] = useState('1000');
   const [loanReqReason, setLoanReqReason] = useState('');
+  const [loanCollateralPropertyId, setLoanCollateralPropertyId] = useState('');
+  const [loanTermDays, setLoanTermDays] = useState('7');
   const [loanRepayAmount, setLoanRepayAmount] = useState('500');
+  const [repayDrafts, setRepayDrafts] = useState<Record<string, string>>({});
+  const [repossessedPriceDrafts, setRepossessedPriceDrafts] = useState<Record<string, number>>({});
 
   // Gestão Bancária & Banco da Inglaterra
   const [bankParamsDrafts, setBankParamsDrafts] = useState<
@@ -327,6 +341,34 @@ export function BankingView({
     }
     return list.sort((a, b) => b.requestedAt - a.requestedAt);
   }, [commercialBanks, me.userId]);
+
+  const ownedCollateralOptions = useMemo(
+    () => getCitizenOwnedPropertyOptions(me, propertyRentals, companies),
+    [me, propertyRentals, companies]
+  );
+
+  const selectedLoanBank = useMemo(
+    () => commercialBanks.find((b) => b.id === loanBankId) || null,
+    [commercialBanks, loanBankId]
+  );
+
+  const selectedCollateralOption = useMemo(
+    () => ownedCollateralOptions.find((o) => o.propertyId === loanCollateralPropertyId) || null,
+    [ownedCollateralOptions, loanCollateralPropertyId]
+  );
+
+  const creditTerms = useMemo(
+    () =>
+      getLoanCreditTerms(
+        selectedLoanBank,
+        Boolean(selectedCollateralOption),
+        selectedCollateralOption?.commercialValueGBP || 0
+      ),
+    [selectedLoanBank, selectedCollateralOption]
+  );
+
+  const baseCentralBankRate = Number(world.bankRate ?? 4.75);
+  const maxSavingsRatePct = Math.round((baseCentralBankRate + 2) * 100) / 100;
 
   // Transações do jogador ordenadas por data decrescente
   const myTransactions = useMemo(() => {
@@ -644,20 +686,48 @@ export function BankingView({
       onNotify('Selecione o Banco Comercial desejado.');
       return;
     }
-    if (!Number.isFinite(amt) || amt <= 0) {
-      onNotify('Informe um valor válido para o empréstimo.');
+    if (!Number.isFinite(amt) || amt < 100) {
+      onNotify('Informe um valor válido de pelo menos £100 para o empréstimo.');
+      return;
+    }
+    if (amt > creditTerms.maxAmountGBP) {
+      onNotify(
+        `O limite máximo para esta modalidade é ${formatGBP(creditTerms.maxAmountGBP)}.`
+      );
       return;
     }
     if (!loanReqReason.trim()) {
       onNotify('Informe o motivo do pedido de empréstimo.');
       return;
     }
+    if (selectedCollateralOption?.mortgagedLoan) {
+      onNotify('Este imóvel já está vinculado como garantia de outro empréstimo.');
+      return;
+    }
+    if (selectedCollateralOption?.isForSale) {
+      onNotify('Retire o imóvel da venda antes de vinculá-lo como garantia.');
+      return;
+    }
     setBusy(true);
     try {
-      const next = await requestBankLoan(loanBankId, amt, loanReqReason.trim(), sessionToken);
+      const next = await requestBankLoan(
+        loanBankId,
+        amt,
+        loanReqReason.trim(),
+        sessionToken,
+        {
+          collateralPropertyId: loanCollateralPropertyId || undefined,
+          termDays: Number(loanTermDays) || 7,
+        }
+      );
       onSnapshot(next);
       setLoanReqReason('');
-      onNotify('Solicitação de empréstimo enviada para análise do Banco Comercial!');
+      setLoanCollateralPropertyId('');
+      onNotify(
+        loanCollateralPropertyId
+          ? 'Solicitação com garantia de imóvel enviada para análise do Banco Comercial!'
+          : 'Solicitação de empréstimo enviada para análise do Banco Comercial!'
+      );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao solicitar empréstimo.');
     } finally {
@@ -680,18 +750,75 @@ export function BankingView({
     }
   }
 
+  async function handleRepaySpecificLoan(bankId: string, requestId: string, amountGBP: number) {
+    if (!Number.isFinite(amountGBP) || amountGBP <= 0) {
+      onNotify('Informe um valor válido para amortização.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const next = await repayBankLoan(bankId, requestId, amountGBP, sessionToken);
+      onSnapshot(next);
+      onNotify('Pagamento de parcela registrado! Garantia verificada automaticamente.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao pagar parcela do contrato.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleExecuteCollateral(bankId: string, requestId: string, propertyName?: string) {
+    setBusy(true);
+    try {
+      const next = await executeLoanCollateral(bankId, requestId, sessionToken);
+      onSnapshot(next);
+      onNotify(
+        propertyName
+          ? `Garantia executada! "${propertyName}" transferido para o patrimônio do banco.`
+          : 'Garantia executada e imóvel transferido para o banco!'
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao executar garantia.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleConfigureBankParams(bankId: string) {
     const draft = bankParamsDrafts[bankId];
     if (!draft) return;
+    const parsedLoan = draft.loanRate !== '' ? Number(draft.loanRate) : undefined;
+    const parsedSavings = draft.savingsRate !== '' ? Number(draft.savingsRate) : undefined;
+    const parsedTransfer = draft.transferFee !== '' ? Number(draft.transferFee) : undefined;
+    const parsedOpen = draft.openFee !== '' ? Number(draft.openFee) : undefined;
+
+    if (parsedLoan !== undefined && (!Number.isFinite(parsedLoan) || parsedLoan < 0)) {
+      onNotify('A taxa de juros para empréstimos deve ser maior ou igual a 0%.');
+      return;
+    }
+    if (
+      parsedSavings !== undefined &&
+      (!Number.isFinite(parsedSavings) || parsedSavings < 0 || parsedSavings > maxSavingsRatePct)
+    ) {
+      onNotify(
+        `O rendimento da poupança não pode exceder o teto do Banco Central (${maxSavingsRatePct.toFixed(2)}%).`
+      );
+      return;
+    }
+    if (parsedTransfer !== undefined && (!Number.isFinite(parsedTransfer) || parsedTransfer < 0)) {
+      onNotify('A tarifa de manutenção/transferência deve ser maior ou igual a £0.');
+      return;
+    }
+
     setBusy(true);
     try {
       const next = await configureBankParameters(
         bankId,
         {
-          loanInterestRatePct: draft.loanRate ? Number(draft.loanRate) : undefined,
-          savingsInterestRatePct: draft.savingsRate ? Number(draft.savingsRate) : undefined,
-          transferFeeGBP: draft.transferFee ? Number(draft.transferFee) : undefined,
-          openingFeeGBP: draft.openFee ? Number(draft.openFee) : undefined,
+          loanInterestRatePct: parsedLoan,
+          savingsInterestRatePct: parsedSavings,
+          transferFeeGBP: parsedTransfer,
+          openingFeeGBP: parsedOpen,
         },
         sessionToken
       );
@@ -1971,7 +2098,7 @@ export function BankingView({
                         )}
                       </div>
 
-                      <div className="grid grid-cols-3 gap-2 font-mono-num">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono-num">
                         <div className="p-2.5 rounded-xl bg-[#0b1120] border border-white/10">
                           <div className="text-[10px] text-slate-400">Juros Crédito</div>
                           <div className="font-bold text-[#d4af37] mt-0.5">
@@ -1982,6 +2109,12 @@ export function BankingView({
                           <div className="text-[10px] text-slate-400">Poupança</div>
                           <div className="font-bold text-emerald-300 mt-0.5">
                             {(bk.savingsInterestRatePct ?? 4.0).toFixed(2)}%
+                          </div>
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-[#0b1120] border border-white/10">
+                          <div className="text-[10px] text-slate-400">Manut. / Transf.</div>
+                          <div className="font-bold text-sky-300 mt-0.5">
+                            {formatGBPExact(bk.transferFeeGBP ?? 5)}
                           </div>
                         </div>
                         <div className="p-2.5 rounded-xl bg-[#0b1120] border border-white/10">
@@ -2533,7 +2666,7 @@ export function BankingView({
               </h3>
             </div>
             <p className="text-[11px] text-slate-400">
-              Apenas Bancos Comerciais autorizados concedem crédito pessoal. Seu pedido segue com seu Score ({me.creditScore} pts).
+              Apenas Bancos Comerciais autorizados concedem crédito pessoal. Vincule um imóvel próprio como garantia (hipoteca) para desbloquear limites maiores e juros reduzidos em 25%. Score atual: <strong className="text-[#d4af37]">{me.creditScore} pts</strong>.
             </p>
 
             <div>
@@ -2554,17 +2687,95 @@ export function BankingView({
             </div>
 
             <div>
-              <label className="block text-[11px] text-slate-400 mb-1">Valor Desejado (£)</label>
-              <input
-                type="number"
-                min={100}
-                max={100000}
-                step={50}
-                required
-                value={loanReqAmount}
-                onChange={(e) => setLoanReqAmount(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#081736] text-xs font-mono-num text-white"
-              />
+              <label className="block text-[11px] text-slate-400 mb-1">
+                Imóvel em Garantia (Hipoteca — Opcional)
+              </label>
+              <select
+                value={loanCollateralPropertyId}
+                onChange={(e) => setLoanCollateralPropertyId(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#081736] text-xs text-white"
+              >
+                <option value="">Sem garantia real (limite padrão £100.000)</option>
+                {ownedCollateralOptions.map((opt) => {
+                  const lockedReason = opt.mortgagedLoan
+                    ? `Já hipotecada (${opt.mortgagedLoan.bankName})`
+                    : opt.isForSale
+                    ? 'À venda — retire da venda antes'
+                    : null;
+                  return (
+                    <option
+                      key={opt.propertyId}
+                      value={opt.propertyId}
+                      disabled={Boolean(lockedReason)}
+                    >
+                      {opt.name} · Avaliação {formatGBP(opt.commercialValueGBP)}
+                      {lockedReason ? ` (${lockedReason})` : ''}
+                    </option>
+                  );
+                })}
+              </select>
+              {ownedCollateralOptions.length === 0 && (
+                <div className="text-[10px] text-slate-400 mt-1">
+                  Você ainda não possui casas próprias registradas para oferecer como garantia.
+                </div>
+              )}
+            </div>
+
+            {selectedCollateralOption && (
+              <div className="p-3 rounded-xl bg-[#081736] border border-[#d4af37]/40 space-y-1.5 text-[11px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-[#d4af37] inline-flex items-center gap-1">
+                    <Home className="w-3.5 h-3.5" />
+                    Condições Especiais com Garantia Real
+                  </span>
+                  <span className="font-mono-num font-bold text-emerald-300">
+                    -{creditTerms.discountPct}% nos juros
+                  </span>
+                </div>
+                <div className="flex flex-wrap justify-between gap-2 text-slate-300">
+                  <span>
+                    Limite liberado: <strong className="font-mono-num text-white">{formatGBP(creditTerms.maxAmountGBP)}</strong>
+                  </span>
+                  <span>
+                    Juros efetivos: <strong className="font-mono-num text-[#d4af37]">{creditTerms.effectiveRatePct.toFixed(2)}%</strong>
+                  </span>
+                </div>
+                <p className="text-[10px] text-amber-200/90 leading-relaxed">
+                  Enquanto o imóvel estiver em garantia, venda e transferência ficam bloqueadas. Em caso de inadimplência após o vencimento, o banco pode executar a hipoteca e tomar a posse.
+                </p>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  Valor Desejado (£ · máx {formatGBP(creditTerms.maxAmountGBP)})
+                </label>
+                <input
+                  type="number"
+                  min={100}
+                  max={creditTerms.maxAmountGBP}
+                  step={50}
+                  required
+                  value={loanReqAmount}
+                  onChange={(e) => setLoanReqAmount(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#081736] text-xs font-mono-num text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Prazo do Contrato (dias)</label>
+                <select
+                  value={loanTermDays}
+                  onChange={(e) => setLoanTermDays(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#081736] text-xs text-white"
+                >
+                  <option value="3">3 dias (curto prazo)</option>
+                  <option value="7">7 dias (padrão)</option>
+                  <option value="15">15 dias (médio prazo)</option>
+                  <option value="30">30 dias (longo prazo)</option>
+                </select>
+              </div>
             </div>
 
             <div>
@@ -2591,55 +2802,140 @@ export function BankingView({
           <div className="lg:col-span-6 rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-4 text-xs">
             <div className="space-y-2.5">
               <h3 className="font-display text-lg font-bold text-white">
-                Minhas Solicitações ({myLoanRequests.length})
+                Minhas Solicitações &amp; Contratos ({myLoanRequests.length})
               </h3>
               {myLoanRequests.length === 0 ? (
                 <p className="text-[11px] text-slate-400">
                   Nenhuma solicitação de empréstimo enviada ainda.
                 </p>
               ) : (
-                <div className="space-y-2 max-h-52 overflow-y-auto">
-                  {myLoanRequests.map((req) => (
-                    <div
-                      key={req.id}
-                      className="p-3 rounded-xl bg-[#081736] border border-white/10 space-y-1"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-white">{req.bankName}</span>
-                        <span
-                          className={`text-[10px] font-bold uppercase ${
-                            req.status === 'approved'
-                              ? 'text-emerald-300'
-                              : req.status === 'rejected'
-                              ? 'text-rose-300'
-                              : 'text-[#d4af37]'
-                          }`}
-                        >
-                          {req.status === 'approved'
-                            ? 'Aprovado'
-                            : req.status === 'rejected'
-                            ? 'Recusado'
-                            : 'Em Análise'}
-                        </span>
+                <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
+                  {myLoanRequests.map((req) => {
+                    const remDebt =
+                      typeof req.remainingDebtGBP === 'number' ? req.remainingDebtGBP : req.amountGBP;
+                    const isActiveApproved =
+                      req.status === 'approved' &&
+                      req.loanLifecycleStatus !== 'paid' &&
+                      req.loanLifecycleStatus !== 'seized' &&
+                      remDebt > 0;
+                    const dueAt =
+                      req.dueAt ||
+                      (req.respondedAt || req.requestedAt) + (req.termDays || 7) * 86_400_000;
+                    const msRemaining = Math.max(0, dueAt - nowTickMs);
+                    const daysRemaining = Math.ceil(msRemaining / 86_400_000);
+                    const isOverdue = isActiveApproved && nowTickMs >= dueAt;
+                    const repayInput = repayDrafts[req.id] ?? String(Math.min(remDebt, 500));
+
+                    const statusLabel =
+                      req.loanLifecycleStatus === 'seized'
+                        ? 'Garantia Executada'
+                        : req.loanLifecycleStatus === 'paid' || (req.status === 'approved' && remDebt <= 0)
+                        ? 'Quitado'
+                        : req.status === 'approved'
+                        ? 'Ativo'
+                        : req.status === 'rejected'
+                        ? 'Recusado'
+                        : 'Em Análise';
+
+                    const statusColor =
+                      req.loanLifecycleStatus === 'seized' || req.status === 'rejected'
+                        ? 'text-rose-300'
+                        : req.loanLifecycleStatus === 'paid' || (req.status === 'approved' && remDebt <= 0)
+                        ? 'text-sky-300'
+                        : req.status === 'approved'
+                        ? 'text-emerald-300'
+                        : 'text-[#d4af37]';
+
+                    return (
+                      <div
+                        key={req.id}
+                        className={`p-3 rounded-xl bg-[#081736] border space-y-2 ${
+                          isOverdue ? 'border-rose-500/60' : 'border-white/10'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-white">{req.bankName}</span>
+                          <span className={`text-[10px] font-bold uppercase ${statusColor}`}>
+                            {statusLabel}
+                          </span>
+                        </div>
+                        <div className="flex justify-between font-mono-num text-slate-300">
+                          <span className="truncate pr-2">{req.reason}</span>
+                          <span className="font-bold text-white shrink-0">
+                            {formatGBP(req.amountGBP)}
+                            {typeof req.interestRatePct === 'number' ? ` · ${req.interestRatePct.toFixed(1)}%` : ''}
+                          </span>
+                        </div>
+
+                        {req.collateralPropertyName && (
+                          <div className="px-2.5 py-1.5 rounded-lg bg-[#0b1120] border border-[#d4af37]/30 flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                            <span className="text-[#f5d77a] font-semibold inline-flex items-center gap-1">
+                              <Lock className="w-3 h-3" />
+                              Garantia: {req.collateralPropertyName}
+                            </span>
+                            <span className="text-slate-300">
+                              {req.collateralStatus === 'seized'
+                                ? 'Posse tomada pelo banco'
+                                : req.collateralStatus === 'released'
+                                ? 'Garantia liberada'
+                                : 'Bloqueada até quitação'}
+                            </span>
+                          </div>
+                        )}
+
+                        {isActiveApproved && (
+                          <div className="space-y-2 pt-1.5 border-t border-white/10">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                              <span className="text-slate-300">
+                                Saldo devedor:{' '}
+                                <strong className="font-mono-num text-rose-300">{formatGBP(remDebt)}</strong>
+                              </span>
+                              <span className={isOverdue ? 'text-rose-300 font-bold' : 'text-amber-200'}>
+                                {isOverdue
+                                  ? 'VENCIDO — sujeito à execução da garantia'
+                                  : `Vence em ${daysRemaining} dia(s)`}
+                              </span>
+                            </div>
+                            <div className="flex gap-2">
+                              <input
+                                type="number"
+                                min={1}
+                                max={remDebt}
+                                value={repayInput}
+                                onChange={(e) =>
+                                  setRepayDrafts((prev) => ({ ...prev, [req.id]: e.target.value }))
+                                }
+                                className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#0b1120] border border-white/15 font-mono-num text-white text-[11px]"
+                              />
+                              <button
+                                type="button"
+                                disabled={busy || remDebt <= 0}
+                                onClick={() =>
+                                  handleRepaySpecificLoan(req.bankId, req.id, Number(repayInput))
+                                }
+                                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white text-[11px] font-bold whitespace-nowrap"
+                              >
+                                Amortizar neste Banco
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {req.rejectionReason && (
+                          <div className="text-[10px] text-rose-300">Motivo: {req.rejectionReason}</div>
+                        )}
                       </div>
-                      <div className="flex justify-between font-mono-num text-slate-300">
-                        <span className="truncate pr-2">{req.reason}</span>
-                        <span className="font-bold text-white shrink-0">{formatGBP(req.amountGBP)}</span>
-                      </div>
-                      {req.rejectionReason && (
-                        <div className="text-[10px] text-rose-300">Motivo: {req.rejectionReason}</div>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
 
             <div className="pt-4 border-t border-white/10 space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="font-bold text-white">Quitar ou Amortizar Empréstimo Ativo</span>
+                <span className="font-bold text-white">Quitar ou Amortizar Dívida Global</span>
                 <span className="font-mono-num font-bold text-rose-300">
-                  Dívida: {formatGBP(me.loanGBP || 0)}
+                  Dívida Total: {formatGBP(me.loanGBP || 0)}
                 </span>
               </div>
               <div className="flex gap-2">
@@ -2696,8 +2992,25 @@ export function BankingView({
                   transferFee: String(mb.transferFeeGBP ?? 5),
                   openFee: String(mb.openingFeeGBP ?? 25),
                 };
+                const savingsNum = Number(draft.savingsRate);
+                const savingsExceedsCeiling =
+                  draft.savingsRate !== '' &&
+                  Number.isFinite(savingsNum) &&
+                  savingsNum > maxSavingsRatePct;
+
                 const allReqs = mb.loanRequests || [];
                 const pendingReqs = allReqs.filter((r) => r.status === 'pending');
+                const mortgagedActiveReqs = allReqs.filter(
+                  (r) =>
+                    r.status === 'approved' &&
+                    Boolean(r.collateralPropertyId) &&
+                    r.collateralStatus !== 'seized' &&
+                    r.collateralStatus !== 'released' &&
+                    isLoanRequestActiveOrPending(r)
+                );
+                const bankRepossessedProps = propertyRentals.filter(
+                  (r) => r.ownerCompanyId === mb.id
+                );
 
                 return (
                   <div
@@ -2717,15 +3030,22 @@ export function BankingView({
                     </div>
 
                     <div className="p-3.5 rounded-xl bg-[#0b1120] border border-white/10 space-y-3">
-                      <div className="font-bold text-[#d4af37]">Configurar Taxas do Banco Comercial</div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="font-bold text-[#d4af37]">Gerenciar Taxas do Banco</div>
+                        <span className="text-[10px] text-sky-200">
+                          Teto da Poupança (Taxa Básica {baseCentralBankRate.toFixed(2)}% + 2%):{' '}
+                          <strong className="font-mono-num text-white">{maxSavingsRatePct.toFixed(2)}%</strong>
+                        </span>
+                      </div>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                         <div>
-                          <label className="block text-[10px] text-slate-400 mb-1">Juros Empréstimo (%)</label>
+                          <label className="block text-[10px] text-slate-400 mb-1">
+                            Juros Empréstimo (%) — Livre
+                          </label>
                           <input
                             type="number"
-                            step="0.5"
-                            min={0.5}
-                            max={50}
+                            step="0.1"
+                            min={0}
                             value={draft.loanRate}
                             onChange={(e) =>
                               setBankParamsDrafts((p) => ({
@@ -2737,12 +3057,14 @@ export function BankingView({
                           />
                         </div>
                         <div>
-                          <label className="block text-[10px] text-slate-400 mb-1">Poupança (%)</label>
+                          <label className="block text-[10px] text-slate-400 mb-1">
+                            Rendimento Poupança (% · máx {maxSavingsRatePct.toFixed(2)}%)
+                          </label>
                           <input
                             type="number"
-                            step="0.5"
-                            min={0.1}
-                            max={25}
+                            step="0.1"
+                            min={0}
+                            max={maxSavingsRatePct}
                             value={draft.savingsRate}
                             onChange={(e) =>
                               setBankParamsDrafts((p) => ({
@@ -2750,15 +3072,20 @@ export function BankingView({
                                 [mb.id]: { ...draft, savingsRate: e.target.value },
                               }))
                             }
-                            className="w-full px-2.5 py-1.5 rounded-lg bg-[#081736] border border-white/15 font-mono-num text-white"
+                            className={`w-full px-2.5 py-1.5 rounded-lg bg-[#081736] border font-mono-num text-white ${
+                              savingsExceedsCeiling ? 'border-rose-500' : 'border-white/15'
+                            }`}
                           />
                         </div>
                         <div>
-                          <label className="block text-[10px] text-slate-400 mb-1">Tarifa Transferência (£)</label>
+                          <label className="block text-[10px] text-slate-400 mb-1">
+                            Manut. / Transf. (£)
+                          </label>
                           <input
                             type="number"
+                            step="0.5"
                             min={0}
-                            max={100}
+                            max={500}
                             value={draft.transferFee}
                             onChange={(e) =>
                               setBankParamsDrafts((p) => ({
@@ -2770,11 +3097,13 @@ export function BankingView({
                           />
                         </div>
                         <div>
-                          <label className="block text-[10px] text-slate-400 mb-1">Abertura de Conta (£)</label>
+                          <label className="block text-[10px] text-slate-400 mb-1">
+                            Abertura de Conta (£)
+                          </label>
                           <input
                             type="number"
                             min={0}
-                            max={500}
+                            max={1000}
                             value={draft.openFee}
                             onChange={(e) =>
                               setBankParamsDrafts((p) => ({
@@ -2786,11 +3115,16 @@ export function BankingView({
                           />
                         </div>
                       </div>
+                      {savingsExceedsCeiling && (
+                        <div className="text-[11px] text-rose-300 font-semibold">
+                          Rendimento acima do teto automático do Banco Central ({maxSavingsRatePct.toFixed(2)}%). Reduza para salvar.
+                        </div>
+                      )}
                       <button
                         type="button"
-                        disabled={busy}
+                        disabled={busy || savingsExceedsCeiling}
                         onClick={() => handleConfigureBankParams(mb.id)}
-                        className="px-3.5 py-1.5 rounded-lg bg-[#d4af37] hover:bg-amber-400 text-[#0b1120] font-bold"
+                        className="px-3.5 py-1.5 rounded-lg bg-[#d4af37] hover:bg-amber-400 disabled:opacity-45 text-[#0b1120] font-bold"
                       >
                         Salvar Taxas do Banco
                       </button>
@@ -2814,7 +3148,8 @@ export function BankingView({
                               <div>
                                 <div className="font-bold text-white text-sm">{req.borrowerName}</div>
                                 <div className="text-[11px] text-slate-400">
-                                  Score: <strong className="text-[#d4af37]">{req.borrowerCreditScore} pts</strong> ·{' '}
+                                  Score: <strong className="text-[#d4af37]">{req.borrowerCreditScore} pts</strong> · Prazo:{' '}
+                                  <strong className="text-white">{req.termDays || 7} dia(s)</strong> ·{' '}
                                   {formatLondonDateTime(req.requestedAt)}
                                 </div>
                               </div>
@@ -2823,6 +3158,17 @@ export function BankingView({
                               </div>
                             </div>
                             <div className="text-[11px] text-slate-300">Finalidade: {req.reason}</div>
+                            {req.collateralPropertyName && (
+                              <div className="px-2.5 py-1.5 rounded-lg bg-[#081736] border border-[#d4af37]/35 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                <span className="font-bold text-[#f5d77a] inline-flex items-center gap-1">
+                                  <Home className="w-3.5 h-3.5" />
+                                  Garantia Real: {req.collateralPropertyName}
+                                </span>
+                                <span className="font-mono-num text-emerald-300 font-bold">
+                                  Avaliado em {formatGBP(req.collateralValueGBP || 0)}
+                                </span>
+                              </div>
+                            )}
                             <div className="flex flex-wrap items-center gap-2 pt-1">
                               <button
                                 type="button"
@@ -2854,6 +3200,197 @@ export function BankingView({
                             </div>
                           </div>
                         ))
+                      )}
+                    </div>
+
+                    {/* Contratos Ativos com Garantia (Hipotecas) & Imóveis Retomados */}
+                    <div className="pt-3 border-t border-white/10 space-y-3">
+                      <div className="font-bold text-[#d4af37]">
+                        Contratos Ativos com Garantia (Hipotecas) &amp; Imóveis Retomados
+                      </div>
+
+                      {mortgagedActiveReqs.length === 0 ? (
+                        <div className="p-3 rounded-xl bg-[#0b1120] border border-white/10 text-[11px] text-slate-400">
+                          Nenhum contrato ativo com garantia imobiliária neste banco.
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          {mortgagedActiveReqs.map((req) => {
+                            const remDebt =
+                              typeof req.remainingDebtGBP === 'number'
+                                ? req.remainingDebtGBP
+                                : req.amountGBP;
+                            const dueAt =
+                              req.dueAt ||
+                              (req.respondedAt || req.requestedAt) +
+                                (req.termDays || 7) * 86_400_000;
+                            const isOverdue = nowTickMs >= dueAt;
+                            const daysLeft = Math.max(
+                              0,
+                              Math.ceil((dueAt - nowTickMs) / 86_400_000)
+                            );
+
+                            return (
+                              <div
+                                key={req.id}
+                                className={`p-3 rounded-xl bg-[#0b1120] border space-y-2 ${
+                                  isOverdue ? 'border-rose-500/60' : 'border-white/10'
+                                }`}
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div>
+                                    <div className="font-bold text-white">
+                                      {req.borrowerName} · Garantia: {req.collateralPropertyName}
+                                    </div>
+                                    <div className="text-[10px] text-slate-400">
+                                      Avaliação: {formatGBP(req.collateralValueGBP || 0)} ·{' '}
+                                      {isOverdue ? (
+                                        <span className="text-rose-300 font-bold">
+                                          INADIMPLENTE (Prazo vencido)
+                                        </span>
+                                      ) : (
+                                        <span className="text-amber-200">
+                                          Vence em {daysLeft} dia(s)
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <div className="font-mono-num font-bold text-rose-300">
+                                    Dívida: {formatGBP(remDebt)}
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={busy || !isOverdue}
+                                  onClick={() =>
+                                    handleExecuteCollateral(
+                                      mb.id,
+                                      req.id,
+                                      req.collateralPropertyName || undefined
+                                    )
+                                  }
+                                  className="w-full py-1.5 px-3 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white text-[11px] font-bold"
+                                >
+                                  {isOverdue
+                                    ? 'Executar Garantia (Tomar Posse)'
+                                    : `Aguardando vencimento (${daysLeft}d restantes)`}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {bankRepossessedProps.length > 0 && (
+                        <div className="space-y-2 pt-2 border-t border-white/10">
+                          <div className="text-[11px] font-bold text-white">
+                            Imóveis Retomados em Posse de {mb.name} ({bankRepossessedProps.length})
+                          </div>
+                          {bankRepossessedProps.map((prop) => {
+                            const saleDraft =
+                              repossessedPriceDrafts[prop.id] ??
+                              (prop.salePriceGBP || prop.estimatedValueGBP || 1500);
+                            const parsedSale = Number.isFinite(saleDraft) ? Math.round(saleDraft) : 0;
+
+                            const handleBankPropertySale = async (nextForSale: boolean) => {
+                              if (busy) return;
+                              if (parsedSale < 100 || parsedSale > 50_000_000) {
+                                onNotify('Informe um preço válido entre £100 e £50.000.000.');
+                                return;
+                              }
+                              setBusy(true);
+                              try {
+                                const next = await companyManageProperty(
+                                  mb.id,
+                                  prop.id,
+                                  { mode: 'sale', forSale: nextForSale, salePriceGBP: parsedSale },
+                                  sessionToken
+                                );
+                                onSnapshot(next);
+                                onNotify(
+                                  nextForSale
+                                    ? `Imóvel retomado colocado à venda por ${formatGBP(parsedSale)}!`
+                                    : prop.forSale
+                                    ? 'Imóvel retirado da venda.'
+                                    : `Preço salvo em ${formatGBP(parsedSale)}.`
+                                );
+                              } catch (err) {
+                                onNotify(
+                                  err instanceof Error ? err.message : 'Erro ao gerenciar imóvel retomado.'
+                                );
+                              } finally {
+                                setBusy(false);
+                              }
+                            };
+
+                            return (
+                              <div
+                                key={prop.id}
+                                className="p-3 rounded-xl bg-[#0b1120] border border-[#d4af37]/30 space-y-2"
+                              >
+                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                  <div>
+                                    <div className="text-[10px] font-bold uppercase text-amber-300">
+                                      Imóvel Retomado · {getNation(prop.nation).name}
+                                    </div>
+                                    <div className="font-bold text-white">{prop.propertyName}</div>
+                                    <div className="text-[10px] text-slate-400">
+                                      {prop.location}
+                                      {prop.seizedFromName ? ` · Ex-dono: ${prop.seizedFromName}` : ''}
+                                    </div>
+                                  </div>
+                                  {prop.estimatedValueGBP ? (
+                                    <span className="font-mono-num text-[11px] font-bold text-emerald-300">
+                                      Avaliação: {formatGBP(prop.estimatedValueGBP)}
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-white/10">
+                                  <div className="inline-flex items-center rounded-lg bg-[#081736] border border-white/15 px-2 py-1">
+                                    <span className="text-[11px] font-bold text-[#d4af37] mr-1">£</span>
+                                    <input
+                                      type="text"
+                                      inputMode="numeric"
+                                      value={saleDraft > 0 ? saleDraft.toLocaleString('pt-BR') : ''}
+                                      placeholder="0"
+                                      onChange={(e) => {
+                                        const digits = e.target.value.replace(/\D/g, '');
+                                        const nextNum = digits
+                                          ? Math.min(50_000_000, Number.parseInt(digits, 10) || 0)
+                                          : 0;
+                                        setRepossessedPriceDrafts((prev) => ({
+                                          ...prev,
+                                          [prop.id]: nextNum,
+                                        }));
+                                      }}
+                                      className="w-24 bg-transparent font-mono-num text-white text-xs outline-none"
+                                    />
+                                  </div>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => handleBankPropertySale(Boolean(prop.forSale))}
+                                    className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold disabled:opacity-50"
+                                  >
+                                    Salvar Preço
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => handleBankPropertySale(!prop.forSale)}
+                                    className={`px-3 py-1.5 rounded-lg text-[11px] font-bold disabled:opacity-50 ${
+                                      prop.forSale
+                                        ? 'bg-rose-600/85 hover:bg-rose-600 text-white'
+                                        : 'bg-[#d4af37] hover:bg-amber-400 text-[#0b1120]'
+                                    }`}
+                                  >
+                                    {prop.forSale ? 'Retirar da Venda' : 'Colocar à Venda'}
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
                       )}
                     </div>
                   </div>
