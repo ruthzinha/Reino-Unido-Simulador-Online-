@@ -413,7 +413,7 @@ export function PublicProfileModal({
                       <img
                         src={post.imageUrl}
                         alt=""
-                        className="w-full max-h-64 object-cover rounded-xl border border-white/10"
+                        className="w-full h-auto max-h-[520px] object-contain rounded-xl bg-black/30 border border-white/10"
                       />
                     )}
                     <div className="flex items-center gap-4 text-[11px] text-slate-400 pt-1">

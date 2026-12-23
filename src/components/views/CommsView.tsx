@@ -53,7 +53,7 @@ import {
 } from '../../services/worldService';
 import { formatRelativeTime, getCitizenOffices } from '../../utils/citizenOffices';
 import { getGenderedCitizenNoun } from '../../utils/gender';
-import { resizeImageToDataUrl } from '../../utils/imageUpload';
+import { resizeImageToDataUrl, resizeImageWithMeta } from '../../utils/imageUpload';
 import { isOfficialPostType, resolvePostAuthorVisual } from '../../utils/postAuthorIdentity';
 import { isCitizenCurrentlyImprisoned } from '../../utils/moderation';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
@@ -156,6 +156,7 @@ export function CommsView({
   // Composer state
   const [postContent, setPostContent] = useState('');
   const [postImageUrl, setPostImageUrl] = useState('');
+  const [postImageDims, setPostImageDims] = useState<{ width: number; height: number } | null>(null);
   const [postTag] = useState<AgoraPost['tag']>(
     initialSub === 'jornais' ? 'imprensa' : 'debate'
   );
@@ -528,10 +529,15 @@ export function CommsView({
 
   async function handlePickPostImage(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     try {
-      const dataUrl = await resizeImageToDataUrl(file, 720, false, 0.82);
-      setPostImageUrl(dataUrl);
+      const processed = await resizeImageWithMeta(file, 900, false, 0.82);
+      setPostImageUrl(processed.dataUrl);
+      setPostImageDims({
+        width: processed.naturalWidth || processed.width,
+        height: processed.naturalHeight || processed.height,
+      });
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao processar foto.');
     }
@@ -588,6 +594,7 @@ export function CommsView({
       onSnapshot(next);
       setPostContent('');
       setPostImageUrl('');
+      setPostImageDims(null);
       setPostDocUrl('');
       setPostPdfName('');
       setPostPdfDataUrl('');
@@ -1225,11 +1232,42 @@ export function CommsView({
                 </div>
 
                 {postImageUrl && (
-                  <div className="relative rounded-xl overflow-hidden border border-[var(--line)] bg-black/25">
-                    <img src={postImageUrl} alt="Prévia da foto" className="w-full max-h-52 object-cover" />
+                  <div className="relative w-full rounded-2xl overflow-hidden border border-[var(--line)] bg-black/30 flex flex-col items-center justify-center">
+                    <img
+                      src={postImageUrl}
+                      alt="Prévia da foto"
+                      onLoad={(ev) => {
+                        const nw = ev.currentTarget.naturalWidth;
+                        const nh = ev.currentTarget.naturalHeight;
+                        if (nw > 0 && nh > 0 && (!postImageDims || postImageDims.width !== nw || postImageDims.height !== nh)) {
+                          setPostImageDims({ width: nw, height: nh });
+                        }
+                      }}
+                      className="w-full h-auto max-h-[520px] object-contain rounded-xl bg-black/30"
+                    />
+                    {postImageDims && (
+                      <div className="w-full px-3 py-1.5 border-t border-white/10 bg-[#081530]/80 text-[10px] text-slate-300 flex items-center justify-between gap-2">
+                        <span>
+                          Enquadramento:{' '}
+                          <strong className="text-white">
+                            {postImageDims.height > postImageDims.width
+                              ? 'Vertical (inteira)'
+                              : Math.abs(postImageDims.width - postImageDims.height) < postImageDims.width * 0.08
+                              ? 'Quadrado (inteira)'
+                              : 'Horizontal (inteira)'}
+                          </strong>
+                        </span>
+                        <span className="font-mono-num text-slate-400">
+                          {postImageDims.width} × {postImageDims.height}px
+                        </span>
+                      </div>
+                    )}
                     <button
                       type="button"
-                      onClick={() => setPostImageUrl('')}
+                      onClick={() => {
+                        setPostImageUrl('');
+                        setPostImageDims(null);
+                      }}
                       className="absolute top-2 right-2 p-1.5 rounded-full bg-black/75 text-white hover:bg-rose-600"
                       aria-label="Remover foto"
                     >
@@ -1516,12 +1554,12 @@ export function CommsView({
                           <button
                             type="button"
                             onClick={() => setZoomImageUrl(p.imageUrl || null)}
-                            className="block w-full rounded-2xl overflow-hidden border border-[var(--line)] bg-black/25 hover:opacity-95 transition-opacity"
+                            className="flex items-center justify-center w-full rounded-2xl overflow-hidden border border-[var(--line)] bg-black/30 hover:opacity-95 transition-opacity"
                           >
                             <img
                               src={p.imageUrl}
                               alt={`Foto publicada por ${p.authorName}`}
-                              className="w-full max-h-80 object-cover"
+                              className="w-full h-auto max-h-[520px] object-contain rounded-xl bg-black/30"
                             />
                           </button>
                         )}

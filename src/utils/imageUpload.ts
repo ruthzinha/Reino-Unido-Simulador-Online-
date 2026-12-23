@@ -1,9 +1,17 @@
-export function resizeImageToDataUrl(
+export interface ResizedImageResult {
+  dataUrl: string;
+  width: number;
+  height: number;
+  naturalWidth: number;
+  naturalHeight: number;
+}
+
+export function resizeImageWithMeta(
   file: File,
   maxDim: number,
   squareCrop: boolean,
   quality = 0.82
-): Promise<string> {
+): Promise<ResizedImageResult> {
   return new Promise((resolve, reject) => {
     if (!file.type.startsWith('image/')) {
       reject(new Error('Selecione um arquivo de imagem válido (JPG, PNG ou WebP).'));
@@ -16,6 +24,8 @@ export function resizeImageToDataUrl(
       const img = new Image();
       img.onerror = () => reject(new Error('Formato de imagem não suportado.'));
       img.onload = () => {
+        const naturalWidth = img.naturalWidth || img.width;
+        const naturalHeight = img.naturalHeight || img.height;
         const canvas = document.createElement('canvas');
         const ctx = canvas.getContext('2d');
         if (!ctx) {
@@ -24,15 +34,15 @@ export function resizeImageToDataUrl(
         }
 
         if (squareCrop) {
-          const side = Math.min(img.width, img.height);
-          const sx = Math.floor((img.width - side) / 2);
-          const sy = Math.floor((img.height - side) / 2);
+          const side = Math.min(naturalWidth, naturalHeight);
+          const sx = Math.floor((naturalWidth - side) / 2);
+          const sy = Math.floor((naturalHeight - side) / 2);
           canvas.width = maxDim;
           canvas.height = maxDim;
           ctx.drawImage(img, sx, sy, side, side, 0, 0, maxDim, maxDim);
         } else {
-          let targetW = img.width;
-          let targetH = img.height;
+          let targetW = naturalWidth;
+          let targetH = naturalHeight;
           if (targetW > maxDim || targetH > maxDim) {
             if (targetW >= targetH) {
               targetH = Math.round((targetH * maxDim) / targetW);
@@ -47,10 +57,26 @@ export function resizeImageToDataUrl(
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         }
 
-        resolve(canvas.toDataURL('image/jpeg', quality));
+        resolve({
+          dataUrl: canvas.toDataURL('image/jpeg', quality),
+          width: canvas.width,
+          height: canvas.height,
+          naturalWidth,
+          naturalHeight,
+        });
       };
       img.src = String(reader.result || '');
     };
     reader.readAsDataURL(file);
   });
+}
+
+export async function resizeImageToDataUrl(
+  file: File,
+  maxDim: number,
+  squareCrop: boolean,
+  quality = 0.82
+): Promise<string> {
+  const res = await resizeImageWithMeta(file, maxDim, squareCrop, quality);
+  return res.dataUrl;
 }
