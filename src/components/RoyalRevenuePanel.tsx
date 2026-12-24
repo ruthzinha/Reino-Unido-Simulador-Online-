@@ -127,9 +127,9 @@ export function RoyalRevenuePanel({
   const chancellorCit = treasuryEntry?.userId
     ? citizens.find((c) => c.userId === treasuryEntry.userId)
     : undefined;
-  const isTreasuryMinister = treasuryEntry?.userId === me.userId && !isRoyalAdmin;
-  const isPM = world.pmUserId === me.userId && !isRoyalAdmin;
-  const canEditRates = isRoyalAdmin || isTreasuryMinister || isPM;
+  const isTreasuryMinister = treasuryEntry?.userId === me.userId;
+  const isPM = world.pmUserId === me.userId;
+  const canEditRates = isTreasuryMinister || isPM;
 
   // Live metrics from existing Firebase collections
   const metrics = useMemo(() => {

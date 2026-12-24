@@ -25,6 +25,7 @@ import {
   Sparkles,
   Ticket,
   Trash2,
+  Trophy,
   User,
   Users,
 } from 'lucide-react';
@@ -4216,83 +4217,289 @@ export function MoreView({
         </div>
       )}
 
-      {/* RANKINGS CORPORATIVO & POPULARIDADE */}
-      {sub === 'rankings' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
-            <div>
-              <h3 className="font-display text-lg font-bold">Ranking de Empresas & Valor de Mercado</h3>
-              <p className="text-[11px] text-[var(--ink-soft)] mt-0.5">
-                Saldos bancários individuais são protegidos por sigilo bancário. Exibição restrita a capital corporativo.
-              </p>
-            </div>
-            <div className="space-y-2">
-              {companies.filter((c) => c.authorized).length === 0 ? (
-                <p className="text-xs text-[var(--ink-soft)]">Nenhuma empresa autorizada registrada ainda.</p>
-              ) : (
-                [...companies]
-                  .filter((c) => c.authorized)
-                  .sort((a, b) => {
-                    const valA = a.ipoActive ? a.totalShares * a.sharePriceGBP : a.capitalGBP;
-                    const valB = b.ipoActive ? b.totalShares * b.sharePriceGBP : b.capitalGBP;
-                    return valB - valA;
-                  })
-                  .slice(0, 15)
-                  .map((c, idx) => {
-                    const marketVal = c.ipoActive ? c.totalShares * c.sharePriceGBP : c.capitalGBP;
+      {/* RANKINGS FORBES & POPULARIDADE */}
+      {sub === 'rankings' && (() => {
+        const propertyPriceById = new Map(UK_PROPERTIES_CATALOG.map((p) => [p.id, p.priceGBP]));
+        const forbesList = citizens
+          .map((c) => {
+            const cash = Number(c.balanceGBP) || 0;
+            const savings = Number(c.savingsGBP) || 0;
+            const propertiesVal = (c.ownedProperties || []).reduce(
+              (sum, pid) => sum + (propertyPriceById.get(pid) || 0),
+              0
+            );
+            const companiesVal = companies
+              .filter((co) => co.authorized && co.ownerId === c.userId)
+              .reduce(
+                (sum, co) => sum + (co.ipoActive ? co.totalShares * co.sharePriceGBP : co.capitalGBP || 0),
+                0
+              );
+            const totalFortune = Math.max(0, cash + savings + propertiesVal + companiesVal);
+            return {
+              citizen: c,
+              totalFortune,
+              companiesVal,
+              propertiesVal,
+            };
+          })
+          .sort((a, b) => b.totalFortune - a.totalFortune);
+
+        const rankedCompanies = [...companies]
+          .filter((c) => c.authorized)
+          .sort((a, b) => {
+            const valA = a.ipoActive ? a.totalShares * a.sharePriceGBP : a.capitalGBP;
+            const valB = b.ipoActive ? b.totalShares * b.sharePriceGBP : b.capitalGBP;
+            return valB - valA;
+          });
+
+        const rankedLeaders = [...citizens].sort(
+          (a, b) => (b.popularity || 0) - (a.popularity || 0)
+        );
+
+        const podium = forbesList.slice(0, 3);
+        const podiumOrder =
+          podium.length === 3 ? [podium[1], podium[0], podium[2]] : podium;
+
+        return (
+          <div className="space-y-5">
+            {/* Cabeçalho Rankings Forbes & Popularidade */}
+            <div className="rounded-3xl bg-gradient-to-br from-[#0B1E45] via-[#172554] to-[#0f172a] border border-[#D4AF37]/45 p-5 shadow-lg space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#F3D479] via-[#D4AF37] to-[#9E7614] text-[#071124] flex items-center justify-center shadow-md shrink-0">
+                    <Trophy className="w-6 h-6" strokeWidth={2.2} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#D4AF37]">
+                      Classificação Oficial · Reino Unido
+                    </div>
+                    <h2 className="font-display text-lg sm:text-2xl font-bold text-white leading-tight">
+                      Rankings Forbes & Popularidade
+                    </h2>
+                    <p className="text-xs text-slate-300">
+                      Maiores fortunas estimadas, valor de mercado corporativo e lideranças mais populares.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 text-[11px]">
+                  <span className="px-2.5 py-1 rounded-xl bg-[#0f172a] border border-[#D4AF37]/30 text-amber-200 font-semibold font-mono-num">
+                    {forbesList.length} cidadão(s)
+                  </span>
+                  <span className="px-2.5 py-1 rounded-xl bg-[#0f172a] border border-emerald-400/30 text-emerald-200 font-semibold font-mono-num">
+                    {rankedCompanies.length} empresa(s)
+                  </span>
+                </div>
+              </div>
+
+              {/* Pódio Top 3 Maiores Fortunas */}
+              {podium.length > 0 && (
+                <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-1 items-end">
+                  {podiumOrder.map((entry) => {
+                    const pos = forbesList.indexOf(entry) + 1;
+                    const isFirst = pos === 1;
+                    const isSecond = pos === 2;
+                    const medalCls = isFirst
+                      ? 'border-[#D4AF37] bg-[#D4AF37]/15 text-[#F5D77A]'
+                      : isSecond
+                      ? 'border-slate-300/60 bg-slate-300/10 text-slate-200'
+                      : 'border-amber-600/60 bg-amber-700/15 text-amber-300';
                     return (
-                      <div key={c.id} className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex items-center justify-between gap-2 text-xs">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono-num font-bold text-[var(--ink-soft)]">#{idx + 1}</span>
-                            <span className="font-bold truncate">{c.name}</span>
-                          </div>
-                          <div className="text-[10px] text-[var(--ink-soft)] truncate">
-                            {getSectorLabel(c.sector)} · Titular: {c.ownerName}
-                          </div>
+                      <div
+                        key={entry.citizen.userId}
+                        className={`rounded-2xl border p-2.5 sm:p-3.5 text-center space-y-1.5 ${medalCls} ${
+                          isFirst ? 'sm:py-4 shadow-md' : ''
+                        }`}
+                      >
+                        <div className="text-[10px] font-bold uppercase tracking-wider font-mono-num">
+                          {pos}º Lugar
                         </div>
-                        <span className="font-mono-num font-bold text-amber-300 shrink-0">
-                          {formatGBP(marketVal)}
-                        </span>
+                        <div className="flex justify-center">
+                          <CitizenAvatar
+                            avatarUrl={entry.citizen.avatarUrl}
+                            avatar={entry.citizen.avatar}
+                            name={entry.citizen.politicalName}
+                            partyColor={getParty(entry.citizen.party).color}
+                            sizeClass={isFirst ? 'w-11 h-11 sm:w-14 sm:h-14' : 'w-9 h-9 sm:w-11 sm:h-11'}
+                            textClass="text-base"
+                            roundedClass="rounded-full"
+                          />
+                        </div>
+                        <div className="text-[11px] sm:text-xs font-bold text-white truncate">
+                          {entry.citizen.politicalName}
+                        </div>
+                        <div className="text-[10px] sm:text-xs font-mono-num font-bold">
+                          {formatGBP(entry.totalFortune)}
+                        </div>
                       </div>
                     );
-                  })
+                  })}
+                </div>
               )}
             </div>
-          </div>
 
-          <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
-            <h3 className="font-display text-lg font-bold">Ranking de Popularidade Política</h3>
-            <div className="space-y-2">
-              {[...citizens]
-                .sort((a, b) => (b.popularity || 0) - (a.popularity || 0))
-                .slice(0, 15)
-                .map((c, idx) => (
-                  <div key={c.userId} className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="font-mono-num font-bold text-[var(--ink-soft)]">#{idx + 1}</span>
-                      <CitizenAvatar
-                        avatarUrl={c.avatarUrl}
-                        avatar={c.avatar}
-                        name={c.politicalName}
-                        partyColor={getParty(c.party).color}
-                        sizeClass="w-8 h-8"
-                        textClass="text-sm"
-                        roundedClass="rounded-lg"
-                      />
-                      <span className="font-bold truncate">
-                        {c.politicalName} ({getPartyCodeOrLabel(c.party)})
+            {/* Ranking Forbes Completo — Maiores Fortunas */}
+            <div className="bg-[#172554] border border-[#D4AF37]/35 rounded-2xl p-4 sm:p-5 space-y-3 shadow-md">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Trophy className="w-4 h-4 text-[#D4AF37]" />
+                  <h3 className="font-display text-base sm:text-lg font-bold text-white">
+                    Ranking Forbes · Maiores Fortunas do Reino Unido
+                  </h3>
+                </div>
+                <span className="text-[10px] text-slate-300">
+                  Saldo + Poupança + Imóveis + Empresas
+                </span>
+              </div>
+              {forbesList.length === 0 ? (
+                <p className="text-xs text-slate-300">Nenhum cidadão registrado ainda.</p>
+              ) : (
+                <div className="space-y-2">
+                  {forbesList.slice(0, 25).map((entry, idx) => {
+                    const c = entry.citizen;
+                    const medalColor =
+                      idx === 0
+                        ? 'text-[#F5D77A]'
+                        : idx === 1
+                        ? 'text-slate-200'
+                        : idx === 2
+                        ? 'text-amber-500'
+                        : 'text-slate-400';
+                    return (
+                      <div
+                        key={c.userId}
+                        className={`p-3 rounded-xl bg-[#0f172a] border flex items-center justify-between gap-2.5 text-xs ${
+                          idx === 0 ? 'border-[#D4AF37]/50' : 'border-blue-400/20'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className={`font-mono-num font-bold w-6 text-center shrink-0 ${medalColor}`}>
+                            #{idx + 1}
+                          </span>
+                          <CitizenAvatar
+                            avatarUrl={c.avatarUrl}
+                            avatar={c.avatar}
+                            name={c.politicalName}
+                            partyColor={getParty(c.party).color}
+                            sizeClass="w-9 h-9"
+                            textClass="text-sm"
+                            roundedClass="rounded-xl"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-bold text-white truncate">
+                              {c.politicalName}
+                            </div>
+                            <div className="text-[10px] text-slate-400 truncate">
+                              {getPartyCodeOrLabel(c.party)} · {getNation(c.nation).name}
+                              {c.royalTitle ? ` · ${c.royalTitle}` : ''}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="font-mono-num font-bold text-[#F3D479]">
+                            {formatGBP(entry.totalFortune)}
+                          </div>
+                          {(entry.companiesVal > 0 || entry.propertiesVal > 0) && (
+                            <div className="text-[9px] text-slate-400 font-mono-num">
+                              {entry.companiesVal > 0 ? `Emp. ${formatGBP(entry.companiesVal)}` : ''}
+                              {entry.companiesVal > 0 && entry.propertiesVal > 0 ? ' · ' : ''}
+                              {entry.propertiesVal > 0 ? `Imóv. ${formatGBP(entry.propertiesVal)}` : ''}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Grade: Popularidade Política & Empresas */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              <div className="bg-[#172554] border border-blue-400/25 rounded-2xl p-4 sm:p-5 space-y-3 shadow-md">
+                <div className="flex items-center gap-2">
+                  <Award className="w-4 h-4 text-emerald-400" />
+                  <h3 className="font-display text-base sm:text-lg font-bold text-white">
+                    Ranking de Popularidade & Lideranças
+                  </h3>
+                </div>
+                <div className="space-y-2">
+                  {rankedLeaders.slice(0, 20).map((c, idx) => (
+                    <div
+                      key={c.userId}
+                      className="p-3 rounded-xl bg-[#0f172a] border border-blue-400/20 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="font-mono-num font-bold text-slate-400 w-6 text-center shrink-0">
+                          #{idx + 1}
+                        </span>
+                        <CitizenAvatar
+                          avatarUrl={c.avatarUrl}
+                          avatar={c.avatar}
+                          name={c.politicalName}
+                          partyColor={getParty(c.party).color}
+                          sizeClass="w-8 h-8"
+                          textClass="text-sm"
+                          roundedClass="rounded-lg"
+                        />
+                        <div className="min-w-0">
+                          <div className="font-bold text-white truncate">{c.politicalName}</div>
+                          <div className="text-[10px] text-slate-400 truncate">
+                            {getPartyCodeOrLabel(c.party)} · {getNation(c.nation).name}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="font-mono-num font-bold text-emerald-300 shrink-0">
+                        {c.popularity || 0} pts
                       </span>
                     </div>
-                    <span className="font-mono-num font-bold text-emerald-300 shrink-0">
-                      {c.popularity || 0} pts
-                    </span>
-                  </div>
-                ))}
+                  ))}
+                </div>
+              </div>
+
+              <div className="bg-[#172554] border border-blue-400/25 rounded-2xl p-4 sm:p-5 space-y-3 shadow-md">
+                <div className="flex items-center gap-2">
+                  <Building2 className="w-4 h-4 text-sky-400" />
+                  <h3 className="font-display text-base sm:text-lg font-bold text-white">
+                    Ranking de Empresas & Valor de Mercado
+                  </h3>
+                </div>
+                <div className="space-y-2">
+                  {rankedCompanies.length === 0 ? (
+                    <p className="text-xs text-slate-300">
+                      Nenhuma empresa autorizada registrada ainda.
+                    </p>
+                  ) : (
+                    rankedCompanies.slice(0, 20).map((c, idx) => {
+                      const marketVal = c.ipoActive ? c.totalShares * c.sharePriceGBP : c.capitalGBP;
+                      return (
+                        <div
+                          key={c.id}
+                          className="p-3 rounded-xl bg-[#0f172a] border border-blue-400/20 flex items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono-num font-bold text-slate-400 w-6 text-center shrink-0">
+                                #{idx + 1}
+                              </span>
+                              <span className="font-bold text-white truncate">{c.name}</span>
+                            </div>
+                            <div className="text-[10px] text-slate-400 truncate pl-8">
+                              {getSectorLabel(c.sector)} · Titular: {c.ownerName}
+                            </div>
+                          </div>
+                          <span className="font-mono-num font-bold text-amber-300 shrink-0">
+                            {formatGBP(marketVal)}
+                          </span>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* MEU PERFIL, DOCUMENTOS & DIPLOMAS */}
       {sub === 'profile' && (() => {

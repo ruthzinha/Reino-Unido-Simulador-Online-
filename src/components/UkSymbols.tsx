@@ -148,7 +148,7 @@ export function InstitutionBanner({
               {topLabel}
             </div>
           )}
-          <h2 className="font-display text-lg sm:text-2xl font-bold text-[#f3d479] leading-snug break-words drop-shadow">
+          <h2 className="font-display text-lg sm:text-2xl font-bold text-white leading-snug break-words drop-shadow">
             {title}
           </h2>
         </div>

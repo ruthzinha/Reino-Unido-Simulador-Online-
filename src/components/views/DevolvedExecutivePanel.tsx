@@ -143,11 +143,13 @@ export function DevolvedExecutivePanel({
   const [execTab, setExecTab] = useState<'chefia' | 'secretarias' | 'tesouro' | 'impostos' | 'decretos'>('chefia');
   const [busy, setBusy] = useState(false);
 
-  // Regional tax controls (strictly restricted to FM / Regional Finance Secretary / Monarch-Admin)
+  // Regional tax controls (strictly restricted to active First Minister / Regional Finance Secretary)
   const unionTaxRates = getTaxRates(world.taxRates);
   const regionalPropertyTaxGBP = natState.propertyTaxGBP ?? unionTaxRates.propertyTaxGBP;
   const regionalServiceFeeGBP = natState.regionalServiceFeeGBP ?? 250;
-  const canEditRegionalTax = isRoyalAdmin || isFm || isRegFinance;
+  const canEditRegionalTax =
+    natState.firstMinisterId === me.userId ||
+    natState.cabinet?.finance?.userId === me.userId;
   const [regTaxRateInput, setRegTaxRateInput] = useState(String(natState.taxRate ?? 20));
   const [regPropTaxInput, setRegPropTaxInput] = useState(String(regionalPropertyTaxGBP));
   const [regServiceFeeInput, setRegServiceFeeInput] = useState(String(regionalServiceFeeGBP));
@@ -1847,9 +1849,8 @@ export function DevolvedExecutivePanel({
                   </div>
                   <p className="text-xs text-slate-300 leading-relaxed">
                     Todos os cidadãos podem consultar os impostos e taxas vigentes de {nat.name}. A alteração das alíquotas regionais é exclusiva do{' '}
-                    <strong className="text-white">Primeiro-Ministro Regional</strong>, do{' '}
-                    <strong className="text-white">Secretário Regional de Finanças</strong> ou do{' '}
-                    <strong className="text-white">Monarca/Admin</strong>.
+                    <strong className="text-white">Primeiro-Ministro Regional</strong> e do{' '}
+                    <strong className="text-white">Secretário Regional de Finanças</strong>.
                   </p>
                 </div>
               </div>

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Ban, Bell, BookOpen, Eye, Home, Landmark, Lock, Mail, Menu, MessageSquare, Moon, Plus, ScrollText, Search, ShieldAlert, Sun, Vote, X } from 'lucide-react';
+import { ArrowLeft, Ban, Bell, BookOpen, Eye, Globe, Home, Landmark, Lock, Mail, Menu, MessageSquare, Moon, Plus, ScrollText, Search, ShieldAlert, Sun, Trophy, Vote, X } from 'lucide-react';
 import { SOCIAL_NETWORK_NAME, formatGBP, getLoadingDurationMs, londonTimeNow, type SeasonalPreviewMode } from './data/ukData';
 import type { Bill, Citizen, GameSnapshot, PlenaryInstitutionId } from './types/game';
 import {
@@ -74,7 +74,7 @@ import { CommsView } from './components/views/CommsView';
 import { GazetteView } from './components/views/GazetteView';
 import { MoreView } from './components/views/MoreView';
 
-type MainTab = 'home' | 'comms' | 'powers' | 'elections' | 'gazette' | 'more';
+type MainTab = 'home' | 'comms' | 'powers' | 'nations' | 'elections' | 'gazette' | 'more';
 
 const SESSION_STORAGE_KEY = 'reino_unido_session_token';
 
@@ -723,12 +723,21 @@ function ReinoUnidoApp() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
+  function resolveRoute(nextTab: MainTab, sub?: string): { tab: MainTab; sub?: string } {
+    if (nextTab === 'comms' && sub === 'gazette') {
+      return { tab: 'gazette', sub: undefined };
+    }
+    if (nextTab === 'powers' && (sub === 'devolved' || (sub && sub.startsWith('devolved:')))) {
+      return { tab: 'nations', sub };
+    }
+    return { tab: nextTab, sub };
+  }
+
   function navigateFromQuickAccess(nextTab: MainTab, sub?: string) {
     if (firebaseReady && snapshotRef.current?.currentUser?.userId) {
       recordUserLastAccess(snapshotRef.current.currentUser.userId);
     }
-    const resolvedTab: MainTab = nextTab === 'comms' && sub === 'gazette' ? 'gazette' : nextTab;
-    const resolvedSub = nextTab === 'comms' && sub === 'gazette' ? undefined : sub;
+    const { tab: resolvedTab, sub: resolvedSub } = resolveRoute(nextTab, sub);
     setHideGlobalBack(false);
     setFromQuickAccess(true);
     setNavHistory((prev) => [...prev.slice(-29), { tab: 'home', sub: undefined }]);
@@ -741,8 +750,7 @@ function ReinoUnidoApp() {
     if (firebaseReady && snapshotRef.current?.currentUser?.userId) {
       recordUserLastAccess(snapshotRef.current.currentUser.userId);
     }
-    const resolvedTab: MainTab = nextTab === 'comms' && sub === 'gazette' ? 'gazette' : nextTab;
-    const resolvedSub = nextTab === 'comms' && sub === 'gazette' ? undefined : sub;
+    const { tab: resolvedTab, sub: resolvedSub } = resolveRoute(nextTab, sub);
     if (resolvedTab === tab && resolvedSub === subTarget) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
@@ -791,7 +799,7 @@ function ReinoUnidoApp() {
     } else if (instId === 'supreme_court' || instId === 'electoral_commission') {
       navigateTo('powers', `judiciary:${instId}`);
     } else {
-      navigateTo('powers', `devolved:${instId}`);
+      navigateTo('nations', `devolved:${instId}`);
     }
   }
 
@@ -1194,18 +1202,17 @@ function ReinoUnidoApp() {
               {darkMode ? <Sun className="w-4 h-4" strokeWidth={1.75} /> : <Moon className="w-4 h-4" strokeWidth={1.75} />}
             </button>
 
-            {isRoyalAdmin ? (
-              <button
-                type="button"
-                onClick={() => navigateTo('more', 'royal_admin')}
-                title="Painel da Coroa"
-                aria-label="Painel da Coroa"
-                className="w-8 h-8 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-full bg-[#D4AF37] hover:bg-[#E8C966] text-[#071124] text-xs font-bold whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 transition-colors"
-              >
-                <CrownSvg className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Painel da Coroa</span>
-              </button>
-            ) : (
+            <button
+              type="button"
+              onClick={() => navigateTo('more', 'rankings')}
+              title="Rankings Forbes & Popularidade"
+              aria-label="Rankings Forbes & Popularidade"
+              className="w-8 h-8 rounded-full bg-[#D4AF37] hover:bg-[#E8C966] text-[#071124] shadow-sm shrink-0 flex items-center justify-center transition-colors"
+            >
+              <Trophy className="w-4 h-4" strokeWidth={2} />
+            </button>
+
+            {!isRoyalAdmin && (
               <button
                 type="button"
                 onClick={() => navigateTo('more', 'profile')}
@@ -1226,7 +1233,7 @@ function ReinoUnidoApp() {
             { id: 'powers', label: 'Poderes' },
             { id: 'elections', label: 'Eleições' },
             { id: 'gazette', label: 'Gazeta' },
-            { id: 'more', label: 'Mais' },
+            { id: 'nations', label: 'Nações & Regiões' },
           ].map((item) => (
             <button
               key={item.id}
@@ -1363,10 +1370,11 @@ function ReinoUnidoApp() {
           />
         )}
 
-        {tab === 'powers' && (
+        {(tab === 'powers' || tab === 'nations') && (
           <PowersView
-            key={subTarget || 'default'}
-            initialSub={subTarget}
+            key={`${tab}-${subTarget || 'default'}`}
+            onlyDevolved={tab === 'nations'}
+            initialSub={tab === 'nations' ? (subTarget?.startsWith('devolved:') ? subTarget : 'devolved') : subTarget}
             world={world}
             me={me}
             citizens={visibleCitizens}
@@ -1501,7 +1509,7 @@ function ReinoUnidoApp() {
           { id: 'powers', label: 'Poderes', icon: Landmark },
           { id: 'elections', label: 'Eleições', icon: Vote },
           { id: 'gazette', label: 'Gazeta', icon: ScrollText },
-          { id: 'more', label: 'Mais', icon: Menu },
+          { id: 'nations', label: 'Nações & Regiões', icon: Globe },
         ].map((item) => {
           const isActive = !fromQuickAccess && tab === item.id;
           const Icon = item.icon;
@@ -1511,7 +1519,7 @@ function ReinoUnidoApp() {
               type="button"
               onClick={() => navigateToRoot(item.id as MainTab)}
               aria-current={isActive ? 'page' : undefined}
-              className={`relative min-h-[54px] px-1 py-1.5 flex flex-col items-center justify-center gap-1 transition-all whitespace-nowrap ${
+              className={`relative min-h-[54px] px-0.5 py-1.5 flex flex-col items-center justify-center gap-0.5 transition-all ${
                 isActive
                   ? 'text-[#D4AF37] bg-[#D4AF37]/[0.08]'
                   : 'text-slate-400 hover:text-slate-200'
@@ -1526,12 +1534,14 @@ function ReinoUnidoApp() {
               <Icon
                 aria-hidden="true"
                 strokeWidth={1.75}
-                className={`w-[19px] h-[19px] transition-transform ${
+                className={`w-[19px] h-[19px] shrink-0 transition-transform ${
                   isActive ? 'text-[#D4AF37] scale-105' : 'text-slate-400'
                 }`}
               />
               <span
-                className={`text-[10px] leading-none tracking-tight ${
+                className={`leading-[1.08] tracking-tight text-center ${
+                  item.id === 'nations' ? 'text-[9px]' : 'text-[10px]'
+                } ${
                   isActive ? 'font-bold text-[#D4AF37]' : 'font-medium text-slate-400'
                 }`}
               >
@@ -1561,6 +1571,8 @@ function ReinoUnidoApp() {
         onOpenProfile={(c) => setProfileModalCitizen(c)}
         onToggleFollow={handleToggleFollow}
         onOpenJornais={() => navigateTo('comms', 'jornais')}
+        onNavigateService={(sub) => navigateTo('more', sub)}
+        onOpenTutorial={() => setTutorialOpen(true)}
       />
 
       {/* Tutorial Modal */}

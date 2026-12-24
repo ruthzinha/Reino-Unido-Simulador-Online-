@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BadgeCheck, Newspaper, Search, UserCheck, UserPlus, X } from 'lucide-react';
+import { Award, BadgeCheck, BookOpen, FileText, Newspaper, Search, Settings, UserCheck, UserPlus, X } from 'lucide-react';
 import { getNation, getParty, getPartyCodeOrLabel, isUnaffiliatedParty } from '../data/ukData';
 import type { Citizen, Company, WorldState } from '../types/game';
 import { getCitizenActivityDetails, getCitizenOffices } from '../utils/citizenOffices';
@@ -15,6 +15,8 @@ interface DirectoryModalProps {
   onOpenProfile: (citizen: Citizen) => void;
   onToggleFollow: (targetId: string) => void;
   onOpenJornais?: () => void;
+  onNavigateService?: (sub: string) => void;
+  onOpenTutorial?: () => void;
 }
 
 export function DirectoryModal({
@@ -27,6 +29,8 @@ export function DirectoryModal({
   onOpenProfile,
   onToggleFollow,
   onOpenJornais,
+  onNavigateService,
+  onOpenTutorial,
 }: DirectoryModalProps) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<'citizens' | 'media'>('citizens');
@@ -274,6 +278,68 @@ export function DirectoryModal({
             ))
           )}
         </div>
+
+        {(onNavigateService || onOpenTutorial) && (
+          <div className="px-4 py-3 border-t border-[#d4af37]/25 bg-[#081736] shrink-0">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37] mb-2">
+              Serviços & Central
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {onNavigateService && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onNavigateService('notary');
+                  }}
+                  className="p-2 rounded-xl bg-[#172554] hover:bg-[#1e3a8a] border border-blue-400/20 flex flex-col items-center gap-1 text-[10px] font-semibold text-slate-100 transition-colors"
+                >
+                  <FileText className="w-4 h-4 text-teal-400" />
+                  <span className="text-center leading-tight">Cartório</span>
+                </button>
+              )}
+              {onNavigateService && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onNavigateService('rankings');
+                  }}
+                  className="p-2 rounded-xl bg-[#172554] hover:bg-[#1e3a8a] border border-blue-400/20 flex flex-col items-center gap-1 text-[10px] font-semibold text-slate-100 transition-colors"
+                >
+                  <Award className="w-4 h-4 text-amber-400" />
+                  <span className="text-center leading-tight">Rankings</span>
+                </button>
+              )}
+              {onOpenTutorial && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenTutorial();
+                  }}
+                  className="p-2 rounded-xl bg-[#172554] hover:bg-[#1e3a8a] border border-blue-400/20 flex flex-col items-center gap-1 text-[10px] font-semibold text-slate-100 transition-colors"
+                >
+                  <BookOpen className="w-4 h-4 text-sky-400" />
+                  <span className="text-center leading-tight">Como Jogar</span>
+                </button>
+              )}
+              {onNavigateService && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onNavigateService('hub');
+                  }}
+                  className="p-2 rounded-xl bg-[#172554] hover:bg-[#1e3a8a] border border-blue-400/20 flex flex-col items-center gap-1 text-[10px] font-semibold text-slate-100 transition-colors"
+                >
+                  <Settings className="w-4 h-4 text-slate-300" />
+                  <span className="text-center leading-tight">Config.</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

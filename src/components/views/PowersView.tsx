@@ -130,6 +130,7 @@ import { JudiciaryOrgansPanel, type OrganSubTab } from './JudiciaryOrgansPanel';
 
 interface PowersViewProps {
   initialSub?: string;
+  onlyDevolved?: boolean;
   world: WorldState;
   me: Citizen;
   citizens: Citizen[];
@@ -242,6 +243,7 @@ const SABATINA_ORGAN_LABELS: Record<SabatinaEntry['organ'], string> = {
 
 export function PowersView({
   initialSub,
+  onlyDevolved = false,
   world,
   me,
   citizens,
@@ -268,10 +270,12 @@ export function PowersView({
   onNavigate,
   onNotify,
 }: PowersViewProps) {
-  const [sub, setSub] = useState<PowerSub>(normalizeSub(initialSub));
+  const [sub, setSub] = useState<PowerSub>(() =>
+    onlyDevolved ? 'devolved' : normalizeSub(initialSub) === 'devolved' ? 'commons' : normalizeSub(initialSub)
+  );
   const initialOrganTab = extractOrganTab(initialSub);
 
-  const [crownSub, setCrownSub] = useState<'casa_real' | 'sancao' | 'arquivo'>('casa_real');
+  const [crownSub, setCrownSub] = useState<'casa_real' | 'leis' | 'decretos' | 'titulos'>('casa_real');
   const [execSub, setExecSub] = useState<'chefia' | 'secretarias' | 'cartorio' | 'decretos' | 'orcamento' | 'receita' | 'pib' | 'banco'>(
     isBankInitialSub(initialSub)
       ? 'banco'
@@ -285,10 +289,15 @@ export function PowersView({
   const [lordsSub, setLordsSub] = useState<'plenario' | 'bancadas' | 'revisao' | 'sessoes'>('plenario');
 
   useEffect(() => {
+    if (onlyDevolved) {
+      setSub('devolved');
+      return;
+    }
     if (initialSub) {
-      setSub(normalizeSub(initialSub));
+      const normalized = normalizeSub(initialSub);
+      setSub(normalized === 'devolved' ? 'commons' : normalized);
       if (initialSub === 'legislation') {
-        setCrownSub('arquivo');
+        setCrownSub('leis');
       }
       if (isBankInitialSub(initialSub)) {
         setExecSub('banco');
@@ -298,7 +307,7 @@ export function PowersView({
         setExecSub('pib');
       }
     }
-  }, [initialSub]);
+  }, [initialSub, onlyDevolved]);
 
   // Propose bill state
   const [billTitle, setBillTitle] = useState('');
@@ -1503,79 +1512,68 @@ export function PowersView({
   return (
     <div className="space-y-5">
       {/* Sub-Navigation: Seletor superior horizontal compacto com ícones temáticos coloridos */}
-      <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar p-1.5 rounded-2xl bg-[#172554]/95 border border-blue-400/25 shadow-md">
-        {[
-          {
-            id: 'crown' as const,
-            label: 'Coroa Real',
-            icon: Crown,
-            iconColor: 'text-amber-400',
-            activeCls: 'bg-amber-500/20 text-amber-200 border-amber-400/70',
-            separated: true,
-          },
-          {
-            id: 'executive' as const,
-            label: '10 Downing Street',
-            icon: Building2,
-            iconColor: 'text-sky-400',
-            activeCls: 'bg-sky-500/20 text-sky-200 border-sky-400/65',
-          },
-          {
-            id: 'commons' as const,
-            label: 'Casa dos Comuns',
-            icon: Landmark,
-            iconColor: 'text-sky-400',
-            activeCls: 'bg-sky-500/20 text-sky-200 border-sky-400/65',
-          },
-          {
-            id: 'lords' as const,
-            label: 'Casa dos Lordes',
-            icon: ScrollText,
-            iconColor: 'text-rose-400',
-            activeCls: 'bg-rose-500/20 text-rose-200 border-rose-400/65',
-          },
-          ...(!isEnglandResident
-            ? [
-                {
-                  id: 'devolved' as const,
-                  label: lockedDevolvedRegion
-                    ? `Região · ${getNation(lockedDevolvedRegion).name}`
-                    : 'Nações & Regiões',
-                  icon: Compass,
-                  iconColor: 'text-emerald-400',
-                  activeCls: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/65',
-                },
-              ]
-            : []),
-          {
-            id: 'judiciary' as const,
-            label: 'Justiça & Órgãos',
-            icon: Scale,
-            iconColor: 'text-rose-400',
-            activeCls: 'bg-rose-500/20 text-rose-200 border-rose-400/65',
-          },
-        ].map((item) => {
-          const Icon = item.icon;
-          const active = sub === item.id;
-          return (
-            <React.Fragment key={item.id}>
-              <button
-                type="button"
-                onClick={() => setSub(item.id)}
-                className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 border ${
-                  active
-                    ? `${item.activeCls} shadow-xs`
-                    : 'border-transparent text-slate-200 hover:text-white hover:bg-[#1e3a8a]/50'
-                }`}
-              >
-                <Icon className={`w-3.5 h-3.5 shrink-0 ${item.iconColor}`} />
-                <span>{item.label}</span>
-              </button>
-              {item.separated && <span className="h-5 w-px bg-[#d4af37]/35 shrink-0 mx-0.5" aria-hidden="true" />}
-            </React.Fragment>
-          );
-        })}
-      </div>
+      {!onlyDevolved && (
+        <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar p-1.5 rounded-2xl bg-[#172554]/95 border border-blue-400/25 shadow-md">
+          {[
+            {
+              id: 'crown' as const,
+              label: 'Coroa Real',
+              icon: Crown,
+              iconColor: 'text-amber-400',
+              activeCls: 'bg-amber-500/20 text-amber-200 border-amber-400/70',
+              separated: true,
+            },
+            {
+              id: 'executive' as const,
+              label: '10 Downing Street',
+              icon: Building2,
+              iconColor: 'text-sky-400',
+              activeCls: 'bg-sky-500/20 text-sky-200 border-sky-400/65',
+            },
+            {
+              id: 'commons' as const,
+              label: 'Casa dos Comuns',
+              icon: Landmark,
+              iconColor: 'text-sky-400',
+              activeCls: 'bg-sky-500/20 text-sky-200 border-sky-400/65',
+            },
+            {
+              id: 'lords' as const,
+              label: 'Casa dos Lordes',
+              icon: ScrollText,
+              iconColor: 'text-rose-400',
+              activeCls: 'bg-rose-500/20 text-rose-200 border-rose-400/65',
+            },
+            {
+              id: 'judiciary' as const,
+              label: 'Justiça & Órgãos',
+              icon: Scale,
+              iconColor: 'text-rose-400',
+              activeCls: 'bg-rose-500/20 text-rose-200 border-rose-400/65',
+            },
+          ].map((item) => {
+            const Icon = item.icon;
+            const active = sub === item.id;
+            return (
+              <React.Fragment key={item.id}>
+                <button
+                  type="button"
+                  onClick={() => setSub(item.id)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 border ${
+                    active
+                      ? `${item.activeCls} shadow-xs`
+                      : 'border-transparent text-slate-200 hover:text-white hover:bg-[#1e3a8a]/50'
+                  }`}
+                >
+                  <Icon className={`w-3.5 h-3.5 shrink-0 ${item.iconColor}`} />
+                  <span>{item.label}</span>
+                </button>
+                {item.separated && <span className="h-5 w-px bg-[#d4af37]/35 shrink-0 mx-0.5" aria-hidden="true" />}
+              </React.Fragment>
+            );
+          })}
+        </div>
+      )}
 
       {!isRoyalAdmin && resignableOffices.length > 0 && (
         <div className="p-3.5 rounded-2xl bg-amber-500/12 border border-amber-400/35 flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -1621,8 +1619,8 @@ export function PowersView({
           <InstitutionBanner
             src={UK_ASSETS.buckingham}
             alt="Palácio de Buckingham — Família Real"
-            subtitle="Chefe de Estado · Sanção Real & Honrarias"
-            title={world.monarchName}
+            eyebrow="Palácio de Buckingham · Londres"
+            title="Família Real"
             badge={
               isRoyalAdmin ? (
                 <button
@@ -1637,42 +1635,70 @@ export function PowersView({
             }
           />
 
-          <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar p-1.5 rounded-2xl bg-[#172554]/90 border border-blue-400/20">
+          <div className="grid grid-cols-4 gap-2">
             {[
               {
                 id: 'casa_real' as const,
-                label: `Casa Real (${royalHouseMembers.length})`,
+                label: 'Casa Real',
                 icon: Crown,
-                iconColor: 'text-amber-400',
+                iconBg: 'bg-gradient-to-br from-amber-400 to-yellow-600 shadow-amber-900/40',
+                activeBorder: 'border-amber-400/80 bg-amber-500/15',
+                badge: royalHouseMembers.length,
               },
               {
-                id: 'sancao' as const,
-                label: `Sanção & Decretos (${awaitingAssentBills.length})`,
+                id: 'leis' as const,
+                label: 'Leis Sancionadas',
+                icon: ScrollText,
+                iconBg: 'bg-gradient-to-br from-emerald-500 to-teal-700 shadow-emerald-900/40',
+                activeBorder: 'border-emerald-400/80 bg-emerald-500/15',
+                badge: awaitingAssentBills.length > 0 ? awaitingAssentBills.length : sanctionedLaws.length,
+              },
+              {
+                id: 'decretos' as const,
+                label: 'Decretos Reais',
                 icon: FileCheck2,
-                iconColor: 'text-amber-300',
+                iconBg: 'bg-gradient-to-br from-sky-500 to-indigo-700 shadow-sky-900/40',
+                activeBorder: 'border-sky-400/80 bg-sky-500/15',
+                badge: (world.decrees || []).filter((d) => d.isRoyalDecree).length,
               },
               {
-                id: 'arquivo' as const,
-                label: `Títulos & Arquivo (${sanctionedLaws.length})`,
+                id: 'titulos' as const,
+                label: 'Títulos Reais',
                 icon: Award,
-                iconColor: 'text-amber-400',
+                iconBg: 'bg-gradient-to-br from-rose-500 to-amber-600 shadow-rose-900/40',
+                activeBorder: 'border-rose-400/80 bg-rose-500/15',
               },
-            ].map((tab) => {
-              const Icon = tab.icon;
-              const active = crownSub === tab.id;
+            ].map((item) => {
+              const Icon = item.icon;
+              const active = crownSub === item.id;
               return (
                 <button
-                  key={tab.id}
+                  key={item.id}
                   type="button"
-                  onClick={() => setCrownSub(tab.id)}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 border ${
+                  onClick={() => setCrownSub(item.id)}
+                  className={`relative flex flex-col items-center gap-1.5 p-2.5 rounded-2xl border transition-all active:scale-95 ${
                     active
-                      ? 'bg-amber-500/20 text-amber-200 border-amber-400/70 shadow-xs'
-                      : 'border-transparent text-slate-200 hover:text-white hover:bg-[#1e3a8a]/50'
+                      ? `${item.activeBorder} shadow-md`
+                      : 'bg-[#172554] border-blue-400/20 hover:bg-[#1e3a8a]/65'
                   }`}
                 >
-                  <Icon className={`w-3.5 h-3.5 shrink-0 ${tab.iconColor}`} />
-                  <span>{tab.label}</span>
+                  {typeof item.badge === 'number' && (
+                    <span className="absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#0f172a] border border-[#d4af37]/50 text-[#f3d479] text-[9px] font-bold flex items-center justify-center font-mono-num">
+                      {item.badge}
+                    </span>
+                  )}
+                  <div
+                    className={`w-10 h-10 rounded-xl ${item.iconBg} text-white flex items-center justify-center shadow-md ring-1 ring-white/20`}
+                  >
+                    <Icon className="w-5 h-5" strokeWidth={2} />
+                  </div>
+                  <span
+                    className={`text-[10px] sm:text-[11px] font-semibold text-center leading-tight ${
+                      active ? 'text-white' : 'text-slate-200'
+                    }`}
+                  >
+                    {item.label}
+                  </span>
                 </button>
               );
             })}
@@ -1798,7 +1824,7 @@ export function PowersView({
               <h3 className="font-display text-lg font-bold">Casa Real · Família Real</h3>
             </div>
             <p className="text-xs text-[var(--ink-soft)]">
-              O Monarca Administrador pode integrar príncipes, filhos e membros na Casa Real. Todos os membros da Família Real podem receber e outorgar títulos de nobreza na seção Títulos & Arquivo.
+              O Monarca Administrador pode integrar príncipes, filhos e membros na Casa Real. Todos os membros da Família Real podem receber e outorgar títulos de nobreza na seção Títulos Reais.
             </p>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               {royalHouseMembers.map((member) => (
@@ -1835,345 +1861,325 @@ export function PowersView({
             </>
           )}
 
-          {crownSub === 'sancao' && (
-            <>
-          <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
-            <h3 className="font-display text-lg font-bold">
-              Projetos Aguardando Sanção Real ({awaitingAssentBills.length})
-            </h3>
-            {awaitingAssentBills.length === 0 ? (
-              <p className="text-xs text-[var(--ink-soft)]">
-                Nenhum projeto aprovado pelas duas Casas aguarda Sanção Real no momento.
-              </p>
-            ) : (
-              <div className="space-y-3">
-                {awaitingAssentBills.map((bill) => (
-                  <div key={bill.id} className="p-4 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-3">
-                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                      <div className="space-y-1">
-                        <div className="text-xs font-bold text-amber-300">
-                          {bill.number} · Autor: {bill.authorName} ({getPartyCodeOrLabel(bill.authorParty)})
-                        </div>
-                        <div className="font-semibold text-sm">{bill.title}</div>
-                        <p className="text-xs text-[var(--ink-soft)]">{bill.summary}</p>
-                        <AttachmentBadges docUrl={bill.docUrl} pdfName={bill.pdfName} pdfDataUrl={bill.pdfDataUrl} />
-                      </div>
-                      {isRoyalAdmin ? (
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => handleAdvanceBill(bill, 'royal_assent_granted')}
-                            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
-                          >
-                            Conceder Sanção Real
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => handleAdvanceBill(bill, 'vetoed_by_crown')}
-                            className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
-                          >
-                            Aplicar Veto Real
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="text-xs font-medium text-amber-300 shrink-0">
-                          Aguardando assinatura da Coroa
-                        </span>
-                      )}
-                    </div>
-                    <LegalDocumentView
-                      articles={bill.articles}
-                      formattedText={bill.formattedText}
-                      compact
-                    />
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {isRoyalAdmin && (
-            <form
-              onSubmit={handleCreateRoyalDecree}
-              className="bg-[var(--card)] border border-amber-400/40 rounded-2xl p-5 space-y-3"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <CrownSvg className="w-5 h-5" />
-                  <h3 className="font-display text-lg font-bold text-amber-200">
-                    Assinar Decreto Real da Coroa
-                  </h3>
-                </div>
-                <span className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold">
-                  Assinatura Eletrônica + Selo Real Dourado
-                </span>
-              </div>
-
-              <label className="block">
-                <span className="text-xs text-[var(--ink-soft)]">Abrangência do Decreto Real</span>
-                <select
-                  value={royalDecScope}
-                  onChange={(e) => setRoyalDecScope(e.target.value as 'uk' | NationId)}
-                  className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                >
-                  <option value="uk">Todo o Reino Unido</option>
-                  {UK_NATIONS.map((n) => (
-                    <option key={n.id} value={n.id}>
-                      {n.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <LegalDocumentEditor
-                kind="royal_decree"
-                title={royalDecTitle}
-                onChangeTitle={setRoyalDecTitle}
-                summary={royalDecBody}
-                onChangeSummary={setRoyalDecBody}
-                articles={royalDecArticles}
-                onChangeArticles={setRoyalDecArticles}
-                scopeLabel={royalDecScope === 'uk' ? 'Reino Unido' : getNation(royalDecScope).name}
-                titlePlaceholder="Título do Decreto Real (ex: Proclamação Real de Honrarias)"
-                summaryPlaceholder="Ementa e considerandos do Decreto Real..."
-                summaryLabel="Ementa / Considerandos Reais"
-              />
-
-              <AttachmentPicker
-                compact
-                docUrl={royalDecDocUrl}
-                pdfName={royalDecPdfName}
-                pdfDataUrl={royalDecPdfDataUrl}
-                onChangeDocUrl={setRoyalDecDocUrl}
-                onChangePdf={(n, d) => {
-                  setRoyalDecPdfName(n);
-                  setRoyalDecPdfDataUrl(d);
-                }}
-                onError={onNotify}
-              />
-
-              <button
-                type="submit"
-                disabled={busy}
-                className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-slate-950 text-xs font-bold"
-              >
-                Assinar e Selar Decreto Real
-              </button>
-            </form>
-          )}
-            </>
-          )}
-
-          {crownSub === 'arquivo' && (
-            <>
-          {/* Outorga de Títulos da Coroa & Arquivo Constitucional */}
-          <div className="bg-[var(--card)] border border-[#d4af37]/35 rounded-2xl p-5 space-y-3">
-            <div className="flex items-center gap-2">
-              <Award className="w-5 h-5 text-[#d4af37]" />
-              <h3 className="font-display text-lg font-bold">Outorgar Títulos da Coroa</h3>
-            </div>
-            {canGrantRoyalTitles ? (
-              <form onSubmit={handleRoyalFamilyGrantTitle} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-                <label className="md:col-span-5 block">
-                  <span className="text-xs text-[var(--ink-soft)]">Jogador Agraciado</span>
-                  <select
-                    required
-                    value={royalTargetUid}
-                    onChange={(e) => setRoyalTargetUid(e.target.value)}
-                    className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                  >
-                    <option value="">Selecionar cidadão ou membro...</option>
-                    {citizens
-                      .filter((c) => me.isRoyalty || !c.isRoyalty)
-                      .map((c) => (
-                        <option key={c.userId} value={c.userId}>
-                          {c.politicalName} ({getPartyCodeOrLabel(c.party)}) {c.royalTitle ? `· ${c.royalTitle}` : ''}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-                <label className="md:col-span-4 block">
-                  <span className="text-xs text-[var(--ink-soft)]">Título Real / Nobreza</span>
-                  <select
-                    value={royalTitlePick}
-                    onChange={(e) => setRoyalTitlePick(e.target.value)}
-                    className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                  >
-                    {ROYAL_TITLES.map((t) => (
-                      <option key={t || 'none'} value={t}>
-                        {t || 'Remover título de nobreza'}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button
-                  type="submit"
-                  disabled={busy || !royalTargetUid}
-                  className="md:col-span-3 py-2 px-4 rounded-xl bg-[#d4af37] hover:bg-amber-400 text-[#0f172a] text-xs font-bold disabled:opacity-50"
-                >
-                  Conceder Título pela Casa Real
-                </button>
-              </form>
-            ) : (
-              <p className="text-xs text-[var(--ink-soft)]">
-                Apenas o Monarca ou membros designados da Família Real (Príncipes, Princesas e Duques da Casa Real) podem conceder títulos de nobreza a outros jogadores.
-              </p>
-            )}
-          </div>
-
-          {/* Leis Sancionadas e Decretos (Coletânea Oficial na Coroa Real) */}
-          <div className="p-5 rounded-3xl bg-gradient-to-r from-[#07142E] via-[#0B2358] to-[#1E3A8A] border border-amber-300/35 text-white flex flex-wrap items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                Arquivo Constitucional da Coroa Real · Reino Unido
-              </div>
-              <h3 className="font-display text-2xl font-bold">
-                Leis Sancionadas & Decretos Oficiais
-              </h3>
-              <p className="text-xs text-blue-100/85">
-                Todas as leis sancionadas pelo Monarca e os decretos assinados com assinatura eletrônica oficial e Selo Real da Coroa Britânica.
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <div className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
-              <h3 className="font-display text-lg font-bold">
-                Leis Sancionadas em Vigor ({sanctionedLaws.length})
-              </h3>
-              {sanctionedLaws.length === 0 ? (
-                <p className="text-xs text-[var(--ink-soft)]">
-                  Nenhuma lei foi sancionada pela Coroa ainda neste mandato.
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {sanctionedLaws.map((law) => {
-                    const effectiveSignature = law.electronicSignature || {
-                      signerId: 'crown',
-                      signerName: world.monarchName,
-                      signerRole: 'Monarca do Reino Unido · Coroa Britânica',
-                      signedAt: law.updatedAt || law.createdAt || Date.now(),
-                      verificationCode: `ASSENT-${law.id.slice(-6).toUpperCase()}`,
-                    };
-                    const effectiveSeal = law.royalSeal || {
-                      monarchName: world.monarchName,
-                      titleLabel: 'SANÇÃO REAL',
-                      stampedAt: law.updatedAt || law.createdAt || Date.now(),
-                      actType: 'royal_assent' as const,
-                      sealCode: `COROA-${law.id.slice(-6).toUpperCase()}`,
-                    };
-                    return (
-                      <div key={law.id} className="p-4 rounded-xl bg-[var(--paper)] border border-amber-400/45 space-y-2 text-xs">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-emerald-300">{law.number}</span>
-                          <span className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">
-                            Sancionada pelo Monarca
-                          </span>
-                        </div>
-                        <div className="font-bold text-sm">{law.title}</div>
-                        <p className="text-[var(--ink-soft)]">{law.summary}</p>
-                        <div className="text-[11px] text-[var(--ink-soft)]">
-                          Autoria: {law.authorName} ({getPartyCodeOrLabel(law.authorParty)}) · Esfera:{' '}
-                          {law.nationScope === 'uk' ? 'Reino Unido' : getNation(law.nationScope).name}
-                        </div>
-                        <AttachmentBadges docUrl={law.docUrl} pdfName={law.pdfName} pdfDataUrl={law.pdfDataUrl} />
-                        <LegalDocumentView
-                          articles={law.articles}
-                          formattedText={law.formattedText}
-                          electronicSignature={effectiveSignature}
-                          royalSeal={effectiveSeal}
-                          compact
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            <div className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
-              <h3 className="font-display text-lg font-bold">
-                Decretos Reais & Executivos ({(world.decrees || []).length})
-              </h3>
-              {(world.decrees || []).length === 0 ? (
-                <p className="text-xs text-[var(--ink-soft)]">Nenhum decreto publicado até o momento.</p>
-              ) : (
-                <div className="space-y-3">
-                  {(world.decrees || []).map((d) => {
-                    const canRevoke =
-                      !d.revoked &&
-                      (isPM || isCommonsMP || isCommonsSpeaker || isRoyalAdmin || d.authorId === me.userId);
-                    const effectiveSignature = d.electronicSignature || {
-                      signerId: d.authorId,
-                      signerName: d.authorName,
-                      signerRole: d.isRoyalDecree
-                        ? 'Monarca do Reino Unido · Coroa Britânica'
-                        : d.scope === 'uk'
-                        ? 'Primeiro-Ministro do Reino Unido · 10 Downing Street'
-                        : `Primeiro-Ministro Regional (${getNation(d.scope).name})`,
-                      signedAt: d.createdAt || Date.now(),
-                      verificationCode: `${d.isRoyalDecree ? 'REAL' : 'DEC'}-${d.id.slice(-6).toUpperCase()}`,
-                    };
-                    const effectiveSeal =
-                      d.royalSeal ||
-                      (d.isRoyalDecree
-                        ? {
-                            monarchName: d.authorName || world.monarchName,
-                            titleLabel: 'DECRETO REAL',
-                            stampedAt: d.createdAt || Date.now(),
-                            actType: 'royal_decree' as const,
-                            sealCode: `COROA-${d.id.slice(-6).toUpperCase()}`,
-                          }
-                        : undefined);
-                    return (
-                      <div key={d.id} className="p-4 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2 text-xs">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-amber-300">
-                            {d.number} · {d.scope === 'uk' ? 'Todo o Reino Unido' : getNation(d.scope).name}
-                          </span>
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                                d.revoked ? 'bg-rose-600 text-white' : 'bg-emerald-600 text-white'
-                              }`}
-                            >
-                              {d.revoked ? 'Revogado' : 'Em Vigor'}
-                            </span>
-                            {canRevoke && (
+          {crownSub === 'leis' && (
+            <div className="space-y-5">
+              <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
+                <h3 className="font-display text-lg font-bold text-white">
+                  Projetos Aguardando Sanção Real ({awaitingAssentBills.length})
+                </h3>
+                {awaitingAssentBills.length === 0 ? (
+                  <p className="text-xs text-[var(--ink-soft)]">
+                    Nenhum projeto aprovado pelas duas Casas aguarda Sanção Real no momento.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {awaitingAssentBills.map((bill) => (
+                      <div key={bill.id} className="p-4 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-3">
+                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                          <div className="space-y-1">
+                            <div className="text-xs font-bold text-amber-300">
+                              {bill.number} · Autor: {bill.authorName} ({getPartyCodeOrLabel(bill.authorParty)})
+                            </div>
+                            <div className="font-semibold text-sm text-white">{bill.title}</div>
+                            <p className="text-xs text-[var(--ink-soft)]">{bill.summary}</p>
+                            <AttachmentBadges docUrl={bill.docUrl} pdfName={bill.pdfName} pdfDataUrl={bill.pdfDataUrl} />
+                          </div>
+                          {isRoyalAdmin ? (
+                            <div className="flex items-center gap-2 shrink-0">
                               <button
                                 type="button"
                                 disabled={busy}
-                                onClick={() => handleRevokeDecree(d.id)}
-                                className="px-2.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold"
+                                onClick={() => handleAdvanceBill(bill, 'royal_assent_granted')}
+                                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
                               >
-                                Sustar / Revogar
+                                Conceder Sanção Real
                               </button>
-                            )}
-                          </div>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleAdvanceBill(bill, 'vetoed_by_crown')}
+                                className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
+                              >
+                                Aplicar Veto Real
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-xs font-medium text-amber-300 shrink-0">
+                              Aguardando assinatura da Coroa
+                            </span>
+                          )}
                         </div>
-                        <div className="font-bold text-sm">{d.title}</div>
-                        <p className="text-[var(--ink-soft)]">{d.body}</p>
-                        <div className="text-[11px] text-[var(--ink-soft)]">
-                          Assinado por: <strong>{d.authorName}</strong>
-                        </div>
-                        <AttachmentBadges docUrl={d.docUrl} pdfName={d.pdfName} pdfDataUrl={d.pdfDataUrl} />
                         <LegalDocumentView
-                          articles={d.articles}
-                          formattedText={d.formattedText}
-                          electronicSignature={effectiveSignature}
-                          royalSeal={effectiveSeal}
+                          articles={bill.articles}
+                          formattedText={bill.formattedText}
                           compact
                         />
                       </div>
-                    );
-                  })}
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
+                <h3 className="font-display text-lg font-bold text-white">
+                  Leis Sancionadas em Vigor ({sanctionedLaws.length})
+                </h3>
+                {sanctionedLaws.length === 0 ? (
+                  <p className="text-xs text-[var(--ink-soft)]">
+                    Nenhuma lei foi sancionada pela Coroa ainda neste mandato.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {sanctionedLaws.map((law) => {
+                      const effectiveSignature = law.electronicSignature || {
+                        signerId: 'crown',
+                        signerName: world.monarchName,
+                        signerRole: 'Monarca do Reino Unido · Coroa Britânica',
+                        signedAt: law.updatedAt || law.createdAt || Date.now(),
+                        verificationCode: `ASSENT-${law.id.slice(-6).toUpperCase()}`,
+                      };
+                      const effectiveSeal = law.royalSeal || {
+                        monarchName: world.monarchName,
+                        titleLabel: 'SANÇÃO REAL',
+                        stampedAt: law.updatedAt || law.createdAt || Date.now(),
+                        actType: 'royal_assent' as const,
+                        sealCode: `COROA-${law.id.slice(-6).toUpperCase()}`,
+                      };
+                      return (
+                        <div key={law.id} className="p-4 rounded-xl bg-[var(--paper)] border border-amber-400/45 space-y-2 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-emerald-300">{law.number}</span>
+                            <span className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">
+                              Sancionada pelo Monarca
+                            </span>
+                          </div>
+                          <div className="font-bold text-sm text-white">{law.title}</div>
+                          <p className="text-[var(--ink-soft)]">{law.summary}</p>
+                          <div className="text-[11px] text-[var(--ink-soft)]">
+                            Autoria: {law.authorName} ({getPartyCodeOrLabel(law.authorParty)}) · Esfera:{' '}
+                            {law.nationScope === 'uk' ? 'Reino Unido' : getNation(law.nationScope).name}
+                          </div>
+                          <AttachmentBadges docUrl={law.docUrl} pdfName={law.pdfName} pdfDataUrl={law.pdfDataUrl} />
+                          <LegalDocumentView
+                            articles={law.articles}
+                            formattedText={law.formattedText}
+                            electronicSignature={effectiveSignature}
+                            royalSeal={effectiveSeal}
+                            compact
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {crownSub === 'decretos' && (() => {
+            const royalDecrees = (world.decrees || []).filter((d) => d.isRoyalDecree);
+            return (
+              <div className="space-y-5">
+                {isRoyalAdmin && (
+                  <form
+                    onSubmit={handleCreateRoyalDecree}
+                    className="bg-[var(--card)] border border-amber-400/40 rounded-2xl p-5 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <CrownSvg className="w-5 h-5" />
+                        <h3 className="font-display text-lg font-bold text-amber-200">
+                          Assinar Decreto Real da Coroa
+                        </h3>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold">
+                        Assinatura Eletrônica + Selo Real Dourado
+                      </span>
+                    </div>
+
+                    <label className="block">
+                      <span className="text-xs text-[var(--ink-soft)]">Abrangência do Decreto Real</span>
+                      <select
+                        value={royalDecScope}
+                        onChange={(e) => setRoyalDecScope(e.target.value as 'uk' | NationId)}
+                        className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                      >
+                        <option value="uk">Todo o Reino Unido</option>
+                        {UK_NATIONS.map((n) => (
+                          <option key={n.id} value={n.id}>
+                            {n.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <LegalDocumentEditor
+                      kind="royal_decree"
+                      title={royalDecTitle}
+                      onChangeTitle={setRoyalDecTitle}
+                      summary={royalDecBody}
+                      onChangeSummary={setRoyalDecBody}
+                      articles={royalDecArticles}
+                      onChangeArticles={setRoyalDecArticles}
+                      scopeLabel={royalDecScope === 'uk' ? 'Reino Unido' : getNation(royalDecScope).name}
+                      titlePlaceholder="Título do Decreto Real (ex: Proclamação Real de Honrarias)"
+                      summaryPlaceholder="Ementa e considerandos do Decreto Real..."
+                      summaryLabel="Ementa / Considerandos Reais"
+                    />
+
+                    <AttachmentPicker
+                      compact
+                      docUrl={royalDecDocUrl}
+                      pdfName={royalDecPdfName}
+                      pdfDataUrl={royalDecPdfDataUrl}
+                      onChangeDocUrl={setRoyalDecDocUrl}
+                      onChangePdf={(n, d) => {
+                        setRoyalDecPdfName(n);
+                        setRoyalDecPdfDataUrl(d);
+                      }}
+                      onError={onNotify}
+                    />
+
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-slate-950 text-xs font-bold"
+                    >
+                      Assinar e Selar Decreto Real
+                    </button>
+                  </form>
+                )}
+
+                <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
+                  <h3 className="font-display text-lg font-bold text-white">
+                    Decretos Reais Publicados ({royalDecrees.length})
+                  </h3>
+                  {royalDecrees.length === 0 ? (
+                    <p className="text-xs text-[var(--ink-soft)]">
+                      Nenhum Decreto Real publicado pela Coroa até o momento.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      {royalDecrees.map((d) => {
+                        const canRevoke =
+                          !d.revoked && (isRoyalAdmin || d.authorId === me.userId);
+                        const effectiveSignature = d.electronicSignature || {
+                          signerId: d.authorId,
+                          signerName: d.authorName,
+                          signerRole: 'Monarca do Reino Unido · Coroa Britânica',
+                          signedAt: d.createdAt || Date.now(),
+                          verificationCode: `REAL-${d.id.slice(-6).toUpperCase()}`,
+                        };
+                        const effectiveSeal = d.royalSeal || {
+                          monarchName: d.authorName || world.monarchName,
+                          titleLabel: 'DECRETO REAL',
+                          stampedAt: d.createdAt || Date.now(),
+                          actType: 'royal_decree' as const,
+                          sealCode: `COROA-${d.id.slice(-6).toUpperCase()}`,
+                        };
+                        return (
+                          <div key={d.id} className="p-4 rounded-xl bg-[var(--paper)] border border-amber-400/35 space-y-2 text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-amber-300">
+                                {d.number} · {d.scope === 'uk' ? 'Todo o Reino Unido' : getNation(d.scope).name}
+                              </span>
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                    d.revoked ? 'bg-rose-600 text-white' : 'bg-emerald-600 text-white'
+                                  }`}
+                                >
+                                  {d.revoked ? 'Revogado' : 'Em Vigor'}
+                                </span>
+                                {canRevoke && (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => handleRevokeDecree(d.id)}
+                                    className="px-2.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold"
+                                  >
+                                    Revogar
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            <div className="font-bold text-sm text-white">{d.title}</div>
+                            <p className="text-[var(--ink-soft)]">{d.body}</p>
+                            <div className="text-[11px] text-[var(--ink-soft)]">
+                              Assinado por: <strong className="text-white">{d.authorName}</strong>
+                            </div>
+                            <AttachmentBadges docUrl={d.docUrl} pdfName={d.pdfName} pdfDataUrl={d.pdfDataUrl} />
+                            <LegalDocumentView
+                              articles={d.articles}
+                              formattedText={d.formattedText}
+                              electronicSignature={effectiveSignature}
+                              royalSeal={effectiveSeal}
+                              compact
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
+              </div>
+            );
+          })()}
+
+          {crownSub === 'titulos' && (
+            <div className="bg-[var(--card)] border border-[#d4af37]/35 rounded-2xl p-5 space-y-3">
+              <div className="flex items-center gap-2">
+                <Award className="w-5 h-5 text-[#d4af37]" />
+                <h3 className="font-display text-lg font-bold text-white">Outorgar Títulos da Coroa</h3>
+              </div>
+              {canGrantRoyalTitles ? (
+                <form onSubmit={handleRoyalFamilyGrantTitle} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                  <label className="md:col-span-5 block">
+                    <span className="text-xs text-[var(--ink-soft)]">Jogador Agraciado</span>
+                    <select
+                      required
+                      value={royalTargetUid}
+                      onChange={(e) => setRoyalTargetUid(e.target.value)}
+                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                    >
+                      <option value="">Selecionar cidadão ou membro...</option>
+                      {citizens
+                        .filter((c) => me.isRoyalty || !c.isRoyalty)
+                        .map((c) => (
+                          <option key={c.userId} value={c.userId}>
+                            {c.politicalName} ({getPartyCodeOrLabel(c.party)}) {c.royalTitle ? `· ${c.royalTitle}` : ''}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <label className="md:col-span-4 block">
+                    <span className="text-xs text-[var(--ink-soft)]">Título Real / Nobreza</span>
+                    <select
+                      value={royalTitlePick}
+                      onChange={(e) => setRoyalTitlePick(e.target.value)}
+                      className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                    >
+                      {ROYAL_TITLES.map((t) => (
+                        <option key={t || 'none'} value={t}>
+                          {t || 'Remover título de nobreza'}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={busy || !royalTargetUid}
+                    className="md:col-span-3 py-2 px-4 rounded-xl bg-[#d4af37] hover:bg-amber-400 text-[#0f172a] text-xs font-bold disabled:opacity-50"
+                  >
+                    Conceder Título pela Casa Real
+                  </button>
+                </form>
+              ) : (
+                <p className="text-xs text-[var(--ink-soft)]">
+                  Apenas o Monarca ou membros designados da Família Real (Príncipes, Princesas e Duques da Casa Real) podem conceder títulos de nobreza a outros jogadores.
+                </p>
               )}
             </div>
-          </div>
-            </>
           )}
         </div>
       )}
@@ -3041,7 +3047,7 @@ export function PowersView({
                   type="button"
                   onClick={() => {
                     setSub('crown');
-                    setCrownSub('arquivo');
+                    setCrownSub('decretos');
                   }}
                   className="px-3.5 py-2 rounded-xl bg-[#012169] hover:bg-[#0B2D7A] text-white font-bold shrink-0"
                 >
@@ -4940,7 +4946,7 @@ export function PowersView({
                   type="button"
                   onClick={() => {
                     setSub('crown');
-                    setCrownSub('arquivo');
+                    setCrownSub('leis');
                   }}
                   className="px-3 py-1 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[11px] font-bold"
                 >
@@ -5019,7 +5025,7 @@ export function PowersView({
             )}
             <button
               type="button"
-              onClick={() => setSub('commons')}
+              onClick={() => (onNavigate ? onNavigate('powers', 'commons') : setSub('commons'))}
               className="px-4 py-2 rounded-xl bg-[#012169] hover:bg-[#0B2358] text-white text-xs font-bold whitespace-nowrap"
             >
               Ver Governo da União (Westminster)
@@ -5029,50 +5035,9 @@ export function PowersView({
       )}
 
       {sub === 'devolved' && !isEnglandResident && (
-        <div className="space-y-5">
-          <div className="p-5 rounded-3xl bg-gradient-to-r from-[#07142E] via-[#0B2358] to-[#1E3A8A] border border-amber-300/25 text-white flex flex-wrap items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                {lockedDevolvedRegion
-                  ? `Região da Sua Residência · ${getNation(lockedDevolvedRegion).name}`
-                  : 'Parlamentos & Governos Regionais do Reino Unido'}
-              </div>
-              <h3 className="font-display text-xl font-bold">
-                {lockedDevolvedRegion
-                  ? getNation(lockedDevolvedRegion).legislatureName
-                  : 'Escócia, País de Gales & Irlanda do Norte'}
-              </h3>
-              <p className="text-xs text-blue-100/85">
-                {lockedDevolvedRegion
-                  ? `Você tem acesso exclusivo ao Parlamento e Executivo de ${getNation(lockedDevolvedRegion).name} por residir nesta região${me.residencePropertyName ? ` (${me.residencePropertyName})` : ''}.`
-                  : 'Selecione uma nação abaixo para exibir exclusivamente seu Parlamento Regional e seu Executivo Regional. A Inglaterra responde diretamente ao Governo da União em Westminster.'}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {onNavigate && (
-                <button
-                  type="button"
-                  onClick={() => onNavigate('more', 'properties')}
-                  className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap"
-                >
-                  <span>Minhas Casas →</span>
-                </button>
-              )}
-              {onNavigate && (
-                <button
-                  type="button"
-                  onClick={() => onNavigate('elections', 'map')}
-                  className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap"
-                >
-                  <Compass className="w-4 h-4" />
-                  <span>Mapa de Apuração Eleitoral →</span>
-                </button>
-              )}
-            </div>
-          </div>
-
+        <div className="space-y-4">
           {/* Sub-abas: Legislativo Regional & Executivo Regional + Seletor Exclusivo de Região */}
-          <div className="flex flex-wrap items-center justify-between gap-3 p-2 rounded-2xl bg-[#172554] border border-blue-400/25">
+          <div className="flex flex-wrap items-center justify-between gap-3 p-2 rounded-2xl bg-[#172554] border border-blue-400/25 shadow-md">
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
               <button
                 type="button"

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   BadgeCheck,
+  BarChart3,
   BookOpen,
   Building2,
   ChevronRight,
@@ -8,6 +9,8 @@ import {
   Coins,
   Flag,
   Gavel,
+  GraduationCap,
+  Home,
   Landmark,
   LineChart,
   Newspaper,
@@ -16,6 +19,7 @@ import {
   ScrollText,
   Sparkles,
   ThumbsUp,
+  Ticket,
   Vote,
   Wine,
 } from 'lucide-react';
@@ -334,16 +338,16 @@ export function HomeView({
   const openQuickAccess = onQuickAccessNavigate || onNavigate;
   const quickIcons = [
     {
-      label: 'Gazeta Oficial',
-      icon: Newspaper,
-      colorClass: 'from-sky-500 to-blue-600 shadow-sky-900/40',
-      onClick: () => openQuickAccess('gazette'),
+      label: 'Loteria',
+      icon: Ticket,
+      colorClass: 'from-amber-400 to-yellow-600 shadow-amber-900/40',
+      onClick: () => openQuickAccess('more', 'lottery'),
     },
     {
-      label: 'Urnas',
-      icon: Vote,
-      colorClass: 'from-emerald-500 to-teal-600 shadow-emerald-900/40',
-      onClick: () => openQuickAccess('elections'),
+      label: 'Imóveis',
+      icon: Home,
+      colorClass: 'from-rose-500 to-pink-600 shadow-rose-900/40',
+      onClick: () => openQuickAccess('more', 'properties'),
     },
     {
       label: 'Bolsa Londres',
@@ -358,16 +362,16 @@ export function HomeView({
       onClick: () => openQuickAccess('more', 'companies'),
     },
     {
-      label: 'Leis',
-      icon: ScrollText,
-      colorClass: 'from-indigo-500 to-blue-700 shadow-indigo-900/40',
-      onClick: () => openQuickAccess('powers', 'commons'),
+      label: 'Universidades',
+      icon: GraduationCap,
+      colorClass: 'from-indigo-500 to-violet-700 shadow-indigo-900/40',
+      onClick: () => openQuickAccess('more', 'education'),
     },
     {
-      label: 'Justiça',
-      icon: Gavel,
-      colorClass: 'from-rose-500 to-red-700 shadow-rose-900/40',
-      onClick: () => openQuickAccess('powers', 'judiciary'),
+      label: 'Aprovação & Pesquisas',
+      icon: BarChart3,
+      colorClass: 'from-cyan-500 to-blue-600 shadow-cyan-900/40',
+      onClick: () => openQuickAccess('more', 'polls'),
     },
     {
       label: 'Banco (£)',

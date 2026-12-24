@@ -9956,8 +9956,8 @@ export async function fsUpdateTaxRates(
   const w = snap.world;
   const isTreasury = w.cabinet?.treasury?.userId === me.userId;
   const isPM = w.pmUserId === me.userId;
-  if (!me.isRoyalty && !isTreasury && !isPM) {
-    throw new Error('Somente o(a) Chanceler do Erário, o(a) Primeiro-Ministro(a) ou a Administração Real pode alterar as alíquotas da Receita Real.');
+  if (!isTreasury && !isPM) {
+    throw new Error('Somente o(a) Chanceler do Erário ou o(a) Primeiro-Ministro(a) em exercício pode alterar as alíquotas da Receita Real.');
   }
 
   const current = getTaxRates(w.taxRates);
@@ -16039,9 +16039,9 @@ export async function fsUpdateRegionalTaxRates(
   const natState = getOrInitDevolvedNation(snap.world, devId);
   const isFM = natState.firstMinisterId === me.userId;
   const isRegFinance = natState.cabinet?.finance?.userId === me.userId;
-  if (!me.isRoyalty && !isFM && !isRegFinance) {
+  if (!isFM && !isRegFinance) {
     throw new Error(
-      `Somente o(a) Primeiro-Ministro(a) Regional, o(a) Secretário(a) de Finanças de ${getNation(devId).name} ou a Administração Real pode alterar as alíquotas regionais.`
+      `Somente o(a) Primeiro-Ministro(a) Regional ou o(a) Secretário(a) de Finanças em exercício de ${getNation(devId).name} pode alterar as alíquotas regionais.`
     );
   }
 
