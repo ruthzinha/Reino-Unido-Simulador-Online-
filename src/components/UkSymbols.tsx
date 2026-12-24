@@ -107,14 +107,13 @@ export function InstitutionBanner({
   src,
   alt,
   title,
-  subtitle,
   heightClass = 'min-h-[11.5rem] sm:min-h-[13.5rem]',
   badge,
 }: {
   src: string;
   alt: string;
   title: string;
-  subtitle: string;
+  subtitle?: string;
   heightClass?: string;
   badge?: React.ReactNode;
 }) {
@@ -122,7 +121,7 @@ export function InstitutionBanner({
 
   return (
     <div
-      className={`relative w-full ${heightClass} rounded-2xl overflow-hidden border border-[#d4af37]/35 bg-[#172554] flex flex-col justify-end shadow-md`}
+      className={`relative w-full ${heightClass} rounded-2xl overflow-hidden border border-[#d4af37]/30 bg-[#172554] flex flex-col justify-end shadow-md`}
     >
       {!imgError ? (
         <img
@@ -137,16 +136,10 @@ export function InstitutionBanner({
           <CrownSvg className="w-12 h-12 opacity-40" />
         </div>
       )}
-      <div className="absolute inset-0 bg-gradient-to-t from-[#0f172a]/92 via-[#172554]/55 to-transparent" />
+      <div className="absolute inset-0 bg-gradient-to-t from-[#0f172a]/90 via-[#0f172a]/35 to-transparent" />
       <div className="relative z-10 p-4 sm:p-5 flex flex-wrap sm:flex-nowrap items-end justify-between gap-3 sm:gap-4">
         <div className="min-w-0 flex-1">
-          <div className="flex items-start gap-2 mb-1.5">
-            <UnionJackSvg className="w-5 h-3.5 mt-0.5 shrink-0" />
-            <span className="text-[11px] sm:text-xs font-medium text-[#d4af37] leading-snug break-words">
-              {subtitle}
-            </span>
-          </div>
-          <h2 className="font-display text-lg sm:text-2xl font-bold text-white leading-snug break-words">
+          <h2 className="font-display text-lg sm:text-2xl font-bold text-white leading-snug break-words drop-shadow">
             {title}
           </h2>
         </div>

@@ -1,5 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import {
   ArrowDownLeft,
   ArrowUpRight,
   Building2,
@@ -48,7 +57,6 @@ interface NormalizedMovement {
   amountGBP: number;
   createdAt: number;
   actor: string;
-  rawCategory?: string;
 }
 
 interface DayPoint {
@@ -81,7 +89,10 @@ function classifyTxCategory(tx: BankTransaction): string {
   if (desc.includes('cartório') || desc.includes('emolumento') || desc.includes('certidão') || desc.includes('identidade')) {
     return 'Taxa de Cartório';
   }
-  if (tx.category === 'tax' || desc.includes('imposto') || desc.includes('tribut')) return 'Imposto';
+  if (desc.includes('incorporação')) return 'Empresas';
+  if (tx.category === 'tax' || desc.includes('imposto') || desc.includes('tribut') || desc.includes('seguro nacional')) {
+    return 'Tributo';
+  }
   if (tx.category === 'salary' || desc.includes('folha') || desc.includes('salár')) return 'Folha Salarial';
   if (desc.includes('licitaç') || desc.includes('contrato')) return 'Licitação / Contrato';
   if (tx.category === 'gilts' || desc.includes('título')) return 'Dívida / Títulos';
@@ -106,8 +117,6 @@ export function TreasuryFinancePanel({
   contextLabel,
 }: TreasuryFinancePanelProps) {
   const [period, setPeriod] = useState<PeriodDays>(7);
-  const [hoverBalanceIdx, setHoverBalanceIdx] = useState<number | null>(null);
-  const [hoverCompareIdx, setHoverCompareIdx] = useState<number | null>(null);
 
   const budgets = useMemo(() => world.budgets || [], [world.budgets]);
   const activeBudget = useMemo(
@@ -117,7 +126,6 @@ export function TreasuryFinancePanel({
   const currentTaxPct = activeBudget?.taxRatePct ?? fallbackTaxRatePct;
   const nsiRate = nsiCompany?.savingsInterestRatePct ?? 4.25;
 
-  // Real movements list combining treasuryTransactions (primary) or paid budgets / tenders / contracts (fallback)
   const allMovements = useMemo<NormalizedMovement[]>(() => {
     if (treasuryTransactions.length > 0) {
       return treasuryTransactions
@@ -132,7 +140,6 @@ export function TreasuryFinancePanel({
             amountGBP: Math.max(0, Number(tx.amountGBP) || 0),
             createdAt: typeof tx.createdAt === 'number' && tx.createdAt > 0 ? tx.createdAt : Date.now(),
             actor: isInflow ? tx.fromName || 'Contribuinte' : tx.toName || 'Beneficiário',
-            rawCategory: tx.category,
           };
         })
         .sort((a, b) => b.createdAt - a.createdAt);
@@ -149,7 +156,6 @@ export function TreasuryFinancePanel({
           amountGBP: Math.max(0, Number(b.totalGBP) || 0),
           createdAt: b.payrollPaidAt || b.updatedAt || b.createdAt || Date.now(),
           actor: b.payrollPaidByName || 'Tesouro de Sua Majestade',
-          rawCategory: 'salary',
         })),
       ...(world.tenders || [])
         .filter((t) => t.status === 'awarded')
@@ -161,7 +167,6 @@ export function TreasuryFinancePanel({
           amountGBP: Math.max(0, Number(t.budgetGBP) || 0),
           createdAt: t.createdAt || Date.now(),
           actor: t.winnerCompanyName || 'Fornecedor Público',
-          rawCategory: 'contract',
         })),
       ...openContracts.map((c) => ({
         id: `ctr_${c.id}`,
@@ -171,19 +176,17 @@ export function TreasuryFinancePanel({
         amountGBP: Math.max(0, Number(c.amountGBP) || 0),
         createdAt: c.createdAt || Date.now(),
         actor: c.companyName || c.authorName,
-        rawCategory: 'contract',
       })),
     ];
 
     return fallback.sort((a, b) => b.createdAt - a.createdAt);
   }, [treasuryTransactions, budgets, world.tenders, openContracts]);
 
-  // Build daily series over the selected 7 / 15 / 30 days window
   const dailySeries = useMemo<DayPoint[]>(() => {
     const now = new Date();
     now.setHours(12, 0, 0, 0);
 
-    const days: { key: string; label: string; fullDate: string; rev: number; exp: number }[] = [];
+    const days: { key: string; label: string; fullDate: string }[] = [];
     const byKey = new Map<string, { rev: number; exp: number }>();
 
     for (let i = period - 1; i >= 0; i -= 1) {
@@ -192,7 +195,7 @@ export function TreasuryFinancePanel({
       const label = d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
       const fullDate = d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' });
       byKey.set(key, { rev: 0, exp: 0 });
-      days.push({ key, label, fullDate, rev: 0, exp: 0 });
+      days.push({ key, label, fullDate });
     }
 
     for (const mov of allMovements) {
@@ -204,7 +207,6 @@ export function TreasuryFinancePanel({
       }
     }
 
-    // Walk backwards from current world.treasuryBalance to compute true historical end-of-day cash balance
     let runningBalance = Number(world.treasuryBalance) || 0;
     const result: DayPoint[] = new Array(days.length);
     for (let i = days.length - 1; i >= 0; i -= 1) {
@@ -214,9 +216,9 @@ export function TreasuryFinancePanel({
         key: d.key,
         label: d.label,
         fullDate: d.fullDate,
-        revenues: bucket.rev,
-        expenses: bucket.exp,
-        balance: Math.max(0, runningBalance),
+        revenues: Math.round(bucket.rev * 100) / 100,
+        expenses: Math.round(bucket.exp * 100) / 100,
+        balance: Math.max(0, Math.round(runningBalance * 100) / 100),
       };
       runningBalance = runningBalance - (bucket.rev - bucket.exp);
     }
@@ -230,7 +232,6 @@ export function TreasuryFinancePanel({
     return { revenues, expenses, net };
   }, [dailySeries]);
 
-  // Budget categories (Educação, Justiça, Comércio, Regiões, Folha Salarial)
   const budgetCategories = useMemo(() => {
     const alloc = activeBudget?.allocations || fallbackBudgetAlloc || {
       educationGBP: 0,
@@ -245,7 +246,6 @@ export function TreasuryFinancePanel({
         ? sumOfficeSalaries(activeBudget)
         : alloc.publicDebtServiceGBP || 0;
 
-    // Derive real spent per area from auditReports, paid payrolls, contracts and transactions
     const audits = world.auditReports || [];
     const auditSpendFor = (matchIds: string[]) =>
       audits
@@ -340,80 +340,6 @@ export function TreasuryFinancePanel({
     return { items: raw, totalApproved };
   }, [activeBudget, fallbackBudgetAlloc, world.auditReports, world.tenders, allMovements, openContracts, budgets]);
 
-  // Chart geometry helpers
-  const W = 520;
-  const H = 190;
-  const PAD = { top: 18, right: 16, bottom: 28, left: 56 };
-  const plotW = W - PAD.left - PAD.right;
-  const plotH = H - PAD.top - PAD.bottom;
-
-  const balanceChart = useMemo(() => {
-    const vals = dailySeries.map((d) => d.balance);
-    const minRaw = Math.min(...vals, 0);
-    const maxRaw = Math.max(...vals, 100);
-    const span = maxRaw - minRaw || Math.max(100, maxRaw * 0.2);
-    const yMin = Math.max(0, minRaw - span * 0.12);
-    const yMax = maxRaw + span * 0.12;
-    const ySpan = yMax - yMin || 1;
-
-    const coords = dailySeries.map((d, i) => {
-      const x = PAD.left + (dailySeries.length <= 1 ? plotW / 2 : (i / (dailySeries.length - 1)) * plotW);
-      const y = PAD.top + plotH - ((d.balance - yMin) / ySpan) * plotH;
-      return { x, y, d };
-    });
-
-    const linePath = coords.map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(' ');
-    const areaPath =
-      coords.length > 0
-        ? `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${(PAD.top + plotH).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(PAD.top + plotH).toFixed(1)} Z`
-        : '';
-
-    const yTicks = [0, 0.5, 1].map((t) => ({
-      y: PAD.top + plotH - t * plotH,
-      label: formatCompactGBP(yMin + t * ySpan),
-    }));
-
-    return { coords, linePath, areaPath, yTicks };
-  }, [dailySeries, plotW, plotH]);
-
-  const compareChart = useMemo(() => {
-    const maxVal = Math.max(
-      100,
-      ...dailySeries.map((d) => Math.max(d.revenues, d.expenses)),
-    );
-    const yMax = maxVal * 1.15;
-
-    const revCoords = dailySeries.map((d, i) => ({
-      x: PAD.left + (dailySeries.length <= 1 ? plotW / 2 : (i / (dailySeries.length - 1)) * plotW),
-      y: PAD.top + plotH - (d.revenues / yMax) * plotH,
-      d,
-    }));
-    const expCoords = dailySeries.map((d, i) => ({
-      x: PAD.left + (dailySeries.length <= 1 ? plotW / 2 : (i / (dailySeries.length - 1)) * plotW),
-      y: PAD.top + plotH - (d.expenses / yMax) * plotH,
-      d,
-    }));
-
-    const revPath = revCoords.map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(' ');
-    const expPath = expCoords.map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(' ');
-    const yTicks = [0, 0.5, 1].map((t) => ({
-      y: PAD.top + plotH - t * plotH,
-      label: formatCompactGBP(t * yMax),
-    }));
-
-    return { revCoords, expCoords, revPath, expPath, yTicks };
-  }, [dailySeries, plotW, plotH]);
-
-  const xLabelIndices = useMemo(() => {
-    const n = dailySeries.length;
-    if (n <= 1) return [0];
-    if (n <= 7) return Array.from({ length: n }, (_, i) => i);
-    const mid = Math.floor((n - 1) / 2);
-    const q1 = Math.floor((n - 1) / 4);
-    const q3 = Math.floor(((n - 1) * 3) / 4);
-    return Array.from(new Set([0, q1, mid, q3, n - 1]));
-  }, [dailySeries.length]);
-
   const recentStatement = allMovements.slice(0, 10);
 
   return (
@@ -445,11 +371,7 @@ export function TreasuryFinancePanel({
                   <button
                     key={d}
                     type="button"
-                    onClick={() => {
-                      setPeriod(d);
-                      setHoverBalanceIdx(null);
-                      setHoverCompareIdx(null);
-                    }}
+                    onClick={() => setPeriod(d)}
                     className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all whitespace-nowrap ${
                       active
                         ? 'bg-[#d4af37] text-[#0f172a] shadow-xs'
@@ -474,7 +396,7 @@ export function TreasuryFinancePanel({
           </div>
         </div>
 
-        {/* 3 Mini-cards: Receitas, Despesas, Resultado (Superávit / Déficit) */}
+        {/* 3 Mini-cards: Receitas, Despesas, Resultado */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="rounded-xl bg-[#1e293b]/90 border border-emerald-400/25 p-3.5 flex items-center justify-between gap-2">
             <div className="min-w-0">
@@ -554,128 +476,66 @@ export function TreasuryFinancePanel({
           </div>
         </div>
 
-        {/* Dois Gráficos de Linha Lado a Lado */}
+        {/* Dois Gráficos Profissionais Recharts (AreaChart com curva suave monotone e tooltip dourado) */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
           {/* Gráfico 1: Evolução do Saldo em Caixa (£) */}
           <div className="rounded-xl bg-[#0f172a] border border-blue-400/20 p-3.5 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <div className="text-xs font-bold text-white">Evolução do Saldo em Caixa (£)</div>
-                <div className="text-[10px] text-slate-400">Histórico diário consolidado · {period} dias</div>
-              </div>
-              {hoverBalanceIdx !== null && balanceChart.coords[hoverBalanceIdx] && (
-                <div className="px-2 py-1 rounded-lg bg-[#172554] border border-amber-400/40 text-[10px] font-mono-num text-amber-200">
-                  {balanceChart.coords[hoverBalanceIdx].d.fullDate}:{' '}
-                  <strong>{formatGBP(balanceChart.coords[hoverBalanceIdx].d.balance)}</strong>
-                </div>
-              )}
+            <div>
+              <div className="text-xs font-bold text-white">Evolução do Saldo em Caixa (£)</div>
+              <div className="text-[10px] text-slate-400">Curva suavizada diária · últimos {period} dias</div>
             </div>
-
-            <div className="w-full overflow-hidden">
-              <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto block" role="img" aria-label="Gráfico de evolução do saldo em caixa">
-                <defs>
-                  <linearGradient id="treasuryBalanceGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#d4af37" stopOpacity="0.34" />
-                    <stop offset="100%" stopColor="#172554" stopOpacity="0.02" />
-                  </linearGradient>
-                </defs>
-
-                {balanceChart.yTicks.map((t, i) => (
-                  <g key={i}>
-                    <line
-                      x1={PAD.left}
-                      y1={t.y}
-                      x2={W - PAD.right}
-                      y2={t.y}
-                      stroke="rgba(148,163,184,0.16)"
-                      strokeDasharray="4 4"
-                    />
-                    <text
-                      x={PAD.left - 8}
-                      y={t.y + 3.5}
-                      textAnchor="end"
-                      fill="#94a3b8"
-                      fontSize="10"
-                      fontFamily="IBM Plex Mono, monospace"
-                    >
-                      {t.label}
-                    </text>
-                  </g>
-                ))}
-
-                {balanceChart.areaPath && (
-                  <path d={balanceChart.areaPath} fill="url(#treasuryBalanceGrad)" />
-                )}
-                {balanceChart.linePath && (
-                  <path
-                    d={balanceChart.linePath}
-                    fill="none"
-                    stroke="#d4af37"
-                    strokeWidth="2.5"
-                    strokeLinejoin="round"
-                    strokeLinecap="round"
+            <div className="h-[210px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={dailySeries} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="rechartsBalanceGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#d4af37" stopOpacity={0.42} />
+                      <stop offset="95%" stopColor="#d4af37" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid stroke="rgba(148,163,184,0.14)" strokeDasharray="3 3" vertical={false} />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fill: '#94a3b8', fontSize: 10, fontFamily: 'IBM Plex Mono, monospace' }}
+                    axisLine={false}
+                    tickLine={false}
+                    minTickGap={16}
                   />
-                )}
-
-                {balanceChart.coords.map((c, i) => {
-                  const isHovered = hoverBalanceIdx === i;
-                  return (
-                    <g key={c.d.key}>
-                      {isHovered && (
-                        <line
-                          x1={c.x}
-                          y1={PAD.top}
-                          x2={c.x}
-                          y2={PAD.top + plotH}
-                          stroke="rgba(212,175,55,0.45)"
-                          strokeDasharray="3 3"
-                        />
-                      )}
-                      <circle
-                        cx={c.x}
-                        cy={c.y}
-                        r={isHovered ? 5 : dailySeries.length <= 15 ? 3 : 2}
-                        fill={isHovered ? '#fde68a' : '#d4af37'}
-                        stroke="#0f172a"
-                        strokeWidth="1.5"
-                      />
-                      <rect
-                        x={c.x - Math.max(8, plotW / Math.max(dailySeries.length, 1) / 2)}
-                        y={PAD.top}
-                        width={Math.max(16, plotW / Math.max(dailySeries.length, 1))}
-                        height={plotH}
-                        fill="transparent"
-                        className="cursor-pointer"
-                        onMouseEnter={() => setHoverBalanceIdx(i)}
-                        onMouseLeave={() => setHoverBalanceIdx(null)}
-                        onClick={() => setHoverBalanceIdx(hoverBalanceIdx === i ? null : i)}
-                      />
-                    </g>
-                  );
-                })}
-
-                {xLabelIndices.map((idx) => {
-                  const c = balanceChart.coords[idx];
-                  if (!c) return null;
-                  return (
-                    <text
-                      key={c.d.key}
-                      x={c.x}
-                      y={H - 8}
-                      textAnchor="middle"
-                      fill="#94a3b8"
-                      fontSize="10"
-                      fontFamily="IBM Plex Mono, monospace"
-                    >
-                      {c.d.label}
-                    </text>
-                  );
-                })}
-              </svg>
+                  <YAxis
+                    domain={['auto', 'auto']}
+                    tickFormatter={formatCompactGBP}
+                    tick={{ fill: '#94a3b8', fontSize: 10, fontFamily: 'IBM Plex Mono, monospace' }}
+                    axisLine={false}
+                    tickLine={false}
+                    width={54}
+                  />
+                  <Tooltip
+                    content={({ active, payload }) => {
+                      if (!active || !payload?.length) return null;
+                      const pt = payload[0].payload as DayPoint;
+                      return (
+                        <div className="rounded-xl bg-[#0f172a]/95 border border-[#d4af37]/70 px-3 py-2 shadow-xl text-xs">
+                          <div className="text-[10px] font-semibold text-amber-300 mb-0.5">{pt.fullDate}</div>
+                          <div className="font-mono-num font-bold text-white">{formatGBP(pt.balance)}</div>
+                        </div>
+                      );
+                    }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="balance"
+                    stroke="#d4af37"
+                    strokeWidth={2.5}
+                    fillOpacity={1}
+                    fill="url(#rechartsBalanceGrad)"
+                    activeDot={{ r: 5, fill: '#fde68a', stroke: '#0f172a', strokeWidth: 2 }}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
             </div>
           </div>
 
-          {/* Gráfico 2: Comparativo Receitas (esmeralda) vs Despesas (coral) */}
+          {/* Gráfico 2: Receitas vs Despesas */}
           <div className="rounded-xl bg-[#0f172a] border border-blue-400/20 p-3.5 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -691,135 +551,81 @@ export function TreasuryFinancePanel({
                   </span>
                 </div>
               </div>
-              {hoverCompareIdx !== null && compareChart.revCoords[hoverCompareIdx] && (
-                <div className="px-2 py-1 rounded-lg bg-[#172554] border border-blue-400/35 text-[10px] font-mono-num text-white flex items-center gap-2">
-                  <span className="text-slate-300">{compareChart.revCoords[hoverCompareIdx].d.label}</span>
-                  <span className="text-emerald-300">
-                    +{formatCompactGBP(compareChart.revCoords[hoverCompareIdx].d.revenues)}
-                  </span>
-                  <span className="text-rose-300">
-                    -{formatCompactGBP(compareChart.expCoords[hoverCompareIdx].d.expenses)}
-                  </span>
-                </div>
-              )}
             </div>
-
-            <div className="w-full overflow-hidden">
-              <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto block" role="img" aria-label="Gráfico comparativo de receitas e despesas diárias">
-                {compareChart.yTicks.map((t, i) => (
-                  <g key={i}>
-                    <line
-                      x1={PAD.left}
-                      y1={t.y}
-                      x2={W - PAD.right}
-                      y2={t.y}
-                      stroke="rgba(148,163,184,0.16)"
-                      strokeDasharray="4 4"
-                    />
-                    <text
-                      x={PAD.left - 8}
-                      y={t.y + 3.5}
-                      textAnchor="end"
-                      fill="#94a3b8"
-                      fontSize="10"
-                      fontFamily="IBM Plex Mono, monospace"
-                    >
-                      {t.label}
-                    </text>
-                  </g>
-                ))}
-
-                {compareChart.revPath && (
-                  <path
-                    d={compareChart.revPath}
-                    fill="none"
+            <div className="h-[210px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={dailySeries} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="rechartsRevGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#10b981" stopOpacity={0.35} />
+                      <stop offset="95%" stopColor="#10b981" stopOpacity={0.02} />
+                    </linearGradient>
+                    <linearGradient id="rechartsExpGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#fb7185" stopOpacity={0.32} />
+                      <stop offset="95%" stopColor="#fb7185" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid stroke="rgba(148,163,184,0.14)" strokeDasharray="3 3" vertical={false} />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fill: '#94a3b8', fontSize: 10, fontFamily: 'IBM Plex Mono, monospace' }}
+                    axisLine={false}
+                    tickLine={false}
+                    minTickGap={16}
+                  />
+                  <YAxis
+                    domain={['auto', 'auto']}
+                    tickFormatter={formatCompactGBP}
+                    tick={{ fill: '#94a3b8', fontSize: 10, fontFamily: 'IBM Plex Mono, monospace' }}
+                    axisLine={false}
+                    tickLine={false}
+                    width={54}
+                  />
+                  <Tooltip
+                    content={({ active, payload }) => {
+                      if (!active || !payload?.length) return null;
+                      const pt = payload[0].payload as DayPoint;
+                      return (
+                        <div className="rounded-xl bg-[#0f172a]/95 border border-[#d4af37]/70 px-3 py-2 shadow-xl text-xs space-y-1">
+                          <div className="text-[10px] font-semibold text-amber-300">{pt.fullDate}</div>
+                          <div className="flex items-center justify-between gap-4 font-mono-num">
+                            <span className="text-emerald-300">Receitas</span>
+                            <strong className="text-emerald-300">+{formatGBP(pt.revenues)}</strong>
+                          </div>
+                          <div className="flex items-center justify-between gap-4 font-mono-num">
+                            <span className="text-rose-300">Despesas</span>
+                            <strong className="text-rose-300">-{formatGBP(pt.expenses)}</strong>
+                          </div>
+                        </div>
+                      );
+                    }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="revenues"
                     stroke="#10b981"
-                    strokeWidth="2.4"
-                    strokeLinejoin="round"
-                    strokeLinecap="round"
+                    strokeWidth={2.2}
+                    fillOpacity={1}
+                    fill="url(#rechartsRevGrad)"
+                    activeDot={{ r: 4.5, fill: '#34d399', stroke: '#0f172a', strokeWidth: 2 }}
                   />
-                )}
-                {compareChart.expPath && (
-                  <path
-                    d={compareChart.expPath}
-                    fill="none"
+                  <Area
+                    type="monotone"
+                    dataKey="expenses"
                     stroke="#fb7185"
-                    strokeWidth="2.4"
-                    strokeLinejoin="round"
-                    strokeLinecap="round"
+                    strokeWidth={2.2}
+                    fillOpacity={1}
+                    fill="url(#rechartsExpGrad)"
+                    activeDot={{ r: 4.5, fill: '#fda4af', stroke: '#0f172a', strokeWidth: 2 }}
                   />
-                )}
-
-                {compareChart.revCoords.map((rc, i) => {
-                  const ec = compareChart.expCoords[i];
-                  const isHovered = hoverCompareIdx === i;
-                  return (
-                    <g key={rc.d.key}>
-                      {isHovered && (
-                        <line
-                          x1={rc.x}
-                          y1={PAD.top}
-                          x2={rc.x}
-                          y2={PAD.top + plotH}
-                          stroke="rgba(148,163,184,0.35)"
-                          strokeDasharray="3 3"
-                        />
-                      )}
-                      <circle
-                        cx={rc.x}
-                        cy={rc.y}
-                        r={isHovered ? 4.5 : dailySeries.length <= 15 ? 2.5 : 1.75}
-                        fill="#10b981"
-                        stroke="#0f172a"
-                        strokeWidth="1.2"
-                      />
-                      <circle
-                        cx={ec.x}
-                        cy={ec.y}
-                        r={isHovered ? 4.5 : dailySeries.length <= 15 ? 2.5 : 1.75}
-                        fill="#fb7185"
-                        stroke="#0f172a"
-                        strokeWidth="1.2"
-                      />
-                      <rect
-                        x={rc.x - Math.max(8, plotW / Math.max(dailySeries.length, 1) / 2)}
-                        y={PAD.top}
-                        width={Math.max(16, plotW / Math.max(dailySeries.length, 1))}
-                        height={plotH}
-                        fill="transparent"
-                        className="cursor-pointer"
-                        onMouseEnter={() => setHoverCompareIdx(i)}
-                        onMouseLeave={() => setHoverCompareIdx(null)}
-                        onClick={() => setHoverCompareIdx(hoverCompareIdx === i ? null : i)}
-                      />
-                    </g>
-                  );
-                })}
-
-                {xLabelIndices.map((idx) => {
-                  const c = compareChart.revCoords[idx];
-                  if (!c) return null;
-                  return (
-                    <text
-                      key={c.d.key}
-                      x={c.x}
-                      y={H - 8}
-                      textAnchor="middle"
-                      fill="#94a3b8"
-                      fontSize="10"
-                      fontFamily="IBM Plex Mono, monospace"
-                    >
-                      {c.d.label}
-                    </text>
-                  );
-                })}
-              </svg>
+                </AreaChart>
+              </ResponsiveContainer>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Para onde vai o orçamento: Barra horizontal segmentada + Cards por categoria */}
+      {/* Para onde vai o orçamento */}
       <div className="rounded-2xl bg-[#172554] border border-blue-400/25 p-4 sm:p-5 space-y-4 shadow-md">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -838,7 +644,6 @@ export function TreasuryFinancePanel({
           </div>
         </div>
 
-        {/* Barra Horizontal Segmentada */}
         <div className="h-3.5 w-full rounded-full overflow-hidden flex bg-[#0f172a] border border-white/10">
           {budgetCategories.totalApproved > 0 ? (
             budgetCategories.items.map((item) => {
@@ -858,7 +663,6 @@ export function TreasuryFinancePanel({
           )}
         </div>
 
-        {/* Cards por categoria com barra de progresso gasto vs teto */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
           {budgetCategories.items.map((cat) => {
             const Icon = cat.icon;

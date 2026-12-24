@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Award,
+  BarChart3,
   Building2,
   CalendarClock,
   CheckCircle2,
@@ -119,6 +120,7 @@ import { LiveSessionPanel } from '../LiveSessionPanel';
 import { LegalDocumentEditor, LegalDocumentView } from '../LegalDocumentEditor';
 import { CitizenAvatar, CrownSvg, GiftBoxSvg, InstitutionBanner } from '../UkSymbols';
 import { InstitutionLogo } from '../InstitutionLogo';
+import { GdpRegionsPanel } from '../GdpRegionsPanel';
 import { RoyalRevenuePanel } from '../RoyalRevenuePanel';
 import { TreasuryFinancePanel } from '../TreasuryFinancePanel';
 import { DevolvedExecutivePanel } from './DevolvedExecutivePanel';
@@ -164,10 +166,14 @@ function isTaxInitialSub(raw?: string): boolean {
   return raw === 'receita' || raw === 'receita_real' || raw === 'tax' || raw === 'tributos';
 }
 
+function isGdpInitialSub(raw?: string): boolean {
+  return raw === 'pib' || raw === 'gdp' || raw === 'pib_regioes';
+}
+
 function normalizeSub(raw?: string): PowerSub {
   if (raw === 'parliament') return 'commons';
   if (raw === 'legislation') return 'crown';
-  if (isBankInitialSub(raw) || isTaxInitialSub(raw)) return 'executive';
+  if (isBankInitialSub(raw) || isTaxInitialSub(raw) || isGdpInitialSub(raw)) return 'executive';
   if (raw && raw.startsWith('judiciary:')) return 'judiciary';
   if (raw && raw.startsWith('devolved:')) return 'devolved';
   if (
@@ -265,8 +271,14 @@ export function PowersView({
   const initialOrganTab = extractOrganTab(initialSub);
 
   const [crownSub, setCrownSub] = useState<'casa_real' | 'sancao' | 'arquivo'>('casa_real');
-  const [execSub, setExecSub] = useState<'gabinete' | 'cartorio' | 'decretos' | 'orcamento' | 'receita' | 'banco'>(
-    isBankInitialSub(initialSub) ? 'banco' : isTaxInitialSub(initialSub) ? 'receita' : 'gabinete',
+  const [execSub, setExecSub] = useState<'gabinete' | 'cartorio' | 'decretos' | 'orcamento' | 'receita' | 'pib' | 'banco'>(
+    isBankInitialSub(initialSub)
+      ? 'banco'
+      : isTaxInitialSub(initialSub)
+      ? 'receita'
+      : isGdpInitialSub(initialSub)
+      ? 'pib'
+      : 'gabinete',
   );
   const [commonsSub, setCommonsSub] = useState<'plenario' | 'bancadas' | 'pauta' | 'sessoes'>('plenario');
   const [lordsSub, setLordsSub] = useState<'plenario' | 'bancadas' | 'revisao' | 'sessoes'>('plenario');
@@ -281,6 +293,8 @@ export function PowersView({
         setExecSub('banco');
       } else if (isTaxInitialSub(initialSub)) {
         setExecSub('receita');
+      } else if (isGdpInitialSub(initialSub)) {
+        setExecSub('pib');
       }
     }
   }, [initialSub]);
@@ -2211,6 +2225,13 @@ export function PowersView({
                 activeCls: 'bg-amber-500/20 text-amber-200 border-amber-400/65',
               },
               {
+                id: 'pib' as const,
+                label: 'PIB & Regiões',
+                icon: BarChart3,
+                iconColor: 'text-sky-400',
+                activeCls: 'bg-sky-500/20 text-sky-200 border-sky-400/65',
+              },
+              {
                 id: 'banco' as const,
                 label: 'Banco da Inglaterra',
                 icon: Landmark,
@@ -3482,6 +3503,18 @@ export function PowersView({
             />
           )}
 
+          {/* 2A2. PIB NACIONAL & RANKING DAS NAÇÕES & REGIÕES */}
+          {execSub === 'pib' && (
+            <GdpRegionsPanel
+              world={world}
+              citizens={citizens}
+              companies={companies}
+              propertyRentals={propertyRentals}
+              treasuryTransactions={treasuryTransactions}
+              openContracts={openContracts}
+            />
+          )}
+
           {/* 2B. BANCO DA INGLATERRA & NS&I (Integrado em 10 Downing Street) */}
           {execSub === 'banco' && (
             <div className="space-y-5">
@@ -3491,16 +3524,14 @@ export function PowersView({
                 subtitle="Autoridade Monetária do Reino Unido · Threadneedle Street, Londres"
                 title="Banco da Inglaterra"
                 badge={
-                  isCentralBankOfficer ? (
-                    <span className="px-3 py-1 rounded-xl bg-emerald-500/80 border border-emerald-300 text-white text-xs font-bold drop-shadow">
-                      Você integra o Banco da Inglaterra
-                    </span>
-                  ) : (
-                    <span className="px-3 py-1 rounded-xl bg-[#0f172a]/75 border border-white/20 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 backdrop-blur-sm">
-                      <Lock className="w-3.5 h-3.5 text-[#d4af37]" />
-                      Suprapartidário · Indicação via Sabatina
-                    </span>
-                  )
+                  <button
+                    type="button"
+                    onClick={() => setExecSub('pib')}
+                    className="px-3 py-1.5 rounded-xl bg-[#0f172a]/85 hover:bg-[#172554] border border-[#d4af37]/55 text-amber-200 text-[11px] font-bold inline-flex items-center gap-1.5 backdrop-blur-sm transition-colors"
+                  >
+                    <BarChart3 className="w-3.5 h-3.5 text-sky-400" />
+                    <span>Ver PIB &amp; Regiões</span>
+                  </button>
                 }
               />
 
