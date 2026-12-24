@@ -226,14 +226,7 @@ export function CompaniesView({
   );
 
   const hasOwnCompanies = myCompanies.length > 0;
-  const [hubTab, setHubTab] = useState<HubTab>(hasOwnCompanies ? 'minhas' : 'junta');
-
-  // Sincroniza aba padrão quando player funda a 1ª empresa ou não possui nenhuma
-  useEffect(() => {
-    if (!hasOwnCompanies && hubTab === 'minhas') {
-      setHubTab('junta');
-    }
-  }, [hasOwnCompanies, hubTab]);
+  const [hubTab, setHubTab] = useState<HubTab>(hasOwnCompanies ? 'minhas' : 'todas');
 
   // Junta Comercial state
   const [certSector, setCertSector] = useState<CompanySector>('real_estate');
@@ -259,8 +252,9 @@ export function CompaniesView({
     [incorporationCertificates]
   );
   const isTradeMinister = world.cabinet?.trade?.userId === me.userId;
-  const canAuthorizeCerts = isTradeMinister || me.isRoyalty;
-  const isPM = world.pmUserId === me.userId && !isRoyalAdmin;
+  const isPM = world.pmUserId === me.userId;
+  const isNotaryStaff = (world.notaryStaff || []).some((s) => s.userId === me.userId);
+  const canAuthorizeCerts = isNotaryStaff || isTradeMinister || isPM || Boolean(me.isRoyalty);
 
   const foundationFee =
     world.companyFoundationFeeGBP && world.companyFoundationFeeGBP !== 500
@@ -3801,74 +3795,89 @@ export function CompaniesView({
           )}
         </div>
 
-        {/* Abas horizontais superiores (mesmo estilo da Rede / Partido) */}
-        <div className="flex items-center gap-2 flex-nowrap overflow-x-auto no-scrollbar mt-4 pt-3 border-t border-[#d4af37]/20">
-          {hasOwnCompanies && (
-            <button
-              type="button"
-              onClick={() => setHubTab('minhas')}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 border transition-all ${
-                hubTab === 'minhas'
-                  ? 'bg-[#d4af37] border-[#d4af37] text-[#0a1128]'
-                  : 'bg-[#0f172a] border-[#d4af37]/30 text-slate-200 hover:border-[#d4af37]/70'
-              }`}
-            >
-              <Building2 className="w-3.5 h-3.5" />
-              <span>Minhas Empresas ({myCompanies.length})</span>
-            </button>
-          )}
-
-          {!hasOwnCompanies && (
-            <button
-              type="button"
-              onClick={() => setHubTab('junta')}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 border transition-all ${
-                hubTab === 'junta'
-                  ? 'bg-[#d4af37] border-[#d4af37] text-[#0a1128]'
-                  : 'bg-[#0f172a] border-[#d4af37]/30 text-slate-200 hover:border-[#d4af37]/70'
-              }`}
-            >
-              <Landmark className="w-3.5 h-3.5" />
-              <span>Junta Comercial do Reino Unido</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setHubTab('todas')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 border transition-all ${
-              hubTab === 'todas'
-                ? 'bg-[#d4af37] border-[#d4af37] text-[#0a1128]'
-                : 'bg-[#0f172a] border-[#d4af37]/30 text-slate-200 hover:border-[#d4af37]/70'
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5" />
-            <span>Todas as Empresas ({authorizedCompanies.length})</span>
-          </button>
-
-          {hasOwnCompanies && (
-            <button
-              type="button"
-              onClick={() => setHubTab('junta')}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 border transition-all ${
-                hubTab === 'junta'
-                  ? 'bg-[#d4af37] border-[#d4af37] text-[#0a1128]'
-                  : 'bg-[#0f172a] border-[#d4af37]/30 text-slate-200 hover:border-[#d4af37]/70'
-              }`}
-            >
-              <Landmark className="w-3.5 h-3.5" />
-              <span>Junta Comercial</span>
-            </button>
-          )}
+        {/* Grade compacta de 3 ícones coloridos de acesso direto */}
+        <div className="grid grid-cols-3 gap-2.5 mt-4 pt-3 border-t border-[#d4af37]/20">
+          {[
+            {
+              id: 'minhas' as const,
+              label: 'Minhas Empresas',
+              count: myCompanies.length,
+              icon: Building2,
+              iconBg: 'bg-gradient-to-br from-amber-400 to-orange-600 shadow-amber-900/40',
+              activeBorder: 'border-[#d4af37] bg-[#d4af37]/15',
+            },
+            {
+              id: 'todas' as const,
+              label: 'Todas as Empresas',
+              count: authorizedCompanies.length,
+              icon: Layers,
+              iconBg: 'bg-gradient-to-br from-sky-500 to-blue-700 shadow-sky-900/40',
+              activeBorder: 'border-sky-400 bg-sky-500/15',
+            },
+            {
+              id: 'junta' as const,
+              label: 'Fundar Empresa',
+              count: myApprovedCerts.length > 0 ? myApprovedCerts.length : undefined,
+              icon: Landmark,
+              iconBg: 'bg-gradient-to-br from-emerald-500 to-teal-700 shadow-emerald-900/40',
+              activeBorder: 'border-emerald-400 bg-emerald-500/15',
+            },
+          ].map((item) => {
+            const Icon = item.icon;
+            const active = hubTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setHubTab(item.id)}
+                className={`relative flex flex-col items-center gap-1.5 p-2.5 rounded-2xl border transition-all active:scale-95 ${
+                  active
+                    ? `${item.activeBorder} shadow-md`
+                    : 'bg-[#0f172a]/90 border-blue-400/20 hover:bg-[#172554]'
+                }`}
+              >
+                {typeof item.count === 'number' && (
+                  <span className="absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#0f172a] border border-[#d4af37]/50 text-[#f3d479] text-[9px] font-bold flex items-center justify-center font-mono-num">
+                    {item.count}
+                  </span>
+                )}
+                <div
+                  className={`w-10 h-10 rounded-xl ${item.iconBg} text-white flex items-center justify-center shadow-md ring-1 ring-white/20`}
+                >
+                  <Icon className="w-5 h-5" strokeWidth={2} />
+                </div>
+                <span className={`text-[10px] sm:text-xs font-semibold text-center leading-tight ${active ? 'text-white' : 'text-slate-200'}`}>
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </section>
 
       {/* ABA 1: MINHAS EMPRESAS */}
-      {hubTab === 'minhas' && hasOwnCompanies && (
+      {hubTab === 'minhas' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            {myCompanies.map((c) => renderCompanyCard(c))}
-          </div>
+          {myCompanies.length === 0 ? (
+            <div className="rounded-2xl bg-[#172554] border border-blue-400/25 p-6 text-center space-y-3 text-xs">
+              <Building2 className="w-8 h-8 mx-auto text-[#d4af37]/70" />
+              <div className="font-bold text-white text-sm">Você ainda não possui empresas registradas</div>
+              <p className="text-slate-300 max-w-md mx-auto">
+                Solicite seu Certificado CRN no Cartório e abra sua primeira companhia em poucos passos.
+              </p>
+              <button
+                type="button"
+                onClick={() => setHubTab('junta')}
+                className="px-4 py-2 rounded-xl bg-[#d4af37] hover:bg-[#f5d77a] text-[#0f172a] font-bold"
+              >
+                Ir para Fundar Empresa
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {myCompanies.map((c) => renderCompanyCard(c))}
+            </div>
+          )}
 
           {myEmployedCompanies.length > 0 && (
             <div className="space-y-3 pt-2">
@@ -3909,10 +3918,10 @@ export function CompaniesView({
         </div>
       )}
 
-      {/* ABA 3: JUNTA COMERCIAL DO REINO UNIDO */}
+      {/* ABA 3: FUNDAR EMPRESA */}
       {hubTab === 'junta' && (
         <div className="space-y-5">
-          {/* Aprovação de Certificados CRN (Secretário de Negócios / Coroa) */}
+          {/* Aprovação de Certificados CRN pendentes (Tabeliães, Secretário de Negócios, PM ou Admin) */}
           {canAuthorizeCerts && pendingCerts.length > 0 && (
             <div className="rounded-2xl bg-[#0a1128] border border-amber-400/50 p-4 space-y-3 text-xs">
               <div className="font-bold text-sm text-[#f5d77a]">
@@ -3991,97 +4000,14 @@ export function CompaniesView({
             </div>
           )}
 
-          {/* Etapa 1: Solicitar CRN (£150) + Meus Certificados */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <form
-              onSubmit={handleRequestCert}
-              className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/35 p-5 space-y-3 text-xs"
-            >
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-base font-bold text-white">1. Solicitar Registro CRN</h2>
-                <span className="font-mono-num font-bold text-[#f5d77a]">£150</span>
-              </div>
-              <p className="text-slate-300 leading-relaxed">
-                O Certificado Oficial de Registro Empresarial (CRN) é o primeiro passo obrigatório. Após aprovação, utilize-o para fundar sua companhia.
-              </p>
-              <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Setor de Atuação</label>
-                <select
-                  value={certSector}
-                  onChange={(e) => setCertSector(e.target.value as CompanySector)}
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#0f172a] border border-[#d4af37]/35 text-white font-semibold"
-                >
-                  <option value="real_estate">Habitação (Imobiliária)</option>
-                  <option value="media">Mídia e Comunicação (Jornal)</option>
-                  <option value="bank">Banco Comercial</option>
-                  <option value="brokerage">Corretora de Valores &amp; Investimentos</option>
-                  <option value="law_firm">Área Jurídica (Escritório de Advocacia)</option>
-                  <option value="education">Educação Superior (Universidade)</option>
-                  <option value="polling">Instituto de Pesquisa</option>
-                  <option value="tech">Tecnologia &amp; Serviços</option>
-                </select>
-              </div>
-              <button
-                type="submit"
-                disabled={busy}
-                className="w-full py-2.5 rounded-xl bg-[#162d66] hover:bg-[#1e3b85] border border-[#d4af37]/50 text-[#f5d77a] font-bold disabled:opacity-50"
-              >
-                Solicitar Certificado CRN (£150)
-              </button>
-            </form>
-
-            <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/35 p-5 space-y-3 text-xs">
-              <div className="font-display text-base font-bold text-white">
-                Meus Certificados CRN ({myCerts.length})
-              </div>
-              {myCerts.length === 0 ? (
-                <p className="text-slate-400">Você ainda não solicitou nenhum CRN.</p>
-              ) : (
-                <div className="space-y-2 max-h-56 overflow-y-auto">
-                  {myCerts.map((cert) => (
-                    <div
-                      key={cert.id}
-                      className="p-2.5 rounded-xl bg-[#0f172a] border border-white/10 flex items-center justify-between gap-2"
-                    >
-                      <div>
-                        <div className="font-mono-num font-bold text-[#f5d77a]">{cert.crn}</div>
-                        <div className="text-slate-300">{getSectorLabel(cert.sector)}</div>
-                      </div>
-                      {cert.status === 'approved' && (
-                        <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
-                          Aprovado
-                        </span>
-                      )}
-                      {cert.status === 'used' && (
-                        <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-200 text-[10px] font-bold">
-                          Utilizado · {cert.companyName || 'Empresa'}
-                        </span>
-                      )}
-                      {cert.status === 'pending' && (
-                        <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-200 text-[10px] font-bold">
-                          Em Análise
-                        </span>
-                      )}
-                      {cert.status === 'rejected' && (
-                        <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-200 text-[10px] font-bold">
-                          Recusado
-                        </span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Etapa 2: Fundar Empresa (£5.000) — Sempre inicia como Capital Fechado */}
+          {/* Formulário limpo: Fundar Nova Empresa (£5.000) com atalho discreto para solicitar CRN no Cartório */}
           <form
             onSubmit={handleCreateCompany}
             className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/45 p-5 space-y-4 text-xs"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="font-display text-lg font-bold text-white">2. Fundar Nova Empresa</h2>
+                <h2 className="font-display text-lg font-bold text-white">Fundar Nova Empresa</h2>
                 <p className="text-slate-300">
                   Taxa oficial de fundação convertida em capital inicial de caixa:{' '}
                   <strong className="font-mono-num text-[#f5d77a]">{formatGBP(foundationFee)}</strong>
@@ -4091,6 +4017,23 @@ export function CompaniesView({
                 Regime inicial: Capital Fechado
               </span>
             </div>
+
+            {myApprovedCerts.length === 0 && (
+              <div className="p-3.5 rounded-xl bg-[#172554] border border-amber-400/35 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+                <div className="text-amber-100">
+                  Você ainda não possui um <strong>Certificado CRN aprovado</strong>. Solicite o seu no Cartório Público Civil &amp; Família (£150).
+                </div>
+                {onNavigate && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('powers', 'cartorio:crn')}
+                    className="px-3.5 py-1.5 rounded-xl bg-[#d4af37] hover:bg-[#f5d77a] text-[#0f172a] font-bold whitespace-nowrap shrink-0"
+                  >
+                    Solicitar CRN no Cartório →
+                  </button>
+                )}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div>
@@ -4124,7 +4067,7 @@ export function CompaniesView({
                 <label className="block text-[11px] text-slate-400 mb-1">Certificado CRN Aprovado</label>
                 {myApprovedCerts.length === 0 ? (
                   <div className="px-3 py-2.5 rounded-xl bg-amber-500/10 border border-amber-400/35 text-amber-200">
-                    Solicite e aguarde a aprovação do CRN acima.
+                    Aguardando CRN aprovado pelo Cartório.
                   </div>
                 ) : (
                   <select
@@ -4246,8 +4189,19 @@ export function CompaniesView({
               );
             })()}
 
-            <div className="p-3 rounded-xl bg-[#0f172a] border border-[#d4af37]/25 text-[11px] text-slate-300">
-              Toda empresa recém-fundada inicia em <strong>Capital Fechado</strong>. Para listar ações na Bolsa de Valores de Londres, entre na ficha da empresa e acesse a aba <strong>Ações (IPO)</strong>.
+            <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-[#0f172a] border border-[#d4af37]/25 text-[11px] text-slate-300">
+              <span>
+                Toda empresa recém-fundada inicia em <strong>Capital Fechado</strong>. Para abrir capital (IPO), entre na ficha da empresa.
+              </span>
+              {onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('powers', 'cartorio:crn')}
+                  className="text-[#f5d77a] hover:underline font-semibold whitespace-nowrap"
+                >
+                  Gerenciar / Solicitar CRN →
+                </button>
+              )}
             </div>
 
             <button

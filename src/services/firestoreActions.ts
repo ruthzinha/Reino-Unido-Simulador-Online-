@@ -4483,10 +4483,12 @@ export async function fsAuthorizeIncorporationCertificate(certId: string, decisi
   const { snap, me } = requireSnapshotAndMe();
   const tradeUserId = snap.world.cabinet?.trade?.userId;
   const isTradeMinister = tradeUserId === me.userId;
+  const isPM = snap.world.pmUserId === me.userId;
+  const notaryAuth = getNotaryAuthority(snap.world, me);
   const canAdminOverride = Boolean(me.isRoyalty);
-  if (!isTradeMinister && !canAdminOverride) {
+  if (!notaryAuth.isStaff && !isTradeMinister && !isPM && !canAdminOverride) {
     throw new Error(
-      'Apenas o(a) Secretário(a) de Negócios, Comércio & Habitação ou Administrador pode aprovar Certificados Oficiais de Registro Empresarial.'
+      'Apenas Tabeliães nomeados do Cartório, o(a) Secretário(a) de Negócios & Comércio, o(a) Primeiro-Ministro(a) ou Administrador pode aprovar Certificados CRN.'
     );
   }
 
@@ -9869,8 +9871,10 @@ export async function fsAppointNotaryStaff(payload: {
   action: 'appoint_head' | 'appoint_staff' | 'dismiss';
 }): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
-  if (me.isRoyalty || snap.world.pmUserId !== me.userId) {
-    throw new Error('Somente o(a) Primeiro-Ministro(a) eleito(a) pode nomear ou exonerar o(a) responsável e funcionários do Cartório Público.');
+  const isPM = !me.isRoyalty && snap.world.pmUserId === me.userId;
+  const isAdminVacancy = Boolean(me.isRoyalty && !snap.world.pmUserId);
+  if (!isPM && !isAdminVacancy) {
+    throw new Error('Somente o(a) Primeiro-Ministro(a) em exercício (ou a Administração em caso de vacância) pode nomear ou exonerar servidores do Cartório Público.');
   }
   const target = (snap.citizens || []).find((c) => c.userId === payload.userId);
   if (!target) throw new Error('Cidadão não encontrado.');

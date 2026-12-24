@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Award,
+  Baby,
   BadgeCheck,
   Banknote,
   BarChart3,
@@ -10,7 +11,9 @@ import {
   Building2,
   Camera,
   CheckCircle2,
+  CreditCard,
   Edit3,
+  FileBadge2,
   FileCheck2,
   FileText,
   GraduationCap,
@@ -60,6 +63,7 @@ import type {
   Company,
   GameSnapshot,
   GazetteEntry,
+  IncorporationCertificate,
   LotteryTicket,
   NotaryDocument,
   NotaryFeesConfig,
@@ -142,6 +146,7 @@ import {
   RoyalCoatOfArmsSvg,
   VectorAvatarIcon,
 } from '../UkSymbols';
+import { NotaryCrnPanel } from '../NotaryCrnPanel';
 import { BankingView } from './BankingView';
 import { StockExchangeView } from './StockExchangeView';
 import { CompaniesView } from './CompaniesView';
@@ -149,36 +154,47 @@ import { PartyView } from './PartyView';
 import { RoyalAdminView } from './RoyalAdminView';
 import { UniversitiesPanel } from './UniversitiesPanel';
 
+export type NotaryServiceId =
+  | 'nascimento'
+  | 'casamento_divorcio'
+  | 'identidade'
+  | 'irmandade'
+  | 'lavratura'
+  | 'crn';
+
 interface MoreViewProps {
   initialSub?: string;
+  embeddedNotary?: boolean;
+  initialNotaryService?: NotaryServiceId;
+  incorporationCertificates?: IncorporationCertificate[];
   world: WorldState;
   me: Citizen;
   citizens: Citizen[];
   companies: Company[];
-  transactions: BankTransaction[];
+  transactions?: BankTransaction[];
   notaryDocs: NotaryDocument[];
-  approvals: ApprovalRating[];
-  polls: OpinionPoll[];
-  lotteryTickets: LotteryTicket[];
-  claims: ChristmasClaim[];
-  bills: Bill[];
+  approvals?: ApprovalRating[];
+  polls?: OpinionPoll[];
+  lotteryTickets?: LotteryTicket[];
+  claims?: ChristmasClaim[];
+  bills?: Bill[];
   gazette?: GazetteEntry[];
   isRoyalAdmin: boolean;
-  isRealRoyalOwner: boolean;
-  citizenPreviewMode: boolean;
+  isRealRoyalOwner?: boolean;
+  citizenPreviewMode?: boolean;
   snapshot: GameSnapshot | null;
-  firebaseReady: boolean;
+  firebaseReady?: boolean;
   sessionToken: string | null;
-  recoveryCode: string | null;
+  recoveryCode?: string | null;
   seasonalPreviewMode?: SeasonalPreviewMode;
   onSeasonalPreviewChange?: (mode: SeasonalPreviewMode) => void;
   onSnapshot: (snap: GameSnapshot) => void;
-  onFirebaseConnected: () => void;
-  onFirebaseDisconnected: () => void;
-  onLogout: () => void;
-  onTogglePreviewMode: () => void;
-  onOpenTutorial: () => void;
-  onClaimGift: (giftKey: string, label: string, rewardGBP: number) => Promise<void>;
+  onFirebaseConnected?: () => void;
+  onFirebaseDisconnected?: () => void;
+  onLogout?: () => void;
+  onTogglePreviewMode?: () => void;
+  onOpenTutorial?: () => void;
+  onClaimGift?: (giftKey: string, label: string, rewardGBP: number) => Promise<void>;
   onNavigate?: (tab: 'home' | 'comms' | 'powers' | 'elections' | 'gazette' | 'more', sub?: string) => void;
   onHideGlobalBack?: (hide: boolean) => void;
   onNotify: (msg: string) => void;
@@ -201,34 +217,37 @@ type MoreSub =
 
 export function MoreView({
   initialSub,
+  embeddedNotary = false,
+  initialNotaryService,
+  incorporationCertificates: incorporationCertificatesProp,
   world,
   me,
   citizens,
   companies,
-  transactions,
+  transactions = [],
   notaryDocs,
-  approvals,
-  polls,
-  lotteryTickets,
-  claims,
-  bills,
+  approvals = [],
+  polls = [],
+  lotteryTickets = [],
+  claims = [],
+  bills = [],
   gazette = [],
   isRoyalAdmin,
-  isRealRoyalOwner,
-  citizenPreviewMode,
+  isRealRoyalOwner = false,
+  citizenPreviewMode = false,
   snapshot,
-  firebaseReady,
+  firebaseReady = false,
   sessionToken,
-  recoveryCode,
+  recoveryCode = null,
   seasonalPreviewMode,
   onSeasonalPreviewChange,
   onSnapshot,
-  onFirebaseConnected,
-  onFirebaseDisconnected,
-  onLogout,
-  onTogglePreviewMode,
-  onOpenTutorial,
-  onClaimGift,
+  onFirebaseConnected = () => {},
+  onFirebaseDisconnected = () => {},
+  onLogout = () => {},
+  onTogglePreviewMode = () => {},
+  onOpenTutorial = () => {},
+  onClaimGift = async () => {},
   onNavigate,
   onHideGlobalBack,
   onNotify,
@@ -251,26 +270,31 @@ export function MoreView({
   const selectedCompanyId = initialSub?.startsWith('companies:')
     ? initialSub.slice('companies:'.length)
     : undefined;
-  const resolvedInitialSub: MoreSub =
-    initialSub === 'oxford'
-      ? 'education'
-      : initialSub === 'profile_edit'
-      ? 'profile'
-      : initialSub === 'notary_atos'
-      ? 'notary'
-      : initialSub === 'royal_admin' && !isRoyalAdmin
-      ? 'hub'
-      : initialSub?.startsWith('companies:')
-      ? 'companies'
-      : validSubs.has(initialSub as MoreSub)
-      ? (initialSub as MoreSub)
-      : 'hub';
+  const resolvedInitialSub: MoreSub = embeddedNotary
+    ? 'notary'
+    : initialSub === 'oxford'
+    ? 'education'
+    : initialSub === 'profile_edit'
+    ? 'profile'
+    : initialSub === 'notary_atos' || initialSub === 'notary_crn'
+    ? 'notary'
+    : initialSub === 'royal_admin' && !isRoyalAdmin
+    ? 'hub'
+    : initialSub?.startsWith('companies:')
+    ? 'companies'
+    : validSubs.has(initialSub as MoreSub)
+    ? (initialSub as MoreSub)
+    : 'hub';
   const [sub, setSub] = useState<MoreSub>(resolvedInitialSub);
   useEffect(() => {
+    if (embeddedNotary) {
+      setSub('notary');
+      return;
+    }
     if (sub === 'royal_admin' && !isRoyalAdmin) {
       setSub('hub');
     }
-  }, [sub, isRoyalAdmin]);
+  }, [sub, isRoyalAdmin, embeddedNotary]);
   function goSub(nextSub: MoreSub) {
     if (onNavigate) {
       onNavigate('more', nextSub);
@@ -288,13 +312,29 @@ export function MoreView({
   // Lottery state
   const [lotNums, setLotNums] = useState<number[]>([3, 7, 14]);
 
-  const incorporationCerts = snapshot?.incorporationCertificates || [];
+  const incorporationCerts =
+    incorporationCertificatesProp ?? snapshot?.incorporationCertificates ?? [];
 
   // Notary & Civil Registry state
   const [notarySubTab, setNotarySubTab] = useState<'civil' | 'gestao'>('civil');
-  const [notaryCivilSection, setNotaryCivilSection] = useState<'fam' | 'divorcio' | 'atos'>(() =>
-    initialSub === 'notary_atos' ? 'atos' : 'fam'
-  );
+  const [notaryService, setNotaryService] = useState<NotaryServiceId>(() => {
+    if (initialNotaryService) return initialNotaryService;
+    if (initialSub === 'notary_crn') return 'crn';
+    if (initialSub === 'notary_atos') return 'lavratura';
+    return 'nascimento';
+  });
+  useEffect(() => {
+    if (initialNotaryService) {
+      setNotaryService(initialNotaryService);
+      setNotarySubTab('civil');
+    } else if (initialSub === 'notary_crn') {
+      setNotaryService('crn');
+      setNotarySubTab('civil');
+    } else if (initialSub === 'notary_atos') {
+      setNotaryService('lavratura');
+      setNotarySubTab('civil');
+    }
+  }, [initialNotaryService, initialSub]);
   const [confirmDivorceModal, setConfirmDivorceModal] = useState(false);
   const [confirmDeleteNotaryDoc, setConfirmDeleteNotaryDoc] = useState<NotaryDocument | null>(null);
   const [deletingNotaryDocId, setDeletingNotaryDocId] = useState<string | null>(null);
@@ -305,6 +345,13 @@ export function MoreView({
   );
   const [notParties, setNotParties] = useState(me.politicalName);
   const [notHolderUid, setNotHolderUid] = useState(me.userId);
+  useEffect(() => {
+    if (notaryService === 'lavratura' && (notType === 'identidade_eleitoral' || notType === 'passaporte')) {
+      setNotType('procuracao');
+      setNotTitle('');
+      setNotBody('');
+    }
+  }, [notaryService, notType]);
   const [notTargetUid, setNotTargetUid] = useState('');
   const [notBody, setNotBody] = useState(
     () =>
@@ -334,7 +381,10 @@ export function MoreView({
   const [notaryAppointRole, setNotaryAppointRole] = useState<'appoint_head' | 'appoint_staff'>('appoint_head');
   const notaryFees = getNotaryFees(world.notaryFees);
   const notaryAuth = getNotaryAuthority(world, me);
-  const isPMInMore = world.pmUserId === me.userId && !me.isRoyalty;
+  // Trava estrita: somente o Primeiro-Ministro ativo (ou Admin em caso de vacância de PM) pode nomear/gerenciar tabelas.
+  const canAppointNotaryInMore =
+    (!me.isRoyalty && world.pmUserId === me.userId) ||
+    (Boolean(isRoyalAdmin) && !world.pmUserId);
   const [feeDraft, setFeeDraft] = useState<Record<keyof NotaryFeesConfig, string>>(() => ({
     surnameGBP: String(notaryFees.surnameGBP),
     birthCertGBP: String(notaryFees.birthCertGBP),
@@ -2065,7 +2115,7 @@ export function MoreView({
           sessionToken={sessionToken}
           onSnapshot={onSnapshot}
           onOpenNotary={() => {
-            setNotaryCivilSection('atos');
+            setNotaryService('lavratura');
             if (onNavigate) onNavigate('more', 'notary_atos');
             else setSub('notary');
           }}
@@ -2183,7 +2233,7 @@ export function MoreView({
                     <span>Instituição Pública do Reino Unido · Não Empresarial</span>
                   </div>
                   <h2 className="font-display text-xl sm:text-2xl font-bold mt-0.5">
-                    Cartório Público Civil & Registro de Família
+                    Cartório Público Civil &amp; Família
                   </h2>
                   <p className="text-xs text-blue-100/85 mt-0.5">
                     Nomeações sob responsabilidade do Primeiro-Ministro ({notaryAuth.staff.length}/{INSTITUTION_CAPACITIES.notary} tabeliães). Todas as taxas são recolhidas ao Tesouro do Reino Unido.
@@ -2274,45 +2324,104 @@ export function MoreView({
 
             {notarySubTab === 'civil' && (
               <div className="space-y-5">
-                {/* Seletor interno de Registros & Certidões */}
-                <div className="flex items-center gap-2 border-b border-[var(--line)] pb-2 text-xs overflow-x-auto no-scrollbar">
-                  <button
-                    type="button"
-                    onClick={() => setNotaryCivilSection('fam')}
-                    className={`px-3 py-1.5 rounded-xl font-bold transition-colors whitespace-nowrap ${
-                      notaryCivilSection === 'fam'
-                        ? 'bg-[#012169] text-white border border-[#D4AF37]/40 shadow-xs'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    Certidões Civis, Nascimento &amp; Família
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setNotaryCivilSection('divorcio')}
-                    className={`px-3 py-1.5 rounded-xl font-bold transition-colors whitespace-nowrap ${
-                      notaryCivilSection === 'divorcio'
-                        ? 'bg-[#012169] text-white border border-[#D4AF37]/40 shadow-xs'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    Divórcio
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setNotaryCivilSection('atos')}
-                    className={`px-3 py-1.5 rounded-xl font-bold transition-colors whitespace-nowrap ${
-                      notaryCivilSection === 'atos'
-                        ? 'bg-[#012169] text-white border border-[#D4AF37]/40 shadow-xs'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    Atos, Identidade &amp; Acervo Oficial ({notaryDocs.length})
-                  </button>
+                {/* Grade compacta de 6 serviços modulares do Cartório (3 colunas x 2 linhas) */}
+                <div className="grid grid-cols-3 gap-2.5">
+                  {(
+                    [
+                      {
+                        id: 'nascimento' as NotaryServiceId,
+                        label: 'Nascimento',
+                        icon: Baby,
+                        iconColor: 'text-rose-300',
+                        bgTint: 'bg-rose-500/15',
+                      },
+                      {
+                        id: 'casamento_divorcio' as NotaryServiceId,
+                        label: 'Casamento & Divórcio',
+                        icon: Heart,
+                        iconColor: 'text-red-300',
+                        bgTint: 'bg-red-500/15',
+                      },
+                      {
+                        id: 'identidade' as NotaryServiceId,
+                        label: 'Identidade & Passaporte',
+                        icon: CreditCard,
+                        iconColor: 'text-sky-300',
+                        bgTint: 'bg-sky-500/15',
+                      },
+                      {
+                        id: 'irmandade' as NotaryServiceId,
+                        label: 'Irmandade',
+                        icon: Users,
+                        iconColor: 'text-emerald-300',
+                        bgTint: 'bg-emerald-500/15',
+                      },
+                      {
+                        id: 'lavratura' as NotaryServiceId,
+                        label: 'Lavratura',
+                        icon: FileText,
+                        iconColor: 'text-amber-300',
+                        bgTint: 'bg-amber-500/15',
+                      },
+                      {
+                        id: 'crn' as NotaryServiceId,
+                        label: 'Certificado CRN',
+                        icon: FileBadge2,
+                        iconColor: 'text-indigo-300',
+                        bgTint: 'bg-indigo-500/15',
+                      },
+                    ] as const
+                  ).map((tile) => {
+                    const Icon = tile.icon;
+                    const active = notaryService === tile.id;
+                    return (
+                      <button
+                        key={tile.id}
+                        type="button"
+                        onClick={() => {
+                          setNotaryService(tile.id);
+                          if (tile.id === 'identidade') {
+                            const targetCit = citizens.find((x) => x.userId === (notHolderUid || me.userId)) || me;
+                            setNotType('identidade_eleitoral');
+                            setNotTitle(
+                              `Documento Oficial de Identidade e Registro Eleitoral · ${targetCit.politicalName}`
+                            );
+                            setNotParties(targetCit.politicalName);
+                            setNotBody(
+                              `Solicitação formal de emissão do Documento Oficial de Identidade e Registro Eleitoral perante a Chancelaria da Coroa para ${targetCit.politicalName}, circunscrição eleitoral de ${targetCit.constituency || getNation(targetCit.nation).capital} (${getNation(targetCit.nation).name}).`
+                            );
+                          } else if (tile.id === 'lavratura') {
+                            if (notType === 'identidade_eleitoral' || notType === 'passaporte') {
+                              setNotType('procuracao');
+                              setNotTitle('');
+                              setNotParties(me.politicalName);
+                              setNotBody('');
+                            }
+                          }
+                        }}
+                        className={`flex flex-col items-center justify-center gap-1.5 px-2 py-2.5 rounded-2xl border text-center transition-all ${
+                          active
+                            ? 'bg-[#172554] border-[#d4af37] shadow-[0_0_0_1px_rgba(212,175,55,0.45)]'
+                            : 'bg-[#0f172a]/85 border-[#1e3560] hover:border-[#d4af37]/50 hover:bg-[#172554]/70'
+                        }`}
+                      >
+                        <div className={`w-8 h-8 rounded-xl flex items-center justify-center ${tile.bgTint}`}>
+                          <Icon className={`w-4 h-4 ${tile.iconColor}`} />
+                        </div>
+                        <span
+                          className={`text-[10.5px] sm:text-[11px] font-bold leading-tight ${
+                            active ? 'text-[#f2d388]' : 'text-slate-200'
+                          }`}
+                        >
+                          {tile.label}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
 
-                {notaryCivilSection === 'fam' && (
-                  <>
+                {notaryService === 'nascimento' && (
+                  <div className="space-y-5">
                 {/* Sistema Inteligente de Certidão de Nascimento e Filiação */}
                 <form
                   onSubmit={handleRegisterBirthCertificate}
@@ -2602,9 +2711,134 @@ export function MoreView({
                   </button>
                 </form>
 
+                {/* Averbação Rápida de Filiação & Árvore Familiar */}
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                  {/* Sobrenome Familiar, Casamento & Irmandade */}
-                  <div className="lg:col-span-6 space-y-4">
+                  <div className="lg:col-span-6">
+                    <form onSubmit={handleRegisterFiliation} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="font-display text-lg font-bold">Averbação Rápida de Filiação</h3>
+                        <span className="text-[11px] font-mono-num text-amber-300 font-bold">
+                          Taxa: {formatGBP(notaryFees.birthCertGBP)}
+                        </span>
+                      </div>
+                      <select
+                        required
+                        value={filiationTargetUid}
+                        onChange={(e) => setFiliationTargetUid(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
+                      >
+                        <option value="">Selecionar familiar...</option>
+                        {citizens
+                          .filter((c) => c.userId !== me.userId)
+                          .map((c) => (
+                            <option key={c.userId} value={c.userId}>
+                              {c.politicalName} {c.familySurname ? `(${c.familySurname})` : ''}
+                            </option>
+                          ))}
+                        {fictionalPeopleList.map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.name} {f.familySurname ? `(${f.familySurname})` : ''}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="grid grid-cols-2 gap-2">
+                        <select
+                          value={filiationType}
+                          onChange={(e) => setFiliationType(e.target.value as 'biologico' | 'adotivo' | 'afetivo')}
+                          className="px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
+                        >
+                          <option value="biologico">Biológica</option>
+                          <option value="adotivo">Adotiva</option>
+                          <option value="afetivo">Socioafetiva</option>
+                        </select>
+                        <select
+                          value={filiationRole}
+                          onChange={(e) => setFiliationRole(e.target.value as 'filho' | 'pai_mae')}
+                          className="px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
+                        >
+                          <option value="filho">Esta pessoa é meu filho / minha filha</option>
+                          <option value="pai_mae">Esta pessoa é meu pai / minha mãe</option>
+                        </select>
+                      </div>
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={filiationInheritSurname}
+                          onChange={(e) => setFiliationInheritSurname(e.target.checked)}
+                        />
+                        <span>Herdar / compartilhar sobrenome de família no registro</span>
+                      </label>
+                      <button type="submit" disabled={busy || !filiationTargetUid} className="w-full py-2.5 rounded-xl bg-[#012169] text-white font-bold">
+                        Averbar Filiação Civil ({formatGBP(notaryFees.birthCertGBP)})
+                      </button>
+                    </form>
+                  </div>
+
+                  <div className="lg:col-span-6">
+                    <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-2.5 text-xs">
+                      <h3 className="font-display text-base font-bold">
+                        Minha Árvore &amp; Vínculos Familiares ({(me.familyLinks || []).length})
+                      </h3>
+                      {(me.familyLinks || []).length === 0 ? (
+                        <p className="text-[var(--ink-soft)]">Nenhum vínculo familiar registrado ainda.</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {(me.familyLinks || []).map((link) => {
+                            const roleLabel = resolveFamilyRoleLabel(
+                              link,
+                              me,
+                              citizens,
+                              fictionalPeopleList,
+                              notaryDocs
+                            );
+                            return (
+                              <div key={link.id} className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex items-center justify-between gap-2">
+                                <div>
+                                  <div className="font-bold">{link.targetName}</div>
+                                  <div className="text-[11px] text-[var(--ink-soft)]">
+                                    {roleLabel} · Vínculo {link.type}
+                                    {link.adoptedSurname ? ` · Sobrenome: ${link.adoptedSurname}` : ''}
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCertPreview({
+                                      title: `Certidão de ${
+                                        link.relation === 'irmao' ? 'Irmandade' : 'Nascimento & Filiação'
+                                      }`,
+                                      protocol: `REG-${link.id.slice(-6).toUpperCase()}`,
+                                      issuedAt: link.createdAt,
+                                      parties: `${me.politicalName} · ${link.targetName}`,
+                                      body: `Averbação oficial de vínculo familiar (${roleLabel}, modalidade ${link.type}) entre ${me.politicalName} e ${link.targetName}${
+                                        link.adoptedSurname ? `, com sobrenome familiar ${link.adoptedSurname}` : ''
+                                      }.`,
+                                    })
+                                  }
+                                  className="px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold shrink-0"
+                                >
+                                  Certidão
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                </div>
+                )}
+
+                {notaryService === 'casamento_divorcio' && (() => {
+                  const divorceDocs = notaryDocs
+                    .filter((d) => d.type === 'divorcio')
+                    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+                  const isMarried = me.maritalStatus === 'casado';
+                  return (
+                    <div className="space-y-5">
+                      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                        <div className="lg:col-span-6 space-y-4">
                     <form onSubmit={handleSaveSurname} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
@@ -2710,7 +2944,10 @@ export function MoreView({
                           </button>
                           <button
                             type="button"
-                            onClick={() => setNotaryCivilSection('divorcio')}
+                            onClick={() => {
+                              const el = document.getElementById('cartorio-divorcio-section');
+                              el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            }}
                             className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold"
                           >
                             Ir para Divórcio ({formatGBP(notaryFees.divorceGBP)})
@@ -2745,342 +2982,486 @@ export function MoreView({
                         </button>
                       </form>
                     )}
-
-                    {/* Pending Sibling Requests */}
-                    {(me.siblingRequests || []).length > 0 && (
-                      <div className="bg-sky-500/15 border border-sky-400/40 rounded-2xl p-4 space-y-2.5 text-xs">
-                        <div className="font-bold text-sky-200">
-                          Pedidos de Irmandade Recebidos ({(me.siblingRequests || []).length}) · Taxa: {formatGBP(notaryFees.siblingGBP)}
                         </div>
-                        {(me.siblingRequests || []).map((req) => (
-                          <div key={req.id} className="p-3 rounded-xl bg-[var(--card)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-2">
-                            <span>
-                              <strong>{req.fromName}</strong>
-                              {req.fromSurname ? ` (${req.fromSurname})` : ''} solicitou registro de irmandade civil.
-                            </span>
-                            <div className="flex gap-2">
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => handleRespondSibling(req.id, true)}
-                                className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-bold"
-                              >
-                                Aceitar ({formatGBP(notaryFees.siblingGBP)})
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => handleRespondSibling(req.id, false)}
-                                className="px-3 py-1 rounded-lg bg-rose-600 text-white font-bold"
-                              >
-                                Recusar
-                              </button>
+
+                        <div id="cartorio-divorcio-section" className="lg:col-span-6 space-y-4">
+                          <div className="rounded-2xl bg-[var(--card)] border border-[#D4AF37]/35 p-5 space-y-4">
+                            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--line)] pb-3">
+                              <div className="space-y-1">
+                                <h3 className="font-display text-lg font-bold text-white">
+                                  Divórcio Civil · Cartório Público
+                                </h3>
+                                <p className="text-xs text-[var(--ink-soft)] leading-relaxed">
+                                  Dissolve o vínculo matrimonial, atualiza automaticamente o estado civil para divorciado(a) no perfil de ambos os cônjuges e publica a averbação no acervo público.
+                                </p>
+                              </div>
+                              <span className="px-3 py-1 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#F5D77A] font-bold font-mono-num text-xs shrink-0">
+                                Taxa: {formatGBP(notaryFees.divorceGBP)}
+                              </span>
                             </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
 
-                    {/* Direct Sibling Link Request */}
-                    <form onSubmit={handleRequestSibling} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="font-display text-base font-bold">Reconhecimento de Irmandade</h3>
-                        <span className="text-[11px] font-mono-num text-sky-300 font-bold">
-                          Taxa: {formatGBP(notaryFees.siblingGBP)}
-                        </span>
-                      </div>
-                      <select
-                        required
-                        value={siblingTargetUid}
-                        onChange={(e) => setSiblingTargetUid(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
-                      >
-                        <option value="">Selecionar irmão(ã)...</option>
-                        {citizens
-                          .filter((c) => c.userId !== me.userId)
-                          .map((c) => (
-                            <option key={c.userId} value={c.userId}>
-                              {c.politicalName} {c.familySurname ? `(${c.familySurname})` : ''}
-                            </option>
-                          ))}
-                      </select>
-                      <button type="submit" disabled={busy || !siblingTargetUid} className="w-full py-2.5 rounded-xl bg-sky-700 text-white font-bold">
-                        Enviar Pedido de Irmandade
-                      </button>
-                    </form>
-                  </div>
-
-                  {/* Filiação Direta & Árvore Familiar */}
-                  <div className="lg:col-span-6 space-y-4">
-                    <form onSubmit={handleRegisterFiliation} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="font-display text-lg font-bold">Averbação Rápida de Filiação</h3>
-                        <span className="text-[11px] font-mono-num text-amber-300 font-bold">
-                          Taxa: {formatGBP(notaryFees.birthCertGBP)}
-                        </span>
-                      </div>
-                      <select
-                        required
-                        value={filiationTargetUid}
-                        onChange={(e) => setFiliationTargetUid(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
-                      >
-                        <option value="">Selecionar familiar...</option>
-                        {citizens
-                          .filter((c) => c.userId !== me.userId)
-                          .map((c) => (
-                            <option key={c.userId} value={c.userId}>
-                              {c.politicalName} {c.familySurname ? `(${c.familySurname})` : ''}
-                            </option>
-                          ))}
-                        {fictionalPeopleList.map((f) => (
-                          <option key={f.id} value={f.id}>
-                            {f.name} {f.familySurname ? `(${f.familySurname})` : ''}
-                          </option>
-                        ))}
-                      </select>
-                      <div className="grid grid-cols-2 gap-2">
-                        <select
-                          value={filiationType}
-                          onChange={(e) => setFiliationType(e.target.value as 'biologico' | 'adotivo' | 'afetivo')}
-                          className="px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
-                        >
-                          <option value="biologico">Biológica</option>
-                          <option value="adotivo">Adotiva</option>
-                          <option value="afetivo">Socioafetiva</option>
-                        </select>
-                        <select
-                          value={filiationRole}
-                          onChange={(e) => setFiliationRole(e.target.value as 'filho' | 'pai_mae')}
-                          className="px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
-                        >
-                          <option value="filho">Esta pessoa é meu filho / minha filha</option>
-                          <option value="pai_mae">Esta pessoa é meu pai / minha mãe</option>
-                        </select>
-                      </div>
-                      <label className="flex items-center gap-2 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={filiationInheritSurname}
-                          onChange={(e) => setFiliationInheritSurname(e.target.checked)}
-                        />
-                        <span>Herdar / compartilhar sobrenome de família no registro</span>
-                      </label>
-                      <button type="submit" disabled={busy || !filiationTargetUid} className="w-full py-2.5 rounded-xl bg-[#012169] text-white font-bold">
-                        Averbar Filiação Civil ({formatGBP(notaryFees.birthCertGBP)})
-                      </button>
-                    </form>
-
-                    <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-2.5 text-xs">
-                      <h3 className="font-display text-base font-bold">
-                        Minha Árvore & Vínculos Familiares ({(me.familyLinks || []).length})
-                      </h3>
-                      {(me.familyLinks || []).length === 0 ? (
-                        <p className="text-[var(--ink-soft)]">Nenhum vínculo familiar registrado ainda.</p>
-                      ) : (
-                        <div className="space-y-2">
-                          {(me.familyLinks || []).map((link) => {
-                            const roleLabel = resolveFamilyRoleLabel(
-                              link,
-                              me,
-                              citizens,
-                              fictionalPeopleList,
-                              notaryDocs
-                            );
-                            return (
-                              <div key={link.id} className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex items-center justify-between gap-2">
-                                <div>
-                                  <div className="font-bold">{link.targetName}</div>
-                                  <div className="text-[11px] text-[var(--ink-soft)]">
-                                    {roleLabel} · Vínculo {link.type}
-                                    {link.adoptedSurname ? ` · Sobrenome: ${link.adoptedSurname}` : ''}
+                            {isMarried ? (
+                              <div className="p-4 rounded-2xl bg-[var(--paper)] border border-rose-400/35 space-y-3 text-xs">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div>
+                                    <div className="text-[10px] font-bold uppercase tracking-wider text-rose-300">
+                                      Casamento Ativo Identificado
+                                    </div>
+                                    <div className="text-sm font-bold text-white mt-0.5">
+                                      {me.politicalName} &amp; {me.spouseName || 'Cônjuge'}
+                                    </div>
+                                    <div className="text-[var(--ink-soft)] mt-0.5">
+                                      Estado civil atual: <strong>{getGenderedMaritalStatus(me.maritalStatus, me.gender, me.spouseName)}</strong>
+                                    </div>
                                   </div>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => setConfirmDivorceModal(true)}
+                                    className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs transition-colors disabled:opacity-50"
+                                  >
+                                    Solicitar e Averbar Divórcio ({formatGBP(notaryFees.divorceGBP)})
+                                  </button>
                                 </div>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setCertPreview({
-                                      title: `Certidão de ${
-                                        link.relation === 'irmao' ? 'Irmandade' : 'Nascimento & Filiação'
-                                      }`,
-                                      protocol: `REG-${link.id.slice(-6).toUpperCase()}`,
-                                      issuedAt: link.createdAt,
-                                      parties: `${me.politicalName} · ${link.targetName}`,
-                                      body: `Averbação oficial de vínculo familiar (${roleLabel}, modalidade ${link.type}) entre ${me.politicalName} e ${link.targetName}${
-                                        link.adoptedSurname ? `, com sobrenome familiar ${link.adoptedSurname}` : ''
-                                      }.`,
-                                    })
-                                  }
-                                  className="px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold shrink-0"
-                                >
-                                  Certidão
-                                </button>
                               </div>
-                            );
-                          })}
+                            ) : (
+                              <div className="p-4 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-1 text-xs">
+                                <div className="font-bold text-white">Nenhum casamento civil ativo</div>
+                                <p className="text-[var(--ink-soft)]">
+                                  Seu estado civil atual é <strong>{getGenderedMaritalStatus(me.maritalStatus, me.gender, me.spouseName)}</strong>. Apenas cidadãos casados podem solicitar averbação de divórcio.
+                                </p>
+                              </div>
+                            )}
+                          </div>
                         </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-                </>
-              )}
-
-              {notaryCivilSection === 'divorcio' && (() => {
-                const divorceDocs = notaryDocs
-                  .filter((d) => d.type === 'divorcio')
-                  .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-                const isMarried = me.maritalStatus === 'casado';
-                return (
-                  <div className="space-y-5">
-                    <div className="rounded-2xl bg-[var(--card)] border border-[#D4AF37]/35 p-5 sm:p-6 space-y-4">
-                      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--line)] pb-3">
-                        <div className="space-y-1">
-                          <h3 className="font-display text-lg font-bold text-white">
-                            Divórcio Civil · Cartório Público do Reino Unido
-                          </h3>
-                          <p className="text-xs text-[var(--ink-soft)] leading-relaxed">
-                            O registro de divórcio dissolve o vínculo matrimonial, atualiza automaticamente o estado civil para divorciado(a) no perfil de ambos os cônjuges e publica a averbação no acervo público.
-                          </p>
-                        </div>
-                        <span className="px-3 py-1 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#F5D77A] font-bold font-mono-num text-xs shrink-0">
-                          Taxa: {formatGBP(notaryFees.divorceGBP)}
-                        </span>
                       </div>
 
-                      {isMarried ? (
-                        <div className="p-4 rounded-2xl bg-[var(--paper)] border border-rose-400/35 space-y-3 text-xs">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                              <div className="text-[10px] font-bold uppercase tracking-wider text-rose-300">
-                                Casamento Ativo Identificado
-                              </div>
-                              <div className="text-sm font-bold text-white mt-0.5">
-                                {me.politicalName} &amp; {me.spouseName || 'Cônjuge'}
-                              </div>
-                              <div className="text-[var(--ink-soft)] mt-0.5">
-                                Estado civil atual: <strong>{getGenderedMaritalStatus(me.maritalStatus, me.gender, me.spouseName)}</strong>
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => setConfirmDivorceModal(true)}
-                              className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs transition-colors disabled:opacity-50"
-                            >
-                              Solicitar e Averbar Divórcio ({formatGBP(notaryFees.divorceGBP)})
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="p-4 rounded-2xl bg-[var(--paper)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-3 text-xs">
-                          <div className="space-y-1">
-                            <div className="font-bold text-white">Nenhum casamento civil ativo</div>
-                            <p className="text-[var(--ink-soft)]">
-                              Seu estado civil atual é <strong>{getGenderedMaritalStatus(me.maritalStatus, me.gender, me.spouseName)}</strong>. Apenas cidadãos casados podem solicitar averbação de divórcio.
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setNotaryCivilSection('fam')}
-                            className="px-3.5 py-2 rounded-xl bg-[#012169] hover:bg-[#0B2358] border border-[#D4AF37]/40 text-white font-bold"
-                          >
-                            Ver Casamento Civil
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="rounded-2xl bg-[var(--card)] border border-[var(--line)] p-5 space-y-3">
-                      <h4 className="font-display text-base font-bold text-white">
-                        Registro Público de Divórcios Averbados ({divorceDocs.length})
-                      </h4>
-                      {divorceDocs.length === 0 ? (
-                        <p className="text-xs text-[var(--ink-soft)]">
-                          Nenhuma averbação de divórcio registrada até o momento.
-                        </p>
-                      ) : (
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                          {divorceDocs.map((d) => {
-                            const isRoyalSigned = d.signatureStatus === 'signed';
-                            return (
-                              <div
-                                key={d.id}
-                                className="rounded-xl p-[6px] shadow-md"
-                                style={{
-                                  background:
-                                    'repeating-linear-gradient(45deg, #F3DDD9 0px, #F3DDD9 3px, #C87B78 3px, #C87B78 4.5px, #E6B5B0 4.5px, #E6B5B0 7px, #B54C4E 7px, #B54C4E 8px)',
-                                }}
-                              >
-                                <div className="relative bg-[#FBF7EC] border-2 border-[#C5A059] p-4 text-[#111827] space-y-2.5 text-xs overflow-hidden">
-                                  <div className="pointer-events-none absolute inset-1.5 border border-[#B54C4E]/30" />
-                                  <div className="relative z-10 flex items-center justify-between gap-2 border-b border-[#D8C59B] pb-2">
-                                    <div className="flex items-center gap-2 min-w-0">
-                                      <RoyalCoatOfArmsSvg className="w-7 h-7 shrink-0" />
-                                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#6F1D1B] font-mono-num truncate">
-                                        {d.crownNumber || d.protocol}
+                      <div className="rounded-2xl bg-[var(--card)] border border-[var(--line)] p-5 space-y-3">
+                        <h4 className="font-display text-base font-bold text-white">
+                          Registro Público de Divórcios Averbados ({divorceDocs.length})
+                        </h4>
+                        {divorceDocs.length === 0 ? (
+                          <p className="text-xs text-[var(--ink-soft)]">
+                            Nenhuma averbação de divórcio registrada até o momento.
+                          </p>
+                        ) : (
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                            {divorceDocs.map((d) => {
+                              const isRoyalSigned = d.signatureStatus === 'signed';
+                              return (
+                                <div
+                                  key={d.id}
+                                  className="rounded-xl p-[6px] shadow-md"
+                                  style={{
+                                    background:
+                                      'repeating-linear-gradient(45deg, #F3DDD9 0px, #F3DDD9 3px, #C87B78 3px, #C87B78 4.5px, #E6B5B0 4.5px, #E6B5B0 7px, #B54C4E 7px, #B54C4E 8px)',
+                                  }}
+                                >
+                                  <div className="relative bg-[#FBF7EC] border-2 border-[#C5A059] p-4 text-[#111827] space-y-2.5 text-xs overflow-hidden">
+                                    <div className="pointer-events-none absolute inset-1.5 border border-[#B54C4E]/30" />
+                                    <div className="relative z-10 flex items-center justify-between gap-2 border-b border-[#D8C59B] pb-2">
+                                      <div className="flex items-center gap-2 min-w-0">
+                                        <RoyalCoatOfArmsSvg className="w-7 h-7 shrink-0" />
+                                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#6F1D1B] font-mono-num truncate">
+                                          {d.crownNumber || d.protocol}
+                                        </span>
+                                      </div>
+                                      <span
+                                        className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase border shrink-0 ${
+                                          isRoyalSigned
+                                            ? 'bg-emerald-700/15 border-emerald-700/35 text-emerald-900'
+                                            : 'bg-amber-700/15 border-amber-700/35 text-[#6F1D1B]'
+                                        }`}
+                                      >
+                                        {isRoyalSigned ? 'Selo Real' : 'Aguardando Real'}
                                       </span>
                                     </div>
-                                    <span
-                                      className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase border shrink-0 ${
-                                        isRoyalSigned
-                                          ? 'bg-emerald-700/15 border-emerald-700/35 text-emerald-900'
-                                          : 'bg-amber-700/15 border-amber-700/35 text-[#6F1D1B]'
-                                      }`}
+                                    <div
+                                      className="relative z-10 font-bold text-sm text-[#0F172A]"
+                                      style={{ fontFamily: "'Fraunces', Georgia, serif" }}
                                     >
-                                      {isRoyalSigned ? 'Selo Real' : 'Aguardando Real'}
-                                    </span>
+                                      {d.title}
+                                    </div>
+                                    <div className="relative z-10 text-[#374151]">
+                                      Partes: <strong>{d.parties}</strong>
+                                    </div>
+                                    <div className="relative z-10 pt-2 border-t border-[#D8C59B] flex items-center justify-between gap-2">
+                                      <div className="flex items-center gap-1.5 text-[11px] text-[#4B5563]">
+                                        <CrimsonWaxSealSvg className="w-6 h-6 shrink-0" />
+                                        <span>Averbado em {new Date(d.createdAt).toLocaleDateString('pt-BR')}</span>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setCertPreview({
+                                            title: d.title,
+                                            subtitle: 'Chancelaria da Coroa · Averbação de Divórcio Civil',
+                                            protocol: d.protocol,
+                                            crownNumber: d.crownNumber,
+                                            issuedAt: d.createdAt,
+                                            parties: d.parties,
+                                            body: d.body,
+                                            signatureStatus: d.signatureStatus || 'pending_royal',
+                                            royalSignedBy: d.royalSignedBy,
+                                            royalSignedAt: d.royalSignedAt,
+                                            royalSealCode: d.royalSealCode,
+                                          })
+                                        }
+                                        className="px-2.5 py-1 rounded-lg bg-[#6F1D1B] hover:bg-[#8A2522] text-[#FBF7EC] text-[10px] font-bold shrink-0"
+                                      >
+                                        Visualizar Averbação
+                                      </button>
+                                    </div>
                                   </div>
-                                  <div
-                                    className="relative z-10 font-bold text-sm text-[#0F172A]"
-                                    style={{ fontFamily: "'Fraunces', Georgia, serif" }}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {notaryService === 'irmandade' && (() => {
+                  const siblingLinks = (me.familyLinks || []).filter((l) => l.relation === 'irmao');
+                  return (
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                      <div className="lg:col-span-6 space-y-4">
+                        {(me.siblingRequests || []).length > 0 && (
+                          <div className="bg-sky-500/15 border border-sky-400/40 rounded-2xl p-4 space-y-2.5 text-xs">
+                            <div className="font-bold text-sky-200">
+                              Pedidos de Irmandade Recebidos ({(me.siblingRequests || []).length}) · Taxa: {formatGBP(notaryFees.siblingGBP)}
+                            </div>
+                            {(me.siblingRequests || []).map((req) => (
+                              <div key={req.id} className="p-3 rounded-xl bg-[var(--card)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-2">
+                                <span>
+                                  <strong>{req.fromName}</strong>
+                                  {req.fromSurname ? ` (${req.fromSurname})` : ''} solicitou registro de irmandade civil.
+                                </span>
+                                <div className="flex gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => handleRespondSibling(req.id, true)}
+                                    className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-bold"
                                   >
-                                    {d.title}
-                                  </div>
-                                  <div className="relative z-10 text-[#374151]">
-                                    Partes: <strong>{d.parties}</strong>
-                                  </div>
-                                  <div className="relative z-10 pt-2 border-t border-[#D8C59B] flex items-center justify-between gap-2">
-                                    <div className="flex items-center gap-1.5 text-[11px] text-[#4B5563]">
-                                      <CrimsonWaxSealSvg className="w-6 h-6 shrink-0" />
-                                      <span>Averbado em {new Date(d.createdAt).toLocaleDateString('pt-BR')}</span>
+                                    Aceitar ({formatGBP(notaryFees.siblingGBP)})
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => handleRespondSibling(req.id, false)}
+                                    className="px-3 py-1 rounded-lg bg-rose-600 text-white font-bold"
+                                  >
+                                    Recusar
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        <form onSubmit={handleRequestSibling} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <h3 className="font-display text-base font-bold">Reconhecimento de Irmandade</h3>
+                            <span className="text-[11px] font-mono-num text-sky-300 font-bold">
+                              Taxa: {formatGBP(notaryFees.siblingGBP)}
+                            </span>
+                          </div>
+                          <select
+                            required
+                            value={siblingTargetUid}
+                            onChange={(e) => setSiblingTargetUid(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
+                          >
+                            <option value="">Selecionar irmão(ã)...</option>
+                            {citizens
+                              .filter((c) => c.userId !== me.userId)
+                              .map((c) => (
+                                <option key={c.userId} value={c.userId}>
+                                  {c.politicalName} {c.familySurname ? `(${c.familySurname})` : ''}
+                                </option>
+                              ))}
+                          </select>
+                          <button type="submit" disabled={busy || !siblingTargetUid} className="w-full py-2.5 rounded-xl bg-sky-700 text-white font-bold">
+                            Enviar Pedido de Irmandade
+                          </button>
+                        </form>
+                      </div>
+
+                      <div className="lg:col-span-6">
+                        <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 text-xs">
+                          <h3 className="font-display text-base font-bold">
+                            Vínculos de Irmandade Registrados ({siblingLinks.length})
+                          </h3>
+                          {siblingLinks.length === 0 ? (
+                            <p className="text-[var(--ink-soft)]">
+                              Nenhum vínculo de irmandade civil registrado ainda.
+                            </p>
+                          ) : (
+                            <div className="space-y-2">
+                              {siblingLinks.map((link) => {
+                                const roleLabel = resolveFamilyRoleLabel(
+                                  link,
+                                  me,
+                                  citizens,
+                                  fictionalPeopleList,
+                                  notaryDocs
+                                );
+                                return (
+                                  <div key={link.id} className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex items-center justify-between gap-2">
+                                    <div>
+                                      <div className="font-bold">{link.targetName}</div>
+                                      <div className="text-[11px] text-[var(--ink-soft)]">
+                                        {roleLabel} · Vínculo {link.type}
+                                        {link.adoptedSurname ? ` · Sobrenome: ${link.adoptedSurname}` : ''}
+                                      </div>
                                     </div>
                                     <button
                                       type="button"
                                       onClick={() =>
                                         setCertPreview({
-                                          title: d.title,
-                                          subtitle: 'Chancelaria da Coroa · Averbação de Divórcio Civil',
-                                          protocol: d.protocol,
-                                          crownNumber: d.crownNumber,
-                                          issuedAt: d.createdAt,
-                                          parties: d.parties,
-                                          body: d.body,
-                                          signatureStatus: d.signatureStatus || 'pending_royal',
-                                          royalSignedBy: d.royalSignedBy,
-                                          royalSignedAt: d.royalSignedAt,
-                                          royalSealCode: d.royalSealCode,
+                                          title: 'Certidão de Irmandade',
+                                          protocol: `REG-${link.id.slice(-6).toUpperCase()}`,
+                                          issuedAt: link.createdAt,
+                                          parties: `${me.politicalName} · ${link.targetName}`,
+                                          body: `Averbação oficial de vínculo de irmandade (${roleLabel}, modalidade ${link.type}) entre ${me.politicalName} e ${link.targetName}${
+                                            link.adoptedSurname ? `, com sobrenome familiar ${link.adoptedSurname}` : ''
+                                          }.`,
                                         })
                                       }
-                                      className="px-2.5 py-1 rounded-lg bg-[#6F1D1B] hover:bg-[#8A2522] text-[#FBF7EC] text-[10px] font-bold shrink-0"
+                                      className="px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold shrink-0"
                                     >
-                                      Visualizar Averbação
+                                      Certidão
                                     </button>
                                   </div>
-                                </div>
-                              </div>
-                            );
-                          })}
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
-                      )}
+                      </div>
                     </div>
-                  </div>
-                );
-              })()}
+                  );
+                })()}
 
-              {notaryCivilSection === 'atos' && (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                <form onSubmit={handleCreateNotary} className="lg:col-span-5 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 h-fit">
+                {notaryService === 'identidade' && (() => {
+                  const hasMyId = hasUnifiedIdentityDoc(me, notaryDocs);
+                  const idDocs = visibleNotaryDocs
+                    .filter((d) => d.type === 'identidade_eleitoral' || d.type === 'passaporte')
+                    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+                  const myIdDocs = idDocs.filter(
+                    (d) =>
+                      d.holderUserId === me.userId ||
+                      d.authorId === me.userId ||
+                      (d.involvedUserIds || []).includes(me.userId)
+                  );
+                  const displayIdDocs = notaryAuth.canManage ? idDocs : myIdDocs;
+                  const activeIdType: NotaryDocument['type'] =
+                    notType === 'passaporte' ? 'passaporte' : 'identidade_eleitoral';
+                  return (
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                      <form onSubmit={handleCreateNotary} className="lg:col-span-5 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 h-fit text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="font-display text-lg font-bold">Identidade &amp; Passaporte</h3>
+                          <span className="font-mono-num text-amber-300 font-bold">
+                            Taxa: {formatGBP(notaryFees.certidaoGBP)}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[var(--ink-soft)] leading-relaxed">
+                          Emita o Documento Oficial de Identidade e Registro Eleitoral (unificado) ou o Passaporte Britânico Oficial.
+                        </p>
+                        <select
+                          value={activeIdType}
+                          onChange={(e) => {
+                            const nextType = e.target.value as NotaryDocument['type'];
+                            setNotType(nextType);
+                            const targetCit = citizens.find((x) => x.userId === (notHolderUid || me.userId)) || me;
+                            if (nextType === 'identidade_eleitoral') {
+                              setNotTitle(`Documento Oficial de Identidade e Registro Eleitoral · ${targetCit.politicalName}`);
+                              setNotParties(targetCit.politicalName);
+                              setNotBody(
+                                `Solicitação formal de emissão do Documento Oficial de Identidade e Registro Eleitoral perante a Chancelaria da Coroa para ${targetCit.politicalName}, circunscrição eleitoral de ${targetCit.constituency || getNation(targetCit.nation).capital} (${getNation(targetCit.nation).name}).`
+                              );
+                            } else {
+                              setNotTitle(`Passaporte Britânico Oficial · ${targetCit.politicalName}`);
+                              setNotParties(targetCit.politicalName);
+                              setNotBody(
+                                `Solicitação de Passaporte Oficial de Sua Majestade para ${targetCit.politicalName}, cidadão(ã) de ${getNation(targetCit.nation).name}, válido para deslocamentos e representações oficiais.`
+                              );
+                            }
+                          }}
+                          className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
+                        >
+                          <option value="identidade_eleitoral">
+                            Documento Oficial de Identidade e Registro Eleitoral ({formatGBP(notaryFees.certidaoGBP)})
+                          </option>
+                          <option value="passaporte">
+                            Passaporte Britânico Oficial ({formatGBP(notaryFees.certidaoGBP)})
+                          </option>
+                        </select>
+                        {notaryAuth.canManage && (
+                          <label className="block">
+                            <span className="text-[11px] text-[var(--ink-soft)] block mb-1">
+                              Titular do Documento Oficial
+                            </span>
+                            <select
+                              value={notHolderUid}
+                              onChange={(e) => {
+                                const uid = e.target.value;
+                                setNotHolderUid(uid);
+                                const c = citizens.find((x) => x.userId === uid);
+                                if (c) {
+                                  setNotParties(c.politicalName);
+                                  setNotTitle(
+                                    activeIdType === 'passaporte'
+                                      ? `Passaporte Britânico Oficial · ${c.politicalName}`
+                                      : `Documento Oficial de Identidade e Registro Eleitoral · ${c.politicalName}`
+                                  );
+                                }
+                              }}
+                              className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
+                            >
+                              {citizens
+                                .filter((c) => !c.isRoyalty || c.userId === me.userId)
+                                .map((c) => (
+                                  <option key={c.userId} value={c.userId}>
+                                    {c.politicalName} ({getNation(c.nation).name})
+                                  </option>
+                                ))}
+                            </select>
+                          </label>
+                        )}
+                        <div className="p-3.5 rounded-xl bg-[#071A40]/60 border border-[#D4AF37]/35 space-y-1.5 text-[11px] text-amber-50/90">
+                          <div className="font-bold text-[#F2D388]">
+                            {activeIdType === 'passaporte'
+                              ? 'Passaporte Oficial de Sua Majestade'
+                              : 'Cartão Oficial Unificado'}
+                          </div>
+                          <p className="leading-relaxed">
+                            {activeIdType === 'passaporte'
+                              ? 'Registra seu passaporte britânico no acervo da Chancelaria da Coroa para deslocamentos e representações oficiais.'
+                              : 'Unifica Identidade Civil e Registro Eleitoral, gerando seu Nº de Registro Oficial único e habilitando voto e candidatura.'}
+                          </p>
+                          <p className="text-amber-200/80">
+                            Emolumento: <strong className="font-mono-num">{formatGBP(notaryFees.certidaoGBP)}</strong> (recolhido ao Tesouro).
+                          </p>
+                        </div>
+                        <button
+                          type="submit"
+                          disabled={busy}
+                          onClick={() => {
+                            if (notType !== 'passaporte' && notType !== 'identidade_eleitoral') {
+                              setNotType('identidade_eleitoral');
+                            }
+                          }}
+                          className="w-full py-2.5 rounded-xl bg-[#012169] hover:bg-[#0B2D7A] border border-[#D4AF37]/45 text-[#F2D388] font-bold transition-colors"
+                        >
+                          {activeIdType === 'passaporte'
+                            ? `Emitir Passaporte Britânico (${formatGBP(notaryFees.certidaoGBP)})`
+                            : `Emitir Identidade & Registro Eleitoral (${formatGBP(notaryFees.certidaoGBP)})`}
+                        </button>
+                      </form>
+
+                      <div className="lg:col-span-7 space-y-4">
+                        <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
+                          <h3 className="font-display text-base font-bold text-white">
+                            Meu Cartão Oficial de Identidade
+                          </h3>
+                          {hasMyId ? (
+                            <UkIdentityCard citizen={me} />
+                          ) : (
+                            <p className="text-xs text-[var(--ink-soft)]">
+                              Você ainda não emitiu seu Documento Oficial de Identidade e Registro Eleitoral. Use o formulário ao lado para solicitar a emissão.
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 text-xs">
+                          <h4 className="font-display text-base font-bold text-white">
+                            {notaryAuth.canManage
+                              ? `Identidades & Passaportes Emitidos (${displayIdDocs.length})`
+                              : `Meus Documentos Oficiais Emitidos (${displayIdDocs.length})`}
+                          </h4>
+                          {displayIdDocs.length === 0 ? (
+                            <p className="text-[var(--ink-soft)]">
+                              Nenhum documento de identidade ou passaporte emitido ainda.
+                            </p>
+                          ) : (
+                            <div className="space-y-2.5 max-h-80 overflow-y-auto">
+                              {displayIdDocs.map((d) => {
+                                const isRoyalSigned = d.signatureStatus === 'signed';
+                                return (
+                                  <div
+                                    key={d.id}
+                                    className="p-3.5 rounded-xl bg-gradient-to-br from-[#071A40] via-[#0B2358] to-[#122E6B] border border-[#D4AF37]/45 space-y-2 text-white"
+                                  >
+                                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/15">
+                                      <div className="flex items-center gap-2 min-w-0">
+                                        <RoyalCoatOfArmsSvg className="w-7 h-7 shrink-0" />
+                                        <div className="min-w-0">
+                                          <div className="text-[10px] font-bold uppercase tracking-wider text-[#F2D388] font-mono-num">
+                                            Chancelaria da Coroa · {d.crownNumber || d.protocol}
+                                          </div>
+                                          <div className="text-[11px] text-blue-100/80 truncate">
+                                            Emissão: {new Date(d.createdAt).toLocaleDateString('pt-BR')}
+                                          </div>
+                                        </div>
+                                      </div>
+                                      <span
+                                        className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase shrink-0 border ${
+                                          isRoyalSigned
+                                            ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+                                            : 'bg-amber-500/20 border-amber-400/40 text-amber-200'
+                                        }`}
+                                      >
+                                        {isRoyalSigned ? 'Selo Real' : 'Aguardando Real'}
+                                      </span>
+                                    </div>
+                                    <div className="text-sm font-bold">{d.title}</div>
+                                    <div className="text-blue-100/85">Titular: {d.parties}</div>
+                                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/15">
+                                      <button
+                                        type="button"
+                                        onClick={() => setExpandedNotaryIdDoc(d)}
+                                        className="px-3 py-1 rounded-lg bg-[#D4AF37] hover:bg-[#F2D388] text-[#071124] text-[10px] font-bold"
+                                      >
+                                        Visualizar Documento
+                                      </button>
+                                      <span className="font-serif italic text-[11px] text-amber-200/90">
+                                        {isRoyalSigned
+                                          ? `${d.royalSignedBy || 'Elizabeth II, Regina'} · Selo Real Validado`
+                                          : 'Aguardando Assinatura Real'}
+                                      </span>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {notaryService === 'crn' && (
+                  <NotaryCrnPanel
+                    world={world}
+                    me={me}
+                    incorporationCertificates={incorporationCerts}
+                    isRoyalAdmin={isRoyalAdmin}
+                    sessionToken={sessionToken}
+                    onSnapshot={onSnapshot}
+                    onNotify={onNotify}
+                    onNavigate={onNavigate}
+                  />
+                )}
+
+                {notaryService === 'lavratura' && (
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                  <form onSubmit={handleCreateNotary} className="lg:col-span-5 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 h-fit">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="font-display text-lg font-bold">Solicitar / Lavrar Documento</h3>
                     <span className="text-xs font-mono-num text-amber-300 font-bold">
@@ -3092,33 +3473,13 @@ export function MoreView({
                     <strong className="text-amber-200">Aguardando Assinatura Real</strong> até a assinatura oficial da Monarca.
                   </p>
                   <select
-                    value={notType}
+                    value={notType === 'identidade_eleitoral' || notType === 'passaporte' ? 'procuracao' : notType}
                     onChange={(e) => {
                       const nextType = e.target.value as NotaryDocument['type'];
                       setNotType(nextType);
-                      const targetCit = citizens.find((x) => x.userId === (notHolderUid || me.userId)) || me;
-                      if (nextType === 'identidade_eleitoral') {
-                        setNotTitle(
-                          `Documento Oficial de Identidade e Registro Eleitoral · ${targetCit.politicalName}`
-                        );
-                        setNotParties(targetCit.politicalName);
-                        setNotBody(
-                          `Solicitação formal de emissão do Documento Oficial de Identidade e Registro Eleitoral perante a Chancelaria da Coroa para ${targetCit.politicalName}, circunscrição eleitoral de ${targetCit.constituency || getNation(targetCit.nation).capital} (${getNation(targetCit.nation).name}).`
-                        );
-                      } else if (nextType === 'passaporte') {
-                        setNotTitle(`Passaporte Britânico Oficial · ${targetCit.politicalName}`);
-                        setNotParties(targetCit.politicalName);
-                        setNotBody(
-                          `Solicitação de Passaporte Oficial de Sua Majestade para ${targetCit.politicalName}, cidadão(ã) de ${getNation(targetCit.nation).name}, válido para deslocamentos e representações oficiais.`
-                        );
-                      }
                     }}
                     className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
                   >
-                    <option value="identidade_eleitoral">
-                      Emitir Documento Oficial de Identidade e Registro Eleitoral ({formatGBP(notaryFees.certidaoGBP)})
-                    </option>
-                    <option value="passaporte">Passaporte Britânico Oficial ({formatGBP(notaryFees.certidaoGBP)})</option>
                     <option value="procuracao">Procuração Pública ({formatGBP(notaryFees.procuracaoGBP)})</option>
                     <option value="certidao">Certidão Oficial Avulsa ({formatGBP(notaryFees.certidaoGBP)})</option>
                     <option value="contrato">Contrato Civil / Escritura Pública ({formatGBP(notaryFees.contratoGBP)})</option>
@@ -3555,9 +3916,9 @@ export function MoreView({
                     </p>
                   </div>
 
-                  {isPMInMore ? (
+                  {canAppointNotaryInMore && (
                     <form onSubmit={handleAppointNotaryInView} className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2.5">
-                      <div className="font-bold text-amber-300">Nomear Servidor(a) Público(a) do Cartório</div>
+                      <div className="font-bold text-amber-300">Nomear Responsável / Tabelião(ã)</div>
                       <select
                         value={notaryAppointUid}
                         onChange={(e) => setNotaryAppointUid(e.target.value)}
@@ -3586,12 +3947,6 @@ export function MoreView({
                         Confirmar Nomeação
                       </button>
                     </form>
-                  ) : (
-                    <div className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-[var(--ink-soft)]">
-                      {world.pmName
-                        ? `Nomeações exclusivas do(a) Primeiro-Ministro(a): ${world.pmName}.`
-                        : 'Aguardando eleição do Primeiro-Ministro para nomeação de tabeliães.'}
-                    </div>
                   )}
 
                   <div className="space-y-2">
@@ -3622,7 +3977,7 @@ export function MoreView({
                                 {isUnaffiliatedParty(member.party) ? 'Sem partido' : `Partido ${member.party}`} · Nomeado no Dia {member.appointedDay}
                               </div>
                             </div>
-                            {isPMInMore && (
+                            {canAppointNotaryInMore && (
                               <div className="flex gap-1.5">
                                 {!isHeadMember && (
                                   <button
@@ -4776,7 +5131,7 @@ export function MoreView({
                       onNavigate('more', 'notary_atos');
                     } else {
                       setNotType('identidade_eleitoral');
-                      setNotaryCivilSection('atos');
+                      setNotaryService('identidade');
                       setSub('notary');
                     }
                   }}

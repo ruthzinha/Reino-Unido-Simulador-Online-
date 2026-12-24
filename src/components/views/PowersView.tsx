@@ -127,6 +127,7 @@ import { TreasuryFinancePanel } from '../TreasuryFinancePanel';
 import { DevolvedExecutivePanel } from './DevolvedExecutivePanel';
 import { DevolvedLegislaturePanel } from './DevolvedLegislaturePanel';
 import { JudiciaryOrgansPanel, type OrganSubTab } from './JudiciaryOrgansPanel';
+import { MoreView, type NotaryServiceId } from './MoreView';
 
 interface PowersViewProps {
   initialSub?: string;
@@ -172,10 +173,30 @@ function isGdpInitialSub(raw?: string): boolean {
   return raw === 'pib' || raw === 'gdp' || raw === 'pib_regioes';
 }
 
+function isCartorioInitialSub(raw?: string): boolean {
+  return raw === 'cartorio' || Boolean(raw && raw.startsWith('cartorio:'));
+}
+
+function extractCartorioService(raw?: string): NotaryServiceId | undefined {
+  if (!raw || !raw.startsWith('cartorio:')) return undefined;
+  const candidate = raw.slice('cartorio:'.length);
+  if (
+    candidate === 'nascimento' ||
+    candidate === 'casamento_divorcio' ||
+    candidate === 'identidade' ||
+    candidate === 'irmandade' ||
+    candidate === 'lavratura' ||
+    candidate === 'crn'
+  ) {
+    return candidate;
+  }
+  return undefined;
+}
+
 function normalizeSub(raw?: string): PowerSub {
   if (raw === 'parliament') return 'commons';
   if (raw === 'legislation') return 'crown';
-  if (isBankInitialSub(raw) || isTaxInitialSub(raw) || isGdpInitialSub(raw)) return 'executive';
+  if (isBankInitialSub(raw) || isTaxInitialSub(raw) || isGdpInitialSub(raw) || isCartorioInitialSub(raw)) return 'executive';
   if (raw && raw.startsWith('judiciary:')) return 'judiciary';
   if (raw && raw.startsWith('devolved:')) return 'devolved';
   if (
@@ -283,7 +304,12 @@ export function PowersView({
       ? 'receita'
       : isGdpInitialSub(initialSub)
       ? 'pib'
+      : isCartorioInitialSub(initialSub)
+      ? 'cartorio'
       : 'chefia',
+  );
+  const [cartorioInitialService, setCartorioInitialService] = useState<NotaryServiceId | undefined>(() =>
+    extractCartorioService(initialSub)
   );
   const [commonsSub, setCommonsSub] = useState<'plenario' | 'bancadas' | 'pauta' | 'sessoes'>('plenario');
   const [lordsSub, setLordsSub] = useState<'plenario' | 'bancadas' | 'revisao' | 'sessoes'>('plenario');
@@ -305,6 +331,9 @@ export function PowersView({
         setExecSub('receita');
       } else if (isGdpInitialSub(initialSub)) {
         setExecSub('pib');
+      } else if (isCartorioInitialSub(initialSub)) {
+        setExecSub('cartorio');
+        setCartorioInitialService(extractCartorioService(initialSub));
       }
     }
   }, [initialSub, onlyDevolved]);
@@ -2630,146 +2659,23 @@ export function PowersView({
           )}
 
           {execSub === 'cartorio' && (
-            <>
-          {/* Cartório Público · Nomeações do Primeiro-Ministro */}
-          {(() => {
-            const notaryAuth = getNotaryAuthority(world, me);
-            return (
-              <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="font-display text-lg font-bold">
-                      Cartório Público · Nomeações do Primeiro-Ministro
-                    </h3>
-                    <p className="text-xs text-[var(--ink-soft)]">
-                      Instituição pública com {INSTITUTION_CAPACITIES.notary} vagas de tabeliães. Enquanto não houver funcionários nomeados, a Administração do jogo assume automaticamente as funções e taxas do Cartório.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate?.('more', 'notary')}
-                    className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold"
-                  >
-                    Abrir Cartório Público
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                  <div className="lg:col-span-5 bg-[var(--paper)] border border-[var(--line)] rounded-xl p-4 space-y-3">
-                    <div className="text-xs font-bold text-amber-300">
-                      Nomear Responsável / Tabelião(ã) ({notaryAuth.staff.length}/{INSTITUTION_CAPACITIES.notary})
-                    </div>
-                    {isPM ? (
-                      <form onSubmit={handleAppointNotary} className="space-y-2.5 text-xs">
-                        <select
-                          value={notaryAppointeeUid}
-                          onChange={(e) => setNotaryAppointeeUid(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)]"
-                        >
-                          <option value="">Selecionar cidadão...</option>
-                          {nonRoyaltyCitizens.map((c) => (
-                            <option key={c.userId} value={c.userId}>
-                              {c.politicalName} ({getPartyCodeOrLabel(c.party)})
-                            </option>
-                          ))}
-                        </select>
-                        <select
-                          value={notaryRoleChoice}
-                          onChange={(e) => setNotaryRoleChoice(e.target.value as 'appoint_head' | 'appoint_staff')}
-                          className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)]"
-                        >
-                          <option value="appoint_head">Responsável / Tabelião-Chefe (configura taxas)</option>
-                          <option value="appoint_staff">Tabelião(ã) / Funcionário(a) Público(a)</option>
-                        </select>
-                        <button
-                          type="submit"
-                          disabled={busy || !notaryAppointeeUid}
-                          className="w-full py-2 rounded-xl bg-[#012169] text-white font-bold disabled:opacity-50"
-                        >
-                          Confirmar Nomeação no Cartório
-                        </button>
-                      </form>
-                    ) : (
-                      <div className="text-xs text-[var(--ink-soft)]">
-                        {world.pmName
-                          ? `Somente ${world.pmName} (Primeiro-Ministro) pode nomear ou exonerar servidores do Cartório Público.`
-                          : 'Aguardando eleição do Primeiro-Ministro para nomeações no Cartório.'}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="lg:col-span-7 space-y-2">
-                    {!notaryAuth.hasAppointedStaff ? (
-                      <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-400/40 text-xs text-amber-100">
-                        <strong>Vacância automática ativa:</strong> nenhum servidor nomeado ainda. O Administrador do jogo assume automaticamente a responsabilidade e as funções do Cartório até a primeira nomeação do Primeiro-Ministro.
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        {notaryAuth.staff.map((member) => {
-                          const isHeadMember = member.userId === notaryAuth.headId;
-                          const memCit = citizens.find((c) => c.userId === member.userId);
-                          const memParty = getParty(member.party);
-                          const memUnaffiliated = isUnaffiliatedParty(member.party);
-                          return (
-                            <div
-                              key={member.userId}
-                              className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs flex flex-col justify-between gap-2"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <CitizenAvatar
-                                    avatarUrl={memCit?.avatarUrl}
-                                    avatar={memCit?.avatar}
-                                    name={member.nome}
-                                    partyColor={memUnaffiliated ? '#64748B' : memParty.color}
-                                    sizeClass="w-8 h-8"
-                                    textClass="text-sm"
-                                    roundedClass="rounded-lg"
-                                  />
-                                  <div className="min-w-0">
-                                    <div className="text-[10px] font-bold text-amber-300 leading-snug">
-                                      {isHeadMember ? 'Responsável pelo Cartório' : 'Tabelião(ã)'}
-                                    </div>
-                                    <div className="font-bold text-white leading-snug break-words">{member.nome}</div>
-                                    <div className="text-[10px] text-[var(--ink-soft)]">
-                                      {memUnaffiliated ? 'Sem partido' : memParty.shortName} · Dia {member.appointedDay}
-                                    </div>
-                                  </div>
-                                </div>
-                              </div>
-                              {isPM && (
-                                <div className="flex flex-wrap gap-1.5 pt-1 border-t border-[var(--line)]">
-                                  {!isHeadMember && (
-                                    <button
-                                      type="button"
-                                      disabled={busy}
-                                      onClick={() => handleNotaryStaffAction(member.userId, 'appoint_head')}
-                                      className="px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold"
-                                    >
-                                      Tornar Responsável
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={() => handleNotaryStaffAction(member.userId, 'dismiss')}
-                                    className="px-2.5 py-1 rounded-lg bg-rose-600/20 border border-rose-400/40 text-rose-200 text-[10px] font-bold"
-                                  >
-                                    Exonerar
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
-            </>
+            <MoreView
+              embeddedNotary
+              initialSub="notary"
+              initialNotaryService={cartorioInitialService}
+              world={world}
+              me={me}
+              citizens={citizens}
+              companies={companies}
+              notaryDocs={notaryDocs}
+              incorporationCertificates={incorporationCertificates}
+              isRoyalAdmin={isRoyalAdmin}
+              snapshot={null}
+              sessionToken={sessionToken}
+              onSnapshot={onSnapshot}
+              onNavigate={onNavigate}
+              onNotify={onNotify}
+            />
           )}
 
           {execSub === 'decretos' && (
@@ -3472,7 +3378,7 @@ export function PowersView({
               sessionToken={sessionToken}
               onSnapshot={onSnapshot}
               onNotify={onNotify}
-              onOpenNotary={() => onNavigate?.('more', 'notary')}
+              onOpenNotary={() => setExecSub('cartorio')}
               onOpenCabinet={() => setExecSub('secretarias')}
               onOpenBudget={() => setExecSub('orcamento')}
             />
@@ -4308,7 +4214,7 @@ export function PowersView({
           <InstitutionBanner
             src={UK_ASSETS.westminster}
             alt="Palácio de Westminster — Casa dos Comuns"
-            subtitle="Casa Baixa · Palácio de Westminster"
+            subtitle="Casa Baixa · Parlamento"
             title="Casa dos Comuns"
           />
 
@@ -4737,7 +4643,7 @@ export function PowersView({
           <InstitutionBanner
             src={UK_ASSETS.westminster}
             alt="Casa dos Lordes em Westminster"
-            subtitle="Casa Alta · Palácio de Westminster"
+            subtitle="Casa Alta · Parlamento"
             title="Casa dos Lordes"
           />
 
