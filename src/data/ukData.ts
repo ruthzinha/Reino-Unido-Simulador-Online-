@@ -101,6 +101,27 @@ export function isLegacyRemovedNotaryDoc(doc?: { type?: string | null } | null):
   return LEGACY_REMOVED_NOTARY_TYPES.has(String(doc.type));
 }
 
+export const LEGACY_REMOVED_COURT_CASE_NUMBERS = new Set<string>([
+  'UKSC-001',
+  'UKSC-002',
+  'UKSC-003',
+]);
+
+export function isLegacyRemovedCourtCase(
+  courtCase?: { id?: string | null; number?: string | null } | null
+): boolean {
+  if (!courtCase) return false;
+  const num = String(courtCase.number || '').trim().toUpperCase();
+  const id = String(courtCase.id || '').trim().toUpperCase();
+  if (LEGACY_REMOVED_COURT_CASE_NUMBERS.has(num)) return true;
+  if (LEGACY_REMOVED_COURT_CASE_NUMBERS.has(id)) return true;
+  return (
+    num.startsWith('UKSC-001') ||
+    num.startsWith('UKSC-002') ||
+    num.startsWith('UKSC-003')
+  );
+}
+
 export function getCitizenUnifiedIdentityDoc<
   T extends {
     type?: string | null;

@@ -4214,7 +4214,7 @@ export function PowersView({
           <InstitutionBanner
             src={UK_ASSETS.westminster}
             alt="Palácio de Westminster — Casa dos Comuns"
-            subtitle="Casa Baixa · Parlamento"
+            subtitle="Palácio de Westminster"
             title="Casa dos Comuns"
           />
 
@@ -4643,7 +4643,7 @@ export function PowersView({
           <InstitutionBanner
             src={UK_ASSETS.westminster}
             alt="Casa dos Lordes em Westminster"
-            subtitle="Casa Alta · Parlamento"
+            subtitle="Palácio de Westminster"
             title="Casa dos Lordes"
           />
 

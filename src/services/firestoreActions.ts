@@ -26,6 +26,7 @@ import {
   hasUnifiedIdentityDoc,
   hasValidNobilityTitle,
   isDevolvedNationId,
+  isLegacyRemovedCourtCase,
   isLegacyRemovedNotaryDoc,
   isMonarchCitizen,
   isPeerageTitle,
@@ -4108,7 +4109,8 @@ export async function fsFileCourtCase(payload: {
     throw new Error('Apenas advogados habilitados na Ordem dos Advogados podem impetrar Habeas Corpus.');
   }
   const targetCit = payload.targetUserId ? snap.citizens?.find((c) => c.userId === payload.targetUserId) : undefined;
-  const list = await getExtrasArray<CourtCase>('courtCases');
+  const rawList = await getExtrasArray<CourtCase>('courtCases');
+  const list = rawList.filter((c) => !isLegacyRemovedCourtCase(c));
   const att = cleanAttachmentInput(payload);
   const item: CourtCase = {
     id: genId('case'),
@@ -4136,7 +4138,8 @@ export async function fsFileCourtCase(payload: {
 export async function fsRepresentCourtCase(caseId: string, side: 'plaintiff' | 'defense', brief?: string): Promise<GameSnapshot> {
   const { me } = requireSnapshotAndMe();
   if (!me.approvedBar) throw new Error('Apenas advogados aprovados na Ordem dos Advogados podem atuar nos autos.');
-  const list = await getExtrasArray<CourtCase>('courtCases');
+  const rawList = await getExtrasArray<CourtCase>('courtCases');
+  const list = rawList.filter((c) => !isLegacyRemovedCourtCase(c));
   const next = list.map((c) => {
     if (c.id !== caseId || c.status === 'ruled') return c;
     return {
@@ -4169,7 +4172,8 @@ export async function fsRuleCourtCase(
   if (me.isRoyalty || !isSupremeJudge(snap.world, me.userId)) {
     throw new Error('Apenas Juízes(as) da Suprema Corte do Reino Unido podem proferir acórdão.');
   }
-  const list = await getExtrasArray<CourtCase>('courtCases');
+  const rawList = await getExtrasArray<CourtCase>('courtCases');
+  const list = rawList.filter((c) => !isLegacyRemovedCourtCase(c));
   const targetCase = list.find((c) => c.id === caseId);
   if (!targetCase) throw new Error('Processo não encontrado.');
 

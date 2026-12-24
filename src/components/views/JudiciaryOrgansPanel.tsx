@@ -13,6 +13,7 @@ import {
   ScrollText,
   Shield,
   Users,
+  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -23,6 +24,7 @@ import {
   UK_NATIONS,
   formatGBP,
   getNation,
+  isLegacyRemovedCourtCase,
   type NationId,
 } from '../../data/ukData';
 import type {
@@ -184,6 +186,9 @@ export function JudiciaryOrgansPanel({
   onNotify,
 }: JudiciaryOrgansPanelProps) {
   const [organTab, setOrganTab] = useState<OrganSubTab>(initialOrganTab || 'supreme_court');
+  const [supremeSubTab, setSupremeSubTab] = useState<'membros' | 'plenario' | 'processos'>('membros');
+  const [supremeModal, setSupremeModal] = useState<'file_case' | 'annul_law' | 'revoke_mandate' | null>(null);
+  const [supremeCaseFilter, setSupremeCaseFilter] = useState<'all' | 'active' | 'ruled'>('all');
   const [busy, setBusy] = useState(false);
 
   // Sabatina nomination per organ
@@ -301,7 +306,7 @@ export function JudiciaryOrgansPanel({
   const canManageElections =
     isElectoralCommissioner || (isRoyalAdmin && commissionMembers.length === 0);
 
-  const imprisonedCitizens = citizens.filter((c) => isCitizenCurrentlyImprisoned(c));
+  const visibleCourtCases = courtCases.filter((c) => !isLegacyRemovedCourtCase(c));
   const sanctionedBills = bills.filter((b) => b.status === 'royal_assent_granted');
   const activeDecrees = (world.decrees || []).filter((d) => !d.revoked);
   const activeElection = elections.find((e) => e.id === selectedElecId) || elections[0] || null;
@@ -778,6 +783,7 @@ export function JudiciaryOrgansPanel({
       setRevokeDocUrl('');
       setRevokePdfName('');
       setRevokePdfDataUrl('');
+      setSupremeModal(null);
       onNotify('Mandato público cassado por decisão da Suprema Corte!');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao cassar mandato.');
@@ -802,6 +808,7 @@ export function JudiciaryOrgansPanel({
       setAnnulDocUrl('');
       setAnnulPdfName('');
       setAnnulPdfDataUrl('');
+      setSupremeModal(null);
       onNotify('Ato normativo anulado pela Suprema Corte!');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao anular lei ou decreto.');
@@ -835,6 +842,8 @@ export function JudiciaryOrgansPanel({
       setCaseDocUrl('');
       setCasePdfName('');
       setCasePdfDataUrl('');
+      setSupremeModal(null);
+      setSupremeSubTab('processos');
       onNotify('Processo autuado na Suprema Corte do Reino Unido!');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao protocolar ação.');
@@ -1248,525 +1257,631 @@ export function JudiciaryOrgansPanel({
       </div>
 
       {/* 1. SUPREMA CORTE */}
-      {organTab === 'supreme_court' && (
-        <div className="space-y-5">
-          <InstitutionBanner
-            src={UK_ASSETS.supremeCourt}
-            alt="Suprema Corte do Reino Unido"
-            subtitle="Poder Judiciário · Corte Constitucional & Penal"
-            title="Suprema Corte do Reino Unido"
-          />
+      {organTab === 'supreme_court' && (() => {
+        const activeCourtCases = visibleCourtCases.filter((c) => c.status !== 'ruled');
+        const ruledCourtCases = visibleCourtCases.filter((c) => c.status === 'ruled');
+        const filteredCourtCases =
+          supremeCaseFilter === 'active'
+            ? activeCourtCases
+            : supremeCaseFilter === 'ruled'
+            ? ruledCourtCases
+            : visibleCourtCases;
 
-          {renderOrganHeaderAndSabatina(
-            'supremeCourt',
-            world.supremeCourt || [],
-            INSTITUTION_CAPACITIES.supremeCourt,
-            true,
-            'Julga processos constitucionais, criminais e Habeas Corpus, cassa mandatos públicos e anula leis ou decretos contrários à Constituição.'
-          )}
+        return (
+          <div className="space-y-4">
+            <InstitutionBanner
+              src={UK_ASSETS.supremeCourt}
+              alt="Suprema Corte do Reino Unido"
+              subtitle="Poder Judiciário · Corte Constitucional & Penal"
+              title="Suprema Corte do Reino Unido"
+            />
 
-          <InstitutionInternalElectionBanner
-            institutionKeys={['supreme_court_leadership']}
-            world={world}
-            me={me}
-            citizens={citizens}
-            internalElections={internalElections}
-            isRoyalAdmin={isRoyalAdmin}
-            sessionToken={sessionToken}
-            onSnapshot={onSnapshot}
-            onNotify={onNotify}
-          />
-
-          {/* Plenário & Sessão ao Vivo (Voz + Texto) — Suprema Corte */}
-          <LiveSessionPanel
-            institutionId="supreme_court"
-            institutionName="Suprema Corte do Reino Unido"
-            me={me}
-            world={world}
-            citizens={citizens}
-            courtCases={courtCases}
-            elections={elections}
-            isRoyalAdmin={isRoyalAdmin}
-            isPresident={world.supremeCourtPresidentId === me.userId}
-            isVicePresident={world.supremeCourtVicePresidentId === me.userId}
-            userRoleTitle={
-              world.supremeCourtPresidentId === me.userId
-                ? 'Presidente da Suprema Corte'
-                : world.supremeCourtVicePresidentId === me.userId
-                ? 'Vice-Presidente da Suprema Corte'
-                : isSupremeJudge
-                ? 'Juiz da Suprema Corte'
-                : me.approvedBar
-                ? 'Advogado(a) / Parte'
-                : 'Cidadão Observador'
-            }
-            queueButtonLabel="Solicitar Sustentação Oral"
-            onSnapshot={onSnapshot}
-            onNotify={onNotify}
-          />
-
-          {/* Cassar Mandatos & Anular Leis/Decretos */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <form
-              onSubmit={handleRevokeMandate}
-              className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3"
-            >
-              <div className="flex items-center gap-2">
-                <Gavel className="w-4 h-4 text-rose-300" />
-                <h3 className="font-display text-base font-bold">Cassar Mandato Público</h3>
-              </div>
-              <p className="text-xs text-[var(--ink-soft)]">
-                Apenas Juízes(as) da Suprema Corte podem cassar mandatos eletivos e cargos públicos de autoridades condenadas ou em violação constitucional.
-              </p>
-              {isSupremeJudge ? (
-                <>
-                  <select
-                    required
-                    value={revokeTargetUid}
-                    onChange={(e) => setRevokeTargetUid(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                  >
-                    <option value="">Selecionar ocupante de cargo/mandato...</option>
-                    {officeHoldersToRevoke.map((c) => (
-                      <option key={c.userId} value={c.userId}>
-                        {c.politicalName} · {getCitizenOffices(c, world)[0]}
-                      </option>
-                    ))}
-                  </select>
-                  <textarea
-                    rows={2}
-                    required
-                    value={revokeReason}
-                    onChange={(e) => setRevokeReason(e.target.value)}
-                    placeholder="Fundamentação constitucional da cassação..."
-                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                  />
-                  <AttachmentPicker
-                    compact
-                    docUrl={revokeDocUrl}
-                    pdfName={revokePdfName}
-                    pdfDataUrl={revokePdfDataUrl}
-                    onChangeDocUrl={setRevokeDocUrl}
-                    onChangePdf={(n, d) => {
-                      setRevokePdfName(n);
-                      setRevokePdfDataUrl(d);
-                    }}
-                    onError={onNotify}
-                  />
+            {/* A. 3 Ícones de Ação Rápida (abrem janela/modal ao clicar) */}
+            <div className="grid grid-cols-3 gap-2.5">
+              {[
+                {
+                  id: 'file_case' as const,
+                  label: 'Protocolar Ação / Habeas Corpus',
+                  icon: Scale,
+                  iconColor: 'text-sky-300',
+                  bgTint: 'bg-sky-500/15',
+                  borderHover: 'hover:border-sky-400/60',
+                  badge: null as string | null,
+                },
+                {
+                  id: 'annul_law' as const,
+                  label: 'Anular Lei ou Decreto',
+                  icon: ScrollText,
+                  iconColor: 'text-purple-300',
+                  bgTint: 'bg-purple-500/15',
+                  borderHover: 'hover:border-purple-400/60',
+                  badge: isSupremeJudge ? null : 'Juízes',
+                },
+                {
+                  id: 'revoke_mandate' as const,
+                  label: 'Cassar Mandato Público',
+                  icon: Gavel,
+                  iconColor: 'text-rose-300',
+                  bgTint: 'bg-rose-500/15',
+                  borderHover: 'hover:border-rose-400/60',
+                  badge: isSupremeJudge ? null : 'Juízes',
+                },
+              ].map((action) => {
+                const Icon = action.icon;
+                const isOpen = supremeModal === action.id;
+                return (
                   <button
-                    type="submit"
-                    disabled={busy || !revokeTargetUid}
-                    className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold disabled:opacity-50"
+                    key={action.id}
+                    type="button"
+                    onClick={() => setSupremeModal(action.id)}
+                    className={`relative flex flex-col items-center justify-center gap-1.5 px-2 py-3 rounded-2xl border text-center transition-all ${
+                      isOpen
+                        ? 'bg-[#172554] border-[#d4af37] shadow-[0_0_0_1px_rgba(212,175,55,0.45)]'
+                        : `bg-[#0f172a]/90 border-[#1e3560] hover:bg-[#172554]/80 ${action.borderHover}`
+                    }`}
                   >
-                    Cassar Mandato e Publicar Acórdão
-                  </button>
-                </>
-              ) : (
-                <div className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs text-[var(--ink-soft)]">
-                  Exclusivo para Juízes(as) da Suprema Corte em exercício.
-                </div>
-              )}
-            </form>
-
-            <form
-              onSubmit={handleAnnulLaw}
-              className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3"
-            >
-              <div className="flex items-center gap-2">
-                <Scale className="w-4 h-4 text-purple-300" />
-                <h3 className="font-display text-base font-bold">Anular Lei ou Decreto</h3>
-              </div>
-              <p className="text-xs text-[var(--ink-soft)]">
-                Controle de constitucionalidade: declara nulidade de Leis Sancionadas pelo Parlamento ou Decretos Executivos vigentes.
-              </p>
-              {isSupremeJudge ? (
-                <>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <select
-                      value={annulKind}
-                      onChange={(e) => {
-                        setAnnulKind(e.target.value as 'bill' | 'decree');
-                        setAnnulTargetId('');
-                      }}
-                      className="px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                    >
-                      <option value="bill">Lei Sancionada</option>
-                      <option value="decree">Decreto Executivo</option>
-                    </select>
-                    <select
-                      required
-                      value={annulTargetId}
-                      onChange={(e) => setAnnulTargetId(e.target.value)}
-                      className="sm:col-span-2 px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                    >
-                      <option value="">
-                        {annulKind === 'bill' ? 'Selecionar lei sancionada...' : 'Selecionar decreto vigente...'}
-                      </option>
-                      {annulKind === 'bill'
-                        ? sanctionedBills.map((b) => (
-                            <option key={b.id} value={b.id}>
-                              {b.number} — {b.title}
-                            </option>
-                          ))
-                        : activeDecrees.map((d) => (
-                            <option key={d.id} value={d.id}>
-                              {d.number} — {d.title}
-                            </option>
-                          ))}
-                    </select>
-                  </div>
-                  <textarea
-                    rows={2}
-                    required
-                    value={annulReason}
-                    onChange={(e) => setAnnulReason(e.target.value)}
-                    placeholder="Fundamentação jurídica da inconstitucionalidade / nulidade..."
-                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                  />
-                  <AttachmentPicker
-                    compact
-                    docUrl={annulDocUrl}
-                    pdfName={annulPdfName}
-                    pdfDataUrl={annulPdfDataUrl}
-                    onChangeDocUrl={setAnnulDocUrl}
-                    onChangePdf={(n, d) => {
-                      setAnnulPdfName(n);
-                      setAnnulPdfDataUrl(d);
-                    }}
-                    onError={onNotify}
-                  />
-                  <button
-                    type="submit"
-                    disabled={busy || !annulTargetId}
-                    className="w-full py-2.5 rounded-xl bg-purple-700 hover:bg-purple-600 text-white text-xs font-bold disabled:opacity-50"
-                  >
-                    Declarar Nulidade e Publicar no Diário
-                  </button>
-                </>
-              ) : (
-                <div className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs text-[var(--ink-soft)]">
-                  Exclusivo para Juízes(as) da Suprema Corte em exercício.
-                </div>
-              )}
-            </form>
-          </div>
-
-          {/* Sistema Penitenciário */}
-          <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Lock className="w-5 h-5 text-rose-400" />
-                <div>
-                  <h3 className="font-display text-lg font-bold">
-                    Sistema Penitenciário de Sua Majestade ({imprisonedCitizens.length})
-                  </h3>
-                  <p className="text-xs text-[var(--ink-soft)]">
-                    Condenados pela Suprema Corte ficam impedidos de votar, candidatar-se ou publicar até o fim da pena ou concessão de Habeas Corpus.
-                  </p>
-                </div>
-              </div>
-              {!isRoyalAdmin && me.approvedBar && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCaseType('habeas_corpus');
-                    setCaseTitle('Pedido de Habeas Corpus');
-                    if (isCitizenCurrentlyImprisoned(me)) {
-                      setCaseTargetUid(me.userId);
-                      setCaseDefendant(me.politicalName);
-                    }
-                  }}
-                  className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold"
-                >
-                  Preparar Habeas Corpus
-                </button>
-              )}
-            </div>
-            {imprisonedCitizens.length === 0 ? (
-              <p className="text-xs text-[var(--ink-soft)]">
-                Nenhum cidadão cumprindo pena privativa de liberdade no momento.
-              </p>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {imprisonedCitizens.map((prisoner) => (
-                  <div
-                    key={prisoner.userId}
-                    className="p-3 rounded-xl bg-rose-500/10 border border-rose-400/35 flex items-center justify-between gap-2 text-xs"
-                  >
-                    <div>
-                      <div className="font-bold text-rose-200">{prisoner.politicalName}</div>
-                      <div className="text-[11px] text-[var(--ink-soft)]">
-                        {getPrisonReasonText(prisoner)} ·{' '}
-                        {prisoner.presoAte
-                          ? `Soltura: ${formatDateTimePtBR(prisoner.presoAte)}`
-                          : `Até o Dia ${prisoner.prisonUntilDay || world.day + 3}`}
-                      </div>
-                    </div>
-                    {!isRoyalAdmin && me.approvedBar && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCaseType('habeas_corpus');
-                          setCaseTitle(`Habeas Corpus — ${prisoner.politicalName}`);
-                          setCaseDefendant(prisoner.politicalName);
-                          setCaseTargetUid(prisoner.userId);
-                        }}
-                        className="px-2.5 py-1.5 rounded-lg bg-amber-400 text-slate-950 text-[11px] font-bold shrink-0"
-                      >
-                        Impetrar HC
-                      </button>
+                    {action.badge && (
+                      <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 text-[9px] font-bold text-slate-400">
+                        <Lock className="w-2.5 h-2.5" />
+                      </span>
                     )}
-                  </div>
-                ))}
+                    <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${action.bgTint}`}>
+                      <Icon className={`w-4.5 h-4.5 ${action.iconColor}`} />
+                    </div>
+                    <span className="text-[10.5px] sm:text-[11px] font-bold leading-tight text-slate-100">
+                      {action.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* B. 3 Subabas da Suprema Corte */}
+            <div className="flex flex-nowrap items-center gap-1.5 p-1.5 rounded-2xl bg-[#172554]/90 border border-blue-400/20 overflow-x-auto no-scrollbar">
+              {[
+                {
+                  id: 'membros' as const,
+                  label: 'Membros & Sabatina',
+                  icon: Users,
+                  iconColor: 'text-amber-400',
+                },
+                {
+                  id: 'plenario' as const,
+                  label: 'Plenário',
+                  icon: Gavel,
+                  iconColor: 'text-sky-400',
+                },
+                {
+                  id: 'processos' as const,
+                  label: `Processos (${visibleCourtCases.length})`,
+                  icon: Scale,
+                  iconColor: 'text-purple-400',
+                },
+              ].map((tab) => {
+                const Icon = tab.icon;
+                const active = supremeSubTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setSupremeSubTab(tab.id)}
+                    className={`flex-1 min-w-[110px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all border ${
+                      active
+                        ? 'bg-[#0f172a] border-[#d4af37] text-[#f2d388] shadow-xs'
+                        : 'bg-transparent border-transparent text-slate-300 hover:text-white hover:bg-white/5'
+                    }`}
+                  >
+                    <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#d4af37]' : tab.iconColor}`} />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* SUBABA 1: MEMBROS & SABATINA */}
+            {supremeSubTab === 'membros' && (
+              <div className="space-y-5">
+                {renderOrganHeaderAndSabatina(
+                  'supremeCourt',
+                  world.supremeCourt || [],
+                  INSTITUTION_CAPACITIES.supremeCourt,
+                  true,
+                  'Julga processos constitucionais, criminais e Habeas Corpus, cassa mandatos públicos e anula leis ou decretos contrários à Constituição.'
+                )}
+
+                <InstitutionInternalElectionBanner
+                  institutionKeys={['supreme_court_leadership']}
+                  world={world}
+                  me={me}
+                  citizens={citizens}
+                  internalElections={internalElections}
+                  isRoyalAdmin={isRoyalAdmin}
+                  sessionToken={sessionToken}
+                  onSnapshot={onSnapshot}
+                  onNotify={onNotify}
+                />
               </div>
             )}
-          </div>
 
-          {/* Protocolar Ação / Habeas Corpus & Processos na Suprema Corte */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <form onSubmit={handleFileCase} className="lg:col-span-5 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 h-fit">
-              <h3 className="font-display text-lg font-bold">Protocolar Ação / Habeas Corpus</h3>
-              {isRoyalAdmin ? (
-                <p className="text-xs text-[var(--ink-soft)]">
-                  A Família Real não ajuíza processos nem profere sentenças — o Judiciário é independente.
-                </p>
-              ) : (
-                <>
-                  <select
-                    value={caseType}
-                    onChange={(e) => setCaseType(e.target.value as CourtCase['type'])}
-                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                  >
-                    <option value="judicial_review">Revisão Constitucional (Suprema Corte)</option>
-                    <option value="electoral_dispute">Contencioso Eleitoral</option>
-                    <option value="crown_petition">Petição Civil</option>
-                    <option value="criminal_cps">Denúncia Criminal (Promotoria)</option>
-                    <option value="police_inquiry">Inquérito Policial (Polícia Metropolitana)</option>
-                    <option value="habeas_corpus">Habeas Corpus (Soltura · Exige Ordem dos Advogados)</option>
-                  </select>
-                  <select
-                    value={caseTargetUid}
-                    onChange={(e) => {
-                      const uid = e.target.value;
-                      setCaseTargetUid(uid);
-                      const targetCit = citizens.find((x) => x.userId === uid);
-                      if (targetCit) setCaseDefendant(targetCit.politicalName);
-                    }}
-                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                  >
-                    <option value="">Alvo / Paciente cidadão (opcional)...</option>
-                    {nonRoyaltyCitizens.map((cit) => (
-                      <option key={cit.userId} value={cit.userId}>
-                        {cit.politicalName} ({getNation(cit.nation).name}){isCitizenCurrentlyImprisoned(cit) ? ' · PRESO' : ''}
-                      </option>
+            {/* SUBABA 2: PLENÁRIO */}
+            {supremeSubTab === 'plenario' && (
+              <LiveSessionPanel
+                institutionId="supreme_court"
+                institutionName="Suprema Corte do Reino Unido"
+                me={me}
+                world={world}
+                citizens={citizens}
+                courtCases={visibleCourtCases}
+                elections={elections}
+                isRoyalAdmin={isRoyalAdmin}
+                isPresident={world.supremeCourtPresidentId === me.userId}
+                isVicePresident={world.supremeCourtVicePresidentId === me.userId}
+                userRoleTitle={
+                  world.supremeCourtPresidentId === me.userId
+                    ? 'Presidente da Suprema Corte'
+                    : world.supremeCourtVicePresidentId === me.userId
+                    ? 'Vice-Presidente da Suprema Corte'
+                    : isSupremeJudge
+                    ? 'Juiz da Suprema Corte'
+                    : me.approvedBar
+                    ? 'Advogado(a) / Parte'
+                    : 'Cidadão Observador'
+                }
+                queueButtonLabel="Solicitar Sustentação Oral"
+                onSnapshot={onSnapshot}
+                onNotify={onNotify}
+              />
+            )}
+
+            {/* SUBABA 3: PROCESSOS */}
+            {supremeSubTab === 'processos' && (
+              <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <h3 className="font-display text-lg font-bold">
+                    Processos na Suprema Corte ({visibleCourtCases.length})
+                  </h3>
+                  <div className="flex items-center gap-1.5 text-xs">
+                    {[
+                      { id: 'all' as const, label: `Todos (${visibleCourtCases.length})` },
+                      { id: 'active' as const, label: `Em Pauta (${activeCourtCases.length})` },
+                      { id: 'ruled' as const, label: `Julgados (${ruledCourtCases.length})` },
+                    ].map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setSupremeCaseFilter(f.id)}
+                        className={`px-2.5 py-1 rounded-lg font-bold border transition-colors ${
+                          supremeCaseFilter === f.id
+                            ? 'bg-[#d4af37] text-[#071124] border-[#e8c966]'
+                            : 'bg-[var(--paper)] text-slate-300 border-[var(--line)] hover:text-white'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
                     ))}
-                  </select>
-                  <input
-                    type="text"
-                    required
-                    value={caseTitle}
-                    onChange={(e) => setCaseTitle(e.target.value)}
-                    placeholder="Assunto do processo"
-                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                  />
-                  <input
-                    type="text"
-                    required
-                    value={caseDefendant}
-                    onChange={(e) => setCaseDefendant(e.target.value)}
-                    placeholder="Parte requerida / réu / paciente"
-                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                  />
-                  <textarea
-                    rows={3}
-                    required
-                    value={caseSummary}
-                    onChange={(e) => setCaseSummary(e.target.value)}
-                    placeholder="Fundamentação jurídica..."
-                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                  />
-                  <AttachmentPicker
-                    compact
-                    docUrl={caseDocUrl}
-                    pdfName={casePdfName}
-                    pdfDataUrl={casePdfDataUrl}
-                    onChangeDocUrl={setCaseDocUrl}
-                    onChangePdf={(n, d) => {
-                      setCasePdfName(n);
-                      setCasePdfDataUrl(d);
-                    }}
-                    onError={onNotify}
-                  />
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="w-full py-2.5 px-4 rounded-xl bg-purple-700 text-white text-xs font-bold"
-                  >
-                    Protocolar na Suprema Corte
-                  </button>
-                </>
-              )}
-            </form>
+                  </div>
+                </div>
 
-            <div className="lg:col-span-7 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
-              <h3 className="font-display text-lg font-bold">Processos na Suprema Corte ({courtCases.length})</h3>
-              {courtCases.length === 0 ? (
-                <p className="text-xs text-[var(--ink-soft)]">Nenhum processo judicial protocolado ainda.</p>
-              ) : (
-                <div className="space-y-3">
-                  {courtCases.map((c) => {
-                    const rAtt = rulingAttachDrafts[c.id] || { docUrl: '', pdfName: '', pdfDataUrl: '' };
-                    return (
-                      <div key={c.id} className="p-4 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2.5">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-bold text-purple-300">
-                            {c.number} {c.isHabeasCorpus || c.type === 'habeas_corpus' ? '· HABEAS CORPUS' : ''}
-                          </span>
-                          <span className="px-2 py-0.5 rounded bg-[var(--paper-2)] text-[10px] font-bold uppercase">
-                            {c.status === 'ruled' ? 'Julgado' : 'Em pauta'}
-                          </span>
-                        </div>
-                        <div className="font-semibold text-sm">{c.title}</div>
-                        <div className="text-xs text-[var(--ink-soft)]">
-                          Autor: {c.plaintiffName} vs {c.defendantName} — {c.summary}
-                        </div>
-                        <AttachmentBadges docUrl={c.docUrl} pdfName={c.pdfName} pdfDataUrl={c.pdfDataUrl} />
-
-                        {(c.lawyerName || c.defenseLawyerName || c.defenseBrief) && (
-                          <div className="p-2.5 rounded-lg bg-[var(--card)] border border-[var(--line)] text-[11px] space-y-1">
-                            {c.lawyerName && (
-                              <div className="text-sky-300">
-                                <strong>Advocacia (Autor):</strong> {c.lawyerName}
-                              </div>
-                            )}
-                            {c.defenseLawyerName && (
-                              <div className="text-amber-300">
-                                <strong>Advocacia (Defesa):</strong> {c.defenseLawyerName}
-                              </div>
-                            )}
-                            {c.defenseBrief && (
-                              <div className="text-[var(--ink-soft)]">
-                                <strong>Sustentação:</strong> {c.defenseBrief}
-                              </div>
-                            )}
+                {filteredCourtCases.length === 0 ? (
+                  <p className="text-xs text-[var(--ink-soft)] py-3">
+                    {visibleCourtCases.length === 0
+                      ? 'Nenhum processo judicial protocolado na Suprema Corte.'
+                      : supremeCaseFilter === 'active'
+                      ? 'Nenhum processo em pauta no momento.'
+                      : 'Nenhum processo julgado até o momento.'}
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {filteredCourtCases.map((c) => {
+                      const rAtt = rulingAttachDrafts[c.id] || { docUrl: '', pdfName: '', pdfDataUrl: '' };
+                      return (
+                        <div key={c.id} className="p-4 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2.5">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-bold text-purple-300">
+                              {c.number} {c.isHabeasCorpus || c.type === 'habeas_corpus' ? '· HABEAS CORPUS' : ''}
+                            </span>
+                            <span className="px-2 py-0.5 rounded bg-[var(--paper-2)] text-[10px] font-bold uppercase">
+                              {c.status === 'ruled' ? 'Julgado' : 'Em pauta'}
+                            </span>
                           </div>
-                        )}
-
-                        {me.approvedBar && !isRoyalAdmin && c.status !== 'ruled' && (
-                          <div className="p-2.5 rounded-xl bg-[var(--paper-2)] border border-[var(--line)] space-y-2">
-                            <div className="text-[11px] font-bold text-amber-200">
-                              Atuação da Ordem dos Advogados do Reino Unido
-                            </div>
-                            <input
-                              type="text"
-                              value={briefDrafts[c.id] || ''}
-                              onChange={(e) => setBriefDrafts((p) => ({ ...p, [c.id]: e.target.value }))}
-                              placeholder="Petição / sustentação oral nos autos (opcional)..."
-                              className="w-full px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--card)] text-xs"
-                            />
-                            <div className="flex flex-wrap gap-2">
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => handleRepresentCase(c.id, 'plaintiff')}
-                                className="px-3 py-1 rounded-lg bg-sky-700 text-white text-[11px] font-bold"
-                              >
-                                Atuar pelo Autor
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => handleRepresentCase(c.id, 'defense')}
-                                className="px-3 py-1 rounded-lg bg-amber-500 text-slate-950 text-[11px] font-bold"
-                              >
-                                Atuar pela Defesa
-                              </button>
-                            </div>
+                          <div className="font-semibold text-sm">{c.title}</div>
+                          <div className="text-xs text-[var(--ink-soft)]">
+                            Autor: {c.plaintiffName} vs {c.defendantName} — {c.summary}
                           </div>
-                        )}
+                          <AttachmentBadges docUrl={c.docUrl} pdfName={c.pdfName} pdfDataUrl={c.pdfDataUrl} />
 
-                        {c.ruling ? (
-                          <div className="p-2.5 rounded-lg bg-purple-500/15 border border-purple-400/40 text-purple-100 text-xs space-y-1.5">
-                            <div>
-                              <strong>Acórdão ({c.judgeName}):</strong> {c.ruling}
-                              {c.prisonDays ? ` · Pena: ${c.prisonDays} dia(s) de prisão` : ''}
+                          {(c.lawyerName || c.defenseLawyerName || c.defenseBrief) && (
+                            <div className="p-2.5 rounded-lg bg-[var(--card)] border border-[var(--line)] text-[11px] space-y-1">
+                              {c.lawyerName && (
+                                <div className="text-sky-300">
+                                  <strong>Advocacia (Autor):</strong> {c.lawyerName}
+                                </div>
+                              )}
+                              {c.defenseLawyerName && (
+                                <div className="text-amber-300">
+                                  <strong>Advocacia (Defesa):</strong> {c.defenseLawyerName}
+                                </div>
+                              )}
+                              {c.defenseBrief && (
+                                <div className="text-[var(--ink-soft)]">
+                                  <strong>Sustentação:</strong> {c.defenseBrief}
+                                </div>
+                              )}
                             </div>
-                            <AttachmentBadges
-                              docUrl={c.rulingDocUrl}
-                              pdfName={c.rulingPdfName}
-                              pdfDataUrl={c.rulingPdfDataUrl}
-                            />
-                          </div>
-                        ) : (
-                          isSupremeJudge && (
-                            <div className="space-y-2 pt-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <input
-                                  type="text"
-                                  value={rulingDrafts[c.id] || ''}
-                                  onChange={(e) => setRulingDrafts((p) => ({ ...p, [c.id]: e.target.value }))}
-                                  placeholder="Proferir sentença / acórdão..."
-                                  className="flex-1 min-w-[180px] px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--card)] text-xs"
-                                />
-                                <input
-                                  type="number"
-                                  min={0}
-                                  max={3650}
-                                  value={sentenceDaysDrafts[c.id] || ''}
-                                  onChange={(e) => setSentenceDaysDrafts((p) => ({ ...p, [c.id]: e.target.value }))}
-                                  placeholder="Prisão (dias)"
-                                  className="w-32 px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--card)] text-xs font-mono-num"
-                                />
+                          )}
+
+                          {me.approvedBar && !isRoyalAdmin && c.status !== 'ruled' && (
+                            <div className="p-2.5 rounded-xl bg-[var(--paper-2)] border border-[var(--line)] space-y-2">
+                              <div className="text-[11px] font-bold text-amber-200">
+                                Atuação da Ordem dos Advogados do Reino Unido
                               </div>
-                              <AttachmentPicker
-                                compact
-                                docUrl={rAtt.docUrl}
-                                pdfName={rAtt.pdfName}
-                                pdfDataUrl={rAtt.pdfDataUrl}
-                                onChangeDocUrl={(val) =>
-                                  setRulingAttachDrafts((p) => ({
-                                    ...p,
-                                    [c.id]: { ...rAtt, docUrl: val },
-                                  }))
-                                }
-                                onChangePdf={(pdfName, pdfDataUrl) =>
-                                  setRulingAttachDrafts((p) => ({
-                                    ...p,
-                                    [c.id]: { ...rAtt, pdfName, pdfDataUrl },
-                                  }))
-                                }
-                                onError={onNotify}
+                              <input
+                                type="text"
+                                value={briefDrafts[c.id] || ''}
+                                onChange={(e) => setBriefDrafts((p) => ({ ...p, [c.id]: e.target.value }))}
+                                placeholder="Petição / sustentação oral nos autos (opcional)..."
+                                className="w-full px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--card)] text-xs"
                               />
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <label className="inline-flex items-center gap-1.5 text-[11px] text-emerald-300 cursor-pointer">
-                                  <input
-                                    type="checkbox"
-                                    checked={Boolean(releaseDrafts[c.id])}
-                                    onChange={(e) => setReleaseDrafts((p) => ({ ...p, [c.id]: e.target.checked }))}
-                                  />
-                                  <span>Conceder Soltura / Habeas Corpus</span>
-                                </label>
+                              <div className="flex flex-wrap gap-2">
                                 <button
                                   type="button"
                                   disabled={busy}
-                                  onClick={() => handleRuleCase(c.id)}
-                                  className="px-3.5 py-1.5 rounded-lg bg-purple-700 text-white text-xs font-bold"
+                                  onClick={() => handleRepresentCase(c.id, 'plaintiff')}
+                                  className="px-3 py-1 rounded-lg bg-sky-700 text-white text-[11px] font-bold"
                                 >
-                                  Julgar & Publicar Acórdão
+                                  Atuar pelo Autor
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => handleRepresentCase(c.id, 'defense')}
+                                  className="px-3 py-1 rounded-lg bg-amber-500 text-slate-950 text-[11px] font-bold"
+                                >
+                                  Atuar pela Defesa
                                 </button>
                               </div>
                             </div>
-                          )
-                        )}
-                      </div>
-                    );
-                  })}
+                          )}
+
+                          {c.ruling ? (
+                            <div className="p-2.5 rounded-lg bg-purple-500/15 border border-purple-400/40 text-purple-100 text-xs space-y-1.5">
+                              <div>
+                                <strong>Acórdão ({c.judgeName}):</strong> {c.ruling}
+                                {c.prisonDays ? ` · Pena: ${c.prisonDays} dia(s) de prisão` : ''}
+                              </div>
+                              <AttachmentBadges
+                                docUrl={c.rulingDocUrl}
+                                pdfName={c.rulingPdfName}
+                                pdfDataUrl={c.rulingPdfDataUrl}
+                              />
+                            </div>
+                          ) : (
+                            isSupremeJudge && (
+                              <div className="space-y-2 pt-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <input
+                                    type="text"
+                                    value={rulingDrafts[c.id] || ''}
+                                    onChange={(e) => setRulingDrafts((p) => ({ ...p, [c.id]: e.target.value }))}
+                                    placeholder="Proferir sentença / acórdão..."
+                                    className="flex-1 min-w-[180px] px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--card)] text-xs"
+                                  />
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={3650}
+                                    value={sentenceDaysDrafts[c.id] || ''}
+                                    onChange={(e) => setSentenceDaysDrafts((p) => ({ ...p, [c.id]: e.target.value }))}
+                                    placeholder="Prisão (dias)"
+                                    className="w-32 px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--card)] text-xs font-mono-num"
+                                  />
+                                </div>
+                                <AttachmentPicker
+                                  compact
+                                  docUrl={rAtt.docUrl}
+                                  pdfName={rAtt.pdfName}
+                                  pdfDataUrl={rAtt.pdfDataUrl}
+                                  onChangeDocUrl={(val) =>
+                                    setRulingAttachDrafts((p) => ({
+                                      ...p,
+                                      [c.id]: { ...rAtt, docUrl: val },
+                                    }))
+                                  }
+                                  onChangePdf={(pdfName, pdfDataUrl) =>
+                                    setRulingAttachDrafts((p) => ({
+                                      ...p,
+                                      [c.id]: { ...rAtt, pdfName, pdfDataUrl },
+                                    }))
+                                  }
+                                  onError={onNotify}
+                                />
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <label className="inline-flex items-center gap-1.5 text-[11px] text-emerald-300 cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={Boolean(releaseDrafts[c.id])}
+                                      onChange={(e) => setReleaseDrafts((p) => ({ ...p, [c.id]: e.target.checked }))}
+                                    />
+                                    <span>Conceder Soltura / Habeas Corpus</span>
+                                  </label>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => handleRuleCase(c.id)}
+                                    className="px-3.5 py-1.5 rounded-lg bg-purple-700 text-white text-xs font-bold"
+                                  >
+                                    Julgar &amp; Publicar Acórdão
+                                  </button>
+                                </div>
+                              </div>
+                            )
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* MODAIS DAS 3 AÇÕES RÁPIDAS DA SUPREMA CORTE */}
+            {supremeModal && (
+              <div
+                className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs"
+                onClick={() => setSupremeModal(null)}
+              >
+                <div
+                  className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-[#0f172a] border border-[#d4af37]/45 shadow-2xl p-5 space-y-4"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="flex items-start justify-between gap-3 border-b border-[var(--line)] pb-3">
+                    <div className="flex items-center gap-2">
+                      {supremeModal === 'file_case' && <Scale className="w-5 h-5 text-sky-300 shrink-0" />}
+                      {supremeModal === 'annul_law' && <ScrollText className="w-5 h-5 text-purple-300 shrink-0" />}
+                      {supremeModal === 'revoke_mandate' && <Gavel className="w-5 h-5 text-rose-300 shrink-0" />}
+                      <h3 className="font-display text-lg font-bold text-white">
+                        {supremeModal === 'file_case'
+                          ? 'Protocolar Ação / Habeas Corpus'
+                          : supremeModal === 'annul_law'
+                          ? 'Anular Lei ou Decreto'
+                          : 'Cassar Mandato Público'}
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSupremeModal(null)}
+                      aria-label="Fechar"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {supremeModal === 'file_case' && (
+                    <form onSubmit={handleFileCase} className="space-y-3">
+                      {isRoyalAdmin ? (
+                        <div className="p-4 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs text-[var(--ink-soft)] leading-relaxed">
+                          A Família Real não ajuíza processos nem profere sentenças — o Judiciário é independente.
+                        </div>
+                      ) : (
+                        <>
+                          <select
+                            value={caseType}
+                            onChange={(e) => setCaseType(e.target.value as CourtCase['type'])}
+                            className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                          >
+                            <option value="judicial_review">Revisão Constitucional (Suprema Corte)</option>
+                            <option value="electoral_dispute">Contencioso Eleitoral</option>
+                            <option value="crown_petition">Petição Civil</option>
+                            <option value="criminal_cps">Denúncia Criminal (Promotoria)</option>
+                            <option value="police_inquiry">Inquérito Policial (Polícia Metropolitana)</option>
+                            <option value="habeas_corpus">Habeas Corpus (Soltura · Exige Ordem dos Advogados)</option>
+                          </select>
+                          <select
+                            value={caseTargetUid}
+                            onChange={(e) => {
+                              const uid = e.target.value;
+                              setCaseTargetUid(uid);
+                              const targetCit = citizens.find((x) => x.userId === uid);
+                              if (targetCit) setCaseDefendant(targetCit.politicalName);
+                            }}
+                            className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                          >
+                            <option value="">Alvo / Paciente cidadão (opcional)...</option>
+                            {nonRoyaltyCitizens.map((cit) => (
+                              <option key={cit.userId} value={cit.userId}>
+                                {cit.politicalName} ({getNation(cit.nation).name}){isCitizenCurrentlyImprisoned(cit) ? ' · PRESO' : ''}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            type="text"
+                            required
+                            value={caseTitle}
+                            onChange={(e) => setCaseTitle(e.target.value)}
+                            placeholder="Assunto do processo"
+                            className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                          />
+                          <input
+                            type="text"
+                            required
+                            value={caseDefendant}
+                            onChange={(e) => setCaseDefendant(e.target.value)}
+                            placeholder="Parte requerida / réu / paciente"
+                            className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                          />
+                          <textarea
+                            rows={3}
+                            required
+                            value={caseSummary}
+                            onChange={(e) => setCaseSummary(e.target.value)}
+                            placeholder="Fundamentação jurídica..."
+                            className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                          />
+                          <AttachmentPicker
+                            compact
+                            docUrl={caseDocUrl}
+                            pdfName={casePdfName}
+                            pdfDataUrl={casePdfDataUrl}
+                            onChangeDocUrl={setCaseDocUrl}
+                            onChangePdf={(n, d) => {
+                              setCasePdfName(n);
+                              setCasePdfDataUrl(d);
+                            }}
+                            onError={onNotify}
+                          />
+                          <button
+                            type="submit"
+                            disabled={busy}
+                            className="w-full py-2.5 px-4 rounded-xl bg-purple-700 hover:bg-purple-600 text-white text-xs font-bold disabled:opacity-50"
+                          >
+                            Protocolar na Suprema Corte
+                          </button>
+                        </>
+                      )}
+                    </form>
+                  )}
+
+                  {supremeModal === 'annul_law' && (
+                    <form onSubmit={handleAnnulLaw} className="space-y-3">
+                      <p className="text-xs text-[var(--ink-soft)]">
+                        Controle de constitucionalidade: declara nulidade de Leis Sancionadas pelo Parlamento ou Decretos Executivos vigentes.
+                      </p>
+                      {isSupremeJudge ? (
+                        <>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <select
+                              value={annulKind}
+                              onChange={(e) => {
+                                setAnnulKind(e.target.value as 'bill' | 'decree');
+                                setAnnulTargetId('');
+                              }}
+                              className="px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                            >
+                              <option value="bill">Lei Sancionada</option>
+                              <option value="decree">Decreto Executivo</option>
+                            </select>
+                            <select
+                              required
+                              value={annulTargetId}
+                              onChange={(e) => setAnnulTargetId(e.target.value)}
+                              className="sm:col-span-2 px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                            >
+                              <option value="">
+                                {annulKind === 'bill' ? 'Selecionar lei sancionada...' : 'Selecionar decreto vigente...'}
+                              </option>
+                              {annulKind === 'bill'
+                                ? sanctionedBills.map((b) => (
+                                    <option key={b.id} value={b.id}>
+                                      {b.number} — {b.title}
+                                    </option>
+                                  ))
+                                : activeDecrees.map((d) => (
+                                    <option key={d.id} value={d.id}>
+                                      {d.number} — {d.title}
+                                    </option>
+                                  ))}
+                            </select>
+                          </div>
+                          <textarea
+                            rows={3}
+                            required
+                            value={annulReason}
+                            onChange={(e) => setAnnulReason(e.target.value)}
+                            placeholder="Fundamentação jurídica da inconstitucionalidade / nulidade..."
+                            className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                          />
+                          <AttachmentPicker
+                            compact
+                            docUrl={annulDocUrl}
+                            pdfName={annulPdfName}
+                            pdfDataUrl={annulPdfDataUrl}
+                            onChangeDocUrl={setAnnulDocUrl}
+                            onChangePdf={(n, d) => {
+                              setAnnulPdfName(n);
+                              setAnnulPdfDataUrl(d);
+                            }}
+                            onError={onNotify}
+                          />
+                          <button
+                            type="submit"
+                            disabled={busy || !annulTargetId}
+                            className="w-full py-2.5 rounded-xl bg-purple-700 hover:bg-purple-600 text-white text-xs font-bold disabled:opacity-50"
+                          >
+                            Declarar Nulidade e Publicar no Diário
+                          </button>
+                        </>
+                      ) : (
+                        <div className="p-4 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs text-[var(--ink-soft)] flex items-center gap-2">
+                          <Lock className="w-4 h-4 text-purple-300 shrink-0" />
+                          <span>Exclusivo para Juízes(as) da Suprema Corte em exercício.</span>
+                        </div>
+                      )}
+                    </form>
+                  )}
+
+                  {supremeModal === 'revoke_mandate' && (
+                    <form onSubmit={handleRevokeMandate} className="space-y-3">
+                      <p className="text-xs text-[var(--ink-soft)]">
+                        Apenas Juízes(as) da Suprema Corte podem cassar mandatos eletivos e cargos públicos de autoridades condenadas ou em violação constitucional.
+                      </p>
+                      {isSupremeJudge ? (
+                        <>
+                          <select
+                            required
+                            value={revokeTargetUid}
+                            onChange={(e) => setRevokeTargetUid(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                          >
+                            <option value="">Selecionar ocupante de cargo/mandato...</option>
+                            {officeHoldersToRevoke.map((c) => (
+                              <option key={c.userId} value={c.userId}>
+                                {c.politicalName} · {getCitizenOffices(c, world)[0]}
+                              </option>
+                            ))}
+                          </select>
+                          <textarea
+                            rows={3}
+                            required
+                            value={revokeReason}
+                            onChange={(e) => setRevokeReason(e.target.value)}
+                            placeholder="Fundamentação constitucional da cassação..."
+                            className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                          />
+                          <AttachmentPicker
+                            compact
+                            docUrl={revokeDocUrl}
+                            pdfName={revokePdfName}
+                            pdfDataUrl={revokePdfDataUrl}
+                            onChangeDocUrl={setRevokeDocUrl}
+                            onChangePdf={(n, d) => {
+                              setRevokePdfName(n);
+                              setRevokePdfDataUrl(d);
+                            }}
+                            onError={onNotify}
+                          />
+                          <button
+                            type="submit"
+                            disabled={busy || !revokeTargetUid}
+                            className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold disabled:opacity-50"
+                          >
+                            Cassar Mandato e Publicar Acórdão
+                          </button>
+                        </>
+                      ) : (
+                        <div className="p-4 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs text-[var(--ink-soft)] flex items-center gap-2">
+                          <Lock className="w-4 h-4 text-rose-300 shrink-0" />
+                          <span>Exclusivo para Juízes(as) da Suprema Corte em exercício.</span>
+                        </div>
+                      )}
+                    </form>
+                  )}
                 </div>
-              )}
-            </div>
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* 2. PROMOTORIA DA COROA */}
       {organTab === 'cps' && (

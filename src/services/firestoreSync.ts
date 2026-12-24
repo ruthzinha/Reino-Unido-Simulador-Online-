@@ -1,4 +1,10 @@
-import { UK_PARTIES, getNotaryFees, isLegacyRemovedNotaryDoc, type NationId } from '../data/ukData';
+import {
+  UK_PARTIES,
+  getNotaryFees,
+  isLegacyRemovedCourtCase,
+  isLegacyRemovedNotaryDoc,
+  type NationId,
+} from '../data/ukData';
 import type {
   AgoraPost,
   AppNotification,
@@ -51,6 +57,7 @@ import {
 let windsorCashMigrationInFlight = false;
 let windsorCashMigrationDone = false;
 let notifCleanupLastAttemptAt = 0;
+let courtCaseCleanupLastAttemptAt = 0;
 
 function hasRealAwardedConcession(companyId: string, worldTenders: WorldState['tenders']): boolean {
   return (worldTenders || []).some((t) => t.status === 'awarded' && t.winnerCompanyId === companyId);
@@ -180,6 +187,24 @@ function persistExpiredNotificationsCleanupIfNeeded(freshNotifs: AppNotification
     .setDoc(
       firestoreMod.doc(db, 'extras', 'notifications'),
       { items: freshNotifs, updatedAt: firestoreMod.serverTimestamp() },
+      { merge: true }
+    )
+    .catch(() => {
+      // ignore transient error
+    });
+}
+
+function persistLegacyCourtCasesCleanupIfNeeded(cleanedCases: CourtCase[]): void {
+  const now = Date.now();
+  if (now - courtCaseCleanupLastAttemptAt < 15000) return;
+  const bundle = getFirebaseBundle();
+  if (!bundle?.auth?.currentUser) return;
+  courtCaseCleanupLastAttemptAt = now;
+  const { firestoreMod, db } = bundle;
+  firestoreMod
+    .setDoc(
+      firestoreMod.doc(db, 'extras', 'courtCases'),
+      { items: cleanedCases, updatedAt: firestoreMod.serverTimestamp() },
       { merge: true }
     )
     .catch(() => {
@@ -1366,7 +1391,14 @@ function assembleSnapshotFromSlices(
     gazette,
     posts,
     chats,
-    courtCases: getExtra<CourtCase>('courtCases'),
+    courtCases: (() => {
+      const rawCases = getExtra<CourtCase>('courtCases');
+      const cleanedCases = rawCases.filter((c) => !isLegacyRemovedCourtCase(c));
+      if (cleanedCases.length !== rawCases.length) {
+        persistLegacyCourtCasesCleanupIfNeeded(cleanedCases);
+      }
+      return cleanedCases;
+    })(),
     companies,
     incorporationCertificates: getExtra<IncorporationCertificate>('incorporation_certificates'),
     transactions: currentUser
