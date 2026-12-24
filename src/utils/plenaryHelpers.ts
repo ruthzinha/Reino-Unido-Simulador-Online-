@@ -167,8 +167,8 @@ export function getActiveInstitutionMembers(
     for (const s of world.commonsSeats || []) {
       upsert(s.userId, s.nome, 'Deputado', s.party);
     }
-    upsert(world.speakerCommonsUserId, world.speakerCommonsName, 'Presidente da Câmara');
-    upsert(world.viceSpeakerCommonsUserId, world.viceSpeakerCommonsName, 'Vice-Presidente da Câmara');
+    upsert(world.speakerCommonsUserId, world.speakerCommonsName, 'Presidente da Casa Baixa');
+    upsert(world.viceSpeakerCommonsUserId, world.viceSpeakerCommonsName, 'Vice-Presidente da Casa Baixa');
   } else if (institutionId === 'lords') {
     for (const s of world.lordsSeats || []) {
       upsert(s.userId, s.nome, 'Lorde', s.party);

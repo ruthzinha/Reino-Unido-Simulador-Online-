@@ -188,6 +188,7 @@ import {
   fsUpdateElectionCalendar,
   fsUpdateMyProfile,
   fsUpdateNotaryFees,
+  fsUpdateRegionalTaxRates,
   fsUpdateTaxRates,
   fsUpdateUniversitySettings,
   fsVoteBillAmendment,
@@ -2349,4 +2350,18 @@ export function updateTaxRates(
 ): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsUpdateTaxRates(patch);
   return apiRequest<GameSnapshot>('/api/treasury/tax-rates', 'POST', token, patch);
+}
+
+export function updateRegionalTaxRates(
+  nationId: NationId,
+  patch: {
+    taxRatePct?: number;
+    propertyTaxGBP?: number;
+    regionalServiceFeeGBP?: number;
+    reason?: string;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsUpdateRegionalTaxRates(nationId, patch);
+  return apiRequest<GameSnapshot>(`/api/nations/${nationId}/tax-rates`, 'POST', token, patch);
 }

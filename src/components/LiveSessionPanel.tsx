@@ -146,7 +146,7 @@ function resolvePlenaryRoleBadge(
   if (institutionId === 'commons') {
     if (world.speakerCommonsUserId === userId) {
       return {
-        label: 'Presidente da Câmara',
+        label: 'Presidente da Casa Baixa',
         badgeClass: 'bg-amber-500/25 text-amber-200 border-amber-400/60',
       };
     }

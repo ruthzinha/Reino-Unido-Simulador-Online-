@@ -158,6 +158,8 @@ export interface DevolvedNationState {
   speakerElection?: RegionalSpeakerElection | null;
   treasuryBalance: number;
   taxRate: number;
+  propertyTaxGBP?: number;
+  regionalServiceFeeGBP?: number;
   cabinet?: Partial<Record<RegionalMinistryId, RegionalCabinetEntry>>;
   departmentActions?: RegionalMinistryActionLog[];
   budgets?: RegionalBudget[];

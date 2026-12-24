@@ -424,37 +424,43 @@ export function DevolvedLegislaturePanel({
       <InstitutionBanner
         src={nat.legislatureBanner}
         alt={`${nat.legislatureName} — ${nat.legislatureSeat}`}
-        subtitle={`Parlamento Regional · ${nat.legislatureSeat}`}
+        eyebrow={`${nat.legislatureName} · ${nat.legislatureSeat}`}
         title={nat.legislatureName}
         heightClass="h-48 sm:h-56"
         badge={
           <span
-            className="px-3 py-1.5 rounded-xl text-white text-xs font-bold shadow-xs whitespace-nowrap"
+            className="px-3 py-1.5 rounded-xl text-white text-xs font-bold shadow-xs whitespace-nowrap border border-[#d4af37]/40"
             style={{ backgroundColor: nat.color }}
           >
-            {nat.symbol} · {seats.length}/{DEVOLVED_SEATS_CAPACITY} cadeiras
+            {seats.length}/{DEVOLVED_SEATS_CAPACITY} cadeiras
           </span>
         }
       />
 
-      {/* KPI Row (exclusivamente Presidência, Vice-Presidência & Sede do Legislativo) */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-        <div className="p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--line)]">
-          <div className="text-[11px] text-[var(--ink-soft)]">Presidência da Casa</div>
-          <div className="font-bold text-amber-300 mt-0.5 truncate">
-            {natState.presidingOfficerName || 'Vaga (Eleição Aberta)'}
+      {/* Indicadores compactos em 3 colunas (sem empilhar no mobile) */}
+      <div className="grid grid-cols-3 gap-2 sm:gap-3 text-xs">
+        <div className="p-2.5 sm:p-3.5 rounded-2xl bg-[#172554] border border-amber-400/25 min-w-0">
+          <div className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-amber-300 leading-tight">
+            Presidência
+          </div>
+          <div className="font-bold text-white mt-0.5 leading-tight break-words text-[11px] sm:text-xs">
+            {natState.presidingOfficerName || 'Cargo Vago'}
           </div>
         </div>
-        <div className="p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--line)]">
-          <div className="text-[11px] text-[var(--ink-soft)]">Vice-Presidência da Casa</div>
-          <div className="font-bold text-sky-300 mt-0.5 truncate">
+        <div className="p-2.5 sm:p-3.5 rounded-2xl bg-[#172554] border border-sky-400/25 min-w-0">
+          <div className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-sky-300 leading-tight">
+            Vice-Presidência
+          </div>
+          <div className="font-bold text-white mt-0.5 leading-tight break-words text-[11px] sm:text-xs">
             {natState.vicePresidingOfficerName || 'Cargo Vago'}
           </div>
         </div>
-        <div className="p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--line)]">
-          <div className="text-[11px] text-[var(--ink-soft)]">Bancada & Sede</div>
-          <div className="font-bold text-white mt-0.5 truncate">
-            {seats.length}/{DEVOLVED_SEATS_CAPACITY} cadeiras · {nat.capital}
+        <div className="p-2.5 sm:p-3.5 rounded-2xl bg-[#172554] border border-blue-400/25 min-w-0">
+          <div className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-300 leading-tight">
+            Bancada &amp; Sede
+          </div>
+          <div className="font-bold text-[#f3d479] mt-0.5 leading-tight text-[11px] sm:text-xs font-mono-num">
+            {seats.length}/{DEVOLVED_SEATS_CAPACITY} · {nat.capital}
           </div>
         </div>
       </div>
@@ -471,29 +477,32 @@ export function DevolvedLegislaturePanel({
         onNotify={onNotify}
       />
 
-      {/* Sub-abas horizontais padronizadas (mesma estrutura limpa da União) */}
-      <div className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-[#0D1D3A] border border-[#1E3560] overflow-x-auto no-scrollbar">
+      {/* Sub-abas compactas sem cortes de texto (Plenário, Bancadas, Pauta & Leis) */}
+      <div className="grid grid-cols-3 gap-2">
         {[
-          { id: 'plenario' as const, label: 'Plenário ao Vivo', icon: Radio },
-          { id: 'pauta' as const, label: `Pauta & Leis (${openRegionalBills.length})`, icon: ScrollText },
-          { id: 'bancadas' as const, label: 'Bancadas & Mesa', icon: Landmark },
-          { id: 'atas' as const, label: `Atas/Arquivo (${archivedRegionalBills.length})`, icon: Archive },
+          { id: 'plenario' as const, label: 'Plenário', icon: Radio, iconColor: 'text-sky-400', bgTint: 'bg-sky-500/15' },
+          { id: 'bancadas' as const, label: 'Bancadas', icon: Landmark, iconColor: 'text-indigo-300', bgTint: 'bg-indigo-500/15' },
+          { id: 'pauta' as const, label: 'Pauta & Leis', icon: ScrollText, iconColor: 'text-amber-400', bgTint: 'bg-amber-500/15' },
         ].map((item) => {
           const Icon = item.icon;
-          const active = legTab === item.id;
+          const active = legTab === item.id || (item.id === 'pauta' && legTab === 'atas');
           return (
             <button
               key={item.id}
               type="button"
               onClick={() => setLegTab(item.id)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 border ${
+              className={`rounded-xl px-2 py-2.5 flex items-center justify-center gap-1.5 border transition-all text-center ${
                 active
-                  ? 'bg-[#122952] text-[#D4AF37] border-[#D4AF37]/50 shadow-xs'
-                  : 'border-transparent text-slate-400 hover:text-white hover:bg-[#102447]'
+                  ? 'bg-[#172554] border-[#d4af37] ring-1 ring-[#d4af37]/45 shadow-md text-[#f3d479]'
+                  : 'bg-[#172554]/80 border-blue-400/20 hover:border-blue-300/45 text-slate-200'
               }`}
             >
-              <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#D4AF37]' : 'text-slate-400'}`} />
-              <span>{item.label}</span>
+              <span className={`w-6 h-6 rounded-lg ${item.bgTint} flex items-center justify-center shrink-0`}>
+                <Icon className={`w-3.5 h-3.5 ${item.iconColor}`} />
+              </span>
+              <span className="text-[11px] sm:text-xs font-bold leading-tight">
+                {item.label}
+              </span>
             </button>
           );
         })}

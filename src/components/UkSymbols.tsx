@@ -108,6 +108,7 @@ export function InstitutionBanner({
   alt,
   title,
   eyebrow,
+  subtitle,
   heightClass = 'min-h-[11.5rem] sm:min-h-[13.5rem]',
   badge,
 }: {
@@ -120,10 +121,11 @@ export function InstitutionBanner({
   badge?: React.ReactNode;
 }) {
   const [imgError, setImgError] = useState(false);
+  const topLabel = eyebrow || subtitle;
 
   return (
     <div
-      className={`relative w-full ${heightClass} rounded-2xl overflow-hidden border border-[#d4af37]/30 bg-[#172554] flex flex-col justify-end shadow-md`}
+      className={`relative w-full ${heightClass} rounded-2xl overflow-hidden border border-[#d4af37]/40 bg-[#172554] flex flex-col justify-end shadow-md`}
     >
       {!imgError ? (
         <img
@@ -138,15 +140,15 @@ export function InstitutionBanner({
           <CrownSvg className="w-12 h-12 opacity-40" />
         </div>
       )}
-      <div className="absolute inset-0 bg-gradient-to-t from-[#0f172a]/92 via-[#0f172a]/38 to-transparent" />
+      <div className="absolute inset-0 bg-gradient-to-t from-[#091224]/95 via-[#0f172a]/55 to-transparent" />
       <div className="relative z-10 p-4 sm:p-5 flex flex-wrap sm:flex-nowrap items-end justify-between gap-3 sm:gap-4">
         <div className="min-w-0 flex-1 space-y-0.5">
-          {eyebrow && (
-            <div className="text-[11px] sm:text-xs font-medium text-white/85 tracking-wide drop-shadow">
-              {eyebrow}
+          {topLabel && (
+            <div className="text-[11px] sm:text-xs font-bold text-[#d4af37] tracking-wide uppercase drop-shadow-sm">
+              {topLabel}
             </div>
           )}
-          <h2 className="font-display text-lg sm:text-2xl font-bold text-white leading-snug break-words drop-shadow">
+          <h2 className="font-display text-lg sm:text-2xl font-bold text-[#f3d479] leading-snug break-words drop-shadow">
             {title}
           </h2>
         </div>

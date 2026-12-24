@@ -16023,6 +16023,71 @@ export async function fsPublishPlenaryMinutes(
   });
 }
 
+export async function fsUpdateRegionalTaxRates(
+  nationId: NationId,
+  patch: {
+    taxRatePct?: number;
+    propertyTaxGBP?: number;
+    regionalServiceFeeGBP?: number;
+    reason?: string;
+  }
+): Promise<GameSnapshot> {
+  const devId = requireDevolvedNation(nationId);
+  const { snap, me } = requireSnapshotAndMe();
+  if (!me.isRoyalty) assertNotImprisoned(me);
+
+  const natState = getOrInitDevolvedNation(snap.world, devId);
+  const isFM = natState.firstMinisterId === me.userId;
+  const isRegFinance = natState.cabinet?.finance?.userId === me.userId;
+  if (!me.isRoyalty && !isFM && !isRegFinance) {
+    throw new Error(
+      `Somente o(a) Primeiro-Ministro(a) Regional, o(a) Secretário(a) de Finanças de ${getNation(devId).name} ou a Administração Real pode alterar as alíquotas regionais.`
+    );
+  }
+
+  const parsedRate =
+    patch.taxRatePct !== undefined ? parseFlexibleDecimal(patch.taxRatePct) : NaN;
+  const nextTaxRate = Number.isFinite(parsedRate)
+    ? Math.min(60, Math.max(1, Math.round(parsedRate * 100) / 100))
+    : natState.taxRate ?? 20;
+
+  const parsedProp =
+    patch.propertyTaxGBP !== undefined ? parseFlexibleDecimal(patch.propertyTaxGBP) : NaN;
+  const nextPropertyTaxGBP = Number.isFinite(parsedProp)
+    ? Math.max(0, Math.round(parsedProp * 100) / 100)
+    : natState.propertyTaxGBP ?? getTaxRates(snap.world.taxRates).propertyTaxGBP;
+
+  const parsedServiceFee =
+    patch.regionalServiceFeeGBP !== undefined
+      ? parseFlexibleDecimal(patch.regionalServiceFeeGBP)
+      : NaN;
+  const nextServiceFeeGBP = Number.isFinite(parsedServiceFee)
+    ? Math.max(0, Math.round(parsedServiceFee * 100) / 100)
+    : natState.regionalServiceFeeGBP ?? 250;
+
+  const nextWorld = await saveDevolvedNation(snap.world, devId, {
+    ...natState,
+    taxRate: nextTaxRate,
+    propertyTaxGBP: nextPropertyTaxGBP,
+    regionalServiceFeeGBP: nextServiceFeeGBP,
+  });
+
+  const natName = getNation(devId).name;
+  const reasonText = patch.reason?.trim() ? ` Justificativa: ${patch.reason.trim()}.` : '';
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: 'regional_gazette',
+    nationScope: devId,
+    title: `Receita Regional de ${natName} · Alíquotas Atualizadas`,
+    body: `${me.politicalName} atualizou a tributação de ${natName}: Alíquota Regional (IVA/Serviços) ${nextTaxRate}% · Imposto Residencial ${formatGBP(nextPropertyTaxGBP)}/mês · Taxa de Serviços Regionais ${formatGBP(nextServiceFeeGBP)}.${reasonText}`,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: Date.now(),
+  });
+
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
 
 
 

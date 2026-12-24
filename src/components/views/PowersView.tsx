@@ -3490,7 +3490,7 @@ export function PowersView({
               <InstitutionBanner
                 src={UK_ASSETS.bankEngland}
                 alt="Banco da Inglaterra"
-                subtitle="Autoridade Monetária do Reino Unido · Threadneedle Street, Londres"
+                subtitle="Banco Central · Threadneedle Street, Londres"
                 title="Banco da Inglaterra"
                 badge={
                   <button
@@ -4302,7 +4302,7 @@ export function PowersView({
           <InstitutionBanner
             src={UK_ASSETS.westminster}
             alt="Palácio de Westminster — Casa dos Comuns"
-            subtitle="Casa Baixa · Parlamento da União (Westminster)"
+            subtitle="Casa Baixa · Palácio de Westminster"
             title="Casa dos Comuns"
           />
 
@@ -4725,13 +4725,13 @@ export function PowersView({
         </div>
       )}
 
-      {/* 4. CÂMARA DOS LORDES (7 ASSENTOS) */}
+      {/* 4. CASA DOS LORDES (7 ASSENTOS) */}
       {sub === 'lords' && (
         <div className="space-y-5">
           <InstitutionBanner
             src={UK_ASSETS.westminster}
             alt="Casa dos Lordes em Westminster"
-            subtitle="Casa Alta · Revisão & Sabatinas"
+            subtitle="Casa Alta · Palácio de Westminster"
             title="Casa dos Lordes"
           />
 
@@ -5163,6 +5163,8 @@ export function PowersView({
                 bills={bills}
                 companies={companies}
                 gazette={gazette}
+                propertyRentals={propertyRentals}
+                treasuryTransactions={treasuryTransactions}
                 internalElections={internalElections}
                 isRoyalAdmin={isRoyalAdmin}
                 sessionToken={sessionToken}

@@ -1,11 +1,21 @@
 import React, { useState } from 'react';
 import {
+  ArrowDownLeft,
+  ArrowUpRight,
   Briefcase,
   Building2,
   CheckCircle2,
   FileSignature,
+  Home,
+  Lock,
   Megaphone,
+  Minus,
+  Percent,
+  Plus,
+  Receipt,
   ScrollText,
+  ShieldCheck,
+  SlidersHorizontal,
   UserCheck,
   UserMinus,
   Wallet,
@@ -17,12 +27,14 @@ import {
   getNation,
   getParty,
   getPartyCodeOrLabel,
+  getTaxRates,
   isUnaffiliatedParty,
   parseFlexibleDecimal,
   type DevolvedNationId,
   type RegionalMinistryId,
 } from '../../data/ukData';
 import type {
+  BankTransaction,
   Bill,
   Citizen,
   Company,
@@ -33,6 +45,7 @@ import type {
   InternalElection,
   LegalArticle,
   MinutaType,
+  PropertyRentalListing,
   WorldState,
 } from '../../types/game';
 import {
@@ -49,6 +62,7 @@ import {
   reviewRegionalMinuta,
   revokeExecutiveDecree,
   sanctionOrVetoRegionalBill,
+  updateRegionalTaxRates,
   voteRegionalBudget,
   awardPublicTender,
 } from '../../services/worldService';
@@ -66,6 +80,8 @@ interface DevolvedExecutivePanelProps {
   bills: Bill[];
   companies: Company[];
   gazette: GazetteEntry[];
+  propertyRentals?: PropertyRentalListing[];
+  treasuryTransactions?: BankTransaction[];
   internalElections?: InternalElection[];
   isRoyalAdmin: boolean;
   sessionToken: string | null;
@@ -89,6 +105,8 @@ export function DevolvedExecutivePanel({
   bills,
   companies,
   gazette,
+  propertyRentals = [],
+  treasuryTransactions = [],
   internalElections = [],
   isRoyalAdmin,
   sessionToken,
@@ -122,8 +140,18 @@ export function DevolvedExecutivePanel({
     (c) => !c.isRoyalty && c.approvalStatus === 'approved' && !c.suspended && c.nation === nationId
   );
 
-  const [execTab, setExecTab] = useState<'gabinete' | 'tesouro' | 'decretos'>('gabinete');
+  const [execTab, setExecTab] = useState<'chefia' | 'secretarias' | 'tesouro' | 'impostos' | 'decretos'>('chefia');
   const [busy, setBusy] = useState(false);
+
+  // Regional tax controls (strictly restricted to FM / Regional Finance Secretary / Monarch-Admin)
+  const unionTaxRates = getTaxRates(world.taxRates);
+  const regionalPropertyTaxGBP = natState.propertyTaxGBP ?? unionTaxRates.propertyTaxGBP;
+  const regionalServiceFeeGBP = natState.regionalServiceFeeGBP ?? 250;
+  const canEditRegionalTax = isRoyalAdmin || isFm || isRegFinance;
+  const [regTaxRateInput, setRegTaxRateInput] = useState(String(natState.taxRate ?? 20));
+  const [regPropTaxInput, setRegPropTaxInput] = useState(String(regionalPropertyTaxGBP));
+  const [regServiceFeeInput, setRegServiceFeeInput] = useState(String(regionalServiceFeeGBP));
+  const [regTaxReason, setRegTaxReason] = useState('');
 
   // Cabinet appointment drafts per ministry
   const [appointPick, setAppointPick] = useState<Partial<Record<RegionalMinistryId, string>>>({});
@@ -199,6 +227,77 @@ export function DevolvedExecutivePanel({
     (g) => g.type === 'regional_gazette' && (!g.nationScope || g.nationScope === nationId)
   );
   const authorizedCompanies = companies.filter((c) => c.authorized);
+  const regionalCompanies = companies.filter((c) => (c.nation || 'england') === nationId);
+  const regionalProperties = propertyRentals.filter((p) => (p.nation || 'england') === nationId);
+  const rentedRegionalProps = regionalProperties.filter((p) => Boolean(p.tenantId)).length;
+  const regionalCompaniesTaxPaid = regionalCompanies.reduce((s, c) => s + (Number(c.taxPaidGBP) || 0), 0);
+  const regionalCompaniesTaxDebt = regionalCompanies.reduce((s, c) => s + (Number(c.taxDebtGBP) || 0), 0);
+  const regionalMonthlyPropertyEst = regionalProperties.length * regionalPropertyTaxGBP;
+  const regionalFlowEntries = [
+    ...treasuryTransactions
+      .filter((tx) => {
+        const txt = `${tx.description || ''} ${tx.fromName || ''} ${tx.toName || ''}`.toLowerCase();
+        return txt.includes(nat.name.toLowerCase()) || txt.includes(nationId);
+      })
+      .map((tx) => ({
+        id: `tx_${tx.id}`,
+        isInflow: tx.toId === 'treasury' || tx.toName?.toLowerCase().includes(nat.name.toLowerCase()),
+        title: tx.description || tx.toName || 'Movimentação Regional',
+        meta: `${tx.fromName || 'Tesouro'} · ${tx.createdAt ? new Date(tx.createdAt).toLocaleDateString('pt-BR') : '—'}`,
+        amountGBP: Math.max(0, Number(tx.amountGBP) || 0),
+        ts: tx.createdAt || 0,
+      })),
+    ...regionalActionLogs.map((log) => ({
+      id: `act_${log.id}`,
+      isInflow: false,
+      title: `${log.actionTitle} (${log.ministryLabel})`,
+      meta: `${log.authorName} · Execução da Secretaria`,
+      amountGBP: Math.max(0, Number(log.costGBP) || 0),
+      ts: log.createdAt || 0,
+    })),
+    ...regionalBudgets
+      .filter((b) => b.payrollPaidAt)
+      .map((b) => ({
+        id: `bud_${b.id}`,
+        isInflow: false,
+        title: `Folha & Repasses · ${b.title}`,
+        meta: `${b.payrollPaidByName || nat.executiveName} · Orçamento Executado`,
+        amountGBP: Math.max(0, Number(b.totalGBP) || 0),
+        ts: b.payrollPaidAt || 0,
+      })),
+  ]
+    .filter((entry) => entry.amountGBP > 0)
+    .sort((a, b) => b.ts - a.ts);
+
+  const adjustRegTaxNum = (current: string, setter: (v: string) => void, delta: number, max = 60, min = 0) => {
+    const base = parseFlexibleDecimal(current);
+    const safe = Number.isFinite(base) ? base : 0;
+    const next = Math.min(max, Math.max(min, Math.round((safe + delta) * 100) / 100));
+    setter(String(next));
+  };
+
+  async function handleSaveRegionalTaxRates() {
+    setBusy(true);
+    try {
+      const next = await updateRegionalTaxRates(
+        nationId,
+        {
+          taxRatePct: Math.min(60, Math.max(1, parseFlexibleDecimal(regTaxRateInput) || 20)),
+          propertyTaxGBP: Math.max(0, parseFlexibleDecimal(regPropTaxInput) || 0),
+          regionalServiceFeeGBP: Math.max(0, parseFlexibleDecimal(regServiceFeeInput) || 0),
+          reason: regTaxReason.trim() || undefined,
+        },
+        sessionToken
+      );
+      onSnapshot(next);
+      setRegTaxReason('');
+      onNotify(`Alíquotas regionais de ${nat.name} atualizadas com sucesso!`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao atualizar tributos regionais.');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function handleAppointOrDismiss(ministryId: RegionalMinistryId, userId: string | null) {
     setBusy(true);
@@ -503,12 +602,12 @@ export function DevolvedExecutivePanel({
       <InstitutionBanner
         src={nat.executiveBanner}
         alt={`${nat.executiveName} — ${nat.executiveSeat}`}
-        subtitle={`Executivo Regional · ${nat.executiveSeat}`}
+        eyebrow={`${nat.executiveName} · ${nat.executiveSeat}`}
         title={nat.executiveName}
         heightClass="h-48 sm:h-56"
         badge={
-          <span className="px-3 py-1.5 rounded-xl bg-black/65 border border-amber-300/40 text-amber-200 text-xs font-bold whitespace-nowrap">
-            Primeiro-Ministro {nat.id === 'scotland' ? 'da Escócia' : nat.id === 'wales' ? 'do País de Gales' : 'da Irlanda do Norte'}: {natState.firstMinisterName || 'Vago'}
+          <span className="px-3 py-1.5 rounded-xl bg-[#0f172a]/80 border border-[#d4af37]/50 text-[#f3d479] text-xs font-bold whitespace-nowrap backdrop-blur-sm">
+            1º PM: {natState.firstMinisterName || 'Vago'}
           </span>
         }
       />
@@ -525,54 +624,42 @@ export function DevolvedExecutivePanel({
         onNotify={onNotify}
       />
 
-      {/* Sub-abas horizontais padronizadas do Executivo Regional */}
-      <div className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-[#0D1D3A] border border-[#1E3560] overflow-x-auto no-scrollbar">
+      {/* Grade compacta de 5 ícones coloridos (padrão 10 Downing Street) */}
+      <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
         {[
-          { id: 'gabinete' as const, label: 'Gabinete Regional', icon: Briefcase },
-          { id: 'tesouro' as const, label: 'Tesouro Regional', icon: Wallet },
-          { id: 'decretos' as const, label: `Decretos & Atos (${regionalDecrees.length + regionalBillsForExecutive.length})`, icon: ScrollText },
-        ].map((item) => {
-          const Icon = item.icon;
-          const active = execTab === item.id;
+          { id: 'chefia' as const, label: 'Chefia', icon: Building2, iconColor: 'text-sky-400', bgTint: 'bg-sky-500/15' },
+          { id: 'secretarias' as const, label: 'Secretarias', icon: Briefcase, iconColor: 'text-indigo-400', bgTint: 'bg-indigo-500/15' },
+          { id: 'tesouro' as const, label: 'Tesouro', icon: Wallet, iconColor: 'text-emerald-400', bgTint: 'bg-emerald-500/15' },
+          { id: 'impostos' as const, label: 'Impostos', icon: Receipt, iconColor: 'text-amber-400', bgTint: 'bg-amber-500/15' },
+          { id: 'decretos' as const, label: 'Decretos', icon: ScrollText, iconColor: 'text-blue-400', bgTint: 'bg-blue-500/15' },
+        ].map((tile) => {
+          const Icon = tile.icon;
+          const active = execTab === tile.id;
           return (
             <button
-              key={item.id}
+              key={tile.id}
               type="button"
-              onClick={() => setExecTab(item.id)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 border ${
+              onClick={() => setExecTab(tile.id)}
+              className={`rounded-xl px-1 py-2 sm:py-2.5 flex flex-col items-center justify-center gap-1 border transition-all text-center ${
                 active
-                  ? 'bg-[#122952] text-[#D4AF37] border-[#D4AF37]/50 shadow-xs'
-                  : 'border-transparent text-slate-400 hover:text-white hover:bg-[#102447]'
+                  ? 'bg-[#172554] border-[#d4af37] ring-1 ring-[#d4af37]/45 shadow-md'
+                  : 'bg-[#172554]/80 border-blue-400/20 hover:border-blue-300/45 hover:bg-[#1e3a8a]/55'
               }`}
             >
-              <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#D4AF37]' : 'text-slate-400'}`} />
-              <span>{item.label}</span>
+              <span className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg ${tile.bgTint} flex items-center justify-center shrink-0`}>
+                <Icon className={`w-4 h-4 ${tile.iconColor}`} />
+              </span>
+              <span className={`text-[9.5px] sm:text-[11px] font-bold leading-tight ${active ? 'text-[#f3d479]' : 'text-slate-200'}`}>
+                {tile.label}
+              </span>
             </button>
           );
         })}
       </div>
 
-      {/* KPI Row (sem card redundante "Chefe do Executivo") */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-        <div className="p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--line)]">
-          <div className="text-[11px] text-[var(--ink-soft)]">Tesouro Regional</div>
-          <div className="font-bold font-mono-num text-emerald-300 mt-0.5">
-            {formatGBP(natState.treasuryBalance)}
-          </div>
-        </div>
-        <div className="p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--line)]">
-          <div className="text-[11px] text-[var(--ink-soft)]">Alíquota Regional</div>
-          <div className="font-bold font-mono-num text-amber-300 mt-0.5">{natState.taxRate ?? 20}%</div>
-        </div>
-        <div className="p-3.5 rounded-2xl bg-[var(--card)] border border-[var(--line)]">
-          <div className="text-[11px] text-[var(--ink-soft)]">Gabinete Regional</div>
-          <div className="font-bold font-mono-num text-sky-300 mt-0.5">{cabinetCount}/6 Secretarias Ocupadas</div>
-        </div>
-      </div>
-
-      {/* ABA 1: Gabinete Regional */}
-      {execTab === 'gabinete' && (
-        <div className="space-y-5">
+      {/* ABA 1: Chefia (Exclusivamente 1º PM Regional e 2º Vice-PM Regional) */}
+      {execTab === 'chefia' && (
+        <div className="space-y-4">
       {/* Chefia do Executivo Regional em destaque (Primeiro-Ministro & Vice-Primeiro-Ministro Regional) */}
       {(() => {
         const fmCit = natState.firstMinisterId
@@ -714,7 +801,12 @@ export function DevolvedExecutivePanel({
           </div>
         );
       })()}
+        </div>
+      )}
 
+      {/* ABA 2: Secretarias de Estado Regionais */}
+      {execTab === 'secretarias' && (
+        <div className="space-y-5">
       {/* 1. Gabinete Regional: 6 Secretarias Individualizadas */}
       <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1111,31 +1203,80 @@ export function DevolvedExecutivePanel({
         </div>
       )}
 
-      {/* ABA 2: Tesouro Regional (exclusivo do Executivo Regional) */}
+      {/* ABA 3: Tesouro Regional */}
       {execTab === 'tesouro' && (
         <div className="space-y-5">
-          <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-[#071D1E] via-[#0B2A30] to-[#0D1D3A] border border-emerald-400/35 flex flex-wrap items-center justify-between gap-4 text-xs">
-            <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300 shrink-0">
-                <Wallet className="w-5 h-5" />
+          {/* 3 indicadores lado a lado em 3 colunas compactas */}
+          <div className="grid grid-cols-3 gap-2 sm:gap-3 text-xs">
+            <div className="rounded-xl bg-[#172554] border border-emerald-400/35 p-2.5 sm:p-3.5 min-w-0">
+              <div className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-emerald-300 leading-tight">
+                Tesouro Regional
               </div>
-              <div>
-                <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
-                  Tesouro Regional · Gestão Exclusiva do Executivo ({nat.name})
-                </div>
-                <div className="font-mono-num text-2xl font-bold text-white">
-                  {formatGBP(natState.treasuryBalance)}
-                </div>
+              <div className="font-display text-xs sm:text-xl font-bold font-mono-num text-white mt-0.5 truncate" title={formatGBP(natState.treasuryBalance)}>
+                {formatGBP(natState.treasuryBalance)}
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="px-3 py-1.5 rounded-xl bg-black/30 border border-amber-400/30 text-amber-300 font-mono-num font-bold">
-                Alíquota: {natState.taxRate ?? 20}%
-              </span>
-              <span className="px-3 py-1.5 rounded-xl bg-black/30 border border-sky-400/30 text-sky-300 font-mono-num font-bold">
-                {regionalBudgets.length} orçamento(s)
+            <div className="rounded-xl bg-[#172554] border border-amber-400/35 p-2.5 sm:p-3.5 min-w-0">
+              <div className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-amber-300 leading-tight">
+                Alíquota Regional
+              </div>
+              <div className="font-display text-sm sm:text-xl font-bold font-mono-num text-[#f3d479] mt-0.5">
+                {natState.taxRate ?? 20}%
+              </div>
+            </div>
+            <div className="rounded-xl bg-[#172554] border border-sky-400/35 p-2.5 sm:p-3.5 min-w-0">
+              <div className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-sky-300 leading-tight">
+                Secretarias Ocupadas
+              </div>
+              <div className="font-display text-sm sm:text-xl font-bold font-mono-num text-sky-200 mt-0.5">
+                {cabinetCount}/{REGIONAL_MINISTRIES.length}
+              </div>
+            </div>
+          </div>
+
+          {/* Extrato & Fluxo Financeiro Regional */}
+          <div className="rounded-2xl bg-[#172554] border border-blue-400/25 p-4 sm:p-5 space-y-3 shadow-md text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-bold uppercase tracking-wider text-[#d4af37]">
+                Extrato &amp; Fluxo Financeiro Regional · {nat.name}
+              </div>
+              <span className="text-[10px] font-mono-num text-slate-300">
+                {regionalFlowEntries.length} movimentação(ões)
               </span>
             </div>
+            {regionalFlowEntries.length === 0 ? (
+              <div className="p-3.5 rounded-xl bg-[#0f172a] border border-blue-400/20 text-slate-300">
+                Nenhuma movimentação financeira regional registrada ainda. Repasses, folhas salariais e execuções das secretarias aparecerão aqui automaticamente.
+              </div>
+            ) : (
+              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                {regionalFlowEntries.slice(0, 12).map((row) => (
+                  <div
+                    key={row.id}
+                    className="p-2.5 rounded-xl bg-[#0f172a] border border-blue-400/20 flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                          row.isInflow
+                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
+                            : 'bg-rose-500/20 text-rose-300 border border-rose-400/30'
+                        }`}
+                      >
+                        {row.isInflow ? <ArrowDownLeft className="w-3.5 h-3.5" /> : <ArrowUpRight className="w-3.5 h-3.5" />}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-white leading-snug break-words">{row.title}</div>
+                        <div className="text-[10px] text-slate-400">{row.meta}</div>
+                      </div>
+                    </div>
+                    <span className={`font-mono-num font-bold shrink-0 ${row.isInflow ? 'text-emerald-300' : 'text-rose-300'}`}>
+                      {row.isInflow ? '+' : '-'} {formatGBP(row.amountGBP)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
       {/* 3. Orçamento Regional, Folha Salarial & Contratos / Licitações */}
@@ -1489,7 +1630,235 @@ export function DevolvedExecutivePanel({
         </div>
       )}
 
-      {/* ABA 3: Decretos & Atos */}
+      {/* ABA 4: Impostos / Receita Regional (com trava de permissão) */}
+      {execTab === 'impostos' && (
+        <div className="space-y-4 text-xs">
+          <div className="rounded-2xl bg-[#172554] border border-amber-400/35 p-4 sm:p-5 space-y-4 shadow-md">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-[#d4af37]">
+                  <Receipt className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span>Receita Regional · {nat.name}</span>
+                </div>
+                <h3 className="font-display text-lg sm:text-xl font-bold text-white">
+                  Tributos, Imóveis &amp; Repasses Regionais
+                </h3>
+                <p className="text-slate-300">
+                  Conectada às empresas sediadas e imóveis registrados em {nat.name}.
+                </p>
+              </div>
+              <div className="rounded-xl bg-[#0f172a] border border-amber-400/30 px-3 py-2 shrink-0">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                  Secretaria de Finanças
+                </div>
+                <div className="text-xs font-bold text-white">
+                  {natState.cabinet?.finance?.nome || 'Cargo Vago'}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 sm:gap-3">
+              <div className="rounded-xl bg-[#0f172a] border border-amber-400/25 p-2.5 sm:p-3.5 min-w-0">
+                <div className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-amber-300 leading-tight">
+                  Alíquota Regional
+                </div>
+                <div className="font-display text-lg sm:text-2xl font-bold font-mono-num text-[#f3d479] mt-0.5">
+                  {natState.taxRate ?? 20}%
+                </div>
+              </div>
+              <div className="rounded-xl bg-[#0f172a] border border-indigo-400/25 p-2.5 sm:p-3.5 min-w-0">
+                <div className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-indigo-300 leading-tight">
+                  Imóveis ({nat.name})
+                </div>
+                <div className="font-display text-lg sm:text-2xl font-bold font-mono-num text-white mt-0.5">
+                  {regionalProperties.length}
+                </div>
+              </div>
+              <div className="rounded-xl bg-[#0f172a] border border-emerald-400/25 p-2.5 sm:p-3.5 min-w-0">
+                <div className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-emerald-300 leading-tight">
+                  Receita Est./Mês
+                </div>
+                <div className="font-display text-xs sm:text-xl font-bold font-mono-num text-emerald-300 mt-0.5 truncate" title={formatGBP(regionalMonthlyPropertyEst)}>
+                  {formatGBP(regionalMonthlyPropertyEst)}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="rounded-2xl bg-[#172554] border border-indigo-400/25 p-4 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="w-8 h-8 rounded-lg bg-indigo-500/20 border border-indigo-400/35 flex items-center justify-center">
+                    <Home className="w-4 h-4 text-indigo-300" />
+                  </span>
+                  <div className="font-bold text-white">Imposto Residencial</div>
+                </div>
+                <span className="font-mono-num font-bold text-indigo-300 text-sm">
+                  {formatGBP(regionalPropertyTaxGBP)}/mês
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-300 leading-relaxed">
+                Cobrança mensal sobre imóveis e aluguéis em {nat.name}, revertida ao Tesouro Regional.
+              </p>
+              <div className="pt-2 border-t border-white/10 text-[11px] font-mono-num text-slate-300">
+                {regionalProperties.length} imóvel(is) · {rentedRegionalProps} alugado(s)
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-[#172554] border border-sky-400/25 p-4 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="w-8 h-8 rounded-lg bg-sky-500/20 border border-sky-400/35 flex items-center justify-center">
+                    <Percent className="w-4 h-4 text-sky-300" />
+                  </span>
+                  <div className="font-bold text-white">Alíquota Regional (Serviços)</div>
+                </div>
+                <span className="font-mono-num font-bold text-sky-300 text-sm">
+                  {natState.taxRate ?? 20}%
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-300 leading-relaxed">
+                Base regional incidente sobre empresas privadas, serviços e contratos sediados em {nat.name}.
+              </p>
+              <div className="pt-2 border-t border-white/10 text-[11px] font-mono-num text-slate-300">
+                {regionalCompanies.length} empresa(s) · Pago: <strong className="text-emerald-300">{formatGBP(regionalCompaniesTaxPaid)}</strong>
+                {regionalCompaniesTaxDebt > 0 && (
+                  <span className="text-rose-300"> · Dívida: {formatGBP(regionalCompaniesTaxDebt)}</span>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-[#172554] border border-emerald-400/25 p-4 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-400/35 flex items-center justify-center">
+                    <Building2 className="w-4 h-4 text-emerald-300" />
+                  </span>
+                  <div className="font-bold text-white">Taxas Regionais &amp; Repasses</div>
+                </div>
+                <span className="font-mono-num font-bold text-emerald-300 text-sm">
+                  {formatGBP(regionalServiceFeeGBP)}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-300 leading-relaxed">
+                Taxas de licenciamento regional e transferências orçamentárias oriundas da União.
+              </p>
+              <div className="pt-2 border-t border-white/10 text-[11px] font-mono-num text-slate-300">
+                Tesouro Atual: <strong className="text-[#f3d479]">{formatGBP(natState.treasuryBalance)}</strong>
+              </div>
+            </div>
+          </div>
+
+          {/* Controle de Alíquotas Regionais com Trava Estrita de Permissão */}
+          <div className="rounded-2xl bg-[#172554] border border-amber-400/35 p-4 sm:p-5 space-y-4 shadow-md">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center shrink-0">
+                  {canEditRegionalTax ? (
+                    <SlidersHorizontal className="w-4 h-4 text-amber-400" />
+                  ) : (
+                    <Lock className="w-4 h-4 text-amber-400" />
+                  )}
+                </span>
+                <div>
+                  <h4 className="font-display text-sm sm:text-base font-bold text-white">
+                    Controle de Alíquotas Regionais · {nat.name}
+                  </h4>
+                  <p className="text-[11px] text-slate-300">
+                    {canEditRegionalTax
+                      ? `Defina as alíquotas de ${nat.name} com publicação automática na Gazeta Regional.`
+                      : 'Consulta pública de transparência fiscal regional.'}
+                  </p>
+                </div>
+              </div>
+              {!canEditRegionalTax && (
+                <span className="px-2.5 py-1 rounded-lg bg-[#0f172a] border border-amber-400/30 text-[11px] text-amber-200 inline-flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-amber-400" />
+                  Somente Leitura
+                </span>
+              )}
+            </div>
+
+            {canEditRegionalTax ? (
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {[
+                    { label: 'Alíquota Regional (%)', value: regTaxRateInput, setter: setRegTaxRateInput, step: 1, max: 60, min: 1 },
+                    { label: 'Imposto Residencial (£/mês)', value: regPropTaxInput, setter: setRegPropTaxInput, step: 10, max: 5000, min: 0 },
+                    { label: 'Taxas de Serviços (£)', value: regServiceFeeInput, setter: setRegServiceFeeInput, step: 25, max: 10000, min: 0 },
+                  ].map((field) => (
+                    <div key={field.label} className="rounded-xl bg-[#0f172a] border border-blue-400/20 p-3 space-y-2">
+                      <label className="text-[11px] font-semibold text-slate-300 block">{field.label}</label>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => adjustRegTaxNum(field.value, field.setter, -field.step, field.max, field.min)}
+                          className="w-8 h-8 rounded-lg bg-[#1e293b] hover:bg-rose-500/25 border border-white/10 text-rose-300 flex items-center justify-center disabled:opacity-40 shrink-0"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          disabled={busy}
+                          value={field.value}
+                          onChange={(e) => field.setter(e.target.value)}
+                          className="w-full min-w-0 px-2.5 py-1.5 rounded-lg bg-[#172554] border border-blue-400/25 text-center font-mono-num font-bold text-white text-sm outline-none focus:border-amber-400/70"
+                        />
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => adjustRegTaxNum(field.value, field.setter, field.step, field.max, field.min)}
+                          className="w-8 h-8 rounded-lg bg-[#1e293b] hover:bg-emerald-500/25 border border-white/10 text-emerald-300 flex items-center justify-center disabled:opacity-40 shrink-0"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  value={regTaxReason}
+                  onChange={(e) => setRegTaxReason(e.target.value)}
+                  placeholder={`Justificativa fiscal para ${nat.name}...`}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#0f172a] border border-blue-400/25 text-xs text-white placeholder:text-slate-400 outline-none focus:border-amber-400/70"
+                />
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleSaveRegionalTaxRates}
+                  className="px-4 py-2 rounded-xl bg-[#d4af37] hover:bg-amber-400 text-[#0f172a] text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <Wallet className="w-3.5 h-3.5" />
+                  <span>Aplicar Alíquotas Regionais</span>
+                </button>
+              </div>
+            ) : (
+              <div className="rounded-xl bg-[#0f172a] border border-amber-400/25 p-4 flex items-start gap-3">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center shrink-0 mt-0.5">
+                  <ShieldCheck className="w-4 h-4 text-amber-400" />
+                </div>
+                <div className="space-y-1 min-w-0">
+                  <div className="text-xs font-bold text-amber-200">
+                    Alteração de Alíquotas Regionais Restrita
+                  </div>
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    Todos os cidadãos podem consultar os impostos e taxas vigentes de {nat.name}. A alteração das alíquotas regionais é exclusiva do{' '}
+                    <strong className="text-white">Primeiro-Ministro Regional</strong>, do{' '}
+                    <strong className="text-white">Secretário Regional de Finanças</strong> ou do{' '}
+                    <strong className="text-white">Monarca/Admin</strong>.
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ABA 5: Decretos & Atos */}
       {execTab === 'decretos' && (
         <div className="space-y-5">
       {/* 4. Sanção ou Veto de Leis Regionais, Decretos & Comunicados Oficiais */}

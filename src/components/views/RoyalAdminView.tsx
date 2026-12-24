@@ -809,7 +809,7 @@ export function RoyalAdminView({
       <InstitutionBanner
         src={UK_ASSETS.buckingham}
         alt="Palácio de Buckingham — Administração da Família Real"
-        subtitle="Administração & Prerrogativas Constitucionais da Coroa"
+        subtitle="Coroa Real · Palácio de Buckingham, Londres"
         title="Painel Soberano da Família Real"
         badge={
           <div className="flex flex-wrap items-center gap-2">
