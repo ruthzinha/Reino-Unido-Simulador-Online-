@@ -66,6 +66,9 @@ interface DayPoint {
   revenues: number;
   expenses: number;
   balance: number;
+  balanceDeltaPct: number;
+  revDeltaPct: number;
+  expDeltaPct: number;
 }
 
 function toDayKey(ts: number): string {
@@ -82,6 +85,36 @@ function formatCompactGBP(val: number): string {
   if (abs >= 1_000_000) return `${sign}£${(abs / 1_000_000).toFixed(1)}M`;
   if (abs >= 1_000) return `${sign}£${Math.round(abs / 1_000)}k`;
   return `${sign}£${Math.round(abs)}`;
+}
+
+function formatFullGBP(val: number): string {
+  const rounded = Math.round(val);
+  const sign = rounded < 0 ? '-' : '';
+  return `${sign}£${Math.abs(rounded).toLocaleString('pt-BR')}`;
+}
+
+function formatDeltaPct(pct: number): string {
+  const sign = pct > 0 ? '+' : '';
+  if (Math.abs(pct) > 0 && Math.abs(pct) < 0.01) {
+    return `${sign}${pct.toFixed(4).replace('.', ',')}%`;
+  }
+  return `${sign}${pct.toFixed(2).replace('.', ',')}%`;
+}
+
+function GlowingActiveDot(props: {
+  cx?: number;
+  cy?: number;
+  halo: string;
+  fill: string;
+}) {
+  const { cx, cy, halo, fill } = props;
+  if (cx === undefined || cy === undefined) return null;
+  return (
+    <g>
+      <circle cx={cx} cy={cy} r={10} fill={halo} />
+      <circle cx={cx} cy={cy} r={5.5} fill={fill} stroke="#0f172a" strokeWidth={2} />
+    </g>
+  );
 }
 
 function classifyTxCategory(tx: BankTransaction): string {
@@ -219,11 +252,56 @@ export function TreasuryFinancePanel({
         revenues: Math.round(bucket.rev * 100) / 100,
         expenses: Math.round(bucket.exp * 100) / 100,
         balance: Math.max(0, Math.round(runningBalance * 100) / 100),
+        balanceDeltaPct: 0,
+        revDeltaPct: 0,
+        expDeltaPct: 0,
       };
       runningBalance = runningBalance - (bucket.rev - bucket.exp);
     }
+
+    for (let i = 1; i < result.length; i += 1) {
+      const prev = result[i - 1];
+      const curr = result[i];
+      curr.balanceDeltaPct =
+        prev.balance > 0 ? ((curr.balance - prev.balance) / prev.balance) * 100 : 0;
+      curr.revDeltaPct =
+        prev.revenues > 0
+          ? ((curr.revenues - prev.revenues) / prev.revenues) * 100
+          : curr.revenues > 0
+          ? 100
+          : 0;
+      curr.expDeltaPct =
+        prev.expenses > 0
+          ? ((curr.expenses - prev.expenses) / prev.expenses) * 100
+          : curr.expenses > 0
+          ? 100
+          : 0;
+    }
+
     return result;
   }, [allMovements, period, world.treasuryBalance]);
+
+  const balanceScale = useMemo(() => {
+    const vals = dailySeries.map((d) => d.balance);
+    if (vals.length === 0) return { domain: [0, 100] as [number, number], ticks: [0, 50, 100] };
+    const min = Math.min(...vals);
+    const max = Math.max(...vals);
+    let yMin: number;
+    let yMax: number;
+    if (max === min) {
+      const pad = Math.max(100, Math.round(Math.abs(max) * 0.0005));
+      yMin = Math.max(0, Math.floor(min - pad));
+      yMax = Math.ceil(max + pad);
+    } else {
+      const span = max - min;
+      const pad = Math.max(25, Math.ceil(span * 0.22));
+      yMin = Math.max(0, Math.floor(min - pad));
+      yMax = Math.ceil(max + pad);
+    }
+    const step = (yMax - yMin) / 4;
+    const ticks = [0, 1, 2, 3, 4].map((i) => Math.round(yMin + step * i));
+    return { domain: [yMin, yMax] as [number, number], ticks };
+  }, [dailySeries]);
 
   const periodTotals = useMemo(() => {
     const revenues = dailySeries.reduce((s, d) => s + d.revenues, 0);
@@ -396,44 +474,44 @@ export function TreasuryFinancePanel({
           </div>
         </div>
 
-        {/* 3 Mini-cards: Receitas, Despesas, Resultado */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="rounded-xl bg-[#1e293b]/90 border border-emerald-400/25 p-3.5 flex items-center justify-between gap-2">
+        {/* 3 Mini-cards: Receitas, Despesas, Resultado (sempre lado a lado em 3 colunas) */}
+        <div className="grid grid-cols-3 gap-2 sm:gap-3">
+          <div className="rounded-xl bg-[#1e293b]/90 border border-emerald-400/25 p-2.5 sm:p-3.5 flex items-center justify-between gap-1.5 min-w-0">
             <div className="min-w-0">
-              <div className="text-[11px] font-semibold text-emerald-300/90 uppercase tracking-wider">
+              <div className="text-[9.5px] sm:text-[11px] font-semibold text-emerald-300/90 uppercase tracking-wider leading-tight">
                 Receitas ({period}d)
               </div>
-              <div className="font-display text-lg sm:text-xl font-bold text-white font-mono-num mt-0.5">
+              <div className="font-display text-xs sm:text-xl font-bold text-white font-mono-num mt-0.5 truncate" title={formatGBP(periodTotals.revenues)}>
                 {formatGBP(periodTotals.revenues)}
               </div>
             </div>
-            <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center shrink-0">
+            <div className="hidden sm:flex w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-400/30 items-center justify-center shrink-0">
               <ArrowDownLeft className="w-4 h-4 text-emerald-400" />
             </div>
           </div>
 
-          <div className="rounded-xl bg-[#1e293b]/90 border border-rose-400/25 p-3.5 flex items-center justify-between gap-2">
+          <div className="rounded-xl bg-[#1e293b]/90 border border-rose-400/25 p-2.5 sm:p-3.5 flex items-center justify-between gap-1.5 min-w-0">
             <div className="min-w-0">
-              <div className="text-[11px] font-semibold text-rose-300/90 uppercase tracking-wider">
+              <div className="text-[9.5px] sm:text-[11px] font-semibold text-rose-300/90 uppercase tracking-wider leading-tight">
                 Despesas ({period}d)
               </div>
-              <div className="font-display text-lg sm:text-xl font-bold text-white font-mono-num mt-0.5">
+              <div className="font-display text-xs sm:text-xl font-bold text-white font-mono-num mt-0.5 truncate" title={formatGBP(periodTotals.expenses)}>
                 {formatGBP(periodTotals.expenses)}
               </div>
             </div>
-            <div className="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-400/30 flex items-center justify-center shrink-0">
+            <div className="hidden sm:flex w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-400/30 items-center justify-center shrink-0">
               <ArrowUpRight className="w-4 h-4 text-rose-400" />
             </div>
           </div>
 
           <div
-            className={`rounded-xl bg-[#1e293b]/90 border p-3.5 flex items-center justify-between gap-2 ${
+            className={`rounded-xl bg-[#1e293b]/90 border p-2.5 sm:p-3.5 flex items-center justify-between gap-1.5 min-w-0 ${
               periodTotals.net >= 0 ? 'border-amber-400/35' : 'border-rose-400/40'
             }`}
           >
             <div className="min-w-0">
               <div
-                className={`text-[11px] font-semibold uppercase tracking-wider ${
+                className={`text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider leading-tight ${
                   periodTotals.net > 0
                     ? 'text-emerald-300'
                     : periodTotals.net < 0
@@ -442,26 +520,27 @@ export function TreasuryFinancePanel({
                 }`}
               >
                 {periodTotals.net > 0
-                  ? 'Superávit Fiscal'
+                  ? 'Superávit'
                   : periodTotals.net < 0
-                  ? 'Déficit Fiscal'
-                  : 'Resultado Equilibrado'}
+                  ? 'Déficit'
+                  : 'Resultado'}
               </div>
               <div
-                className={`font-display text-lg sm:text-xl font-bold font-mono-num mt-0.5 ${
+                className={`font-display text-xs sm:text-xl font-bold font-mono-num mt-0.5 truncate ${
                   periodTotals.net > 0
                     ? 'text-emerald-300'
                     : periodTotals.net < 0
                     ? 'text-rose-300'
                     : 'text-white'
                 }`}
+                title={`${periodTotals.net > 0 ? '+' : ''}${formatGBP(periodTotals.net)}`}
               >
                 {periodTotals.net > 0 ? '+' : ''}
                 {formatGBP(periodTotals.net)}
               </div>
             </div>
             <div
-              className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+              className={`hidden sm:flex w-9 h-9 rounded-xl border items-center justify-center shrink-0 ${
                 periodTotals.net >= 0
                   ? 'bg-amber-500/15 border-amber-400/35 text-amber-400'
                   : 'bg-rose-500/15 border-rose-400/35 text-rose-400'
@@ -476,24 +555,27 @@ export function TreasuryFinancePanel({
           </div>
         </div>
 
-        {/* Dois Gráficos Profissionais Recharts (AreaChart com curva suave monotone e tooltip dourado) */}
+        {/* Dois Gráficos Profissionais Recharts (curvas suaves, gradientes luminosos e crosshair) */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
           {/* Gráfico 1: Evolução do Saldo em Caixa (£) */}
           <div className="rounded-xl bg-[#0f172a] border border-blue-400/20 p-3.5 space-y-2">
             <div>
               <div className="text-xs font-bold text-white">Evolução do Saldo em Caixa (£)</div>
-              <div className="text-[10px] text-slate-400">Curva suavizada diária · últimos {period} dias</div>
+              <div className="text-[10px] text-slate-400">
+                Valores exatos em libras · últimos {period} dias
+              </div>
             </div>
-            <div className="h-[210px] w-full">
+            <div className="h-[220px] w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={dailySeries} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
+                <AreaChart data={dailySeries} margin={{ top: 12, right: 12, left: 2, bottom: 0 }}>
                   <defs>
                     <linearGradient id="rechartsBalanceGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#d4af37" stopOpacity={0.42} />
-                      <stop offset="95%" stopColor="#d4af37" stopOpacity={0.02} />
+                      <stop offset="0%" stopColor="#fde68a" stopOpacity={0.5} />
+                      <stop offset="45%" stopColor="#d4af37" stopOpacity={0.28} />
+                      <stop offset="100%" stopColor="#d4af37" stopOpacity={0.02} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid stroke="rgba(148,163,184,0.14)" strokeDasharray="3 3" vertical={false} />
+                  <CartesianGrid stroke="rgba(148,163,184,0.16)" strokeDasharray="2 4" vertical={false} />
                   <XAxis
                     dataKey="label"
                     tick={{ fill: '#94a3b8', fontSize: 10, fontFamily: 'IBM Plex Mono, monospace' }}
@@ -502,21 +584,38 @@ export function TreasuryFinancePanel({
                     minTickGap={16}
                   />
                   <YAxis
-                    domain={['auto', 'auto']}
-                    tickFormatter={formatCompactGBP}
-                    tick={{ fill: '#94a3b8', fontSize: 10, fontFamily: 'IBM Plex Mono, monospace' }}
+                    domain={balanceScale.domain}
+                    ticks={balanceScale.ticks}
+                    tickFormatter={formatFullGBP}
+                    tick={{ fill: '#cbd5e1', fontSize: 9.5, fontFamily: 'IBM Plex Mono, monospace' }}
                     axisLine={false}
                     tickLine={false}
-                    width={54}
+                    width={96}
                   />
                   <Tooltip
+                    cursor={{ stroke: 'rgba(212,175,55,0.6)', strokeWidth: 1, strokeDasharray: '4 4' }}
                     content={({ active, payload }) => {
                       if (!active || !payload?.length) return null;
                       const pt = payload[0].payload as DayPoint;
+                      const isUp = pt.balanceDeltaPct > 0;
+                      const isDown = pt.balanceDeltaPct < 0;
                       return (
-                        <div className="rounded-xl bg-[#0f172a]/95 border border-[#d4af37]/70 px-3 py-2 shadow-xl text-xs">
-                          <div className="text-[10px] font-semibold text-amber-300 mb-0.5">{pt.fullDate}</div>
-                          <div className="font-mono-num font-bold text-white">{formatGBP(pt.balance)}</div>
+                        <div className="rounded-xl bg-[#0f172a]/95 border border-[#d4af37]/80 px-3 py-2.5 shadow-2xl text-xs space-y-1">
+                          <div className="text-[10px] font-semibold text-amber-300">{pt.fullDate}</div>
+                          <div className="font-mono-num font-bold text-white text-sm">
+                            {formatFullGBP(pt.balance)}
+                          </div>
+                          <div
+                            className={`text-[10px] font-mono-num font-bold inline-flex items-center gap-1 px-1.5 py-0.5 rounded ${
+                              isUp
+                                ? 'bg-emerald-500/20 text-emerald-300'
+                                : isDown
+                                ? 'bg-rose-500/20 text-rose-300'
+                                : 'bg-slate-700/60 text-slate-300'
+                            }`}
+                          >
+                            <span>Variação diária: {formatDeltaPct(pt.balanceDeltaPct)}</span>
+                          </div>
                         </div>
                       );
                     }}
@@ -525,10 +624,18 @@ export function TreasuryFinancePanel({
                     type="monotone"
                     dataKey="balance"
                     stroke="#d4af37"
-                    strokeWidth={2.5}
+                    strokeWidth={3}
                     fillOpacity={1}
                     fill="url(#rechartsBalanceGrad)"
-                    activeDot={{ r: 5, fill: '#fde68a', stroke: '#0f172a', strokeWidth: 2 }}
+                    dot={false}
+                    activeDot={(dotProps) => (
+                      <GlowingActiveDot
+                        cx={dotProps.cx}
+                        cy={dotProps.cy}
+                        halo="rgba(253,230,138,0.28)"
+                        fill="#fde68a"
+                      />
+                    )}
                   />
                 </AreaChart>
               </ResponsiveContainer>
@@ -552,20 +659,22 @@ export function TreasuryFinancePanel({
                 </div>
               </div>
             </div>
-            <div className="h-[210px] w-full">
+            <div className="h-[220px] w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={dailySeries} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
+                <AreaChart data={dailySeries} margin={{ top: 12, right: 12, left: 2, bottom: 0 }}>
                   <defs>
                     <linearGradient id="rechartsRevGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#10b981" stopOpacity={0.35} />
-                      <stop offset="95%" stopColor="#10b981" stopOpacity={0.02} />
+                      <stop offset="0%" stopColor="#6ee7b7" stopOpacity={0.48} />
+                      <stop offset="50%" stopColor="#10b981" stopOpacity={0.22} />
+                      <stop offset="100%" stopColor="#10b981" stopOpacity={0.02} />
                     </linearGradient>
                     <linearGradient id="rechartsExpGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#fb7185" stopOpacity={0.32} />
-                      <stop offset="95%" stopColor="#fb7185" stopOpacity={0.02} />
+                      <stop offset="0%" stopColor="#fda4af" stopOpacity={0.44} />
+                      <stop offset="50%" stopColor="#fb7185" stopOpacity={0.2} />
+                      <stop offset="100%" stopColor="#fb7185" stopOpacity={0.02} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid stroke="rgba(148,163,184,0.14)" strokeDasharray="3 3" vertical={false} />
+                  <CartesianGrid stroke="rgba(148,163,184,0.16)" strokeDasharray="2 4" vertical={false} />
                   <XAxis
                     dataKey="label"
                     tick={{ fill: '#94a3b8', fontSize: 10, fontFamily: 'IBM Plex Mono, monospace' }}
@@ -574,27 +683,38 @@ export function TreasuryFinancePanel({
                     minTickGap={16}
                   />
                   <YAxis
-                    domain={['auto', 'auto']}
+                    domain={[0, 'auto']}
                     tickFormatter={formatCompactGBP}
-                    tick={{ fill: '#94a3b8', fontSize: 10, fontFamily: 'IBM Plex Mono, monospace' }}
+                    tick={{ fill: '#cbd5e1', fontSize: 10, fontFamily: 'IBM Plex Mono, monospace' }}
                     axisLine={false}
                     tickLine={false}
-                    width={54}
+                    width={58}
                   />
                   <Tooltip
+                    cursor={{ stroke: 'rgba(212,175,55,0.6)', strokeWidth: 1, strokeDasharray: '4 4' }}
                     content={({ active, payload }) => {
                       if (!active || !payload?.length) return null;
                       const pt = payload[0].payload as DayPoint;
                       return (
-                        <div className="rounded-xl bg-[#0f172a]/95 border border-[#d4af37]/70 px-3 py-2 shadow-xl text-xs space-y-1">
+                        <div className="rounded-xl bg-[#0f172a]/95 border border-[#d4af37]/80 px-3 py-2.5 shadow-2xl text-xs space-y-1.5">
                           <div className="text-[10px] font-semibold text-amber-300">{pt.fullDate}</div>
                           <div className="flex items-center justify-between gap-4 font-mono-num">
                             <span className="text-emerald-300">Receitas</span>
-                            <strong className="text-emerald-300">+{formatGBP(pt.revenues)}</strong>
+                            <div className="text-right">
+                              <strong className="text-emerald-300">+{formatFullGBP(pt.revenues)}</strong>
+                              <span className="block text-[9.5px] text-emerald-200/80">
+                                {formatDeltaPct(pt.revDeltaPct)} vs dia ant.
+                              </span>
+                            </div>
                           </div>
-                          <div className="flex items-center justify-between gap-4 font-mono-num">
+                          <div className="flex items-center justify-between gap-4 font-mono-num pt-1 border-t border-white/10">
                             <span className="text-rose-300">Despesas</span>
-                            <strong className="text-rose-300">-{formatGBP(pt.expenses)}</strong>
+                            <div className="text-right">
+                              <strong className="text-rose-300">-{formatFullGBP(pt.expenses)}</strong>
+                              <span className="block text-[9.5px] text-rose-200/80">
+                                {formatDeltaPct(pt.expDeltaPct)} vs dia ant.
+                              </span>
+                            </div>
                           </div>
                         </div>
                       );
@@ -604,19 +724,35 @@ export function TreasuryFinancePanel({
                     type="monotone"
                     dataKey="revenues"
                     stroke="#10b981"
-                    strokeWidth={2.2}
+                    strokeWidth={3}
                     fillOpacity={1}
                     fill="url(#rechartsRevGrad)"
-                    activeDot={{ r: 4.5, fill: '#34d399', stroke: '#0f172a', strokeWidth: 2 }}
+                    dot={false}
+                    activeDot={(dotProps) => (
+                      <GlowingActiveDot
+                        cx={dotProps.cx}
+                        cy={dotProps.cy}
+                        halo="rgba(52,211,153,0.28)"
+                        fill="#6ee7b7"
+                      />
+                    )}
                   />
                   <Area
                     type="monotone"
                     dataKey="expenses"
                     stroke="#fb7185"
-                    strokeWidth={2.2}
+                    strokeWidth={3}
                     fillOpacity={1}
                     fill="url(#rechartsExpGrad)"
-                    activeDot={{ r: 4.5, fill: '#fda4af', stroke: '#0f172a', strokeWidth: 2 }}
+                    dot={false}
+                    activeDot={(dotProps) => (
+                      <GlowingActiveDot
+                        cx={dotProps.cx}
+                        cy={dotProps.cy}
+                        halo="rgba(251,113,133,0.28)"
+                        fill="#fda4af"
+                      />
+                    )}
                   />
                 </AreaChart>
               </ResponsiveContainer>

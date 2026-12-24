@@ -79,6 +79,39 @@ const NATION_BAR_COLORS: Record<NationId, string> = {
   northern_ireland: '#d4af37',
 };
 
+function formatFullGBP(val: number): string {
+  const rounded = Math.round(val);
+  const sign = rounded < 0 ? '-' : '';
+  return `${sign}£${Math.abs(rounded).toLocaleString('pt-BR')}`;
+}
+
+function formatDeltaPct(pct: number): string {
+  const sign = pct > 0 ? '+' : '';
+  if (Math.abs(pct) > 0 && Math.abs(pct) < 0.01) {
+    return `${sign}${pct.toFixed(4).replace('.', ',')}%`;
+  }
+  return `${sign}${pct.toFixed(2).replace('.', ',')}%`;
+}
+
+function DashedBarCursor(props: { x?: number; y?: number; width?: number; height?: number }) {
+  const { x = 0, y = 0, width = 0, height = 0 } = props;
+  const cx = x + width / 2;
+  return (
+    <g>
+      <rect x={x} y={y} width={width} height={height} fill="rgba(56,189,248,0.06)" rx={6} />
+      <line
+        x1={cx}
+        x2={cx}
+        y1={y}
+        y2={y + height}
+        stroke="rgba(212,175,55,0.65)"
+        strokeWidth={1.2}
+        strokeDasharray="4 4"
+      />
+    </g>
+  );
+}
+
 export function GdpRegionsPanel({
   world,
   citizens,
@@ -88,6 +121,7 @@ export function GdpRegionsPanel({
   openContracts = [],
 }: GdpRegionsPanelProps) {
   const [showTable, setShowTable] = useState(false);
+  const [activeBarIdx, setActiveBarIdx] = useState<number | null>(null);
   const taxRates = useMemo(() => getTaxRates(world.taxRates), [world.taxRates]);
 
   // 1. Consolidated 30-day UK GDP broken down into 4 sectors from REAL Firebase data
@@ -281,7 +315,7 @@ export function GdpRegionsPanel({
       (b) => b.priv > 0 || b.pub > 0 || b.fin > 0,
     );
 
-    return days.map((d) => {
+    const rows = days.map((d) => {
       const b = byKey.get(d.key) || { priv: 0, pub: 0, fin: 0 };
       const privateFlow = Math.round(b.priv + (hasRealDailySpikes ? privBase : baseDaily * 0.4));
       const publicFlow = Math.round(b.pub + (hasRealDailySpikes ? pubBase : baseDaily * 0.4));
@@ -292,8 +326,17 @@ export function GdpRegionsPanel({
         publicFlow,
         financeFlow,
         total: privateFlow + publicFlow + financeFlow,
+        deltaPct: 0,
       };
     });
+
+    for (let i = 1; i < rows.length; i += 1) {
+      const prev = rows[i - 1].total;
+      const curr = rows[i].total;
+      rows[i].deltaPct = prev > 0 ? ((curr - prev) / prev) * 100 : curr > 0 ? 100 : 0;
+    }
+
+    return rows;
   }, [treasuryTransactions, openContracts, world.tenders, companies, sectorData]);
 
   const peakDayValue = useMemo(
@@ -370,6 +413,13 @@ export function GdpRegionsPanel({
   const gdpGrowth = Number(world.gdpGrowth) || 0;
   const displayHeadlineTotal =
     sectorData.total > 0 ? sectorData.total : nationRanking.totalRegionalGdp;
+  const totalJobsAndRecords = useMemo(() => {
+    const jobs = companies.reduce(
+      (s, c) => s + (Array.isArray(c.employees) ? c.employees.length : 0),
+      0,
+    );
+    return jobs + propertyRentals.length;
+  }, [companies, propertyRentals]);
 
   return (
     <div className="space-y-4">
@@ -407,9 +457,19 @@ export function GdpRegionsPanel({
               Soma consolidada de empresas privadas, salários pagos, execução pública e setor financeiro / NS&amp;I.
             </p>
           </div>
-          <div className="rounded-xl bg-[#0f172a] border border-blue-400/20 px-3.5 py-2.5 text-right font-mono-num shrink-0">
-            <div className="text-[10px] uppercase tracking-wider text-slate-400">Empresas Ativas</div>
-            <div className="text-lg font-bold text-sky-300">{companies.length}</div>
+          <div className="grid grid-cols-2 gap-2.5 w-full sm:w-auto sm:min-w-[260px] shrink-0">
+            <div className="rounded-xl bg-[#0f172a] border border-sky-400/25 px-3.5 py-2.5 font-mono-num flex flex-col justify-between">
+              <div className="text-[10px] uppercase tracking-wider text-sky-300 font-semibold leading-tight">
+                Empresas Ativas
+              </div>
+              <div className="text-xl font-bold text-white mt-0.5">{companies.length}</div>
+            </div>
+            <div className="rounded-xl bg-[#0f172a] border border-amber-400/25 px-3.5 py-2.5 font-mono-num flex flex-col justify-between">
+              <div className="text-[10px] uppercase tracking-wider text-amber-300 font-semibold leading-tight">
+                Empregos &amp; Registros
+              </div>
+              <div className="text-xl font-bold text-amber-200 mt-0.5">{totalJobsAndRecords}</div>
+            </div>
           </div>
         </div>
 
@@ -487,10 +547,40 @@ export function GdpRegionsPanel({
             </div>
           </div>
 
-          <div className="h-[225px] w-full">
+          <div className="h-[235px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={dailyGdpSeries} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                <CartesianGrid stroke="rgba(148,163,184,0.14)" strokeDasharray="3 3" vertical={false} />
+              <BarChart
+                data={dailyGdpSeries}
+                margin={{ top: 12, right: 10, left: 0, bottom: 0 }}
+                onMouseMove={(state) => {
+                  const idx = typeof state?.activeTooltipIndex === 'number' ? state.activeTooltipIndex : null;
+                  setActiveBarIdx(idx);
+                }}
+                onMouseLeave={() => setActiveBarIdx(null)}
+              >
+                <defs>
+                  <linearGradient id="gdpBarBlue" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#7dd3fc" stopOpacity={1} />
+                    <stop offset="55%" stopColor="#38bdf8" stopOpacity={0.92} />
+                    <stop offset="100%" stopColor="#0284c7" stopOpacity={0.65} />
+                  </linearGradient>
+                  <linearGradient id="gdpBarBlueActive" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#e0f2fe" stopOpacity={1} />
+                    <stop offset="45%" stopColor="#38bdf8" stopOpacity={1} />
+                    <stop offset="100%" stopColor="#0369a1" stopOpacity={0.9} />
+                  </linearGradient>
+                  <linearGradient id="gdpBarGold" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#fef08a" stopOpacity={1} />
+                    <stop offset="50%" stopColor="#d4af37" stopOpacity={0.95} />
+                    <stop offset="100%" stopColor="#92400e" stopOpacity={0.75} />
+                  </linearGradient>
+                  <linearGradient id="gdpBarGoldActive" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#fef9c3" stopOpacity={1} />
+                    <stop offset="45%" stopColor="#facc15" stopOpacity={1} />
+                    <stop offset="100%" stopColor="#b45309" stopOpacity={0.95} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid stroke="rgba(148,163,184,0.16)" strokeDasharray="2 4" vertical={false} />
                 <XAxis
                   dataKey="label"
                   tick={{ fill: '#94a3b8', fontSize: 10, fontFamily: 'IBM Plex Mono, monospace' }}
@@ -499,51 +589,76 @@ export function GdpRegionsPanel({
                   minTickGap={18}
                 />
                 <YAxis
-                  domain={['auto', 'auto']}
+                  domain={[0, 'auto']}
                   tickFormatter={formatCompactGBP}
-                  tick={{ fill: '#94a3b8', fontSize: 10, fontFamily: 'IBM Plex Mono, monospace' }}
+                  tick={{ fill: '#cbd5e1', fontSize: 10, fontFamily: 'IBM Plex Mono, monospace' }}
                   axisLine={false}
                   tickLine={false}
-                  width={54}
+                  width={56}
                 />
                 <Tooltip
-                  cursor={{ fill: 'rgba(56,189,248,0.08)' }}
+                  cursor={<DashedBarCursor />}
                   content={({ active, payload }) => {
                     if (!active || !payload?.length) return null;
                     const pt = payload[0].payload as (typeof dailyGdpSeries)[number];
+                    const isUp = pt.deltaPct > 0;
+                    const isDown = pt.deltaPct < 0;
                     return (
-                      <div className="rounded-xl bg-[#0f172a]/95 border border-[#d4af37]/75 px-3 py-2 shadow-xl text-xs space-y-1">
+                      <div className="rounded-xl bg-[#0f172a]/95 border border-[#d4af37]/80 px-3 py-2.5 shadow-2xl text-xs space-y-1.5">
                         <div className="text-[10px] font-semibold text-amber-300">{pt.fullDate}</div>
-                        <div className="font-mono-num font-bold text-white text-sm">
-                          {formatGBP(pt.total)}
+                        <div className="flex items-baseline justify-between gap-3">
+                          <span className="font-mono-num font-bold text-white text-sm">
+                            {formatFullGBP(pt.total)}
+                          </span>
+                          <span
+                            className={`text-[10px] font-mono-num font-bold px-1.5 py-0.5 rounded ${
+                              isUp
+                                ? 'bg-emerald-500/20 text-emerald-300'
+                                : isDown
+                                ? 'bg-rose-500/20 text-rose-300'
+                                : 'bg-slate-700/60 text-slate-300'
+                            }`}
+                          >
+                            {formatDeltaPct(pt.deltaPct)}
+                          </span>
                         </div>
                         <div className="pt-1 border-t border-white/10 space-y-0.5 text-[10px] font-mono-num text-slate-300">
                           <div className="flex justify-between gap-4">
                             <span className="text-sky-300">Privado:</span>
-                            <span>{formatGBP(pt.privateFlow)}</span>
+                            <span>{formatFullGBP(pt.privateFlow)}</span>
                           </div>
                           <div className="flex justify-between gap-4">
                             <span className="text-amber-300">Público &amp; Salários:</span>
-                            <span>{formatGBP(pt.publicFlow)}</span>
+                            <span>{formatFullGBP(pt.publicFlow)}</span>
                           </div>
                           <div className="flex justify-between gap-4">
                             <span className="text-violet-300">Finanças:</span>
-                            <span>{formatGBP(pt.financeFlow)}</span>
+                            <span>{formatFullGBP(pt.financeFlow)}</span>
                           </div>
                         </div>
                       </div>
                     );
                   }}
                 />
-                <Bar dataKey="total" radius={[4, 4, 0, 0]} maxBarSize={22}>
+                <Bar dataKey="total" radius={[6, 6, 0, 0]} maxBarSize={24}>
                   {dailyGdpSeries.map((entry, idx) => {
                     const isPeakOrLast =
                       idx === dailyGdpSeries.length - 1 ||
                       (peakDayValue > 0 && entry.total === peakDayValue);
+                    const isActive = activeBarIdx === idx;
+                    const fillUrl = isPeakOrLast
+                      ? isActive
+                        ? 'url(#gdpBarGoldActive)'
+                        : 'url(#gdpBarGold)'
+                      : isActive
+                      ? 'url(#gdpBarBlueActive)'
+                      : 'url(#gdpBarBlue)';
                     return (
                       <Cell
                         key={entry.key}
-                        fill={isPeakOrLast ? '#d4af37' : '#38bdf8'}
+                        fill={fillUrl}
+                        stroke={isActive ? (isPeakOrLast ? '#fef9c3' : '#e0f2fe') : 'none'}
+                        strokeWidth={isActive ? 1.5 : 0}
                       />
                     );
                   })}
@@ -559,7 +674,7 @@ export function GdpRegionsPanel({
               className="px-3 py-1.5 rounded-lg bg-[#172554] hover:bg-[#1e3a8a]/70 border border-blue-400/25 text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1.5 transition-colors"
             >
               <Table2 className="w-3.5 h-3.5 text-amber-400" />
-              <span>{showTable ? 'Ocultar tabela' : 'Ver tabela'}</span>
+              <span>{showTable ? 'Ocultar tabela detalhada' : 'Ver tabela detalhada'}</span>
               {showTable ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
             </button>
           </div>

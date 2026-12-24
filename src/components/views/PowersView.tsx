@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Award,
   BarChart3,
+  Briefcase,
   Building2,
   CalendarClock,
   CheckCircle2,
@@ -271,14 +272,14 @@ export function PowersView({
   const initialOrganTab = extractOrganTab(initialSub);
 
   const [crownSub, setCrownSub] = useState<'casa_real' | 'sancao' | 'arquivo'>('casa_real');
-  const [execSub, setExecSub] = useState<'gabinete' | 'cartorio' | 'decretos' | 'orcamento' | 'receita' | 'pib' | 'banco'>(
+  const [execSub, setExecSub] = useState<'chefia' | 'secretarias' | 'cartorio' | 'decretos' | 'orcamento' | 'receita' | 'pib' | 'banco'>(
     isBankInitialSub(initialSub)
       ? 'banco'
       : isTaxInitialSub(initialSub)
       ? 'receita'
       : isGdpInitialSub(initialSub)
       ? 'pib'
-      : 'gabinete',
+      : 'chefia',
   );
   const [commonsSub, setCommonsSub] = useState<'plenario' | 'bancadas' | 'pauta' | 'sessoes'>('plenario');
   const [lordsSub, setLordsSub] = useState<'plenario' | 'bancadas' | 'revisao' | 'sessoes'>('plenario');
@@ -2179,87 +2180,51 @@ export function PowersView({
 
       {/* 2. 10 DOWNING STREET (EXECUTIVO) */}
       {sub === 'executive' && (
-        <div className="space-y-5">
+        <div className="space-y-4">
           <InstitutionBanner
             src={UK_ASSETS.downingStreet}
             alt="10 Downing Street — Gabinete do Primeiro-Ministro"
-            subtitle="Poder Executivo · Governo de Sua Majestade"
+            eyebrow="10 Downing Street · Londres"
             title={`Primeiro-Ministro: ${world.pmName || 'Aguardando Eleição'}`}
           />
 
-          <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar p-1.5 rounded-2xl bg-[#172554]/90 border border-blue-400/20">
+          {/* Grade Compacta 4 colunas × 2 linhas de ícones coloridos temáticos */}
+          <div className="grid grid-cols-4 gap-2">
             {[
-              {
-                id: 'gabinete' as const,
-                label: 'Gabinete & PM',
-                icon: Building2,
-                iconColor: 'text-sky-400',
-                activeCls: 'bg-sky-500/20 text-sky-200 border-sky-400/65',
-              },
-              {
-                id: 'cartorio' as const,
-                label: 'Cartório Público',
-                icon: ShieldCheck,
-                iconColor: 'text-amber-400',
-                activeCls: 'bg-amber-500/20 text-amber-200 border-amber-400/65',
-              },
-              {
-                id: 'decretos' as const,
-                label: 'Minutas & Decretos',
-                icon: FileCheck2,
-                iconColor: 'text-sky-300',
-                activeCls: 'bg-sky-500/20 text-sky-200 border-sky-400/65',
-              },
-              {
-                id: 'orcamento' as const,
-                label: 'Orçamento & Folha',
-                icon: Wallet,
-                iconColor: 'text-emerald-400',
-                activeCls: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/65',
-              },
-              {
-                id: 'receita' as const,
-                label: 'Receita Real',
-                icon: Receipt,
-                iconColor: 'text-amber-400',
-                activeCls: 'bg-amber-500/20 text-amber-200 border-amber-400/65',
-              },
-              {
-                id: 'pib' as const,
-                label: 'PIB & Regiões',
-                icon: BarChart3,
-                iconColor: 'text-sky-400',
-                activeCls: 'bg-sky-500/20 text-sky-200 border-sky-400/65',
-              },
-              {
-                id: 'banco' as const,
-                label: 'Banco da Inglaterra',
-                icon: Landmark,
-                iconColor: 'text-emerald-400',
-                activeCls: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/65',
-              },
-            ].map((tab) => {
-              const Icon = tab.icon;
-              const active = execSub === tab.id;
+              { id: 'chefia' as const, label: 'Chefia', icon: Building2, iconColor: 'text-sky-400', bgTint: 'bg-sky-500/15' },
+              { id: 'secretarias' as const, label: 'Secretarias', icon: Briefcase, iconColor: 'text-indigo-400', bgTint: 'bg-indigo-500/15' },
+              { id: 'cartorio' as const, label: 'Cartório', icon: ShieldCheck, iconColor: 'text-amber-400', bgTint: 'bg-amber-500/15' },
+              { id: 'decretos' as const, label: 'Decretos', icon: FileCheck2, iconColor: 'text-blue-400', bgTint: 'bg-blue-500/15' },
+              { id: 'orcamento' as const, label: 'Orçamento', icon: Wallet, iconColor: 'text-emerald-400', bgTint: 'bg-emerald-500/15' },
+              { id: 'receita' as const, label: 'Impostos', icon: Receipt, iconColor: 'text-amber-400', bgTint: 'bg-amber-500/15' },
+              { id: 'pib' as const, label: 'PIB & Regiões', icon: BarChart3, iconColor: 'text-cyan-400', bgTint: 'bg-cyan-500/15' },
+              { id: 'banco' as const, label: 'Banco Central', icon: Landmark, iconColor: 'text-teal-400', bgTint: 'bg-teal-500/15' },
+            ].map((tile) => {
+              const Icon = tile.icon;
+              const active = execSub === tile.id;
               return (
                 <button
-                  key={tab.id}
+                  key={tile.id}
                   type="button"
-                  onClick={() => setExecSub(tab.id)}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 border ${
+                  onClick={() => setExecSub(tile.id)}
+                  className={`rounded-xl px-1.5 py-2.5 flex flex-col items-center justify-center gap-1.5 border transition-all text-center ${
                     active
-                      ? `${tab.activeCls} shadow-xs`
-                      : 'border-transparent text-slate-200 hover:text-white hover:bg-[#1e3a8a]/50'
+                      ? 'bg-[#172554] border-[#d4af37] ring-1 ring-[#d4af37]/45 shadow-md'
+                      : 'bg-[#172554]/80 border-blue-400/20 hover:border-blue-300/45 hover:bg-[#1e3a8a]/55'
                   }`}
                 >
-                  <Icon className={`w-3.5 h-3.5 shrink-0 ${tab.iconColor}`} />
-                  <span>{tab.label}</span>
+                  <div className={`w-8 h-8 rounded-lg ${tile.bgTint} flex items-center justify-center shrink-0`}>
+                    <Icon className={`w-4 h-4 ${tile.iconColor}`} />
+                  </div>
+                  <span className={`text-[10px] sm:text-[11px] font-bold leading-tight ${active ? 'text-[#d4af37]' : 'text-slate-100'}`}>
+                    {tile.label}
+                  </span>
                 </button>
               );
             })}
           </div>
 
-          {execSub === 'gabinete' && (
+          {execSub === 'chefia' && (
             <>
           <InstitutionInternalElectionBanner
             institutionKeys={['union_pm']}
@@ -2474,7 +2439,11 @@ export function PowersView({
               </div>
             );
           })()}
+            </>
+          )}
 
+          {execSub === 'secretarias' && (
+            <>
           {/* Secretarias de Estado & Cota Orçamentária por Pasta */}
           {(() => {
             const refBudget =
@@ -3498,7 +3467,7 @@ export function PowersView({
               onSnapshot={onSnapshot}
               onNotify={onNotify}
               onOpenNotary={() => onNavigate?.('more', 'notary')}
-              onOpenCabinet={() => setExecSub('gabinete')}
+              onOpenCabinet={() => setExecSub('secretarias')}
               onOpenBudget={() => setExecSub('orcamento')}
             />
           )}

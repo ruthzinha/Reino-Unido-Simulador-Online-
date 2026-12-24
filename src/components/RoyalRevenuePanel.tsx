@@ -425,46 +425,46 @@ export function RoyalRevenuePanel({
           </div>
         </div>
 
-        {/* 3 Indicadores Lado a Lado */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="rounded-xl bg-[#0f172a] border border-sky-400/30 p-3.5 flex items-center justify-between gap-2">
+        {/* 3 Indicadores Lado a Lado (compactos em 3 colunas inclusive no mobile) */}
+        <div className="grid grid-cols-3 gap-2 sm:gap-3">
+          <div className="rounded-xl bg-[#0f172a] border border-sky-400/30 p-2.5 sm:p-3.5 flex items-center justify-between gap-1.5 min-w-0">
             <div className="min-w-0">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-300">
+              <div className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-sky-300 leading-tight">
                 Tributos Ativos
               </div>
-              <div className="font-display text-2xl font-bold text-white font-mono-num mt-0.5">
+              <div className="font-display text-lg sm:text-2xl font-bold text-white font-mono-num mt-0.5 leading-tight">
                 {metrics.activeCount}
               </div>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center shrink-0">
+            <div className="hidden sm:flex w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-400/30 items-center justify-center shrink-0">
               <Percent className="w-5 h-5 text-sky-400" />
             </div>
           </div>
 
-          <div className="rounded-xl bg-[#0f172a] border border-emerald-400/30 p-3.5 flex items-center justify-between gap-2">
+          <div className="rounded-xl bg-[#0f172a] border border-emerald-400/30 p-2.5 sm:p-3.5 flex items-center justify-between gap-1.5 min-w-0">
             <div className="min-w-0">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
-                Arrecadado no Ciclo (£)
+              <div className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-emerald-300 leading-tight">
+                Arrecadado (£)
               </div>
-              <div className="font-display text-2xl font-bold text-emerald-300 font-mono-num mt-0.5">
+              <div className="font-display text-sm sm:text-2xl font-bold text-emerald-300 font-mono-num mt-0.5 leading-tight truncate" title={formatGBP(metrics.totalCollected)}>
                 {formatGBP(metrics.totalCollected)}
               </div>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center shrink-0">
+            <div className="hidden sm:flex w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-400/30 items-center justify-center shrink-0">
               <Wallet className="w-5 h-5 text-emerald-400" />
             </div>
           </div>
 
-          <div className="rounded-xl bg-[#0f172a] border border-amber-400/30 p-3.5 flex items-center justify-between gap-2">
+          <div className="rounded-xl bg-[#0f172a] border border-amber-400/30 p-2.5 sm:p-3.5 flex items-center justify-between gap-1.5 min-w-0">
             <div className="min-w-0">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+              <div className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-amber-300 leading-tight">
                 Guias em Aberto
               </div>
-              <div className="font-display text-2xl font-bold text-amber-200 font-mono-num mt-0.5">
+              <div className="font-display text-lg sm:text-2xl font-bold text-amber-200 font-mono-num mt-0.5 leading-tight">
                 {metrics.openGuidesCount}
               </div>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center shrink-0">
+            <div className="hidden sm:flex w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-400/30 items-center justify-center shrink-0">
               <FileText className="w-5 h-5 text-amber-400" />
             </div>
           </div>
@@ -767,111 +767,135 @@ export function RoyalRevenuePanel({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center shrink-0">
-              <SlidersHorizontal className="w-4 h-4 text-amber-400" />
+              {canEditRates ? (
+                <SlidersHorizontal className="w-4 h-4 text-amber-400" />
+              ) : (
+                <Lock className="w-4 h-4 text-amber-400" />
+              )}
             </div>
             <div>
               <h4 className="font-display text-sm sm:text-base font-bold text-white">
                 Controle de Alíquotas
               </h4>
               <p className="text-[11px] text-slate-300">
-                Aumente ou reduza impostos e encaminhe ao Tesouro, Minuta Oficial ou Casa dos Comuns.
+                {canEditRates
+                  ? 'Aumente ou reduza impostos e encaminhe ao Tesouro, Minuta Oficial ou Casa dos Comuns.'
+                  : 'Área restrita à gestão fazendária oficial de Sua Majestade.'}
               </p>
             </div>
           </div>
           {!canEditRates && (
-            <span className="px-2.5 py-1 rounded-lg bg-[#0f172a] border border-blue-400/25 text-[11px] text-slate-300 inline-flex items-center gap-1.5">
+            <span className="px-2.5 py-1 rounded-lg bg-[#0f172a] border border-amber-400/30 text-[11px] text-amber-200 inline-flex items-center gap-1.5">
               <Lock className="w-3.5 h-3.5 text-amber-400" />
-              Exclusivo do Chanceler / PM
+              Somente Leitura
             </span>
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-          {[
-            { label: 'Imposto de Renda (%)', value: irInput, setter: setIrInput, step: 1, max: 60 },
-            { label: 'Imposto Corporativo (%)', value: corpInput, setter: setCorpInput, step: 1, max: 60 },
-            { label: 'IVA — Consumo (%)', value: vatInput, setter: setVatInput, step: 1, max: 60 },
-            { label: 'Seguro Nacional (%)', value: niInput, setter: setNiInput, step: 1, max: 60 },
-            { label: 'Residencial (£/mês)', value: propInput, setter: setPropInput, step: 10, max: 5000 },
-            { label: 'Incorporação (£)', value: incorpInput, setter: setIncorpInput, step: 25, max: 5000 },
-            { label: 'Fundação Empresa (£)', value: foundInput, setter: setFoundInput, step: 250, max: 50000 },
-          ].map((field) => (
-            <div
-              key={field.label}
-              className="rounded-xl bg-[#0f172a] border border-blue-400/20 p-3 space-y-2"
-            >
-              <label className="text-[11px] font-semibold text-slate-300 block">
-                {field.label}
-              </label>
-              <div className="flex items-center gap-1.5">
+        {canEditRates ? (
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              {[
+                { label: 'Imposto de Renda (%)', value: irInput, setter: setIrInput, step: 1, max: 60 },
+                { label: 'Imposto Corporativo (%)', value: corpInput, setter: setCorpInput, step: 1, max: 60 },
+                { label: 'IVA — Consumo (%)', value: vatInput, setter: setVatInput, step: 1, max: 60 },
+                { label: 'Seguro Nacional (%)', value: niInput, setter: setNiInput, step: 1, max: 60 },
+                { label: 'Residencial (£/mês)', value: propInput, setter: setPropInput, step: 10, max: 5000 },
+                { label: 'Incorporação (£)', value: incorpInput, setter: setIncorpInput, step: 25, max: 5000 },
+                { label: 'Fundação Empresa (£)', value: foundInput, setter: setFoundInput, step: 250, max: 50000 },
+              ].map((field) => (
+                <div
+                  key={field.label}
+                  className="rounded-xl bg-[#0f172a] border border-blue-400/20 p-3 space-y-2"
+                >
+                  <label className="text-[11px] font-semibold text-slate-300 block">
+                    {field.label}
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => adjustNum(field.value, field.setter, -field.step, field.max)}
+                      className="w-8 h-8 rounded-lg bg-[#1e293b] hover:bg-rose-500/25 border border-white/10 text-rose-300 flex items-center justify-center disabled:opacity-40 shrink-0"
+                      aria-label={`Reduzir ${field.label}`}
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      disabled={busy}
+                      value={field.value}
+                      onChange={(e) => field.setter(e.target.value)}
+                      className="w-full min-w-0 px-2.5 py-1.5 rounded-lg bg-[#172554] border border-blue-400/25 text-center font-mono-num font-bold text-white text-sm disabled:opacity-60 outline-none focus:border-amber-400/70"
+                    />
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => adjustNum(field.value, field.setter, field.step, field.max)}
+                      className="w-8 h-8 rounded-lg bg-[#1e293b] hover:bg-emerald-500/25 border border-white/10 text-emerald-300 flex items-center justify-center disabled:opacity-40 shrink-0"
+                      aria-label={`Aumentar ${field.label}`}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="space-y-3 pt-1">
+              <input
+                type="text"
+                value={reasonNote}
+                onChange={(e) => setReasonNote(e.target.value)}
+                placeholder="Justificativa fiscal (ex.: equilíbrio das contas públicas, estímulo às empresas...)"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#0f172a] border border-blue-400/25 text-xs text-white placeholder:text-slate-400 outline-none focus:border-amber-400/70"
+              />
+              <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  disabled={!canEditRates || busy}
-                  onClick={() => adjustNum(field.value, field.setter, -field.step, field.max)}
-                  className="w-8 h-8 rounded-lg bg-[#1e293b] hover:bg-rose-500/25 border border-white/10 text-rose-300 flex items-center justify-center disabled:opacity-40 shrink-0"
-                  aria-label={`Reduzir ${field.label}`}
+                  disabled={busy}
+                  onClick={handleApplyDirect}
+                  className="px-4 py-2 rounded-xl bg-[#d4af37] hover:bg-amber-400 text-[#0f172a] text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
                 >
-                  <Minus className="w-3.5 h-3.5" />
+                  <Wallet className="w-3.5 h-3.5" />
+                  <span>Aplicar no Tesouro</span>
                 </button>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  disabled={!canEditRates || busy}
-                  value={field.value}
-                  onChange={(e) => field.setter(e.target.value)}
-                  className="w-full min-w-0 px-2.5 py-1.5 rounded-lg bg-[#172554] border border-blue-400/25 text-center font-mono-num font-bold text-white text-sm disabled:opacity-60 outline-none focus:border-amber-400/70"
-                />
                 <button
                   type="button"
-                  disabled={!canEditRates || busy}
-                  onClick={() => adjustNum(field.value, field.setter, field.step, field.max)}
-                  className="w-8 h-8 rounded-lg bg-[#1e293b] hover:bg-emerald-500/25 border border-white/10 text-emerald-300 flex items-center justify-center disabled:opacity-40 shrink-0"
-                  aria-label={`Aumentar ${field.label}`}
+                  disabled={busy}
+                  onClick={handleSendMinuta}
+                  className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
                 >
-                  <Plus className="w-3.5 h-3.5" />
+                  <FileCheck2 className="w-3.5 h-3.5" />
+                  <span>Enviar Minuta Oficial</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleSendBill}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <Landmark className="w-3.5 h-3.5" />
+                  <span>Propor à Casa dos Comuns</span>
                 </button>
               </div>
             </div>
-          ))}
-        </div>
-
-        {canEditRates && (
-          <div className="space-y-3 pt-1">
-            <input
-              type="text"
-              value={reasonNote}
-              onChange={(e) => setReasonNote(e.target.value)}
-              placeholder="Justificativa fiscal (ex.: equilíbrio das contas públicas, estímulo às empresas...)"
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#0f172a] border border-blue-400/25 text-xs text-white placeholder:text-slate-400 outline-none focus:border-amber-400/70"
-            />
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleApplyDirect}
-                className="px-4 py-2 rounded-xl bg-[#d4af37] hover:bg-amber-400 text-[#0f172a] text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
-              >
-                <Wallet className="w-3.5 h-3.5" />
-                <span>Aplicar no Tesouro</span>
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleSendMinuta}
-                className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
-              >
-                <FileCheck2 className="w-3.5 h-3.5" />
-                <span>Enviar Minuta Oficial</span>
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleSendBill}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
-              >
-                <Landmark className="w-3.5 h-3.5" />
-                <span>Propor à Casa dos Comuns</span>
-              </button>
+          </>
+        ) : (
+          <div className="rounded-xl bg-[#0f172a] border border-amber-400/25 p-4 flex items-start gap-3">
+            <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center shrink-0 mt-0.5">
+              <ShieldCheck className="w-4.5 h-4.5 text-amber-400" />
+            </div>
+            <div className="space-y-1 min-w-0">
+              <div className="text-xs font-bold text-amber-200">
+                Alteração de Alíquotas Restrita
+              </div>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Por determinação da Chancelaria do Tesouro, todos os cidadãos podem consultar os impostos e alíquotas vigentes acima para transparência pública. A edição e o envio de propostas tributárias são exclusivos do{' '}
+                <strong className="text-white">Chanceler do Erário</strong> e do{' '}
+                <strong className="text-white">Primeiro-Ministro</strong>.
+              </p>
             </div>
           </div>
         )}

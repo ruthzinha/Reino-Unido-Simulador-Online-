@@ -12,13 +12,10 @@ import {
   LineChart,
   Newspaper,
   PartyPopper,
-  Percent,
   Radio,
   ScrollText,
   Sparkles,
   ThumbsUp,
-  TrendingUp,
-  Users,
   Vote,
   Wine,
 } from 'lucide-react';
@@ -835,8 +832,8 @@ export function HomeView({
 
         {/* RIGHT COLUMN: HIGHLIGHTED ECONOMY & GOVERNMENT APPROVAL + WESTMINSTER AGENDA */}
         <div className="lg:col-span-6 space-y-5">
-          {/* 4. HIGHLIGHTED ECONOMY & GOVERNMENT APPROVAL BLOCK */}
-          <section className="rounded-3xl overflow-hidden bg-gradient-to-br from-[#0A1E45] via-[#0F2758] to-[#0B1938] border border-amber-300/35 p-5 space-y-4 shadow-lg">
+          {/* 4. GOVERNMENT APPROVAL BLOCK (Indicadores econômicos ficam exclusivamente no Banco da Inglaterra) */}
+          <section className="rounded-3xl overflow-hidden bg-gradient-to-br from-[#172554] via-[#1e3a8a]/85 to-[#0f172a] border border-amber-300/35 p-5 space-y-4 shadow-lg">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <div className="w-9 h-9 rounded-xl bg-amber-400/20 border border-amber-300/40 flex items-center justify-center shrink-0">
@@ -844,71 +841,24 @@ export function HomeView({
                 </div>
                 <div>
                   <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                    Painel do País · Banco da Inglaterra
+                    Avaliação Pública · Governo de Sua Majestade
                   </div>
                   <h2 className="font-display text-lg font-bold text-white leading-tight">
-                    Economia & Aprovação
+                    Aprovação do Governo
                   </h2>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => onNavigate('more', 'bank')}
+                onClick={() => onNavigate('powers', 'bank')}
                 className="text-xs font-bold text-amber-300 hover:underline whitespace-nowrap"
               >
                 Banco Central →
               </button>
             </div>
 
-            {/* Colored Economic Indicators Grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              <div className="p-3.5 rounded-2xl bg-amber-500/12 border border-amber-400/35 space-y-1">
-                <div className="flex items-center justify-between text-[11px] font-semibold text-amber-200/85">
-                  <span>Juros</span>
-                  <Percent className="w-3.5 h-3.5 text-amber-300" />
-                </div>
-                <div className="font-mono-num text-xl font-bold text-amber-300">
-                  {world.bankRate.toFixed(2)}%
-                </div>
-                <div className="text-[10px] text-amber-100/70">Taxa básica</div>
-              </div>
-
-              <div className="p-3.5 rounded-2xl bg-rose-500/12 border border-rose-400/35 space-y-1">
-                <div className="flex items-center justify-between text-[11px] font-semibold text-rose-200/85">
-                  <span>Inflação</span>
-                  <TrendingUp className="w-3.5 h-3.5 text-rose-300" />
-                </div>
-                <div className="font-mono-num text-xl font-bold text-rose-300">
-                  {world.inflation.toFixed(1)}%
-                </div>
-                <div className="text-[10px] text-rose-100/70">Preços anuais</div>
-              </div>
-
-              <div className="p-3.5 rounded-2xl bg-sky-500/12 border border-sky-400/35 space-y-1">
-                <div className="flex items-center justify-between text-[11px] font-semibold text-sky-200/85">
-                  <span>Desemprego</span>
-                  <Users className="w-3.5 h-3.5 text-sky-300" />
-                </div>
-                <div className="font-mono-num text-xl font-bold text-sky-300">
-                  {world.unemployment.toFixed(1)}%
-                </div>
-                <div className="text-[10px] text-sky-100/70">Força de trabalho</div>
-              </div>
-
-              <div className="p-3.5 rounded-2xl bg-emerald-500/12 border border-emerald-400/35 space-y-1">
-                <div className="flex items-center justify-between text-[11px] font-semibold text-emerald-200/85">
-                  <span>PIB</span>
-                  <LineChart className="w-3.5 h-3.5 text-emerald-300" />
-                </div>
-                <div className="font-mono-num text-xl font-bold text-emerald-300">
-                  {world.gdpGrowth >= 0 ? `+${world.gdpGrowth.toFixed(1)}%` : `${world.gdpGrowth.toFixed(1)}%`}
-                </div>
-                <div className="text-[10px] text-emerald-100/70">Crescimento</div>
-              </div>
-            </div>
-
             {/* Government Approval Bar & Prominent Action Button */}
-            <div className="p-4 rounded-2xl bg-black/30 border border-white/15 space-y-3">
+            <div className="p-4 rounded-2xl bg-[#0f172a]/70 border border-white/15 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="text-xs font-bold text-white">Aprovação do Governo</div>
