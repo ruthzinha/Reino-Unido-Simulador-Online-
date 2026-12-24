@@ -108,7 +108,7 @@ export function InstitutionBanner({
   alt,
   title,
   subtitle,
-  heightClass = 'h-44 sm:h-52',
+  heightClass = 'min-h-[11.5rem] sm:min-h-[13.5rem]',
   badge,
 }: {
   src: string;
@@ -121,28 +121,32 @@ export function InstitutionBanner({
   const [imgError, setImgError] = useState(false);
 
   return (
-    <div className={`relative w-full ${heightClass} rounded-xl overflow-hidden border border-[var(--line)] bg-[#0B1A33]`}>
+    <div
+      className={`relative w-full ${heightClass} rounded-2xl overflow-hidden border border-[#d4af37]/30 bg-[#0a192f] flex flex-col justify-end`}
+    >
       {!imgError ? (
         <img
           src={src}
           alt={alt}
           referrerPolicy="no-referrer"
           onError={() => setImgError(true)}
-          className="w-full h-full object-cover"
+          className="absolute inset-0 w-full h-full object-cover"
         />
       ) : (
-        <div className="w-full h-full bg-gradient-to-br from-[#0B1A33] via-[#012169] to-[#4A0F1D] flex items-center justify-center">
+        <div className="absolute inset-0 w-full h-full bg-gradient-to-br from-[#0a192f] via-[#012169] to-[#4A0F1D] flex items-center justify-center">
           <CrownSvg className="w-12 h-12 opacity-40" />
         </div>
       )}
-      <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent" />
-      <div className="absolute inset-x-0 bottom-0 p-4 sm:p-5 flex items-end justify-between gap-4">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 mb-1">
-            <UnionJackSvg className="w-5 h-3.5" />
-            <span className="text-xs font-medium text-amber-300 truncate">{subtitle}</span>
+      <div className="absolute inset-0 bg-gradient-to-t from-[#061022]/95 via-[#08162e]/60 to-black/25" />
+      <div className="relative z-10 p-4 sm:p-5 flex flex-wrap sm:flex-nowrap items-end justify-between gap-3 sm:gap-4">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start gap-2 mb-1.5">
+            <UnionJackSvg className="w-5 h-3.5 mt-0.5 shrink-0" />
+            <span className="text-[11px] sm:text-xs font-medium text-[#d4af37] leading-snug break-words">
+              {subtitle}
+            </span>
           </div>
-          <h2 className="font-display text-xl sm:text-2xl font-semibold text-white leading-tight truncate">
+          <h2 className="font-display text-lg sm:text-2xl font-bold text-white leading-snug break-words">
             {title}
           </h2>
         </div>

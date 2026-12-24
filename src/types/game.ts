@@ -1585,6 +1585,7 @@ export interface GameSnapshot {
   companies?: Company[];
   incorporationCertificates?: IncorporationCertificate[];
   transactions?: BankTransaction[];
+  treasuryTransactions?: BankTransaction[];
   notaryDocs?: NotaryDocument[];
   propertyRentals?: PropertyRentalListing[];
   openContracts?: OpenContract[];

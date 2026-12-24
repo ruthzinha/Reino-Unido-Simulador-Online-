@@ -25,6 +25,7 @@ import type {
   LotteryTicket,
   MinisterialMinuta,
   NotaryDocument,
+  OpenContract,
   OpinionPoll,
   ParliamentaryCPI,
   PlenaryInstitutionId,
@@ -1371,6 +1372,10 @@ function assembleSnapshotFromSlices(
     transactions: currentUser
       ? allTx.filter((t) => currentUser.isRoyalty || t.fromId === currentUser.userId || t.toId === currentUser.userId)
       : [],
+    treasuryTransactions: allTx
+      .filter((t) => t.fromId === 'treasury' || t.toId === 'treasury' || t.category === 'tax')
+      .slice(0, 30),
+    openContracts: getExtra<OpenContract>('openContracts'),
     notaryDocs: getExtra<NotaryDocument>('notaryDocs').filter((d) => !isLegacyRemovedNotaryDoc(d)),
     propertyRentals: getExtra<PropertyRentalListing>('propertyRentals'),
     approvals: getExtra<ApprovalRating>('approvals'),

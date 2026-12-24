@@ -9249,6 +9249,9 @@ export async function fsPayBudgetPayroll(budgetId: string): Promise<GameSnapshot
     currentUser: nextCitizens.find((c) => c.userId === me.userId) || me,
     companies: nextCompanies,
     transactions: txList.slice(0, 120),
+    treasuryTransactions: txList
+      .filter((t) => t.fromId === 'treasury' || t.toId === 'treasury' || t.category === 'tax')
+      .slice(0, 30),
   });
 }
 
@@ -11460,6 +11463,9 @@ export async function fsCreateOpenContract(payload: {
     companies: updatedCompanies,
     openContracts: nextContracts,
     transactions: nextTx.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId),
+    treasuryTransactions: nextTx
+      .filter((t) => t.fromId === 'treasury' || t.toId === 'treasury' || t.category === 'tax')
+      .slice(0, 30),
   });
 }
 
@@ -11570,6 +11576,9 @@ export async function fsPayPublicPayroll(payload: { salaryGBP: number }): Promis
     currentUser: updatedMe,
     citizens: nextCitizens,
     transactions: nextTx.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId),
+    treasuryTransactions: nextTx
+      .filter((t) => t.fromId === 'treasury' || t.toId === 'treasury' || t.category === 'tax')
+      .slice(0, 30),
   });
 }
 

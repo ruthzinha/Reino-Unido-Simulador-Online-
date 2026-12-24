@@ -1378,6 +1378,8 @@ function ReinoUnidoApp() {
             courtCases={courtCases}
             claims={claims}
             companies={companies}
+            treasuryTransactions={snapshot?.treasuryTransactions || []}
+            openContracts={snapshot?.openContracts || world.openContracts || []}
             barExams={snapshot?.barExams || []}
             isRoyalAdmin={isRoyalAdmin}
             sessionToken={sessionToken}
