@@ -32,6 +32,7 @@ import type {
   Election,
   ElectionContestedHouseId,
   GameSnapshot,
+  NotaryDocument,
   PartyRecord,
   WorldState,
 } from '../../types/game';
@@ -77,6 +78,7 @@ interface PartyViewProps {
   me: Citizen;
   citizens: Citizen[];
   elections?: Election[];
+  notaryDocs?: NotaryDocument[];
   sessionToken: string | null;
   onSnapshot: (snap: GameSnapshot) => void;
   onNotify: (msg: string) => void;
@@ -87,6 +89,7 @@ export function PartyView({
   me,
   citizens,
   elections = [],
+  notaryDocs = [],
   sessionToken,
   onSnapshot,
   onNotify,
@@ -1427,7 +1430,7 @@ export function PartyView({
                       const otherCandidates = allApproved.filter((c) => c.party !== myParty.code);
                       const eligibleVoters = myMembers.filter(
                         (m) =>
-                          hasActiveCivilRegistry(m) &&
+                          hasActiveCivilRegistry(m, notaryDocs) &&
                           !isMonarchCitizen(m) &&
                           !isCitizenCurrentlyImprisoned(m) &&
                           (!isRegionalHouseId(hId) || m.nation === hId)
@@ -1725,6 +1728,7 @@ export function PartyView({
         partyRecord={myRec}
         members={myMembers}
         elections={elections}
+        notaryDocs={notaryDocs}
         getMemberRoleLabel={getMemberRoleLabel}
         sessionToken={sessionToken}
         onSnapshot={onSnapshot}

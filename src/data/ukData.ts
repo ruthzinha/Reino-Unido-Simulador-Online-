@@ -90,8 +90,65 @@ export function canPartyRunInScope(
   return { ok: true };
 }
 
-export function hasActiveCivilRegistry(citizen?: { ukIdNumber?: string | null } | null): boolean {
-  return Boolean(citizen?.ukIdNumber && citizen.ukIdNumber.trim().length > 0);
+export const LEGACY_REMOVED_NOTARY_TYPES = new Set<string>([
+  'identidade',
+  'cidadania',
+  'titulo_eleitoral',
+]);
+
+export function isLegacyRemovedNotaryDoc(doc?: { type?: string | null } | null): boolean {
+  if (!doc?.type) return false;
+  return LEGACY_REMOVED_NOTARY_TYPES.has(String(doc.type));
+}
+
+export function getCitizenUnifiedIdentityDoc<
+  T extends {
+    type?: string | null;
+    holderUserId?: string | null;
+    involvedUserIds?: string[] | null;
+    authorId?: string | null;
+    createdAt?: number | null;
+  }
+>(citizen?: { userId?: string | null } | null, notaryDocs?: T[] | null): T | null {
+  if (!citizen?.userId || !Array.isArray(notaryDocs)) return null;
+  const uid = citizen.userId;
+  const matches = notaryDocs.filter(
+    (d) =>
+      d?.type === 'identidade_eleitoral' &&
+      (d.holderUserId === uid ||
+        (!d.holderUserId && (d.involvedUserIds?.includes(uid) || d.authorId === uid)))
+  );
+  if (matches.length === 0) return null;
+  matches.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  return matches[0];
+}
+
+export function hasUnifiedIdentityDoc<
+  T extends {
+    type?: string | null;
+    holderUserId?: string | null;
+    involvedUserIds?: string[] | null;
+    authorId?: string | null;
+    createdAt?: number | null;
+  }
+>(citizen?: { userId?: string | null } | null, notaryDocs?: T[] | null): boolean {
+  return Boolean(getCitizenUnifiedIdentityDoc(citizen, notaryDocs));
+}
+
+export function hasActiveCivilRegistry<
+  T extends {
+    type?: string | null;
+    holderUserId?: string | null;
+    involvedUserIds?: string[] | null;
+    authorId?: string | null;
+    createdAt?: number | null;
+  }
+>(citizen?: { userId?: string | null; ukIdNumber?: string | null } | null, notaryDocs?: T[] | null): boolean {
+  if (!citizen?.userId) return false;
+  if (Array.isArray(notaryDocs)) {
+    return hasUnifiedIdentityDoc(citizen, notaryDocs);
+  }
+  return Boolean(citizen.ukIdNumber && citizen.ukIdNumber.trim().length > 0);
 }
 
 export const UK_ASSETS = {

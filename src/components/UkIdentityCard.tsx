@@ -42,29 +42,39 @@ interface UkIdentityCardProps {
   signatureStatus?: NotaryDocument['signatureStatus'];
   royalSignedBy?: string;
   royalSealCode?: string;
+  issuedAt?: number;
   isSelf?: boolean;
   showStatusBadge?: boolean;
+  compact?: boolean;
+  enlarged?: boolean;
   onClick?: () => void;
 }
 
 export function UkIdentityCard({
   citizen,
   crownNumber,
-  signatureStatus = 'signed',
+  signatureStatus = 'pending_royal',
   royalSignedBy,
   royalSealCode,
+  issuedAt,
   isSelf = false,
-  showStatusBadge = true,
+  showStatusBadge = false,
+  compact = false,
+  enlarged = false,
   onClick,
 }: UkIdentityCardProps) {
   const nation = getNation(citizen.nation);
   const party = getParty(citizen.party);
-  const idNumber = citizen.ukIdNumber || crownNumber || 'Aguardando Chancelaria';
+  const idNumber = crownNumber || citizen.ukIdNumber || 'Aguardando Chancelaria';
   const isSigned = signatureStatus === 'signed';
-  const regDate = citizen.createdAt
-    ? new Date(citizen.createdAt).toLocaleDateString('pt-BR')
-    : new Date().toLocaleDateString('pt-BR');
   const fullName = `${citizen.politicalName}${citizen.familySurname ? ` ${citizen.familySurname}` : ''}`;
+  const constituencyLabel = `${citizen.constituency || nation.capital} (${nation.name})`;
+  const electoralStatusLabel =
+    citizen.gender === 'feminino'
+      ? 'Habilitada para Votar e Concorrer a Cargos Eletivos'
+      : citizen.gender === 'masculino'
+      ? 'Habilitado para Votar e Concorrer a Cargos Eletivos'
+      : 'Habilitado(a) para Votar e Concorrer a Cargos Eletivos';
 
   return (
     <div
@@ -81,121 +91,300 @@ export function UkIdentityCard({
             }
           : undefined
       }
-      className={`rounded-2xl overflow-hidden border border-amber-300/40 bg-gradient-to-br from-[#081736] via-[#0F2757] to-[#4A1023] text-white shadow-lg ${
-        onClick ? 'cursor-pointer hover:border-amber-300/75 transition-all group' : ''
+      className={`relative w-full overflow-hidden rounded-2xl border-2 border-[#D4AF37]/60 bg-gradient-to-br from-[#071A40] via-[#012169] to-[#4D0F18] text-white shadow-[0_14px_38px_rgba(0,0,0,0.55)] select-none ${
+        enlarged ? 'max-w-[780px] mx-auto sm:aspect-[1.6/1]' : compact ? '' : 'sm:min-h-[250px]'
+      } flex flex-col justify-between ${
+        onClick ? 'cursor-pointer hover:border-[#F2D388] transition-all group' : ''
       }`}
     >
-      <div className="px-4 py-2.5 bg-black/35 border-b border-amber-300/30 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <RoyalCoatOfArmsSvg className="w-8 h-8 shrink-0 drop-shadow" />
+      {/* Subtle Union Jack Watermark */}
+      <div className="pointer-events-none absolute -right-12 -bottom-10 w-[72%] opacity-[0.075] rotate-[-8deg]">
+        <UnionJackSvg className="w-full h-auto" />
+      </div>
+      {/* Metallic Gold Inner Hairline */}
+      <div className="pointer-events-none absolute inset-[5px] rounded-xl border border-[#F2D388]/25" />
+      {/* Crimson Accent Stripe */}
+      <div className="pointer-events-none absolute inset-y-0 left-0 w-1.5 bg-gradient-to-b from-[#9E1B24] via-[#C8102E] to-[#9E1B24]" />
+
+      {/* Top Official Header */}
+      <div
+        className={`relative z-10 flex items-center justify-between gap-2 bg-[#040E24]/75 border-b border-[#D4AF37]/40 ${
+          compact ? 'px-3.5 py-2 pl-4' : enlarged ? 'px-5 sm:px-6 py-3 pl-6' : 'px-4 py-2.5 pl-5'
+        }`}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <RoyalCoatOfArmsSvg
+            className={`${compact ? 'w-7 h-7' : enlarged ? 'w-11 h-11' : 'w-9 h-9'} shrink-0 drop-shadow`}
+          />
           <div className="min-w-0">
-            <span className="text-[11px] font-bold tracking-wider uppercase text-amber-300 block truncate">
-              Documento de Identidade · Reino Unido
+            <span
+              className={`font-display font-bold uppercase tracking-wider text-[#F2D388] block truncate ${
+                compact ? 'text-[10px] sm:text-[11px]' : enlarged ? 'text-xs sm:text-sm' : 'text-[11px] sm:text-xs'
+              }`}
+            >
+              Reino Unido · Identidade &amp; Registro Eleitoral
             </span>
-            <span className="text-[9px] text-amber-200/80 uppercase tracking-widest block">
-              Chancelaria Civil · Arquivo da Coroa
+            <span
+              className={`uppercase tracking-[0.16em] text-amber-100/75 block truncate ${
+                compact ? 'text-[8px]' : 'text-[9px] sm:text-[10px]'
+              }`}
+            >
+              Chancelaria da Coroa · Documento Oficial Unificado
             </span>
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          {onClick && (
-            <span className="text-[10px] text-amber-200/80 group-hover:text-amber-200 inline-flex items-center gap-1">
+          {onClick && !enlarged && (
+            <span className="text-[10px] text-[#F2D388]/90 group-hover:text-white inline-flex items-center gap-1 font-semibold">
               <Maximize2 className="w-3 h-3" />
-              Ampliar
+              <span className="hidden sm:inline">Ampliar</span>
             </span>
           )}
-          <UnionJackSvg className="w-6 h-3.5" />
+          <div className="rounded overflow-hidden border border-[#D4AF37]/45 shadow-sm">
+            <UnionJackSvg className={compact ? 'w-6 h-3.5' : 'w-7 h-4'} />
+          </div>
         </div>
       </div>
 
-      <div className="p-4 space-y-3">
-        <div className="flex items-start gap-3.5">
-          <CitizenAvatar
-            avatarUrl={citizen.avatarUrl}
-            avatar={citizen.avatar}
-            name={citizen.politicalName}
-            partyColor={party.color}
-            sizeClass="w-16 h-16"
-            textClass="text-3xl"
-            roundedClass="rounded-2xl"
-          />
-          <div className="min-w-0 flex-1 space-y-1">
-            <div className="text-[10px] uppercase tracking-wider text-amber-200/80">
-              {getGenderedCitizenNoun(citizen.gender)} · Registro Civil Oficial
+      {/* Horizontal Card Body */}
+      <div
+        className={`relative z-10 flex-1 flex flex-col sm:flex-row items-stretch gap-3.5 ${
+          compact ? 'p-3.5 pl-4' : enlarged ? 'p-5 sm:p-6 pl-6 gap-5' : 'p-4 pl-5'
+        }`}
+      >
+        {/* Left: Official Photo */}
+        <div className="flex sm:flex-col items-center sm:items-center justify-start gap-3 shrink-0 sm:w-[112px]">
+          <div className="relative p-1 rounded-xl bg-gradient-to-br from-[#F2D388] via-[#D4AF37] to-[#9E1B24] shadow-md">
+            <CitizenAvatar
+              avatarUrl={citizen.avatarUrl}
+              avatar={citizen.avatar}
+              name={citizen.politicalName}
+              partyColor={party.color}
+              sizeClass={compact ? 'w-16 h-16 sm:w-20 sm:h-20' : enlarged ? 'w-24 h-28 sm:w-28 sm:h-32' : 'w-20 h-24 sm:w-24 sm:h-28'}
+              textClass={enlarged ? 'text-4xl' : 'text-3xl'}
+              roundedClass="rounded-lg"
+            />
+          </div>
+          <div className="text-left sm:text-center min-w-0">
+            <div className="text-[9px] uppercase tracking-widest text-[#F2D388]/80 font-bold">
+              Nº Registro Oficial
             </div>
-            <div className="font-display text-base sm:text-lg font-bold leading-tight truncate">
+            <div
+              className={`font-mono-num font-extrabold text-[#F2D388] tracking-tight break-all ${
+                compact ? 'text-[10px]' : enlarged ? 'text-xs' : 'text-[10px]'
+              }`}
+            >
+              {idNumber}
+            </div>
+            {showStatusBadge && (() => {
+              const activity = getCitizenActivityDetails(citizen, Date.now(), isSelf);
+              return (
+                <span
+                  className={`mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border text-[9px] font-bold leading-tight ${activity.badgeClass}`}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activity.dotClass}`} />
+                  {activity.label}
+                </span>
+              );
+            })()}
+          </div>
+        </div>
+
+        {/* Right: Identification & Electoral Data Grid (NO date of birth) */}
+        <div className="flex-1 min-w-0 flex flex-col justify-between gap-2">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 border-b border-[#D4AF37]/25 pb-1.5">
+              <div className="min-w-0">
+                <div className="text-[9px] uppercase tracking-widest text-amber-200/75 font-semibold">
+                  Nome Completo · {getGenderedCitizenNoun(citizen.gender)}
+                </div>
+                <div
+                  className={`font-display font-bold text-white leading-tight truncate ${
+                    compact ? 'text-base' : enlarged ? 'text-xl sm:text-2xl' : 'text-lg sm:text-xl'
+                  }`}
+                >
+                  {fullName}
+                </div>
+              </div>
+              {isSigned ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-[9px] font-bold uppercase tracking-wider text-emerald-200 shrink-0">
+                  <ShieldCheck className="w-3 h-3" />
+                  Chancela Real
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/20 border border-[#D4AF37]/50 text-[9px] font-bold uppercase tracking-wider text-[#F2D388] shrink-0">
+                  <ShieldCheck className="w-3 h-3" />
+                  Aguardando Selo Real
+                </span>
+              )}
+            </div>
+
+            <div
+              className={`grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-1.5 ${
+                compact ? 'text-[10px]' : enlarged ? 'text-xs' : 'text-[11px]'
+              }`}
+            >
+              <div className="min-w-0">
+                <div className="text-[9px] uppercase tracking-wider text-blue-200/70">Sobrenome</div>
+                <div className="font-semibold text-white truncate">
+                  {citizen.familySurname || 'Não averbado'}
+                </div>
+              </div>
+              <div className="min-w-0">
+                <div className="text-[9px] uppercase tracking-wider text-blue-200/70">Gênero</div>
+                <div className="font-semibold text-white truncate">{getGenderLabel(citizen.gender)}</div>
+              </div>
+              <div className="col-span-2 sm:col-span-1 min-w-0">
+                <div className="text-[9px] uppercase tracking-wider text-blue-200/70">Estado Civil</div>
+                <div className="font-semibold text-white truncate">
+                  {getGenderedMaritalStatus(citizen.maritalStatus, citizen.gender, citizen.spouseName)}
+                </div>
+              </div>
+              <div className="col-span-2 sm:col-span-1 min-w-0">
+                <div className="text-[9px] uppercase tracking-wider text-blue-200/70">
+                  Nacionalidade / Região
+                </div>
+                <div className="font-semibold text-white flex items-center gap-1 truncate">
+                  <MapPin className="w-3 h-3 text-[#F2D388] shrink-0" />
+                  <span className="truncate">{nation.name}</span>
+                </div>
+              </div>
+              <div className="col-span-2 min-w-0">
+                <div className="text-[9px] uppercase tracking-wider text-blue-200/70">
+                  Circunscrição / Distrito Eleitoral
+                </div>
+                <div className="font-semibold text-[#F2D388] truncate">{constituencyLabel}</div>
+              </div>
+            </div>
+          </div>
+
+          {/* Electoral Eligibility Status Strip */}
+          <div
+            className={`px-2.5 py-1.5 rounded-lg bg-[#9E1B24]/30 border border-[#D4AF37]/40 flex items-center justify-between gap-2 ${
+              compact ? 'text-[9.5px]' : enlarged ? 'text-[11px]' : 'text-[10px]'
+            }`}
+          >
+            <div className="flex items-center gap-1.5 min-w-0">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+              <span className="font-bold text-amber-50 truncate">{electoralStatusLabel}</span>
+            </div>
+            {royalSealCode && (
+              <span className="hidden sm:inline font-mono-num text-[9px] text-[#F2D388]/85 shrink-0">
+                {royalSealCode}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Footer: Official Holder Signature + Chancelaria da Coroa Seal */}
+      <div
+        className={`relative z-10 bg-[#040E24]/70 border-t border-[#D4AF37]/35 flex flex-wrap items-center justify-between gap-3 ${
+          compact ? 'px-3.5 py-2 pl-4' : enlarged ? 'px-5 sm:px-6 py-3 pl-6' : 'px-4 py-2.5 pl-5'
+        }`}
+      >
+        <div className="min-w-[160px] flex-1">
+          <div className="text-[8px] uppercase tracking-[0.16em] text-amber-200/70 font-bold mb-0.5">
+            Assinatura Oficial do Titular
+          </div>
+          <div className="border-b border-[#D4AF37]/50 pb-0.5">
+            <span
+              className={`italic text-[#F2D388] font-semibold tracking-wide block truncate ${
+                compact ? 'text-xs' : enlarged ? 'text-base' : 'text-sm'
+              }`}
+              style={{ fontFamily: "'Fraunces', Georgia, serif" }}
+            >
               {fullName}
-            </div>
-            <div className="font-mono-num text-xs text-amber-300 font-bold flex flex-wrap items-center gap-2">
-              <span>Nº {idNumber}</span>
-              {showStatusBadge && (() => {
-                const activity = getCitizenActivityDetails(citizen, Date.now(), isSelf);
-                return (
-                  <span
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold leading-tight ${activity.badgeClass}`}
-                  >
-                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activity.dotClass}`} />
-                    {activity.label}
-                  </span>
-                );
-              })()}
-            </div>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2 text-[11px] bg-black/25 rounded-xl p-3 border border-white/10">
-          <div>
-            <div className="text-blue-200/70">Sobrenome de Família</div>
-            <div className="font-semibold truncate">{citizen.familySurname || 'Não averbado'}</div>
-          </div>
-          <div>
-            <div className="text-blue-200/70">Gênero</div>
-            <div className="font-semibold">{getGenderLabel(citizen.gender)}</div>
-          </div>
-          <div>
-            <div className="text-blue-200/70">Nacionalidade / Região</div>
-            <div className="font-semibold flex items-center gap-1 truncate">
-              <MapPin className="w-3 h-3 text-amber-300 shrink-0" />
-              <span>{nation.name}</span>
-            </div>
-          </div>
-          <div>
-            <div className="text-blue-200/70">Nascimento / Registro</div>
-            <div className="font-semibold font-mono-num">{regDate}</div>
-          </div>
-          <div className="col-span-2 pt-1 border-t border-white/10">
-            <div className="text-blue-200/70">Estado Civil</div>
-            <div className="font-semibold">
-              {getGenderedMaritalStatus(citizen.maritalStatus, citizen.gender, citizen.spouseName)}
-            </div>
-          </div>
-        </div>
-
-        <div className="pt-2 border-t border-amber-300/20 space-y-2">
-          <div className="flex items-center justify-between text-[10px] text-amber-200/80">
-            <span className="flex items-center gap-1">
-              <ShieldCheck className={`w-3.5 h-3.5 ${isSigned ? 'text-emerald-300' : 'text-amber-300'}`} />
-              <span>{isSigned ? 'Documento Validado · Selo Real' : 'Aguardando Assinatura Real'}</span>
             </span>
-            <span className="font-mono-num">{royalSealCode || citizen.constituency || nation.capital}</span>
           </div>
-          {isSigned ? (
-            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-black/30 border border-amber-400/25">
-              <span className="text-[9px] uppercase tracking-wider text-amber-300/90 font-bold">
-                Assinatura Oficial da Monarca
-              </span>
-              <span
-                className="text-xs italic font-bold text-amber-200"
-                style={{ fontFamily: "'Fraunces', Georgia, serif" }}
-              >
-                {royalSignedBy || 'Monarca do Reino Unido'}
-              </span>
+        </div>
+
+        <div className="flex items-center gap-2.5 shrink-0">
+          <div className="text-right">
+            <div className="text-[8px] uppercase tracking-[0.14em] text-[#F2D388] font-bold">
+              Chancelaria da Coroa
             </div>
-          ) : (
-            <div className="px-2.5 py-1.5 rounded-xl bg-amber-950/55 border border-amber-400/40 text-[10px] font-semibold text-amber-200 text-center">
-              Status: Aguardando Assinatura Real
+            <div className="text-[9px] text-amber-100/75 font-mono-num">
+              {isSigned
+                ? royalSignedBy || 'Selo Real Validado'
+                : issuedAt
+                ? `Emitido em ${new Date(issuedAt).toLocaleDateString('pt-BR')}`
+                : 'Aguardando Chancela Real'}
             </div>
-          )}
+          </div>
+          <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#9E1B24] to-[#590B12] border border-[#F2D388]/80 flex items-center justify-center shadow-inner shrink-0">
+            <CrownSvg className="w-4 h-4 text-[#F2D388]" />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface ExpandedUkIdentityCardModalProps {
+  open: boolean;
+  onClose: () => void;
+  citizen: Citizen | null;
+  doc?: NotaryDocument | null;
+}
+
+export function ExpandedUkIdentityCardModal({
+  open,
+  onClose,
+  citizen,
+  doc,
+}: ExpandedUkIdentityCardModalProps) {
+  if (!open || !citizen) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-6"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Documento Oficial de Identidade e Registro Eleitoral"
+      onClick={onClose}
+    >
+      <div
+        className="relative w-full max-w-[820px] space-y-3"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-2 px-1">
+          <div className="flex items-center gap-2 min-w-0">
+            <ShieldCheck className="w-4 h-4 text-[#F2D388] shrink-0" />
+            <span className="font-display text-sm sm:text-base font-bold text-[#F2D388] truncate">
+              Cartão Oficial Unificado · Identidade e Registro Eleitoral
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-8 h-8 rounded-full bg-[#0b1120] border border-[#D4AF37]/50 text-[#F2D388] hover:bg-[#132248] flex items-center justify-center shrink-0"
+            aria-label="Fechar documento"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <UkIdentityCard
+          citizen={citizen}
+          crownNumber={doc?.crownNumber}
+          signatureStatus={doc?.signatureStatus || 'pending_royal'}
+          royalSignedBy={doc?.royalSignedBy}
+          royalSealCode={doc?.royalSealCode}
+          issuedAt={doc?.createdAt}
+          enlarged
+        />
+
+        <div className="flex flex-wrap items-center justify-between gap-2 px-2 text-[11px] text-amber-100/75">
+          <span className="font-mono-num">
+            Protocolo Cartório Real: {doc?.protocol || '—'} · Emolumento:{' '}
+            {typeof doc?.feePaidGBP === 'number' ? `£${doc.feePaidGBP.toFixed(2)}` : 'Registrado'}
+          </span>
+          <span>
+            {doc?.signatureStatus === 'signed'
+              ? `Assinado por ${doc.royalSignedBy || 'Monarca do Reino Unido'}`
+              : 'Válido para votação e candidatura · Aguardando Chancela Real'}
+          </span>
         </div>
       </div>
     </div>

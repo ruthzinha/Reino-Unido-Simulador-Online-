@@ -22,8 +22,10 @@ import {
   getPartyCodeOrLabel,
   getSectorLabel,
   hasActiveCivilRegistry,
+  hasUnifiedIdentityDoc,
   hasValidNobilityTitle,
   isDevolvedNationId,
+  isLegacyRemovedNotaryDoc,
   isMonarchCitizen,
   isPeerageTitle,
   isRealEstateSector,
@@ -1897,10 +1899,13 @@ export async function fsRegisterAsCandidate(
     );
   }
 
-  // Exigência de Registro Civil ativo
-  if (!hasActiveCivilRegistry(me)) {
+  // Exigência exclusiva do novo Documento Oficial de Identidade e Registro Eleitoral
+  const activeNotaryDocs = (await getExtrasArray<NotaryDocument>('notaryDocs')).filter(
+    (d) => !isLegacyRemovedNotaryDoc(d)
+  );
+  if (!hasUnifiedIdentityDoc(me, activeNotaryDocs)) {
     throw new Error(
-      'É necessário possuir Registro Civil ativo (emitido pelo Cartório Real) para registrar candidatura.'
+      'É necessário emitir o Documento Oficial de Identidade e Registro Eleitoral no Cartório Real para registrar candidatura.'
     );
   }
 
@@ -1990,9 +1995,12 @@ export async function fsCastUnifiedBallotPaper(
   if (elec.status !== 'voting') {
     throw new Error('As urnas ainda não estão abertas para votação.');
   }
-  if (!hasActiveCivilRegistry(me)) {
+  const activeNotaryDocs = (await getExtrasArray<NotaryDocument>('notaryDocs')).filter(
+    (d) => !isLegacyRemovedNotaryDoc(d)
+  );
+  if (!hasUnifiedIdentityDoc(me, activeNotaryDocs)) {
     throw new Error(
-      'É necessário possuir Registro Civil ativo (emitido pelo Cartório Real) para votar nas eleições.'
+      'É necessário emitir o Documento Oficial de Identidade e Registro Eleitoral no Cartório Real para votar nas eleições.'
     );
   }
 
@@ -6491,14 +6499,39 @@ export async function fsCreateNotaryDoc(payload: {
   feePaidGBP?: number;
 }): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
+  if (isLegacyRemovedNotaryDoc({ type: payload.type })) {
+    throw new Error(
+      'Os modelos antigos de Identidade, Cidadania e Título Eleitoral foram descontinuados. Utilize a opção "Emitir Documento Oficial de Identidade e Registro Eleitoral".'
+    );
+  }
+
+  const rawList = await getExtrasArray<NotaryDocument>('notaryDocs');
+  const list = rawList.filter((d) => !isLegacyRemovedNotaryDoc(d));
+  const holderUid = payload.holderUserId || payload.involvedUserIds?.[0] || me.userId;
+  const holderCitizen =
+    (snap.citizens || []).find((c) => c.userId === holderUid) ||
+    (holderUid === me.userId ? me : undefined);
+
+  if (payload.type === 'identidade_eleitoral') {
+    const existingDoc = list.find(
+      (d) =>
+        d.type === 'identidade_eleitoral' &&
+        (d.holderUserId === holderUid ||
+          (!d.holderUserId && (d.involvedUserIds?.includes(holderUid) || d.authorId === holderUid)))
+    );
+    if (existingDoc) {
+      throw new Error(
+        `Este perfil já possui o Documento Oficial de Identidade e Registro Eleitoral emitido (${existingDoc.crownNumber || existingDoc.protocol}).`
+      );
+    }
+  }
+
   const fees = getNotaryFees(snap.world.notaryFees);
   const autoFee =
     payload.type === 'procuracao'
       ? fees.procuracaoGBP
       : payload.type === 'certidao' ||
-        payload.type === 'identidade' ||
-        payload.type === 'cidadania' ||
-        payload.type === 'titulo_eleitoral' ||
+        payload.type === 'identidade_eleitoral' ||
         payload.type === 'passaporte'
       ? fees.certidaoGBP
       : payload.type === 'contrato'
@@ -6509,22 +6542,73 @@ export async function fsCreateNotaryDoc(payload: {
     snap,
     me,
     feeToCharge,
-    `Taxa Cartorial · ${payload.title.trim().slice(0, 80)}`
+    payload.type === 'identidade_eleitoral'
+      ? `Emolumento Cartorário · Emissão de Identidade e Registro Eleitoral (${holderCitizen?.politicalName || me.politicalName})`
+      : `Emolumento / Taxa Cartorária · ${payload.title.trim().slice(0, 72)}`
   );
-  const list = await getExtrasArray<NotaryDocument>('notaryDocs');
+
+  let uniqueOfficialCode = buildCrownOfficeNumber(list.length);
+  let nextCitizens = chargeRes.nextCitizens;
+  let nextMe = chargeRes.nextMe;
+
+  if (payload.type === 'identidade_eleitoral') {
+    const usedCodes = new Set<string>([
+      ...list.map((d) => (d.crownNumber || '').trim().toUpperCase()),
+      ...nextCitizens.map((c) => (c.ukIdNumber || '').trim().toUpperCase()),
+    ]);
+    const year = new Date().getFullYear();
+    let candidate = '';
+    for (let attempt = 0; attempt < 25; attempt += 1) {
+      const rand = String(Math.floor(100000 + Math.random() * 900000));
+      const tryCode = `UK-ID-${year}-${rand}`;
+      if (!usedCodes.has(tryCode.toUpperCase())) {
+        candidate = tryCode;
+        break;
+      }
+    }
+    if (!candidate) {
+      candidate = `UK-ID-${year}-${String(Date.now()).slice(-6)}`;
+    }
+    uniqueOfficialCode = candidate;
+
+    const { firestoreMod, db } = getActiveBundleOrThrow();
+    await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', holderUid), {
+      ukIdNumber: uniqueOfficialCode,
+      updatedAt: firestoreMod.serverTimestamp(),
+    });
+    nextCitizens = nextCitizens.map((c) =>
+      c.userId === holderUid ? { ...c, ukIdNumber: uniqueOfficialCode } : c
+    );
+    if (holderUid === nextMe.userId) {
+      nextMe = { ...nextMe, ukIdNumber: uniqueOfficialCode };
+    }
+  }
+
   const att = cleanAttachmentInput(payload);
-  const holderUid = payload.holderUserId || payload.involvedUserIds?.[0] || me.userId;
   const involved = Array.from(
     new Set([holderUid, me.userId, ...(payload.involvedUserIds || [])].filter(Boolean))
   );
+  const resolvedTitle =
+    payload.type === 'identidade_eleitoral'
+      ? `Documento Oficial de Identidade e Registro Eleitoral · ${holderCitizen?.politicalName || me.politicalName}`
+      : payload.title.trim().slice(0, 120);
+  const resolvedParties =
+    payload.type === 'identidade_eleitoral'
+      ? holderCitizen?.politicalName || payload.parties.trim().slice(0, 160)
+      : payload.parties.trim().slice(0, 160);
+  const resolvedBody =
+    payload.type === 'identidade_eleitoral'
+      ? `Documento Oficial Unificado de Identidade Civil e Registro Eleitoral emitido perante a Chancelaria da Coroa do Reino Unido. Registro Oficial nº ${uniqueOfficialCode}. Circunscrição eleitoral: ${holderCitizen?.constituency || getNation(holderCitizen?.nation || me.nation).capital} (${getNation(holderCitizen?.nation || me.nation).name}). Status eleitoral: Habilitado(a) para Votar e Concorrer a Cargos Eletivos.`
+      : payload.body.trim().slice(0, 1400);
+
   const item: NotaryDocument = {
     id: genId('not'),
     protocol: `RU-CART-${String(list.length + 1).padStart(4, '0')}`,
-    crownNumber: buildCrownOfficeNumber(list.length),
+    crownNumber: uniqueOfficialCode,
     type: payload.type,
-    title: payload.title.trim().slice(0, 120),
-    parties: payload.parties.trim().slice(0, 160),
-    body: payload.body.trim().slice(0, 1400),
+    title: resolvedTitle,
+    parties: resolvedParties,
+    body: resolvedBody,
     holderUserId: holderUid,
     ...att,
     involvedUserIds: involved,
@@ -6538,8 +6622,8 @@ export async function fsCreateNotaryDoc(payload: {
   const next = [item, ...list];
   await setExtrasArray('notaryDocs', next);
   return buildUpdatedSnapshot({
-    currentUser: chargeRes.nextMe,
-    citizens: chargeRes.nextCitizens,
+    currentUser: nextMe,
+    citizens: nextCitizens,
     world: chargeRes.nextWorld,
     notaryDocs: next,
     transactions: chargeRes.nextTransactions,
@@ -9581,7 +9665,7 @@ async function chargeNotaryFee(
   nextTransactions: BankTransaction[];
   feePaid: number;
 }> {
-  const feePaid = Math.max(0, Math.round(rawFeeGBP || 0));
+  const feePaid = Math.max(0, Math.round((rawFeeGBP || 0) * 100) / 100);
   if (feePaid === 0) {
     return {
       nextMe: me,
@@ -9592,11 +9676,13 @@ async function chargeNotaryFee(
     };
   }
   if (me.balanceGBP < feePaid) {
-    throw new Error(`Saldo insuficiente (£${feePaid}) para pagar a taxa do Cartório Público.`);
+    throw new Error(
+      `Saldo insuficiente (${formatGBP(feePaid)}) para pagar o emolumento do Cartório Real.`
+    );
   }
   const { firestoreMod, db } = getActiveBundleOrThrow();
-  const nextBalance = me.balanceGBP - feePaid;
-  const nextTreasury = (snap.world.treasuryBalance || 0) + feePaid;
+  const nextBalance = Math.round(((me.balanceGBP || 0) - feePaid) * 100) / 100;
+  const nextTreasury = Math.round(((snap.world.treasuryBalance || 0) + feePaid) * 100) / 100;
   await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
     balanceGBP: nextBalance,
     updatedAt: firestoreMod.serverTimestamp(),
@@ -9606,16 +9692,20 @@ async function chargeNotaryFee(
     { treasuryBalance: nextTreasury, updatedAt: firestoreMod.serverTimestamp() },
     { merge: true }
   );
+  const cleanDesc = description.trim();
+  const finalDescription = /^(emolumento|taxa)/i.test(cleanDesc)
+    ? cleanDesc
+    : `Emolumento / Taxa Cartorária · ${cleanDesc}`;
   const txList = await getExtrasArray<BankTransaction>('transactions');
   const tx: BankTransaction = {
     id: genId('tx'),
     fromId: me.userId,
     fromName: me.politicalName,
     toId: 'treasury',
-    toName: 'Cartório Público · Tesouro do Reino Unido',
+    toName: 'Tesouro do Reino Unido · Emolumentos do Cartório Real',
     amountGBP: feePaid,
     category: 'tax',
-    description: description.slice(0, 140),
+    description: finalDescription.slice(0, 140),
     claimed: true,
     createdAt: Date.now(),
   };
@@ -11452,11 +11542,14 @@ export async function fsRoyalSignNotaryDoc(docId: string): Promise<GameSnapshot>
     const holderUid = sDoc.holderUserId || sDoc.involvedUserIds?.[0] || sDoc.authorId;
     if (
       holderUid &&
-      (sDoc.type === 'identidade' || sDoc.type === 'cidadania' || sDoc.type === 'passaporte')
+      (sDoc.type === 'identidade_eleitoral' || sDoc.type === 'passaporte')
     ) {
       const targetCit = nextCitizens.find((c) => c.userId === holderUid);
       if (targetCit && !targetCit.ukIdNumber) {
-        const officialId = formatUkIdNumber(targetCit.userId, targetCit.createdAt);
+        const officialId =
+          sDoc.type === 'identidade_eleitoral' && sDoc.crownNumber
+            ? sDoc.crownNumber
+            : formatUkIdNumber(targetCit.userId, targetCit.createdAt);
         await firestoreMod
           .updateDoc(firestoreMod.doc(db, 'jogadores', holderUid), {
             ukIdNumber: officialId,
@@ -11495,22 +11588,22 @@ export async function fsPurgeLegacyAutoDocuments(): Promise<GameSnapshot> {
   const { firestoreMod, db } = getActiveBundleOrThrow();
   const docsList = await getExtrasArray<NotaryDocument>('notaryDocs');
 
-  // Keep only documents formally requested/issued via Cartório (discard any legacy synthetic system stubs)
-  const keptDocs = docsList.filter((d) => d.authorId !== 'system');
+  // Remove completely synthetic system stubs and legacy discontinued document types
+  const keptDocs = docsList.filter(
+    (d) => d.authorId !== 'system' && !isLegacyRemovedNotaryDoc(d)
+  );
   if (keptDocs.length !== docsList.length) {
     await setExtrasArray('notaryDocs', keptDocs);
   }
 
-  // Citizens who have a formally signed Cartório identity/citizenship/passport retain their official ukIdNumber;
-  // every legacy auto-generated ukIdNumber on other profiles is cleared cleanly without touching profile data.
-  const formalIdHolders = new Set<string>();
+  // Only citizens holding a manually issued unified identidade_eleitoral document keep their ukIdNumber
+  const formalIdHolders = new Map<string, string>();
   for (const d of keptDocs) {
-    if (
-      d.signatureStatus === 'signed' &&
-      (d.type === 'identidade' || d.type === 'cidadania' || d.type === 'passaporte')
-    ) {
+    if (d.type === 'identidade_eleitoral') {
       const uid = d.holderUserId || d.involvedUserIds?.[0] || d.authorId;
-      if (uid) formalIdHolders.add(uid);
+      if (uid && !formalIdHolders.has(uid)) {
+        formalIdHolders.set(uid, d.crownNumber || '');
+      }
     }
   }
 

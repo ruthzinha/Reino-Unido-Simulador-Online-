@@ -1,15 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Award,
   BadgeCheck,
   Calendar,
   Camera,
   Edit3,
   FileCheck2,
+  GraduationCap,
   Lock,
   Mail,
   MapPin,
   MessageSquare,
+  Scale,
   ScrollText,
+  User,
   UserCheck,
   UserPlus,
   X,
@@ -27,13 +31,13 @@ import type {
 } from '../types/game';
 import { updateCitizenCover } from '../services/worldService';
 import { formatRelativeTime, getCitizenActivityDetails, getCitizenOffices } from '../utils/citizenOffices';
-import { getGenderedCitizenNoun } from '../utils/gender';
+import { getGenderLabel, getGenderedCitizenNoun, getGenderedMaritalStatus } from '../utils/gender';
 import { resizeImageToDataUrl } from '../utils/imageUpload';
 import { formatDateTimePtBR, getPrisonReasonText, isCitizenCurrentlyImprisoned } from '../utils/moderation';
-import { ProfileDocumentsSection, type ProfileCredentialsTab } from './ProfileDocumentsSection';
+import { ProfileDocumentsSection } from './ProfileDocumentsSection';
 import { CitizenAvatar, CrownSvg } from './UkSymbols';
 
-type ProfileSectionTab = 'posts' | 'laws_docs';
+type PublicProfileTab = 'resumo' | 'docs' | 'diplomas';
 
 interface PublicProfileModalProps {
   citizen: Citizen | null;
@@ -72,15 +76,13 @@ export function PublicProfileModal({
   onSnapshot,
   onNotify,
 }: PublicProfileModalProps) {
-  const [sectionTab, setSectionTab] = useState<ProfileSectionTab>('posts');
-  const [activeCredTab, setActiveCredTab] = useState<ProfileCredentialsTab>('docs');
+  const [sectionTab, setSectionTab] = useState<PublicProfileTab>('resumo');
   const [uploadingCover, setUploadingCover] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const coverInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    setSectionTab('posts');
-    setActiveCredTab('docs');
+    setSectionTab('resumo');
     setNowMs(Date.now());
   }, [citizen?.userId]);
 
@@ -297,21 +299,6 @@ export function PublicProfileModal({
               </div>
             </div>
 
-            <div className="text-xs font-semibold text-sky-200 flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span>{offices[0] || getGenderedCitizenNoun(citizen.gender)}</span>
-              {!isUnaffiliatedParty(citizen.party) && (
-                <>
-                  <span className="text-slate-500">·</span>
-                  <span
-                    className="px-2 py-0.5 rounded text-[10px] font-bold text-white"
-                    style={{ backgroundColor: party.color }}
-                  >
-                    {party.shortName}
-                  </span>
-                </>
-              )}
-            </div>
-
             {(citizen.slogan || citizen.bio) && (
               <div className="text-xs sm:text-sm text-slate-200 leading-relaxed space-y-1">
                 {citizen.slogan && (
@@ -321,10 +308,59 @@ export function PublicProfileModal({
               </div>
             )}
 
+            {/* Etiquetas Compactas: Cargos Públicos, Títulos & Ordem dos Advogados */}
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              {offices.length > 0 ? (
+                offices.map((cargo) => (
+                  <span
+                    key={cargo}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border text-[11px] font-bold ${
+                      cargo.includes('Monarca') || cargo.includes('Casa Real')
+                        ? 'bg-[#D4AF37]/20 border-[#F5D77A]/60 text-[#F5D77A]'
+                        : 'bg-[#0D1D3A]/90 border-[#D4AF37]/45 text-[#F5D77A]'
+                    }`}
+                  >
+                    {cargo.includes('Monarca') || cargo.includes('Casa Real') ? (
+                      <CrownSvg className="w-3 h-3 shrink-0" />
+                    ) : (
+                      <Award className="w-3 h-3 text-[#D4AF37] shrink-0" />
+                    )}
+                    <span>{cargo}</span>
+                  </span>
+                ))
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#0D1D3A]/85 border border-white/15 text-[11px] font-semibold text-blue-100/90">
+                  <Award className="w-3 h-3 text-[#D4AF37] shrink-0" />
+                  <span>{getGenderedCitizenNoun(citizen.gender)}</span>
+                </span>
+              )}
+
+              {citizen.royalTitle && citizen.royalTitle.trim() && citizen.royalTitle !== 'Nenhum' && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-500/15 border border-[#D4AF37]/45 text-[11px] font-bold text-amber-200">
+                  <CrownSvg className="w-3 h-3 shrink-0" />
+                  <span>Título: {citizen.royalTitle}</span>
+                </span>
+              )}
+
+              {citizen.isRoyalMember && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-500/15 border border-[#D4AF37]/45 text-[11px] font-bold text-amber-200">
+                  <CrownSvg className="w-3 h-3 shrink-0" />
+                  <span>Casa Real: {citizen.royalHouseRole || 'Membro da Família Real'}</span>
+                </span>
+              )}
+
+              {citizen.approvedBar && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-500/15 border border-emerald-400/45 text-[11px] font-bold text-emerald-200">
+                  <Scale className="w-3 h-3 shrink-0" />
+                  <span>Ordem dos Advogados · Suprema Corte</span>
+                </span>
+              )}
+            </div>
+
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-400 pt-0.5">
               <span className="inline-flex items-center gap-1">
                 <MapPin className="w-3.5 h-3.5 text-[#D4AF37]" />
-                {nation.name} · {nation.capital}
+                {nation.name} · {citizen.constituency || nation.capital}
               </span>
               <span className="inline-flex items-center gap-1">
                 <Calendar className="w-3.5 h-3.5 text-[#D4AF37]" />
@@ -332,7 +368,7 @@ export function PublicProfileModal({
               </span>
             </div>
 
-            {/* Social Counters: Publicações & Seguidores (Patrimônio sempre privado) */}
+            {/* Social Counters: Publicações & Seguidores */}
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <div className="px-3 py-1.5 rounded-xl bg-[#0D1D3A]/85 border border-[#D4AF37]/25 text-xs flex items-center gap-1.5">
                 <strong className="font-mono-num text-[#F5D77A]">{userPosts.length}</strong>
@@ -357,15 +393,16 @@ export function PublicProfileModal({
             </div>
           )}
 
-          {/* 2 Authentic Social Profile Tabs: Publicações & Atos & Leis */}
+          {/* 3 Abas Públicas do Perfil */}
           <div
-            className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#0D1D3A]/85 border border-white/10"
+            className="flex flex-nowrap items-center gap-1.5 overflow-x-auto scrollbar-hide p-1 rounded-2xl bg-[#0D1D3A]/85 border border-white/10"
             role="tablist"
             aria-label="Seções do Perfil Social"
           >
             {[
-              { id: 'posts' as const, label: 'Publicações', icon: MessageSquare },
-              { id: 'laws_docs' as const, label: 'Atos & Leis', icon: ScrollText },
+              { id: 'resumo' as const, label: 'Resumo', icon: User },
+              { id: 'docs' as const, label: 'Documentos / Cartório', icon: FileCheck2 },
+              { id: 'diplomas' as const, label: 'Certificados & Diplomas', icon: GraduationCap },
             ].map((t) => {
               const Icon = t.icon;
               const active = sectionTab === t.id;
@@ -376,68 +413,99 @@ export function PublicProfileModal({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setSectionTab(t.id)}
-                  className={`py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                  className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
                     active
                       ? 'bg-[#D4AF37] text-[#071124] shadow-xs'
                       : 'text-slate-300 hover:text-white hover:bg-white/5'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{t.label}</span>
+                  <span>{t.label}</span>
                 </button>
               );
             })}
           </div>
 
-          {/* TAB 1: PUBLICAÇÕES */}
-          {sectionTab === 'posts' && (
-            <div className="space-y-3">
-              {userPosts.length === 0 ? (
-                <div className="p-6 rounded-2xl bg-[#0D1D3A]/60 border border-white/10 text-center text-xs text-slate-400">
-                  Nenhuma publicação pessoal registrada ainda na Rede Britânia.
-                </div>
-              ) : (
-                userPosts.slice(0, 20).map((post) => (
-                  <article
-                    key={post.id}
-                    className="p-4 rounded-2xl bg-[#0D1D3A]/75 border border-white/10 space-y-2"
-                  >
-                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
-                      <span className="font-bold text-[#F5D77A]">@{citizen.handle || citizen.userId.slice(0, 8)}</span>
-                      <span>{formatRelativeTime(post.createdAt)}</span>
-                    </div>
-                    <p className="text-xs sm:text-sm text-slate-100 whitespace-pre-line leading-relaxed">
-                      {post.content}
-                    </p>
-                    {post.imageUrl && (
-                      <img
-                        src={post.imageUrl}
-                        alt=""
-                        className="w-full h-auto max-h-[520px] object-contain rounded-xl bg-black/30 border border-white/10"
-                      />
-                    )}
-                    <div className="flex items-center gap-4 text-[11px] text-slate-400 pt-1">
-                      <span>{post.likedBy?.length || 0} curtidas</span>
-                      <span>{post.comments?.length || 0} comentários</span>
-                    </div>
-                  </article>
-                ))
-              )}
-            </div>
-          )}
-
-          {/* TAB 2: ATOS & LEIS */}
-          {sectionTab === 'laws_docs' && (
+          {/* ABA 1: RESUMO */}
+          {sectionTab === 'resumo' && (
             <div className="space-y-4">
-              <div className="p-4 rounded-2xl bg-[#0D1D3A]/75 border border-white/10 space-y-2.5">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[#F5D77A] flex items-center gap-1.5">
-                  <ScrollText className="w-3.5 h-3.5" />
-                  <span>Projetos de Lei Apresentados ({authoredBillsList.length})</span>
+              <div className="p-4 rounded-2xl bg-[#0D1D3A]/75 border border-white/10 space-y-3">
+                <div className="space-y-1">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#F5D77A]">
+                    Biografia &amp; Perfil Civil
+                  </div>
+                  <p className="text-xs text-slate-200 leading-relaxed whitespace-pre-line">
+                    {citizen.bio?.trim() || 'Nenhuma biografia cadastrada ainda.'}
+                  </p>
                 </div>
-                {authoredBillsList.length === 0 ? (
-                  <p className="text-xs text-slate-400">Nenhum projeto de lei apresentado ainda.</p>
-                ) : (
-                  <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-white/10 text-xs">
+                  <div className="p-3 rounded-xl bg-black/25 border border-white/10 space-y-0.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Registro Civil
+                    </div>
+                    <div className="font-mono-num font-bold text-white">
+                      {citizen.ukIdNumber || 'Aguardando emissão no Cartório'}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-black/25 border border-white/10 space-y-0.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Estado Civil
+                    </div>
+                    <div className="font-bold text-white">
+                      {getGenderedMaritalStatus(citizen.maritalStatus, citizen.gender, citizen.spouseName)}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-black/25 border border-white/10 space-y-0.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Filiação Partidária
+                    </div>
+                    <div className="font-bold text-white truncate">
+                      {isUnaffiliatedParty(citizen.party) ? 'Sem Partido' : party.name}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-black/25 border border-white/10 space-y-0.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Gênero
+                    </div>
+                    <div className="font-bold text-white">{getGenderLabel(citizen.gender)}</div>
+                  </div>
+                </div>
+
+                {(citizen.familyLinks || []).length > 0 && (
+                  <div className="pt-2 border-t border-white/10 space-y-1.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#F5D77A]">
+                      Vínculos Familiares Registrados ({(citizen.familyLinks || []).length})
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(citizen.familyLinks || []).map((l) => (
+                        <span
+                          key={l.id}
+                          className="px-2.5 py-1 rounded-lg bg-black/30 border border-white/10 text-[11px] text-white"
+                        >
+                          <strong className="text-[#F5D77A]">
+                            {l.relation === 'pai_mae'
+                              ? 'Filiação'
+                              : l.relation === 'filho'
+                              ? 'Filho(a)'
+                              : 'Irmão/Irmã'}
+                            :
+                          </strong>{' '}
+                          {l.targetName}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {authoredBillsList.length > 0 && (
+                <div className="p-4 rounded-2xl bg-[#0D1D3A]/75 border border-white/10 space-y-2.5">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#F5D77A] flex items-center gap-1.5">
+                    <ScrollText className="w-3.5 h-3.5" />
+                    <span>Projetos de Lei Apresentados ({authoredBillsList.length})</span>
+                  </div>
+                  <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
                     {authoredBillsList.map((b) => (
                       <div
                         key={b.id}
@@ -448,27 +516,79 @@ export function PublicProfileModal({
                       </div>
                     ))}
                   </div>
+                </div>
+              )}
+
+              <div className="space-y-2.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[#F5D77A] flex items-center gap-1.5 px-1">
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  <span>Publicações Recentes ({userPosts.length})</span>
+                </div>
+                {userPosts.length === 0 ? (
+                  <div className="p-5 rounded-2xl bg-[#0D1D3A]/60 border border-white/10 text-center text-xs text-slate-400">
+                    Nenhuma publicação pessoal registrada ainda na Rede Britânia.
+                  </div>
+                ) : (
+                  userPosts.slice(0, 15).map((post) => (
+                    <article
+                      key={post.id}
+                      className="p-4 rounded-2xl bg-[#0D1D3A]/75 border border-white/10 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                        <span className="font-bold text-[#F5D77A]">@{citizen.handle || citizen.userId.slice(0, 8)}</span>
+                        <span>{formatRelativeTime(post.createdAt)}</span>
+                      </div>
+                      <p className="text-xs sm:text-sm text-slate-100 whitespace-pre-line leading-relaxed">
+                        {post.content}
+                      </p>
+                      {post.imageUrl && (
+                        <img
+                          src={post.imageUrl}
+                          alt=""
+                          className="w-full h-auto max-h-[520px] object-contain rounded-xl bg-black/30 border border-white/10"
+                        />
+                      )}
+                      <div className="flex items-center gap-4 text-[11px] text-slate-400 pt-1">
+                        <span>{post.likedBy?.length || 0} curtidas</span>
+                        <span>{post.comments?.length || 0} comentários</span>
+                      </div>
+                    </article>
+                  ))
                 )}
               </div>
-
-              <div className="pt-1">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[#F5D77A] flex items-center gap-1.5 mb-2">
-                  <FileCheck2 className="w-3.5 h-3.5" />
-                  <span>Documentos &amp; Certidões</span>
-                </div>
-                <ProfileDocumentsSection
-                  citizen={citizen}
-                  citizens={citizens}
-                  fictionalPeople={world.fictionalPeople}
-                  companies={companies}
-                  notaryDocs={notaryDocs}
-                  incorporationCertificates={incorporationCertificates}
-                  activeTab={activeCredTab}
-                  onTabChange={setActiveCredTab}
-                  variant="modal"
-                />
-              </div>
             </div>
+          )}
+
+          {/* ABA 2: DOCUMENTOS / CARTÓRIO */}
+          {sectionTab === 'docs' && (
+            <ProfileDocumentsSection
+              citizen={citizen}
+              citizens={citizens}
+              fictionalPeople={world.fictionalPeople}
+              companies={companies}
+              notaryDocs={notaryDocs}
+              incorporationCertificates={incorporationCertificates}
+              activeTab="docs"
+              onTabChange={(nextTab) => setSectionTab(nextTab === 'diplomas' ? 'diplomas' : 'docs')}
+              showTabsBar={false}
+              variant="modal"
+            />
+          )}
+
+          {/* ABA 3: CERTIFICADOS & DIPLOMAS */}
+          {sectionTab === 'diplomas' && (
+            <ProfileDocumentsSection
+              citizen={citizen}
+              citizens={citizens}
+              fictionalPeople={world.fictionalPeople}
+              companies={companies}
+              notaryDocs={notaryDocs}
+              incorporationCertificates={incorporationCertificates}
+              activeTab="diplomas"
+              onTabChange={(nextTab) => setSectionTab(nextTab === 'docs' ? 'docs' : 'diplomas')}
+              showTabsBar={false}
+              variant="modal"
+            />
           )}
         </div>
       </div>

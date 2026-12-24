@@ -15,6 +15,7 @@ import {
   Percent,
   Radio,
   ScrollText,
+  ShieldCheck,
   Sparkles,
   ThumbsUp,
   TrendingUp,
@@ -24,6 +25,7 @@ import {
 } from 'lucide-react';
 import {
   formatGBP,
+  getCitizenUnifiedIdentityDoc,
   getNation,
   getNewYearCountdown,
   getParty,
@@ -38,6 +40,7 @@ import type {
   GameSnapshot,
   InternalElection,
   LivePlenarySession,
+  NotaryDocument,
   OpinionPoll,
   PlenaryInstitutionId,
   WorldState,
@@ -46,6 +49,7 @@ import { claimDailyIncome, resignOffice } from '../../services/worldService';
 import { getCitizenOffices, getResignableOffices } from '../../utils/citizenOffices';
 import { getGenderedCitizenNoun } from '../../utils/gender';
 import { hasPendingVoteInInternalElection } from '../../utils/internalElections';
+import { ExpandedUkIdentityCardModal, UkIdentityCard } from '../UkIdentityCard';
 import { ArtDecoGoldFrame, CitizenAvatar, CrownSvg } from '../UkSymbols';
 
 interface HomeViewProps {
@@ -58,6 +62,7 @@ interface HomeViewProps {
   polls: OpinionPoll[];
   approvals?: ApprovalRating[];
   companies: Company[];
+  notaryDocs?: NotaryDocument[];
   livePlenarySessions?: Partial<Record<PlenaryInstitutionId, LivePlenarySession>>;
   isRoyalAdmin: boolean;
   sessionToken: string | null;
@@ -87,6 +92,7 @@ export function HomeView({
   polls,
   approvals = [],
   companies,
+  notaryDocs = [],
   livePlenarySessions,
   isRoyalAdmin,
   sessionToken,
@@ -100,6 +106,7 @@ export function HomeView({
   onNotify,
 }: HomeViewProps) {
   const [confirmResignHome, setConfirmResignHome] = useState(false);
+  const [expandedIdOpen, setExpandedIdOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [claimingDaily, setClaimingDaily] = useState(false);
   const [currentTime, setCurrentTime] = useState(() => new Date());
@@ -113,6 +120,7 @@ export function HomeView({
   const myNation = getNation(me.nation);
   const myOffices = getCitizenOffices(me, world);
   const resignableOffices = getResignableOffices(me, world, companies);
+  const myUnifiedIdDoc = getCitizenUnifiedIdentityDoc(me, notaryDocs);
   const isPM = world.pmUserId === me.userId && !isRoyalAdmin;
 
   async function handleResignOfficeHome() {
@@ -573,6 +581,45 @@ export function HomeView({
                   )}
                 </div>
               )}
+
+              {/* Unified Official Identity & Electoral Card OR Discreet Shortcut Notice */}
+              {myUnifiedIdDoc ? (
+                <div className="pt-1">
+                  <UkIdentityCard
+                    citizen={me}
+                    crownNumber={myUnifiedIdDoc.crownNumber}
+                    signatureStatus={myUnifiedIdDoc.signatureStatus || 'pending_royal'}
+                    royalSignedBy={myUnifiedIdDoc.royalSignedBy}
+                    royalSealCode={myUnifiedIdDoc.royalSealCode}
+                    issuedAt={myUnifiedIdDoc.createdAt}
+                    compact
+                    onClick={() => setExpandedIdOpen(true)}
+                  />
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('more', 'notary_atos')}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-black/30 hover:bg-black/40 border border-[#D4AF37]/35 flex flex-wrap items-center justify-between gap-2 text-left transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2 text-[11px] font-semibold text-amber-100/90 min-w-0">
+                    <ShieldCheck className="w-4 h-4 text-[#F2D388] shrink-0" />
+                    <span className="truncate">
+                      Documento Oficial não emitido · Emitir no Cartório Real
+                    </span>
+                  </span>
+                  <span className="text-[11px] font-bold text-[#F2D388] inline-flex items-center gap-0.5 shrink-0">
+                    Emitir <ChevronRight className="w-3.5 h-3.5" />
+                  </span>
+                </button>
+              )}
+
+              <ExpandedUkIdentityCardModal
+                open={expandedIdOpen}
+                onClose={() => setExpandedIdOpen(false)}
+                citizen={me}
+                doc={myUnifiedIdDoc}
+              />
 
               {/* 3 Player Stats */}
               <div className="grid grid-cols-3 gap-2 pt-0.5">

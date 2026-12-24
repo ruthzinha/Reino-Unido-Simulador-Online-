@@ -11,7 +11,11 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
-import { getNation, getSectorLabel } from '../data/ukData';
+import {
+  getCitizenUnifiedIdentityDoc,
+  getNation,
+  isLegacyRemovedNotaryDoc,
+} from '../data/ukData';
 import type {
   Citizen,
   Company,
@@ -31,8 +35,8 @@ import {
 } from '../utils/birthCertificate';
 import {
   BritishDiplomaCard,
-  CompaniesHouseCertificateCard,
   ExpandedDiplomaModal,
+  ExpandedUkIdentityCardModal,
   OfficialCertificateModal,
   UkIdentityCard,
   type CertificateMetadataItem,
@@ -55,6 +59,7 @@ interface ProfileDocumentsSectionProps {
   canDeleteDoc?: (doc: NotaryDocument) => boolean;
   onDeleteCertificate?: (doc: NotaryDocument) => Promise<void> | void;
   deletingDocId?: string | null;
+  onOpenNotary?: () => void;
 }
 
 interface CertModalPayload {
@@ -84,9 +89,7 @@ interface CertModalPayload {
 }
 
 const NOTARY_TYPE_LABEL: Record<NotaryDocument['type'], string> = {
-  identidade: 'Documento Oficial de Identidade',
-  cidadania: 'Certidão de Cidadania Britânica',
-  titulo_eleitoral: 'Título Eleitoral do Reino Unido',
+  identidade_eleitoral: 'Documento Oficial de Identidade e Registro Eleitoral',
   passaporte: 'Passaporte Britânico Oficial',
   contrato: 'Contrato Civil / Escritura Pública',
   procuracao: 'Procuração Pública',
@@ -126,8 +129,10 @@ export function ProfileDocumentsSection({
   canDeleteDoc,
   onDeleteCertificate,
   deletingDocId = null,
+  onOpenNotary,
 }: ProfileDocumentsSectionProps) {
   const [certModal, setCertModal] = useState<CertModalPayload | null>(null);
+  const [expandedIdDoc, setExpandedIdDoc] = useState<NotaryDocument | null>(null);
   const [diplomaModal, setDiplomaModal] = useState<UniversityDiploma | null>(null);
   const [confirmDeleteDoc, setConfirmDeleteDoc] = useState<NotaryDocument | null>(null);
 
@@ -140,14 +145,14 @@ export function ProfileDocumentsSection({
   const linkedNotaryDocs = useMemo(
     () =>
       notaryDocs
-        .filter((d) => isDocLinkedToCitizen(d, citizen))
+        .filter((d) => !isLegacyRemovedNotaryDoc(d) && isDocLinkedToCitizen(d, citizen))
         .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
     [notaryDocs, citizen]
   );
 
   const identityDoc = useMemo(
-    () => linkedNotaryDocs.find((d) => d.type === 'identidade'),
-    [linkedNotaryDocs]
+    () => getCitizenUnifiedIdentityDoc(citizen, linkedNotaryDocs),
+    [citizen, linkedNotaryDocs]
   );
 
   const diplomas = citizen.universityDiplomas || [];
@@ -172,30 +177,24 @@ export function ProfileDocumentsSection({
     return items;
   }, [diplomas, citizen.coursesCompleted, citizen.universityDegree]);
 
-  const ownedIncorpCerts = useMemo(
-    () => incorporationCertificates.filter((c) => c.userId === citizen.userId),
-    [incorporationCertificates, citizen.userId]
-  );
-
   const docsCount = linkedNotaryDocs.length;
 
   const credentialsCount =
     diplomas.length +
     (citizen.approvedBar ? 1 : 0) +
-    legacyCourses.length +
-    ownedIncorpCerts.length;
+    legacyCourses.length;
 
   const twoColGrid = variant === 'page' ? 'grid-cols-1 xl:grid-cols-2' : 'grid-cols-1 sm:grid-cols-2';
 
   function openNotaryDocumentModal(doc: NotaryDocument) {
+    if (doc.type === 'identidade_eleitoral') {
+      setExpandedIdDoc(doc);
+      return;
+    }
     let resolvedBody = doc.body;
     let resolvedParties = doc.parties;
     let birthRows: CertificateMetadataItem[] | null = null;
-    const isPersonalUkDoc =
-      doc.type === 'identidade' ||
-      doc.type === 'cidadania' ||
-      doc.type === 'titulo_eleitoral' ||
-      doc.type === 'passaporte';
+    const isPersonalUkDoc = doc.type === 'passaporte';
     const docHolder =
       citizens.find(
         (c) => c.userId === (doc.holderUserId || doc.involvedUserIds?.[0] || citizen.userId)
@@ -406,14 +405,14 @@ export function ProfileDocumentsSection({
       {/* ABA 1: DOCUMENTOS OFICIAIS DO CARTÓRIO REAL */}
       {activeTab === 'docs' && (
         <div className="space-y-5">
-          {identityDoc && (
+          {identityDoc ? (
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5" />
-                  <span>Documento Oficial de Identidade</span>
+                  <span>Documento Oficial de Identidade e Registro Eleitoral</span>
                 </h4>
-                <span className="text-[10px] text-blue-200/70">Clique no documento para ampliar</span>
+                <span className="text-[10px] text-blue-200/70">Clique no cartão para ampliar</span>
               </div>
               <UkIdentityCard
                 citizen={citizen}
@@ -421,9 +420,28 @@ export function ProfileDocumentsSection({
                 signatureStatus={identityDoc.signatureStatus || 'pending_royal'}
                 royalSignedBy={identityDoc.royalSignedBy}
                 royalSealCode={identityDoc.royalSealCode}
+                issuedAt={identityDoc.createdAt}
                 showStatusBadge={false}
-                onClick={() => openNotaryDocumentModal(identityDoc)}
+                onClick={() => setExpandedIdDoc(identityDoc)}
               />
+            </div>
+          ) : (
+            <div className="px-4 py-3 rounded-2xl bg-[#071A40]/55 border border-[#D4AF37]/35 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+              <div className="flex items-center gap-2 min-w-0 text-amber-100/90">
+                <ShieldCheck className="w-4 h-4 text-[#F2D388] shrink-0" />
+                <span className="font-semibold">
+                  Documento Oficial não emitido · Emitir no Cartório Real
+                </span>
+              </div>
+              {onOpenNotary && (
+                <button
+                  type="button"
+                  onClick={onOpenNotary}
+                  className="px-3 py-1.5 rounded-xl bg-[#D4AF37] hover:bg-[#F2D388] text-[#071124] text-[11px] font-bold shrink-0 transition-colors"
+                >
+                  Emitir no Cartório Real
+                </button>
+              )}
             </div>
           )}
 
@@ -439,7 +457,7 @@ export function ProfileDocumentsSection({
                   Nenhum documento emitido pelo Cartório Real
                 </div>
                 <p className="text-[11px] text-blue-100/75 leading-relaxed">
-                  Para obter Identidade, Certidão de Cidadania, Título Eleitoral, Passaporte Britânico ou Certidões Civis, solicite a emissão formal no Cartório Real e aguarde a Assinatura Real da Monarca.
+                  Para obter o Documento Oficial de Identidade e Registro Eleitoral, Passaporte Britânico ou Certidões Civis, solicite a emissão formal no Cartório Real.
                 </p>
               </div>
             ) : (
@@ -725,58 +743,6 @@ export function ProfileDocumentsSection({
               </div>
             </div>
           )}
-
-          {/* Certificados de Incorporação (Registro Comercial) */}
-          {ownedIncorpCerts.length > 0 && (
-            <div className="space-y-2.5">
-              <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
-                <FileCheck2 className="w-3.5 h-3.5" />
-                <span>Certificados de Incorporação · Registro Comercial ({ownedIncorpCerts.length})</span>
-              </h4>
-              <div className={`grid ${twoColGrid} gap-3`}>
-                {ownedIncorpCerts.map((cert) => (
-                  <CompaniesHouseCertificateCard
-                    key={cert.id}
-                    cert={cert}
-                    citizen={citizen}
-                    onClick={() =>
-                      setCertModal({
-                        variant: 'commercial',
-                        title: `Certificado de Incorporação · ${cert.crn}`,
-                        subtitle: 'Registro Comercial · Secretaria de Negócios & Habitação',
-                        protocol: cert.crn,
-                        issuedAt: cert.approvedAt || cert.createdAt,
-                        parties: cert.userName || fullName,
-                        metadata: [
-                          { label: 'Número de Registro', value: cert.crn },
-                          { label: 'Setor Comercial', value: getSectorLabel(cert.sector) },
-                          { label: 'Titular', value: cert.userName || fullName },
-                          {
-                            label: 'Situação',
-                            value:
-                              cert.status === 'used'
-                                ? `Empresa Ativa (${cert.companyName || 'Incorporada'})`
-                                : cert.status === 'approved'
-                                ? 'Habilitado para Fundação'
-                                : 'Em Análise Ministerial',
-                          },
-                          ...(cert.approvedBy ? [{ label: 'Autorizado por', value: cert.approvedBy }] : []),
-                        ],
-                        body: `O Registro Comercial do Reino Unido certifica a matrícula empresarial ${cert.crn} no setor de ${getSectorLabel(
-                          cert.sector
-                        )} em titularidade de ${cert.userName || fullName}${
-                          cert.companyName ? `, vinculado à empresa ${cert.companyName}` : ''
-                        }.`,
-                        signer: cert.approvedBy
-                          ? `Registro Comercial · ${cert.approvedBy}`
-                          : 'Registro Comercial · Reino Unido',
-                      })
-                    }
-                  />
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       )}
 
@@ -815,6 +781,14 @@ export function ProfileDocumentsSection({
         citizen={citizen}
         companies={companies}
         onClose={() => setDiplomaModal(null)}
+      />
+
+      {/* Modal Ampliado Horizontal do Cartão Oficial Unificado */}
+      <ExpandedUkIdentityCardModal
+        open={Boolean(expandedIdDoc)}
+        onClose={() => setExpandedIdDoc(null)}
+        citizen={citizen}
+        doc={expandedIdDoc}
       />
 
       {/* Modal de Confirmação de Exclusão de Certidão */}

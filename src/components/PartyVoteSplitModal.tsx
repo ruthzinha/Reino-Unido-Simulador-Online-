@@ -19,6 +19,7 @@ import type {
   Election,
   ElectionContestedHouseId,
   GameSnapshot,
+  NotaryDocument,
   PartyRecord,
 } from '../types/game';
 import {
@@ -39,6 +40,7 @@ interface PartyVoteSplitModalProps {
   partyRecord: PartyRecord;
   members: Citizen[];
   elections: Election[];
+  notaryDocs?: NotaryDocument[];
   getMemberRoleLabel: (uid: string) => string;
   sessionToken: string | null;
   onSnapshot: (snap: GameSnapshot) => void;
@@ -59,6 +61,7 @@ export function PartyVoteSplitModal({
   partyRecord,
   members,
   elections,
+  notaryDocs = [],
   getMemberRoleLabel,
   sessionToken,
   onSnapshot,
@@ -133,13 +136,13 @@ export function PartyVoteSplitModal({
     return members
       .filter(
         (m) =>
-          hasActiveCivilRegistry(m) &&
+          hasActiveCivilRegistry(m, notaryDocs) &&
           !isMonarchCitizen(m) &&
           !isCitizenCurrentlyImprisoned(m) &&
           (!isRegionalHouseId(activeOpt.houseId) || m.nation === activeOpt.houseId)
       )
       .sort((a, b) => a.politicalName.localeCompare(b.politicalName, 'pt-BR'));
-  }, [members, activeOpt]);
+  }, [members, activeOpt, notaryDocs]);
 
   const visibleVoters = useMemo(() => {
     const q = search.trim().toLowerCase();

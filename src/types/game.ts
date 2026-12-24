@@ -1416,9 +1416,7 @@ export interface NotaryDocument {
     | 'filiacao'
     | 'nascimento'
     | 'irmandade'
-    | 'identidade'
-    | 'cidadania'
-    | 'titulo_eleitoral'
+    | 'identidade_eleitoral'
     | 'passaporte';
   title: string;
   parties: string;

@@ -30,7 +30,7 @@ import {
   getNation,
   getParty,
   getPartyCodeOrLabel,
-  hasActiveCivilRegistry,
+  hasUnifiedIdentityDoc,
   hasValidNobilityTitle,
   isMonarchCitizen,
   isUnaffiliatedParty,
@@ -46,6 +46,7 @@ import type {
   GameSnapshot,
   GazetteEntry,
   InternalElection,
+  NotaryDocument,
   WorldState,
 } from '../../types/game';
 import {
@@ -94,11 +95,13 @@ interface ElectionsViewProps {
   elections: Election[];
   internalElections?: InternalElection[];
   gazette?: GazetteEntry[];
+  notaryDocs?: NotaryDocument[];
   claims: ChristmasClaim[];
   initialSub?: string;
   isRoyalAdmin: boolean;
   sessionToken: string | null;
   onSnapshot: (snap: GameSnapshot) => void;
+  onNavigate?: (tab: 'home' | 'comms' | 'powers' | 'elections' | 'gazette' | 'more', sub?: string) => void;
   onClaimGift: (giftKey: string, label: string, rewardGBP: number) => Promise<void>;
   onNotify: (msg: string) => void;
 }
@@ -143,11 +146,13 @@ export function ElectionsView({
   elections,
   internalElections = [],
   gazette = [],
+  notaryDocs = [],
   claims,
   initialSub,
   isRoyalAdmin,
   sessionToken,
   onSnapshot,
+  onNavigate,
   onClaimGift,
   onNotify,
 }: ElectionsViewProps) {
@@ -226,7 +231,7 @@ export function ElectionsView({
   const canManageElections = isElectoralCommissioner || isRoyalAdmin;
 
   const isMonarchOrCrown = isMonarchCitizen(me) || Boolean(me.isRoyalty);
-  const hasCivilRegistry = hasActiveCivilRegistry(me);
+  const hasCivilRegistry = hasUnifiedIdentityDoc(me, notaryDocs);
   const hasNobilityTitle = hasValidNobilityTitle(me.royalTitle);
   const isImprisoned = isCitizenCurrentlyImprisoned(me);
 
@@ -636,7 +641,7 @@ export function ElectionsView({
         'Você cumpre pena no Sistema Penitenciário e está suspenso(a) de concorrer a eleições.';
     } else if (!hasCivilRegistry) {
       candidacyBlockReason =
-        'É necessário possuir Registro Civil ativo (emitido pelo Cartório Real) para registrar candidatura.';
+        'Você precisa emitir o Documento Oficial de Identidade e Registro Eleitoral no Cartório Real para registrar candidatura.';
     } else if (isUnaffiliatedParty(me.party)) {
       candidacyBlockReason =
         'É obrigatório estar filiado a um Partido Político registrado para se candidatar. Candidaturas independentes não são permitidas.';
@@ -644,7 +649,7 @@ export function ElectionsView({
       candidacyBlockReason =
         'Apenas cidadãos com título de nobreza ou pariato válido no perfil podem concorrer à Casa dos Lordes.';
     } else if (isRegionalHouseId(effectiveHouseId) && me.nation !== effectiveHouseId) {
-      candidacyBlockReason = `Esta disputa é exclusiva para residentes com Registro Civil vinculado a ${getNation(effectiveHouseId).name}. Seu domicílio atual é ${getNation(me.nation).name}.`;
+      candidacyBlockReason = `Esta disputa é exclusiva para residentes com Registro Eleitoral vinculado a ${getNation(effectiveHouseId).name}. Seu domicílio atual é ${getNation(me.nation).name}.`;
     }
   }
 
@@ -658,9 +663,9 @@ export function ElectionsView({
         'Cidadãos cumprindo pena no Sistema Penitenciário estão temporariamente impedidos de votar.';
     } else if (!hasCivilRegistry) {
       voterBlockReason =
-        'Você precisa emitir seu Registro Civil ativo no Cartório Real para participar da votação.';
+        'Você precisa emitir o Documento Oficial de Identidade e Registro Eleitoral no Cartório Real para participar da votação.';
     } else if (isRegionalHouseId(effectiveHouseId) && me.nation !== effectiveHouseId) {
-      voterBlockReason = `Apenas eleitores com Registro Civil vinculado a ${getNation(effectiveHouseId).name} podem votar para ${getContestedHouseLabel(effectiveHouseId)}.`;
+      voterBlockReason = `Apenas eleitores com Registro Eleitoral vinculado a ${getNation(effectiveHouseId).name} podem votar para ${getContestedHouseLabel(effectiveHouseId)}.`;
     }
   }
 
@@ -671,7 +676,7 @@ export function ElectionsView({
         : isImprisoned
         ? 'Cidadãos cumprindo pena no Sistema Penitenciário estão temporariamente impedidos de votar.'
         : !hasCivilRegistry
-        ? 'Você precisa emitir seu Registro Civil ativo no Cartório Real para participar da votação.'
+        ? 'Você precisa emitir o Documento Oficial de Identidade e Registro Eleitoral no Cartório Real para votar nas eleições.'
         : null
       : null;
 
@@ -1414,14 +1419,25 @@ export function ElectionsView({
 
               {activeElection.status === 'candidacy' && !isMonarchOrCrown && !alreadyCandidate && (
                 candidacyBlockReason ? (
-                  <div className="p-4 rounded-2xl bg-rose-500/15 border border-rose-400/40 text-rose-100 text-xs flex items-start gap-2.5">
-                    <ShieldAlert className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" />
-                    <div>
-                      <strong>
-                        Candidatura indisponível para {getContestedHouseLabel(effectiveHouseId)}:
-                      </strong>{' '}
-                      {candidacyBlockReason}
+                  <div className="p-4 rounded-2xl bg-rose-500/15 border border-rose-400/40 text-rose-100 text-xs flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                      <ShieldAlert className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" />
+                      <div>
+                        <strong>
+                          Candidatura indisponível para {getContestedHouseLabel(effectiveHouseId)}:
+                        </strong>{' '}
+                        {candidacyBlockReason}
+                      </div>
                     </div>
+                    {!hasCivilRegistry && !isImprisoned && onNavigate && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('more', 'notary_atos')}
+                        className="px-3 py-1.5 rounded-xl bg-[#D4AF37] hover:bg-[#F2D388] text-[#071124] text-[11px] font-bold shrink-0 transition-colors"
+                      >
+                        Emitir no Cartório Real
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <div className="p-4 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-2.5">
@@ -1468,9 +1484,20 @@ export function ElectionsView({
                   </div>
 
                   {ballotGlobalBlockReason ? (
-                    <div className="p-3.5 rounded-2xl bg-amber-500/15 border border-amber-400/45 text-amber-100 text-xs flex items-start gap-2.5">
-                      <ShieldAlert className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
-                      <span className="font-semibold">{ballotGlobalBlockReason}</span>
+                    <div className="p-3.5 rounded-2xl bg-amber-500/15 border border-amber-400/45 text-amber-100 text-xs flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                        <ShieldAlert className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                        <span className="font-semibold">{ballotGlobalBlockReason}</span>
+                      </div>
+                      {!hasCivilRegistry && !isMonarchOrCrown && !isImprisoned && onNavigate && (
+                        <button
+                          type="button"
+                          onClick={() => onNavigate('more', 'notary_atos')}
+                          className="px-3 py-1.5 rounded-xl bg-[#D4AF37] hover:bg-[#F2D388] text-[#071124] text-[11px] font-bold shrink-0 transition-colors"
+                        >
+                          Emitir no Cartório Real
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <BritishBallotPaper

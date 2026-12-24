@@ -1,4 +1,4 @@
-import { UK_PARTIES, getNotaryFees, type NationId } from '../data/ukData';
+import { UK_PARTIES, getNotaryFees, isLegacyRemovedNotaryDoc, type NationId } from '../data/ukData';
 import type {
   AgoraPost,
   AppNotification,
@@ -1369,7 +1369,7 @@ function assembleSnapshotFromSlices(
     transactions: currentUser
       ? allTx.filter((t) => currentUser.isRoyalty || t.fromId === currentUser.userId || t.toId === currentUser.userId)
       : [],
-    notaryDocs: getExtra<NotaryDocument>('notaryDocs'),
+    notaryDocs: getExtra<NotaryDocument>('notaryDocs').filter((d) => !isLegacyRemovedNotaryDoc(d)),
     propertyRentals: getExtra<PropertyRentalListing>('propertyRentals'),
     approvals: getExtra<ApprovalRating>('approvals'),
     polls: getExtra<OpinionPoll>('polls'),

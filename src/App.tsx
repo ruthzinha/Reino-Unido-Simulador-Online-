@@ -1348,6 +1348,7 @@ function ReinoUnidoApp() {
             polls={polls}
             approvals={approvals}
             companies={companies}
+            notaryDocs={notaryDocs}
             livePlenarySessions={snapshot?.livePlenarySessions}
             isRoyalAdmin={isRoyalAdmin}
             sessionToken={sessionToken}
@@ -1399,10 +1400,12 @@ function ReinoUnidoApp() {
             elections={elections}
             internalElections={internalElections}
             gazette={gazette}
+            notaryDocs={notaryDocs}
             claims={claims}
             isRoyalAdmin={isRoyalAdmin}
             sessionToken={sessionToken}
             onSnapshot={applySnapshot}
+            onNavigate={navigateTo}
             onClaimGift={handleClaimGift}
             onNotify={showToast}
           />
