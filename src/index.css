@@ -3,33 +3,33 @@
 
 @layer base {
   :root {
-    /* Noble Deep Navy & Royal Gold (#D4AF37) Canvas */
-    --paper: #071124;
-    --paper-2: #0C1B38;
-    --card: #11244A;
+    /* Vibrant Royal Navy & Metallic Gold (#D4AF37) Canvas */
+    --paper: #0f172a;
+    --paper-2: #132044;
+    --card: #172554;
     --ink: #F4F7FD;
-    --ink-soft: #94A3B8;
-    --royal-navy: #050E20;
-    --union-blue: #0A1D45;
+    --ink-soft: #B6C5DE;
+    --royal-navy: #0f172a;
+    --union-blue: #1e3a8a;
     --union-red: #9E1B32;
     --crown-gold: #D4AF37;
     --crown-gold-light: #E8C966;
     --emerald: #10B981;
-    --indigo: #3B5BDB;
-    --line: #1E3560;
+    --indigo: #3B82F6;
+    --line: #28427D;
     --font-display: 'Fraunces', Georgia, serif;
     --font-body: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'IBM Plex Mono', monospace;
   }
 
   .dark {
-    /* Deep Sovereign Midnight Mode */
-    --paper: #050C1B;
-    --paper-2: #0A1730;
-    --card: #0E1F40;
+    /* Vibrant Royal Navy Mode */
+    --paper: #0f172a;
+    --paper-2: #14224A;
+    --card: #172554;
     --ink: #F1F5FD;
-    --ink-soft: #94A3B8;
-    --line: #1C3158;
+    --ink-soft: #B6C5DE;
+    --line: #28427D;
   }
 
   html, body {
@@ -40,9 +40,9 @@
     padding-bottom: env(safe-area-inset-bottom);
     background-color: var(--paper);
     background-image:
-      radial-gradient(90% 55% at 10% 4%, rgba(20, 50, 110, 0.36) 0px, transparent 58%),
-      radial-gradient(75% 48% at 92% 10%, rgba(212, 175, 55, 0.12) 0px, transparent 55%),
-      radial-gradient(70% 50% at 50% 96%, rgba(212, 175, 55, 0.10) 0px, transparent 60%);
+      radial-gradient(95% 58% at 10% 4%, rgba(30, 64, 175, 0.34) 0px, transparent 60%),
+      radial-gradient(75% 48% at 92% 10%, rgba(212, 175, 55, 0.14) 0px, transparent 55%),
+      radial-gradient(75% 55% at 50% 96%, rgba(29, 78, 216, 0.18) 0px, transparent 62%);
     background-attachment: fixed;
     color: var(--ink);
     font-family: var(--font-body);
@@ -56,9 +56,9 @@
 
   .dark body {
     background-image:
-      radial-gradient(90% 55% at 12% 8%, rgba(18, 45, 100, 0.32) 0px, transparent 58%),
-      radial-gradient(75% 48% at 88% 14%, rgba(212, 175, 55, 0.10) 0px, transparent 52%),
-      radial-gradient(70% 50% at 50% 94%, rgba(212, 175, 55, 0.08) 0px, transparent 58%);
+      radial-gradient(95% 58% at 12% 8%, rgba(30, 64, 175, 0.32) 0px, transparent 60%),
+      radial-gradient(75% 48% at 88% 14%, rgba(212, 175, 55, 0.12) 0px, transparent 54%),
+      radial-gradient(75% 55% at 50% 94%, rgba(29, 78, 216, 0.16) 0px, transparent 60%);
   }
 
   h1, h2, h3, .font-display {
@@ -69,6 +69,15 @@
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
   }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 /* Royal Winter Snowfall & Festive Lights */

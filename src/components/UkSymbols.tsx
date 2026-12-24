@@ -122,7 +122,7 @@ export function InstitutionBanner({
 
   return (
     <div
-      className={`relative w-full ${heightClass} rounded-2xl overflow-hidden border border-[#d4af37]/30 bg-[#0a192f] flex flex-col justify-end`}
+      className={`relative w-full ${heightClass} rounded-2xl overflow-hidden border border-[#d4af37]/35 bg-[#172554] flex flex-col justify-end shadow-md`}
     >
       {!imgError ? (
         <img
@@ -133,11 +133,11 @@ export function InstitutionBanner({
           className="absolute inset-0 w-full h-full object-cover"
         />
       ) : (
-        <div className="absolute inset-0 w-full h-full bg-gradient-to-br from-[#0a192f] via-[#012169] to-[#4A0F1D] flex items-center justify-center">
+        <div className="absolute inset-0 w-full h-full bg-gradient-to-br from-[#172554] via-[#1e3a8a] to-[#6b1426] flex items-center justify-center">
           <CrownSvg className="w-12 h-12 opacity-40" />
         </div>
       )}
-      <div className="absolute inset-0 bg-gradient-to-t from-[#061022]/95 via-[#08162e]/60 to-black/25" />
+      <div className="absolute inset-0 bg-gradient-to-t from-[#0f172a]/92 via-[#172554]/55 to-transparent" />
       <div className="relative z-10 p-4 sm:p-5 flex flex-wrap sm:flex-nowrap items-end justify-between gap-3 sm:gap-4">
         <div className="min-w-0 flex-1">
           <div className="flex items-start gap-2 mb-1.5">

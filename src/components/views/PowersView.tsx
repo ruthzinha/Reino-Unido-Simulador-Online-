@@ -1,7 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  ArrowDownLeft,
-  ArrowUpRight,
   Award,
   Building2,
   CalendarClock,
@@ -117,6 +115,7 @@ import { LiveSessionPanel } from '../LiveSessionPanel';
 import { LegalDocumentEditor, LegalDocumentView } from '../LegalDocumentEditor';
 import { CitizenAvatar, CrownSvg, GiftBoxSvg, InstitutionBanner } from '../UkSymbols';
 import { InstitutionLogo } from '../InstitutionLogo';
+import { TreasuryFinancePanel } from '../TreasuryFinancePanel';
 import { DevolvedExecutivePanel } from './DevolvedExecutivePanel';
 import { DevolvedLegislaturePanel } from './DevolvedLegislaturePanel';
 import { JudiciaryOrgansPanel, type OrganSubTab } from './JudiciaryOrgansPanel';
@@ -147,18 +146,21 @@ interface PowersViewProps {
   onNotify: (msg: string) => void;
 }
 
-type PowerSub = 'crown' | 'executive' | 'bank' | 'commons' | 'lords' | 'devolved' | 'judiciary';
+type PowerSub = 'crown' | 'executive' | 'commons' | 'lords' | 'devolved' | 'judiciary';
+
+function isBankInitialSub(raw?: string): boolean {
+  return raw === 'bank' || raw === 'banco' || raw === 'central_bank' || raw === 'nsi';
+}
 
 function normalizeSub(raw?: string): PowerSub {
   if (raw === 'parliament') return 'commons';
   if (raw === 'legislation') return 'crown';
-  if (raw === 'bank' || raw === 'banco' || raw === 'central_bank' || raw === 'nsi') return 'bank';
+  if (isBankInitialSub(raw)) return 'executive';
   if (raw && raw.startsWith('judiciary:')) return 'judiciary';
   if (raw && raw.startsWith('devolved:')) return 'devolved';
   if (
     raw === 'crown' ||
     raw === 'executive' ||
-    raw === 'bank' ||
     raw === 'commons' ||
     raw === 'lords' ||
     raw === 'devolved' ||
@@ -248,7 +250,9 @@ export function PowersView({
   const initialOrganTab = extractOrganTab(initialSub);
 
   const [crownSub, setCrownSub] = useState<'casa_real' | 'sancao' | 'arquivo'>('casa_real');
-  const [execSub, setExecSub] = useState<'gabinete' | 'cartorio' | 'decretos' | 'orcamento'>('gabinete');
+  const [execSub, setExecSub] = useState<'gabinete' | 'cartorio' | 'decretos' | 'orcamento' | 'banco'>(
+    isBankInitialSub(initialSub) ? 'banco' : 'gabinete',
+  );
   const [commonsSub, setCommonsSub] = useState<'plenario' | 'bancadas' | 'pauta' | 'sessoes'>('plenario');
   const [lordsSub, setLordsSub] = useState<'plenario' | 'bancadas' | 'revisao' | 'sessoes'>('plenario');
 
@@ -257,6 +261,9 @@ export function PowersView({
       setSub(normalizeSub(initialSub));
       if (initialSub === 'legislation') {
         setCrownSub('arquivo');
+      }
+      if (isBankInitialSub(initialSub)) {
+        setExecSub('banco');
       }
     }
   }, [initialSub]);
@@ -1463,14 +1470,38 @@ export function PowersView({
 
   return (
     <div className="space-y-5">
-      {/* Sub-Navigation: Coroa Real separada + demais Poderes e Banco da Inglaterra sem cortes */}
-      <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-[#0a192f] border border-[#1E3560] shadow-xs">
+      {/* Sub-Navigation: Seletor superior horizontal compacto com ícones temáticos coloridos */}
+      <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar p-1.5 rounded-2xl bg-[#172554]/95 border border-blue-400/25 shadow-md">
         {[
-          { id: 'crown' as const, label: 'Coroa Real', icon: Crown, separated: true },
-          { id: 'executive' as const, label: '10 Downing Street', icon: Building2 },
-          { id: 'bank' as const, label: 'Banco da Inglaterra', icon: Landmark },
-          { id: 'commons' as const, label: 'Casa dos Comuns', icon: Landmark },
-          { id: 'lords' as const, label: 'Casa dos Lordes', icon: ScrollText },
+          {
+            id: 'crown' as const,
+            label: 'Coroa Real',
+            icon: Crown,
+            iconColor: 'text-amber-400',
+            activeCls: 'bg-amber-500/20 text-amber-200 border-amber-400/70',
+            separated: true,
+          },
+          {
+            id: 'executive' as const,
+            label: '10 Downing Street',
+            icon: Building2,
+            iconColor: 'text-sky-400',
+            activeCls: 'bg-sky-500/20 text-sky-200 border-sky-400/65',
+          },
+          {
+            id: 'commons' as const,
+            label: 'Casa dos Comuns',
+            icon: Landmark,
+            iconColor: 'text-sky-400',
+            activeCls: 'bg-sky-500/20 text-sky-200 border-sky-400/65',
+          },
+          {
+            id: 'lords' as const,
+            label: 'Casa dos Lordes',
+            icon: ScrollText,
+            iconColor: 'text-rose-400',
+            activeCls: 'bg-rose-500/20 text-rose-200 border-rose-400/65',
+          },
           ...(!isEnglandResident
             ? [
                 {
@@ -1479,10 +1510,18 @@ export function PowersView({
                     ? `Região · ${getNation(lockedDevolvedRegion).name}`
                     : 'Nações & Regiões',
                   icon: Compass,
+                  iconColor: 'text-emerald-400',
+                  activeCls: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/65',
                 },
               ]
             : []),
-          { id: 'judiciary' as const, label: 'Justiça & Órgãos', icon: Scale },
+          {
+            id: 'judiciary' as const,
+            label: 'Justiça & Órgãos',
+            icon: Scale,
+            iconColor: 'text-rose-400',
+            activeCls: 'bg-rose-500/20 text-rose-200 border-rose-400/65',
+          },
         ].map((item) => {
           const Icon = item.icon;
           const active = sub === item.id;
@@ -1493,14 +1532,14 @@ export function PowersView({
                 onClick={() => setSub(item.id)}
                 className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 border ${
                   active
-                    ? 'bg-[#122952] text-[#d4af37] border-[#d4af37]/70 shadow-xs'
-                    : 'border-transparent text-slate-300 hover:text-white hover:bg-[#102447]'
+                    ? `${item.activeCls} shadow-xs`
+                    : 'border-transparent text-slate-200 hover:text-white hover:bg-[#1e3a8a]/50'
                 }`}
               >
-                <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#d4af37]' : 'text-slate-400'}`} />
+                <Icon className={`w-3.5 h-3.5 shrink-0 ${item.iconColor}`} />
                 <span>{item.label}</span>
               </button>
-              {item.separated && <span className="hidden sm:inline-block h-5 w-px bg-[#d4af37]/30 shrink-0 mx-0.5" aria-hidden="true" />}
+              {item.separated && <span className="h-5 w-px bg-[#d4af37]/35 shrink-0 mx-0.5" aria-hidden="true" />}
             </React.Fragment>
           );
         })}
@@ -1557,7 +1596,7 @@ export function PowersView({
                 <button
                   type="button"
                   onClick={onOpenRoyalAdmin}
-                  className="px-3.5 py-2 rounded-xl bg-[#d4af37] hover:bg-amber-400 text-[#0a192f] text-xs font-bold flex items-center gap-1.5"
+                  className="px-3.5 py-2 rounded-xl bg-[#d4af37] hover:bg-amber-400 text-[#0f172a] text-xs font-bold flex items-center gap-1.5"
                 >
                   <CrownSvg className="w-4 h-4" />
                   <span>Painel da Coroa</span>
@@ -1566,57 +1605,42 @@ export function PowersView({
             }
           />
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar p-1.5 rounded-2xl bg-[#172554]/90 border border-blue-400/20">
             {[
               {
                 id: 'casa_real' as const,
-                title: 'Casa Real',
-                meta: `Convite Real & Família (${royalHouseMembers.length})`,
+                label: `Casa Real (${royalHouseMembers.length})`,
                 icon: Crown,
+                iconColor: 'text-amber-400',
               },
               {
                 id: 'sancao' as const,
-                title: 'Sanção & Decretos',
-                meta: `${awaitingAssentBills.length} aguardando sanção`,
+                label: `Sanção & Decretos (${awaitingAssentBills.length})`,
                 icon: FileCheck2,
+                iconColor: 'text-amber-300',
               },
               {
                 id: 'arquivo' as const,
-                title: 'Títulos & Arquivo',
-                meta: `${sanctionedLaws.length} leis · ${(world.decrees || []).length} decretos`,
+                label: `Títulos & Arquivo (${sanctionedLaws.length})`,
                 icon: Award,
+                iconColor: 'text-amber-400',
               },
-            ].map((block) => {
-              const Icon = block.icon;
-              const active = crownSub === block.id;
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const active = crownSub === tab.id;
               return (
                 <button
-                  key={block.id}
+                  key={tab.id}
                   type="button"
-                  onClick={() => setCrownSub(block.id)}
-                  className={`group p-3.5 rounded-2xl border text-left transition-all flex items-start gap-3 ${
+                  onClick={() => setCrownSub(tab.id)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 border ${
                     active
-                      ? 'bg-[#10264a] border-[#d4af37] ring-1 ring-[#d4af37]/45 shadow-md'
-                      : 'bg-[#0a192f] border-[#1E3560] hover:border-[#d4af37]/50 hover:bg-[#0e2140]'
+                      ? 'bg-amber-500/20 text-amber-200 border-amber-400/70 shadow-xs'
+                      : 'border-transparent text-slate-200 hover:text-white hover:bg-[#1e3a8a]/50'
                   }`}
                 >
-                  <div
-                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border transition-colors ${
-                      active
-                        ? 'bg-[#d4af37]/20 border-[#d4af37]/65 text-[#d4af37]'
-                        : 'bg-[#102447] border-[#d4af37]/25 text-[#d4af37]/85 group-hover:text-[#d4af37]'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs sm:text-[13px] font-bold text-white leading-snug break-words">
-                      {block.title}
-                    </div>
-                    <div className="text-[10px] font-mono-num text-[#d4af37]/90 mt-0.5 leading-snug">
-                      {block.meta}
-                    </div>
-                  </div>
+                  <Icon className={`w-3.5 h-3.5 shrink-0 ${tab.iconColor}`} />
+                  <span>{tab.label}</span>
                 </button>
               );
             })}
@@ -1624,7 +1648,7 @@ export function PowersView({
 
           {crownSub === 'casa_real' && (
             <>
-          <div className="p-4 rounded-2xl bg-[#0D1D3A] border border-[#D4AF37]/30 text-xs leading-relaxed text-slate-200">
+          <div className="p-4 rounded-2xl bg-[#172554] border border-[#D4AF37]/30 text-xs leading-relaxed text-slate-200">
             <strong className="text-[#D4AF37]">Separação de Poderes Multijogador:</strong> A Família Real não vota na Casa dos Comuns nem nos Lordes, não nomeia Ministros de Downing Street e não julga processos judiciais. Seu papel constitucional é o Discurso do Trono, o <strong>Convite Real ao Primeiro-Ministro</strong> indicado pela maioria parlamentar, a <strong>Sanção Real / Veto Real</strong> após a aprovação das duas Casas e a concessão de <strong>Títulos de Nobreza</strong>.
           </div>
 
@@ -1955,7 +1979,7 @@ export function PowersView({
                 <button
                   type="submit"
                   disabled={busy || !royalTargetUid}
-                  className="md:col-span-3 py-2 px-4 rounded-xl bg-[#d4af37] hover:bg-amber-400 text-[#0a192f] text-xs font-bold disabled:opacity-50"
+                  className="md:col-span-3 py-2 px-4 rounded-xl bg-[#d4af37] hover:bg-amber-400 text-[#0f172a] text-xs font-bold disabled:opacity-50"
                 >
                   Conceder Título pela Casa Real
                 </button>
@@ -2132,63 +2156,59 @@ export function PowersView({
             title={`Primeiro-Ministro: ${world.pmName || 'Aguardando Eleição'}`}
           />
 
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar p-1.5 rounded-2xl bg-[#172554]/90 border border-blue-400/20">
             {[
               {
                 id: 'gabinete' as const,
-                title: 'Gabinete & PM',
-                meta: `${Object.keys(world.cabinet || {}).length}/5 pastas ocupadas`,
+                label: 'Gabinete & PM',
                 icon: Building2,
+                iconColor: 'text-sky-400',
+                activeCls: 'bg-sky-500/20 text-sky-200 border-sky-400/65',
               },
               {
                 id: 'cartorio' as const,
-                title: 'Cartório Público',
-                meta: `${(world.notaryStaff || []).length}/${INSTITUTION_CAPACITIES.notary} tabeliães`,
+                label: 'Cartório Público',
                 icon: ShieldCheck,
+                iconColor: 'text-amber-400',
+                activeCls: 'bg-amber-500/20 text-amber-200 border-amber-400/65',
               },
               {
                 id: 'decretos' as const,
-                title: 'Minutas & Decretos',
-                meta: `${minutas.filter((m) => m.status === 'pending_pm').length} minuta(s) · ${(world.decrees || []).length} decreto(s)`,
+                label: 'Minutas & Decretos',
                 icon: FileCheck2,
+                iconColor: 'text-sky-300',
+                activeCls: 'bg-sky-500/20 text-sky-200 border-sky-400/65',
               },
               {
                 id: 'orcamento' as const,
-                title: 'Orçamento & Folha',
-                meta: `Tesouro: ${formatGBP(world.treasuryBalance)}`,
+                label: 'Orçamento & Folha',
                 icon: Wallet,
+                iconColor: 'text-emerald-400',
+                activeCls: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/65',
               },
-            ].map((block) => {
-              const Icon = block.icon;
-              const active = execSub === block.id;
+              {
+                id: 'banco' as const,
+                label: 'Banco da Inglaterra',
+                icon: Landmark,
+                iconColor: 'text-emerald-400',
+                activeCls: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/65',
+              },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const active = execSub === tab.id;
               return (
                 <button
-                  key={block.id}
+                  key={tab.id}
                   type="button"
-                  onClick={() => setExecSub(block.id)}
-                  className={`text-left p-3.5 rounded-2xl border transition-all flex items-start gap-3 ${
+                  onClick={() => setExecSub(tab.id)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 border ${
                     active
-                      ? 'bg-[#122952] border-[#d4af37] shadow-md'
-                      : 'bg-[#0a192f] border-[#1E3560] hover:border-[#d4af37]/50 hover:bg-[#102447]'
+                      ? `${tab.activeCls} shadow-xs`
+                      : 'border-transparent text-slate-200 hover:text-white hover:bg-[#1e3a8a]/50'
                   }`}
                 >
-                  <div
-                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
-                      active
-                        ? 'bg-[#d4af37]/15 border-[#d4af37]/70 text-[#d4af37]'
-                        : 'bg-[#081325] border-[#1E3560] text-[#d4af37]/80'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className={`text-xs sm:text-sm font-bold leading-snug ${active ? 'text-[#d4af37]' : 'text-white'}`}>
-                      {block.title}
-                    </div>
-                    <div className="text-[11px] text-slate-300/80 leading-snug mt-0.5 font-mono-num">
-                      {block.meta}
-                    </div>
-                  </div>
+                  <Icon className={`w-3.5 h-3.5 shrink-0 ${tab.iconColor}`} />
+                  <span>{tab.label}</span>
                 </button>
               );
             })}
@@ -2262,7 +2282,7 @@ export function PowersView({
                   Chefia do Executivo Nacional · 10 Downing Street
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                  <div className="p-3.5 rounded-xl bg-[#0a192f] border border-[#d4af37]/50 flex items-center gap-3.5">
+                  <div className="p-3.5 rounded-xl bg-[#172554] border border-[#d4af37]/50 flex items-center gap-3.5">
                     <div className="relative shrink-0">
                       {world.pmUserId && world.pmName ? (
                         <div className="p-0.5 rounded-xl bg-gradient-to-br from-[#f3d479] via-[#d4af37] to-[#8a6a12] shadow-md">
@@ -2277,12 +2297,12 @@ export function PowersView({
                           />
                         </div>
                       ) : (
-                        <div className="w-13 h-13 rounded-xl border border-dashed border-[#d4af37]/60 bg-[#081325] flex items-center justify-center text-sm font-bold text-[#d4af37] shrink-0">
+                        <div className="w-13 h-13 rounded-xl border border-dashed border-[#d4af37]/60 bg-[#0f172a] flex items-center justify-center text-sm font-bold text-[#d4af37] shrink-0">
                           1º
                         </div>
                       )}
                       {world.pmUserId && world.pmName && (
-                        <span className="absolute -top-1.5 -left-1.5 px-1.5 py-0.5 rounded-md bg-[#d4af37] text-[#0a192f] text-[10px] font-extrabold shadow-sm font-mono-num">
+                        <span className="absolute -top-1.5 -left-1.5 px-1.5 py-0.5 rounded-md bg-[#d4af37] text-[#0f172a] text-[10px] font-extrabold shadow-sm font-mono-num">
                           1º
                         </span>
                       )}
@@ -2316,7 +2336,7 @@ export function PowersView({
                     </div>
                   </div>
 
-                  <div className="p-3.5 rounded-xl bg-[#0a192f] border border-[#1E3560] space-y-2.5">
+                  <div className="p-3.5 rounded-xl bg-[#172554] border border-blue-400/25 space-y-2.5">
                     <div className="flex items-center gap-3.5">
                       <div className="relative shrink-0">
                         {world.deputyPmUserId && world.deputyPmName ? (
@@ -2332,12 +2352,12 @@ export function PowersView({
                             />
                           </div>
                         ) : (
-                          <div className="w-13 h-13 rounded-xl border border-dashed border-[#d4af37]/45 bg-[#081325] flex items-center justify-center text-sm font-bold text-[#d4af37] shrink-0">
+                          <div className="w-13 h-13 rounded-xl border border-dashed border-[#d4af37]/45 bg-[#0f172a] flex items-center justify-center text-sm font-bold text-[#d4af37] shrink-0">
                             2º
                           </div>
                         )}
                         {world.deputyPmUserId && world.deputyPmName && (
-                          <span className="absolute -top-1.5 -left-1.5 px-1.5 py-0.5 rounded-md bg-[#d4af37] text-[#0a192f] text-[10px] font-extrabold shadow-sm font-mono-num">
+                          <span className="absolute -top-1.5 -left-1.5 px-1.5 py-0.5 rounded-md bg-[#d4af37] text-[#0f172a] text-[10px] font-extrabold shadow-sm font-mono-num">
                             2º
                           </span>
                         )}
@@ -2388,7 +2408,7 @@ export function PowersView({
                           type="button"
                           disabled={busy || !deputyPmPick}
                           onClick={() => handleAppointDeputyPM(deputyPmPick)}
-                          className="px-2.5 py-1.5 rounded-lg bg-[#d4af37] hover:bg-amber-400 text-[#0a192f] text-[11px] font-bold disabled:opacity-50"
+                          className="px-2.5 py-1.5 rounded-lg bg-[#d4af37] hover:bg-amber-400 text-[#0f172a] text-[11px] font-bold disabled:opacity-50"
                         >
                           Nomear Vice-PM
                         </button>
@@ -2560,7 +2580,7 @@ export function PowersView({
                               <strong className="text-[#d4af37]">{formatGBP(limitGBP)}</strong>
                             </span>
                           </div>
-                          <div className="h-1.5 w-full rounded-full bg-[#081325] overflow-hidden border border-white/10">
+                          <div className="h-1.5 w-full rounded-full bg-[#0f172a] overflow-hidden border border-white/10">
                             <div
                               className={`h-full rounded-full transition-all ${
                                 quotaPct >= 90
@@ -3106,281 +3126,23 @@ export function PowersView({
 
           {execSub === 'orcamento' && (
             <>
-          {/* Painel Unificado de Execução Fiscal: Tesouro da União + Gráfico Proporcional + Extrato + Comparativo */}
-          {(() => {
-            const activeBudget = budgets.find((b) => b.status === 'approved') || budgets[0] || null;
-            const alloc = activeBudget?.allocations || {
+          {/* Painel Financeiro Unificado: Demonstrativo, Gráficos de Linha, Orçamento Segmentado & Extrato */}
+          <TreasuryFinancePanel
+            world={world}
+            treasuryTransactions={treasuryTransactions}
+            openContracts={openContracts}
+            nsiCompany={nsiCompany}
+            fallbackBudgetAlloc={{
               educationGBP: Math.max(0, parseFlexibleDecimal(eduAlloc) || 0),
               justiceSecurityGBP: Math.max(0, parseFlexibleDecimal(justAlloc) || 0),
               tradeTechGBP: Math.max(0, parseFlexibleDecimal(tradeAlloc) || 0),
               devolvedTransfersGBP: Math.max(0, parseFlexibleDecimal(devolvedAlloc) || 0),
               publicDebtServiceGBP: Math.max(0, parseFlexibleDecimal(debtAlloc) || 0),
-            };
-            const stateTransfersSum = activeBudget?.stateCompanyTransfersGBP
-              ? Object.values(activeBudget.stateCompanyTransfersGBP).reduce((s, v) => s + (Number(v) || 0), 0)
-              : 0;
-            const budgetAreas = [
-              { id: 'edu', label: 'Educação', amount: alloc.educationGBP || 0, color: '#D97706' },
-              { id: 'jus', label: 'Justiça & Segurança', amount: alloc.justiceSecurityGBP || 0, color: '#B91C1C' },
-              { id: 'trd', label: 'Comércio & Indústria', amount: alloc.tradeTechGBP || 0, color: '#0F766E' },
-              { id: 'dev', label: 'Repasses Regionais', amount: alloc.devolvedTransfersGBP || 0, color: '#38BDF8' },
-              { id: 'deb', label: 'Dívida Pública & Estatais', amount: (alloc.publicDebtServiceGBP || 0) + stateTransfersSum, color: '#d4af37' },
-            ];
-            const totalAreasGBP = budgetAreas.reduce((s, a) => s + a.amount, 0);
-            const currentTaxPct = activeBudget?.taxRatePct ?? (parseFlexibleDecimal(budgetTaxRate) || 20);
-            const nsiCurrentRate = nsiCompany?.savingsInterestRatePct ?? 4.25;
-
-            const fallbackOps = [
-              ...budgets
-                .filter((b) => b.payrollPaidAt)
-                .map((b) => ({
-                  id: `bud_${b.id}`,
-                  isInflow: false,
-                  description: `Pagamento de Folha & Repasses · ${b.title}`,
-                  amountGBP: b.totalGBP || 0,
-                  createdAt: b.payrollPaidAt || b.updatedAt || b.createdAt || Date.now(),
-                  actor: b.payrollPaidByName || 'Tesouro de Sua Majestade',
-                })),
-              ...(world.tenders || [])
-                .filter((t) => t.status === 'awarded')
-                .map((t) => ({
-                  id: `ten_${t.id}`,
-                  isInflow: false,
-                  description: `Licitação Adjudicada · ${t.title}`,
-                  amountGBP: t.budgetGBP || 0,
-                  createdAt: t.createdAt || Date.now(),
-                  actor: t.winnerCompanyName || 'Fornecedor Público',
-                })),
-              ...openContracts.map((c) => ({
-                id: `ctr_${c.id}`,
-                isInflow: false,
-                description: `Contrato Aberto · ${c.title}`,
-                amountGBP: c.amountGBP || 0,
-                createdAt: c.createdAt || Date.now(),
-                actor: c.companyName || c.authorName,
-              })),
-            ].sort((a, b) => b.createdAt - a.createdAt);
-
-            const statementRows =
-              treasuryTransactions.length > 0
-                ? treasuryTransactions.slice(0, 8).map((tx) => {
-                    const isInflow = tx.toId === 'treasury' || (tx.category === 'tax' && tx.fromId !== 'treasury');
-                    return {
-                      id: tx.id,
-                      isInflow,
-                      description: tx.description || tx.toName || tx.fromName || 'Movimentação do Tesouro',
-                      amountGBP: tx.amountGBP || 0,
-                      createdAt: tx.createdAt || Date.now(),
-                      actor: isInflow ? tx.fromName : tx.toName,
-                    };
-                  })
-                : fallbackOps.slice(0, 8);
-
-            return (
-              <div className="space-y-4">
-                {/* Destaque Tesouro da União + Barra Proporcional por Área */}
-                <div className="rounded-2xl bg-[#0a192f] border border-[#d4af37]/50 p-5 space-y-4 shadow-md">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
-                        Tesouro de Sua Majestade · Conta Única da União
-                      </div>
-                      <div className="font-display text-2xl sm:text-3xl font-bold text-white font-mono-num">
-                        {formatGBP(world.treasuryBalance)}
-                      </div>
-                      <div className="text-xs text-slate-300">
-                        Alíquota vigente: <strong className="text-[#d4af37] font-mono-num">{currentTaxPct}%</strong>
-                        {activeBudget ? (
-                          <span>
-                            {' '}· Referência:{' '}
-                            <strong className="text-white">{activeBudget.title}</strong> ({activeBudget.status === 'approved' ? 'Aprovado' : 'Em tramitação'})
-                          </span>
-                        ) : (
-                          <span> · Projeção base do mandato</span>
-                        )}
-                      </div>
-                    </div>
-                    <div className="text-right font-mono-num bg-[#081325] border border-[#1E3560] rounded-xl px-4 py-2.5">
-                      <div className="text-[10px] uppercase tracking-wider text-slate-400">Dotação Orçamentária Total</div>
-                      <div className="text-lg font-bold text-emerald-300">{formatGBP(totalAreasGBP)}</div>
-                    </div>
-                  </div>
-
-                  {/* Barra Horizontal Proporcional de Divisão Orçamentária */}
-                  <div className="space-y-2.5 pt-2 border-t border-white/10">
-                    <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-300">
-                      <span>Divisão Orçamentária Proporcional por Área</span>
-                      <span className="font-mono-num text-[#d4af37]">100%</span>
-                    </div>
-                    <div className="h-3.5 w-full rounded-full overflow-hidden flex bg-[#081325] border border-white/10">
-                      {totalAreasGBP > 0 ? (
-                        budgetAreas.map((area) => {
-                          const pct = (area.amount / totalAreasGBP) * 100;
-                          if (pct <= 0) return null;
-                          return (
-                            <div
-                              key={area.id}
-                              title={`${area.label}: ${formatGBP(area.amount)} (${pct.toFixed(1)}%)`}
-                              style={{ width: `${pct}%`, backgroundColor: area.color }}
-                              className="h-full transition-all first:rounded-l-full last:rounded-r-full"
-                            />
-                          );
-                        })
-                      ) : (
-                        <div className="h-full w-full bg-slate-700/40" />
-                      )}
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 text-[11px]">
-                      {budgetAreas.map((area) => {
-                        const pct = totalAreasGBP > 0 ? (area.amount / totalAreasGBP) * 100 : 0;
-                        return (
-                          <div
-                            key={area.id}
-                            className="p-2 rounded-xl bg-[#081325] border border-[#1E3560] flex items-center justify-between gap-2"
-                          >
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: area.color }} />
-                              <span className="text-slate-200 leading-tight break-words">{area.label}</span>
-                            </div>
-                            <div className="text-right font-mono-num shrink-0">
-                              <div className="font-bold text-white">{formatGBP(area.amount)}</div>
-                              <div className="text-[10px] text-[#d4af37]">{pct.toFixed(1)}%</div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Extrato Recente + Comparativo Banco da Inglaterra vs Executivo */}
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                  {/* Extrato Recente de Arrecadação e Pagamentos */}
-                  <div className="lg:col-span-6 rounded-2xl bg-[var(--card)] border border-[var(--line)] p-4 sm:p-5 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="text-xs font-bold uppercase tracking-wider text-[#d4af37]">
-                        Extrato Recente · Arrecadação & Pagamentos
-                      </div>
-                      <span className="text-[10px] font-mono-num text-slate-400">
-                        {statementRows.length} registro(s)
-                      </span>
-                    </div>
-                    {statementRows.length === 0 ? (
-                      <div className="p-4 rounded-xl bg-[#0a192f] border border-[#1E3560] text-xs text-slate-300">
-                        Nenhuma movimentação registrada no Tesouro da União até o momento. Recolhimentos de impostos, emolumentos do Cartório e pagamentos de folha aparecerão aqui.
-                      </div>
-                    ) : (
-                      <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                        {statementRows.map((row) => (
-                          <div
-                            key={row.id}
-                            className="p-2.5 rounded-xl bg-[#0a192f] border border-[#1E3560] flex items-center justify-between gap-2.5 text-xs"
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <div
-                                className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                                  row.isInflow
-                                    ? 'bg-emerald-500/20 text-emerald-300'
-                                    : 'bg-rose-500/20 text-rose-300'
-                                }`}
-                              >
-                                {row.isInflow ? (
-                                  <ArrowDownLeft className="w-3.5 h-3.5" />
-                                ) : (
-                                  <ArrowUpRight className="w-3.5 h-3.5" />
-                                )}
-                              </div>
-                              <div className="min-w-0">
-                                <div className="font-semibold text-white leading-snug break-words">
-                                  {row.description}
-                                </div>
-                                <div className="text-[10px] text-slate-400">
-                                  {row.actor ? `${row.actor} · ` : ''}
-                                  {row.createdAt ? new Date(row.createdAt).toLocaleDateString('pt-BR') : '—'}
-                                </div>
-                              </div>
-                            </div>
-                            <span
-                              className={`font-mono-num font-bold shrink-0 ${
-                                row.isInflow ? 'text-emerald-300' : 'text-rose-300'
-                              }`}
-                            >
-                              {row.isInflow ? '+' : '-'} {formatGBP(row.amountGBP)}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Dois Cards Comparativos Side-by-Side: Banco da Inglaterra vs. Executivo */}
-                  <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="rounded-2xl bg-[#0a192f] border border-[#d4af37]/45 p-4 flex flex-col justify-between gap-3 text-xs">
-                      <div className="space-y-2">
-                        <div className="flex items-center gap-2">
-                          <Landmark className="w-4 h-4 text-[#d4af37] shrink-0" />
-                          <span className="font-bold text-sm text-white leading-snug">Banco da Inglaterra</span>
-                        </div>
-                        <p className="text-[11px] text-slate-300 leading-relaxed">
-                          Política monetária independente, supervisão de bancos comerciais e gestão da poupança estatal <strong>NS&I</strong>.
-                        </p>
-                        <div className="space-y-1 pt-1 border-t border-white/10 font-mono-num text-[11px]">
-                          <div className="flex justify-between">
-                            <span className="text-slate-400">Taxa Básica:</span>
-                            <strong className="text-[#d4af37]">{world.bankRate}%</strong>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-slate-400">Inflação:</span>
-                            <strong className="text-rose-300">{world.inflation}%</strong>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-slate-400">Poupança NS&I:</span>
-                            <strong className="text-emerald-300">{nsiCurrentRate.toFixed(2)}% a.a.</strong>
-                          </div>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setSub('bank')}
-                        className="w-full py-2 px-3 rounded-xl bg-[#d4af37] hover:bg-amber-400 text-[#0a192f] font-bold text-xs transition-colors"
-                      >
-                        Gerir no Banco da Inglaterra →
-                      </button>
-                    </div>
-
-                    <div className="rounded-2xl bg-[#0a192f] border border-[#1E3560] p-4 flex flex-col justify-between gap-3 text-xs">
-                      <div className="space-y-2">
-                        <div className="flex items-center gap-2">
-                          <Building2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                          <span className="font-bold text-sm text-white leading-snug">Executivo · 10 Downing Street</span>
-                        </div>
-                        <p className="text-[11px] text-slate-300 leading-relaxed">
-                          Política fiscal, proposta orçamentária, arrecadação tributária, folha salarial e repasses às pastas e estatais.
-                        </p>
-                        <div className="space-y-1 pt-1 border-t border-white/10 font-mono-num text-[11px]">
-                          <div className="flex justify-between">
-                            <span className="text-slate-400">Tesouro:</span>
-                            <strong className="text-emerald-300">{formatGBP(world.treasuryBalance)}</strong>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-slate-400">Imposto:</span>
-                            <strong className="text-white">{currentTaxPct}%</strong>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-slate-400">Orçamentos:</span>
-                            <strong className="text-[#d4af37]">{budgets.length}</strong>
-                          </div>
-                        </div>
-                      </div>
-                      <div className="px-3 py-2 rounded-xl bg-[#081325] border border-emerald-500/30 text-[11px] text-emerald-300 font-semibold text-center">
-                        Painel Fiscal Ativo Abaixo
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
+            }}
+            fallbackTaxRatePct={parseFlexibleDecimal(budgetTaxRate) || 20}
+            onOpenBank={() => setExecSub('banco')}
+            contextLabel="Orçamento & Folha · Demonstrativo Fiscal do Tesouro"
+          />
 
           {/* Orçamento do Governo, Salários por Cargo, Repasses às Estatais & Pagamento Manual */}
           <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
@@ -3674,49 +3436,63 @@ export function PowersView({
           </div>
             </>
           )}
-        </div>
-      )}
+          {/* 2B. BANCO DA INGLATERRA & NS&I (Integrado em 10 Downing Street) */}
+          {execSub === 'banco' && (
+            <div className="space-y-5">
+              <InstitutionBanner
+                src={UK_ASSETS.bankEngland}
+                alt="Banco da Inglaterra"
+                subtitle="Autoridade Monetária do Reino Unido · Threadneedle Street, Londres"
+                title="Banco da Inglaterra"
+                badge={
+                  isCentralBankOfficer ? (
+                    <span className="px-3 py-1 rounded-xl bg-emerald-500/80 border border-emerald-300 text-white text-xs font-bold drop-shadow">
+                      Você integra o Banco da Inglaterra
+                    </span>
+                  ) : (
+                    <span className="px-3 py-1 rounded-xl bg-[#0f172a]/75 border border-white/20 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 backdrop-blur-sm">
+                      <Lock className="w-3.5 h-3.5 text-[#d4af37]" />
+                      Suprapartidário · Indicação via Sabatina
+                    </span>
+                  )
+                }
+              />
 
-      {/* 2B. BANCO DA INGLATERRA & NS&I */}
-      {sub === 'bank' && (
-        <div className="space-y-5">
-          <InstitutionBanner
-            src={UK_ASSETS.bankEngland}
-            alt="Banco da Inglaterra"
-            subtitle="Autoridade Monetária do Reino Unido · Threadneedle Street, Londres"
-            title="Banco da Inglaterra"
-            badge={
-              isCentralBankOfficer ? (
-                <span className="px-3 py-1 rounded-xl bg-emerald-500/80 border border-emerald-300 text-white text-xs font-bold drop-shadow">
-                  Você integra o Banco da Inglaterra
-                </span>
-              ) : (
-                <span className="px-3 py-1 rounded-xl bg-black/60 border border-white/20 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 backdrop-blur-sm">
-                  <Lock className="w-3.5 h-3.5 text-[#d4af37]" />
-                  Suprapartidário · Indicação via Sabatina
-                </span>
-              )
-            }
-          />
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="p-3.5 rounded-2xl bg-[#172554] border border-amber-400/40 text-xs shadow-sm">
+                  <div className="text-slate-300">Taxa Básica de Juros</div>
+                  <div className="font-display text-lg font-bold text-[#d4af37] font-mono-num">{world.bankRate}%</div>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-[#172554] border border-blue-400/25 text-xs shadow-sm">
+                  <div className="text-slate-300">Inflação Anual</div>
+                  <div className="font-display text-lg font-bold text-rose-300 font-mono-num">{world.inflation}%</div>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-[#172554] border border-blue-400/25 text-xs shadow-sm">
+                  <div className="text-slate-300">Desemprego</div>
+                  <div className="font-display text-lg font-bold text-sky-300 font-mono-num">{world.unemployment}%</div>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-[#172554] border border-emerald-400/30 text-xs shadow-sm">
+                  <div className="text-slate-300">Crescimento do PIB</div>
+                  <div className="font-display text-lg font-bold text-emerald-300 font-mono-num">+{world.gdpGrowth}%</div>
+                </div>
+              </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="p-3.5 rounded-2xl bg-[#0a192f] border border-[#d4af37]/40 text-xs">
-              <div className="text-slate-300">Taxa Básica de Juros</div>
-              <div className="font-display text-lg font-bold text-[#d4af37] font-mono-num">{world.bankRate}%</div>
-            </div>
-            <div className="p-3.5 rounded-2xl bg-[#0a192f] border border-[#1E3560] text-xs">
-              <div className="text-slate-300">Inflação Anual</div>
-              <div className="font-display text-lg font-bold text-rose-300 font-mono-num">{world.inflation}%</div>
-            </div>
-            <div className="p-3.5 rounded-2xl bg-[#0a192f] border border-[#1E3560] text-xs">
-              <div className="text-slate-300">Desemprego</div>
-              <div className="font-display text-lg font-bold text-sky-300 font-mono-num">{world.unemployment}%</div>
-            </div>
-            <div className="p-3.5 rounded-2xl bg-[#0a192f] border border-[#1E3560] text-xs">
-              <div className="text-slate-300">Crescimento do PIB</div>
-              <div className="font-display text-lg font-bold text-emerald-300 font-mono-num">+{world.gdpGrowth}%</div>
-            </div>
-          </div>
+              {/* Demonstrativo Financeiro & Gráficos (compartilhado com Orçamento & Folha) */}
+              <TreasuryFinancePanel
+                world={world}
+                treasuryTransactions={treasuryTransactions}
+                openContracts={openContracts}
+                nsiCompany={nsiCompany}
+                fallbackBudgetAlloc={{
+                  educationGBP: Math.max(0, parseFlexibleDecimal(eduAlloc) || 0),
+                  justiceSecurityGBP: Math.max(0, parseFlexibleDecimal(justAlloc) || 0),
+                  tradeTechGBP: Math.max(0, parseFlexibleDecimal(tradeAlloc) || 0),
+                  devolvedTransfersGBP: Math.max(0, parseFlexibleDecimal(devolvedAlloc) || 0),
+                  publicDebtServiceGBP: Math.max(0, parseFlexibleDecimal(debtAlloc) || 0),
+                }}
+                fallbackTaxRatePct={parseFlexibleDecimal(budgetTaxRate) || 20}
+                contextLabel="Banco da Inglaterra & Tesouro · Demonstrativo Financeiro"
+              />
 
           {/* Liderança, Comitê Monetário & Taxa Básica */}
           <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-5">
@@ -3733,7 +3509,7 @@ export function PowersView({
 
               return (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                  <div className="p-3.5 rounded-xl bg-[#0a192f] border border-[#d4af37]/50 space-y-2.5">
+                  <div className="p-3.5 rounded-xl bg-[#172554] border border-[#d4af37]/50 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-3 min-w-0">
                         <div className="relative shrink-0">
@@ -3750,12 +3526,12 @@ export function PowersView({
                               />
                             </div>
                           ) : (
-                            <div className="w-12 h-12 rounded-xl border border-dashed border-[#d4af37]/55 bg-[#081325] flex items-center justify-center text-xs font-bold text-[#d4af37] shrink-0">
+                            <div className="w-12 h-12 rounded-xl border border-dashed border-[#d4af37]/55 bg-[#0f172a] flex items-center justify-center text-xs font-bold text-[#d4af37] shrink-0">
                               1º
                             </div>
                           )}
                           {world.centralBankGovernorId && world.centralBankGovernorName && (
-                            <span className="absolute -top-1.5 -left-1.5 px-1.5 py-0.5 rounded-md bg-[#d4af37] text-[#0a192f] text-[10px] font-extrabold shadow-sm font-mono-num">
+                            <span className="absolute -top-1.5 -left-1.5 px-1.5 py-0.5 rounded-md bg-[#d4af37] text-[#0f172a] text-[10px] font-extrabold shadow-sm font-mono-num">
                               1º
                             </span>
                           )}
@@ -3775,7 +3551,7 @@ export function PowersView({
                           type="button"
                           disabled={busy}
                           onClick={() => handleCbLeadership('president')}
-                          className="px-2.5 py-1.5 rounded-lg bg-[#d4af37] hover:bg-amber-400 text-[#0a192f] font-bold whitespace-nowrap"
+                          className="px-2.5 py-1.5 rounded-lg bg-[#d4af37] hover:bg-amber-400 text-[#0f172a] font-bold whitespace-nowrap"
                         >
                           Assumir
                         </button>
@@ -3799,7 +3575,7 @@ export function PowersView({
                           type="button"
                           disabled={busy || !cbLeaderPick.president}
                           onClick={() => handleCbLeadership('president', cbLeaderPick.president)}
-                          className="px-2.5 py-1 rounded-lg bg-[#d4af37] text-[#0a192f] font-bold disabled:opacity-50"
+                          className="px-2.5 py-1 rounded-lg bg-[#d4af37] text-[#0f172a] font-bold disabled:opacity-50"
                         >
                           Definir
                         </button>
@@ -3807,7 +3583,7 @@ export function PowersView({
                     )}
                   </div>
 
-                  <div className="p-3.5 rounded-xl bg-[#0a192f] border border-[#1E3560] space-y-2.5">
+                  <div className="p-3.5 rounded-xl bg-[#172554] border border-blue-400/25 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-3 min-w-0">
                         <div className="relative shrink-0">
@@ -3824,12 +3600,12 @@ export function PowersView({
                               />
                             </div>
                           ) : (
-                            <div className="w-12 h-12 rounded-xl border border-dashed border-[#d4af37]/45 bg-[#081325] flex items-center justify-center text-xs font-bold text-[#d4af37] shrink-0">
+                            <div className="w-12 h-12 rounded-xl border border-dashed border-[#d4af37]/45 bg-[#0f172a] flex items-center justify-center text-xs font-bold text-[#d4af37] shrink-0">
                               2º
                             </div>
                           )}
                           {world.centralBankViceGovernorId && world.centralBankViceGovernorName && (
-                            <span className="absolute -top-1.5 -left-1.5 px-1.5 py-0.5 rounded-md bg-[#d4af37] text-[#0a192f] text-[10px] font-extrabold shadow-sm font-mono-num">
+                            <span className="absolute -top-1.5 -left-1.5 px-1.5 py-0.5 rounded-md bg-[#d4af37] text-[#0f172a] text-[10px] font-extrabold shadow-sm font-mono-num">
                               2º
                             </span>
                           )}
@@ -4041,7 +3817,7 @@ export function PowersView({
               : undefined;
             const currentNsiRate = nsiCompany?.savingsInterestRatePct ?? 4.25;
             return (
-              <div className="bg-[#0a192f] border border-[#d4af37]/50 rounded-2xl p-5 space-y-4 shadow-md">
+              <div className="bg-[#172554] border border-[#d4af37]/50 rounded-2xl p-5 space-y-4 shadow-md">
                 <div className="flex flex-col sm:flex-row sm:items-center gap-4">
                   <img
                     src={nsiCompany?.logoUrl || NSI_OFFICIAL_LOGO_URL}
@@ -4105,7 +3881,7 @@ export function PowersView({
                           <button
                             type="submit"
                             disabled={busy || !nsiNomineeUid}
-                            className="px-3 py-2 rounded-xl bg-[#d4af37] hover:bg-amber-400 disabled:opacity-45 text-[#0a192f] text-xs font-bold whitespace-nowrap"
+                            className="px-3 py-2 rounded-xl bg-[#d4af37] hover:bg-amber-400 disabled:opacity-45 text-[#0f172a] text-xs font-bold whitespace-nowrap"
                           >
                             Indicar para Sabatina
                           </button>
@@ -4174,7 +3950,7 @@ export function PowersView({
                     return (
                       <div
                         key={inst.id}
-                        className="p-3.5 rounded-xl bg-[#0a192f] border border-[#1E3560] flex items-center justify-between gap-3 text-xs"
+                        className="p-3.5 rounded-xl bg-[#172554] border border-blue-400/25 flex items-center justify-between gap-3 text-xs"
                       >
                         <div className="flex items-center gap-3 min-w-0">
                           <InstitutionLogo
@@ -4248,7 +4024,7 @@ export function PowersView({
                                   {holders.map(({ cit, checkingAcc, hasSavingsHere }) => (
                                     <div
                                       key={`${inst.id}_${cit.userId}`}
-                                      className="p-2 rounded-lg bg-[#0b1120] border border-white/10 flex items-center justify-between gap-2"
+                                      className="p-2 rounded-lg bg-[#1e293b] border border-white/10 flex items-center justify-between gap-2"
                                     >
                                       <div className="flex items-center gap-2 min-w-0">
                                         <CitizenAvatar
@@ -4469,6 +4245,8 @@ export function PowersView({
               </div>
             );
           })()}
+            </div>
+          )}
         </div>
       )}
 
@@ -4482,63 +4260,28 @@ export function PowersView({
             title="Casa dos Comuns"
           />
 
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar p-1.5 rounded-2xl bg-[#172554]/90 border border-blue-400/20">
             {[
-              {
-                id: 'plenario' as const,
-                title: 'Plenário ao Vivo',
-                meta: activeVotingBudget ? 'Orçamento em votação' : 'Debate e voz ao vivo',
-                icon: Landmark,
-              },
-              {
-                id: 'bancadas' as const,
-                title: 'Bancadas & Mesa',
-                meta: `${(world.commonsSeats || []).length}/${COMMONS_SEATS_CAPACITY} assentos`,
-                icon: Users,
-              },
-              {
-                id: 'pauta' as const,
-                title: 'Pauta & Leis',
-                meta: `${commonsBills.length} projeto(s) em debate`,
-                icon: ScrollText,
-              },
-              {
-                id: 'sessoes' as const,
-                title: 'Sessões, Atas & CPIs',
-                meta: `${cpis.length} CPI(s) · ${sessions.filter((s) => s.house === 'commons').length} sessão(ões)`,
-                icon: CalendarClock,
-              },
-            ].map((block) => {
-              const Icon = block.icon;
-              const active = commonsSub === block.id;
+              { id: 'plenario' as const, label: 'Plenário ao Vivo', icon: Landmark, iconColor: 'text-sky-400' },
+              { id: 'bancadas' as const, label: `Bancadas & Mesa (${(world.commonsSeats || []).length}/${COMMONS_SEATS_CAPACITY})`, icon: Users, iconColor: 'text-sky-300' },
+              { id: 'pauta' as const, label: `Pauta & Leis (${commonsBills.length})`, icon: ScrollText, iconColor: 'text-amber-400' },
+              { id: 'sessoes' as const, label: `Sessões, Atas & CPIs (${cpis.length})`, icon: CalendarClock, iconColor: 'text-sky-400' },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const active = commonsSub === tab.id;
               return (
                 <button
-                  key={block.id}
+                  key={tab.id}
                   type="button"
-                  onClick={() => setCommonsSub(block.id)}
-                  className={`text-left p-3.5 rounded-2xl border transition-all flex items-start gap-3 ${
+                  onClick={() => setCommonsSub(tab.id)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 border ${
                     active
-                      ? 'bg-[#122952] border-[#d4af37] shadow-md'
-                      : 'bg-[#0a192f] border-[#1E3560] hover:border-[#d4af37]/50 hover:bg-[#102447]'
+                      ? 'bg-sky-500/20 text-sky-200 border-sky-400/65 shadow-xs'
+                      : 'border-transparent text-slate-200 hover:text-white hover:bg-[#1e3a8a]/50'
                   }`}
                 >
-                  <div
-                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
-                      active
-                        ? 'bg-[#d4af37]/15 border-[#d4af37]/70 text-[#d4af37]'
-                        : 'bg-[#081325] border-[#1E3560] text-[#d4af37]/80'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className={`text-xs sm:text-sm font-bold leading-snug ${active ? 'text-[#d4af37]' : 'text-white'}`}>
-                      {block.title}
-                    </div>
-                    <div className="text-[11px] text-slate-300/80 leading-snug mt-0.5 font-mono-num">
-                      {block.meta}
-                    </div>
-                  </div>
+                  <Icon className={`w-3.5 h-3.5 shrink-0 ${tab.iconColor}`} />
+                  <span>{tab.label}</span>
                 </button>
               );
             })}
@@ -4608,36 +4351,6 @@ export function PowersView({
 
           {commonsSub === 'bancadas' && (
             <>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-            <div className="p-3 rounded-xl bg-[#0D1D3A] border border-[#1E3560]">
-              <div className="text-[10px] font-bold uppercase text-[#D4AF37]">Mandato · Presidência da Casa</div>
-              <div className="font-semibold text-white leading-snug break-words mt-0.5">{world.speakerCommonsName || 'Cargo Vago'}</div>
-              <div className="text-[10px] text-slate-400 font-mono-num mt-0.5">
-                {world.speakerCommonsUserId
-                  ? getOfficeMandateInfo(world, 'speakerCommons', 'leadershipBoardDays').summaryLabel
-                  : `Duração da Mesa: ${getOfficeMandateInfo(world, 'speakerCommons', 'leadershipBoardDays').durationDays} dias`}
-              </div>
-            </div>
-            <div className="p-3 rounded-xl bg-[#0D1D3A] border border-[#1E3560]">
-              <div className="text-[10px] font-bold uppercase text-[#D4AF37]">Mandato · Vice-Presidência</div>
-              <div className="font-semibold text-white leading-snug break-words mt-0.5">{world.viceSpeakerCommonsName || 'Cargo Vago'}</div>
-              <div className="text-[10px] text-slate-400 font-mono-num mt-0.5">
-                {world.viceSpeakerCommonsUserId
-                  ? getOfficeMandateInfo(world, 'viceSpeakerCommons', 'leadershipBoardDays').summaryLabel
-                  : `Duração da Mesa: ${getOfficeMandateInfo(world, 'viceSpeakerCommons', 'leadershipBoardDays').durationDays} dias`}
-              </div>
-            </div>
-            <div className="p-3 rounded-xl bg-[#0D1D3A] border border-[#1E3560]">
-              <div className="text-[10px] font-bold uppercase text-[#D4AF37]">Legislatura da União</div>
-              <div className="font-semibold text-white mt-0.5">
-                Duração: {getOfficeMandateInfo(world, 'commons_legislature', 'unionLegislativeDays').durationDays} dias
-              </div>
-              <div className="text-[10px] text-slate-400 mt-0.5">
-                Definida pela Comissão Eleitoral
-              </div>
-            </div>
-          </div>
-
           <HemicycleBar
             title="Bancadas da Casa dos Comuns"
             subtitle={`Presidência: ${world.speakerCommonsName || 'Vaga'} · Vice-Presidência: ${world.viceSpeakerCommonsName || 'Vaga'}`}
@@ -4976,63 +4689,28 @@ export function PowersView({
             title="Casa dos Lordes"
           />
 
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar p-1.5 rounded-2xl bg-[#172554]/90 border border-blue-400/20">
             {[
-              {
-                id: 'plenario' as const,
-                title: 'Plenário ao Vivo',
-                meta: 'Debate e voz ao vivo',
-                icon: ScrollText,
-              },
-              {
-                id: 'bancadas' as const,
-                title: 'Bancadas & Mesa',
-                meta: `${(world.lordsSeats || []).length}/${LORDS_SEATS_CAPACITY} pares`,
-                icon: Users,
-              },
-              {
-                id: 'revisao' as const,
-                title: 'Revisão & Arquivo',
-                meta: `${lordsBills.length} em revisão`,
-                icon: FileCheck2,
-              },
-              {
-                id: 'sessoes' as const,
-                title: 'Sessões & Atas',
-                meta: `${sessions.filter((s) => s.house === 'lords').length} sessão(ões)`,
-                icon: CalendarClock,
-              },
-            ].map((block) => {
-              const Icon = block.icon;
-              const active = lordsSub === block.id;
+              { id: 'plenario' as const, label: 'Plenário ao Vivo', icon: ScrollText, iconColor: 'text-rose-400' },
+              { id: 'bancadas' as const, label: `Bancadas & Mesa (${(world.lordsSeats || []).length}/${LORDS_SEATS_CAPACITY})`, icon: Users, iconColor: 'text-rose-300' },
+              { id: 'revisao' as const, label: `Revisão & Arquivo (${lordsBills.length})`, icon: FileCheck2, iconColor: 'text-amber-400' },
+              { id: 'sessoes' as const, label: `Sessões & Atas (${sessions.filter((s) => s.house === 'lords').length})`, icon: CalendarClock, iconColor: 'text-rose-400' },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const active = lordsSub === tab.id;
               return (
                 <button
-                  key={block.id}
+                  key={tab.id}
                   type="button"
-                  onClick={() => setLordsSub(block.id)}
-                  className={`text-left p-3.5 rounded-2xl border transition-all flex items-start gap-3 ${
+                  onClick={() => setLordsSub(tab.id)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 border ${
                     active
-                      ? 'bg-[#122952] border-[#d4af37] shadow-md'
-                      : 'bg-[#0a192f] border-[#1E3560] hover:border-[#d4af37]/50 hover:bg-[#102447]'
+                      ? 'bg-rose-500/20 text-rose-200 border-rose-400/65 shadow-xs'
+                      : 'border-transparent text-slate-200 hover:text-white hover:bg-[#1e3a8a]/50'
                   }`}
                 >
-                  <div
-                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
-                      active
-                        ? 'bg-[#d4af37]/15 border-[#d4af37]/70 text-[#d4af37]'
-                        : 'bg-[#081325] border-[#1E3560] text-[#d4af37]/80'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className={`text-xs sm:text-sm font-bold leading-snug ${active ? 'text-[#d4af37]' : 'text-white'}`}>
-                      {block.title}
-                    </div>
-                    <div className="text-[11px] text-slate-300/80 leading-snug mt-0.5 font-mono-num">
-                      {block.meta}
-                    </div>
-                  </div>
+                  <Icon className={`w-3.5 h-3.5 shrink-0 ${tab.iconColor}`} />
+                  <span>{tab.label}</span>
                 </button>
               );
             })}
@@ -5062,36 +4740,6 @@ export function PowersView({
 
           {lordsSub === 'bancadas' && (
             <>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-            <div className="p-3 rounded-xl bg-[#0D1D3A] border border-[#1E3560]">
-              <div className="text-[10px] font-bold uppercase text-[#D4AF37]">Mandato · Lorde Presidente</div>
-              <div className="font-semibold text-white leading-snug break-words mt-0.5">{world.lordSpeakerName || 'Cargo Vago'}</div>
-              <div className="text-[10px] text-slate-400 font-mono-num mt-0.5">
-                {world.lordSpeakerUserId
-                  ? getOfficeMandateInfo(world, 'lordSpeaker', 'leadershipBoardDays').summaryLabel
-                  : `Duração da Mesa: ${getOfficeMandateInfo(world, 'lordSpeaker', 'leadershipBoardDays').durationDays} dias`}
-              </div>
-            </div>
-            <div className="p-3 rounded-xl bg-[#0D1D3A] border border-[#1E3560]">
-              <div className="text-[10px] font-bold uppercase text-[#D4AF37]">Mandato · Vice-Lorde Presidente</div>
-              <div className="font-semibold text-white leading-snug break-words mt-0.5">{world.viceLordSpeakerName || 'Cargo Vago'}</div>
-              <div className="text-[10px] text-slate-400 font-mono-num mt-0.5">
-                {world.viceLordSpeakerUserId
-                  ? getOfficeMandateInfo(world, 'viceLordSpeaker', 'leadershipBoardDays').summaryLabel
-                  : `Duração da Mesa: ${getOfficeMandateInfo(world, 'viceLordSpeaker', 'leadershipBoardDays').durationDays} dias`}
-              </div>
-            </div>
-            <div className="p-3 rounded-xl bg-[#0D1D3A] border border-[#1E3560]">
-              <div className="text-[10px] font-bold uppercase text-[#D4AF37]">Legislatura da União</div>
-              <div className="font-semibold text-white mt-0.5">
-                Duração: {getOfficeMandateInfo(world, 'lords_legislature', 'unionLegislativeDays').durationDays} dias
-              </div>
-              <div className="text-[10px] text-slate-400 mt-0.5">
-                Definida pela Comissão Eleitoral
-              </div>
-            </div>
-          </div>
-
           <HemicycleBar
             title="Bancadas da Casa dos Lordes"
             subtitle={`Presidência: ${world.lordSpeakerName || 'Vaga'} · Vice-Presidência: ${world.viceLordSpeakerName || 'Vaga'}`}
@@ -5378,7 +5026,7 @@ export function PowersView({
           </div>
 
           {/* Sub-abas: Legislativo Regional & Executivo Regional + Seletor Exclusivo de Região */}
-          <div className="flex flex-wrap items-center justify-between gap-3 p-2 rounded-2xl bg-[#0D1D3A] border border-[#1E3560]">
+          <div className="flex flex-wrap items-center justify-between gap-3 p-2 rounded-2xl bg-[#172554] border border-blue-400/25">
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
               <button
                 type="button"
@@ -5407,7 +5055,7 @@ export function PowersView({
             </div>
 
             {lockedDevolvedRegion ? (
-              <div className="px-3 py-1.5 rounded-xl bg-[#D4AF37] text-[#071124] text-xs font-bold whitespace-nowrap shrink-0">
+              <div className="px-3 py-1.5 rounded-xl bg-[#D4AF37] text-[#0f172a] text-xs font-bold whitespace-nowrap shrink-0">
                 Região Ativa: {getNation(lockedDevolvedRegion).name}
               </div>
             ) : (
@@ -5422,8 +5070,8 @@ export function PowersView({
                       onClick={() => setDevolvedHousePick(nId)}
                       className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 border ${
                         isActive
-                          ? 'bg-[#D4AF37] text-[#071124] border-[#D4AF37] shadow-xs'
-                          : 'bg-[#081327] border-[#1E3560] text-slate-300 hover:text-white'
+                          ? 'bg-[#D4AF37] text-[#0f172a] border-[#D4AF37] shadow-xs'
+                          : 'bg-[#0f172a] border-blue-400/25 text-slate-300 hover:text-white'
                       }`}
                     >
                       {nObj.name}
