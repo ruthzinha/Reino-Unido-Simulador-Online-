@@ -18,6 +18,7 @@ import {
   getCitiesForNation,
   getNation,
   getNotaryFees,
+  getTaxRates,
   getParty,
   getPartyCodeOrLabel,
   getSectorLabel,
@@ -122,6 +123,7 @@ import type {
   SeatHolder,
   SessionMinutes,
   SiblingRequest,
+  TaxRatesConfig,
   UniversityDiploma,
   WorldState,
 } from '../types/game';
@@ -4405,14 +4407,38 @@ export async function fsDeleteInstantKey(keyId: string): Promise<GameSnapshot> {
 
 export async function fsRequestIncorporationCertificate(sector: CompanySector): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
-  const fee = 150;
-  if (me.balanceGBP < fee) throw new Error(`Saldo insuficiente para emitir Certificado de Incorporação na Companies House (£${fee}).`);
+  const taxCfg = getTaxRates(snap.world.taxRates);
+  const fee = Math.max(0, Number(taxCfg.incorporationFeeGBP) || 150);
+  if (me.balanceGBP < fee) throw new Error(`Saldo insuficiente para emitir Certificado de Incorporação na Companies House (${formatGBP(fee)}).`);
 
   const { firestoreMod, db } = getActiveBundleOrThrow();
   await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
     balanceGBP: me.balanceGBP - fee,
     updatedAt: firestoreMod.serverTimestamp(),
   });
+
+  const nextTreasury = (Number(snap.world.treasuryBalance) || 0) + fee;
+  const txList = await getExtrasArray<BankTransaction>('transactions');
+  if (fee > 0) {
+    await firestoreMod.setDoc(
+      firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+      { treasuryBalance: nextTreasury, updatedAt: firestoreMod.serverTimestamp() },
+      { merge: true }
+    );
+    txList.unshift({
+      id: genId('tx'),
+      fromId: me.userId,
+      fromName: me.politicalName,
+      toId: 'treasury',
+      toName: 'Tesouro de Sua Majestade',
+      amountGBP: fee,
+      category: 'tax',
+      description: `Taxa de Certificado de Incorporação · ${getSectorLabel(sector)}`,
+      claimed: true,
+      createdAt: Date.now(),
+    });
+    await setExtrasArray('transactions', txList.slice(0, 120));
+  }
 
   const certs = await getExtrasArray<IncorporationCertificate>('incorporation_certificates');
   const crn = `CRN-${Math.floor(100000 + Math.random() * 900000)}`;
@@ -4443,8 +4469,13 @@ export async function fsRequestIncorporationCertificate(sector: CompanySector): 
 
   const updatedMe = { ...me, balanceGBP: me.balanceGBP - fee };
   return buildUpdatedSnapshot({
+    world: { ...snap.world, treasuryBalance: nextTreasury },
     currentUser: updatedMe,
     incorporationCertificates: next.filter((c) => me.isRoyalty || snap.world.cabinet?.trade?.userId === me.userId || c.userId === me.userId),
+    transactions: txList.slice(0, 120),
+    treasuryTransactions: txList
+      .filter((t) => t.fromId === 'treasury' || t.toId === 'treasury' || t.category === 'tax')
+      .slice(0, 30),
   });
 }
 
@@ -9180,14 +9211,23 @@ export async function fsPayBudgetPayroll(budgetId: string): Promise<GameSnapshot
   const { firestoreMod, db } = getActiveBundleOrThrow();
   const txList = await getExtrasArray<BankTransaction>('transactions');
   const nextCitizens = [...(snap.citizens || [])];
+  const taxCfg = getTaxRates(w.taxRates);
+  let totalIrWithheld = 0;
+  let totalNiWithheld = 0;
 
   for (const [uid, info] of payouts.entries()) {
     const idx = nextCitizens.findIndex((c) => c.userId === uid);
     if (idx === -1) continue;
     const cit = nextCitizens[idx];
-    nextCitizens[idx] = { ...cit, balanceGBP: cit.balanceGBP + info.amount };
+    const irAmt = Math.round(((info.amount * taxCfg.incomeTaxPct) / 100) * 100) / 100;
+    const niAmt = Math.round(((info.amount * taxCfg.nationalInsurancePct) / 100) * 100) / 100;
+    const netAmt = Math.max(0, Math.round((info.amount - irAmt - niAmt) * 100) / 100);
+    totalIrWithheld += irAmt;
+    totalNiWithheld += niAmt;
+
+    nextCitizens[idx] = { ...cit, balanceGBP: cit.balanceGBP + netAmt };
     await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', uid), {
-      balanceGBP: cit.balanceGBP + info.amount,
+      balanceGBP: cit.balanceGBP + netAmt,
       updatedAt: firestoreMod.serverTimestamp(),
     });
     txList.unshift({
@@ -9196,12 +9236,40 @@ export async function fsPayBudgetPayroll(budgetId: string): Promise<GameSnapshot
       fromName: 'Tesouro do Reino Unido',
       toId: uid,
       toName: cit.politicalName,
-      amountGBP: info.amount,
+      amountGBP: netAmt,
       category: 'salary',
-      description: `Folha Orçamentária (${info.label})`,
+      description: `Folha Orçamentária líquida (${info.label}) · Bruto ${formatGBP(info.amount)}`,
       claimed: true,
       createdAt: Date.now(),
     });
+    if (irAmt > 0) {
+      txList.unshift({
+        id: genId('tx'),
+        fromId: uid,
+        fromName: cit.politicalName,
+        toId: 'treasury',
+        toName: 'Receita Real · Tesouro',
+        amountGBP: irAmt,
+        category: 'tax',
+        description: `Imposto de Renda (${taxCfg.incomeTaxPct}%) retido na folha · ${info.label}`,
+        claimed: true,
+        createdAt: Date.now(),
+      });
+    }
+    if (niAmt > 0) {
+      txList.unshift({
+        id: genId('tx'),
+        fromId: uid,
+        fromName: cit.politicalName,
+        toId: 'treasury',
+        toName: 'Receita Real · Seguro Nacional',
+        amountGBP: niAmt,
+        category: 'tax',
+        description: `Seguro Nacional (${taxCfg.nationalInsurancePct}%) retido na folha · ${info.label}`,
+        claimed: true,
+        createdAt: Date.now(),
+      });
+    }
   }
 
   const nextCompanies = companies.map((comp) => {
@@ -9225,7 +9293,8 @@ export async function fsPayBudgetPayroll(budgetId: string): Promise<GameSnapshot
   const nextBudgets = (w.budgets || []).map((b) =>
     b.id === budgetId ? { ...b, payrollPaidAt: Date.now(), payrollPaidByName: me.politicalName } : b
   );
-  const nextTreasury = w.treasuryBalance - totalSpent;
+  const totalWithheld = Math.round((totalIrWithheld + totalNiWithheld) * 100) / 100;
+  const nextTreasury = Math.round((w.treasuryBalance - totalSpent + totalWithheld) * 100) / 100;
   await firestoreMod.setDoc(
     firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
     { budgets: nextBudgets, treasuryBalance: nextTreasury, updatedAt: firestoreMod.serverTimestamp() },
@@ -9237,7 +9306,7 @@ export async function fsPayBudgetPayroll(budgetId: string): Promise<GameSnapshot
     id: genId('gaz'),
     type: 'downing_street',
     title: `Folha & Repasses Executados: ${budget.title}`,
-    body: `${me.politicalName} (Tesouro de Sua Majestade) liquidou £${totalSpent.toLocaleString('pt-BR')} em salários de agentes públicos e repasses às empresas estatais.`,
+    body: `${me.politicalName} (Tesouro de Sua Majestade) liquidou £${totalSpent.toLocaleString('pt-BR')} em salários e repasses, com retenção automática de £${totalIrWithheld.toLocaleString('pt-BR')} (IR) e £${totalNiWithheld.toLocaleString('pt-BR')} (Seguro Nacional) para o Tesouro.`,
     authorId: me.userId,
     authorName: me.politicalName,
     createdAt: Date.now(),
@@ -9878,6 +9947,63 @@ export async function fsUpdateNotaryFees(feesPatch: Partial<NotaryFeesConfig>): 
     { merge: true }
   );
   return buildUpdatedSnapshot({ world: { ...snap.world, notaryFees: nextFees } });
+}
+
+export async function fsUpdateTaxRates(
+  patch: Partial<TaxRatesConfig> & { companyFoundationFeeGBP?: number }
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const w = snap.world;
+  const isTreasury = w.cabinet?.treasury?.userId === me.userId;
+  const isPM = w.pmUserId === me.userId;
+  if (!me.isRoyalty && !isTreasury && !isPM) {
+    throw new Error('Somente o(a) Chanceler do Erário, o(a) Primeiro-Ministro(a) ou a Administração Real pode alterar as alíquotas da Receita Real.');
+  }
+
+  const current = getTaxRates(w.taxRates);
+  const nextTaxRates = getTaxRates({
+    incomeTaxPct: patch.incomeTaxPct ?? current.incomeTaxPct,
+    corporateTaxPct: patch.corporateTaxPct ?? current.corporateTaxPct,
+    vatPct: patch.vatPct ?? current.vatPct,
+    nationalInsurancePct: patch.nationalInsurancePct ?? current.nationalInsurancePct,
+    propertyTaxGBP: patch.propertyTaxGBP ?? current.propertyTaxGBP,
+    incorporationFeeGBP: patch.incorporationFeeGBP ?? current.incorporationFeeGBP,
+  });
+
+  const parsedFoundation = parseFlexibleDecimal(patch.companyFoundationFeeGBP);
+  const nextFoundationFee =
+    patch.companyFoundationFeeGBP !== undefined && Number.isFinite(parsedFoundation) && parsedFoundation >= 0
+      ? Math.round(parsedFoundation * 100) / 100
+      : w.companyFoundationFeeGBP;
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    {
+      taxRates: nextTaxRates,
+      companyFoundationFeeGBP: nextFoundationFee,
+      updatedAt: firestoreMod.serverTimestamp(),
+    },
+    { merge: true }
+  );
+
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: 'downing_street',
+    title: 'Receita Real · Alíquotas Tributárias Atualizadas',
+    body: `${me.politicalName} atualizou o Sistema Tributário do Reino Unido: IR ${nextTaxRates.incomeTaxPct}% · Corporativo ${nextTaxRates.corporateTaxPct}% · IVA ${nextTaxRates.vatPct}% · Seguro Nacional ${nextTaxRates.nationalInsurancePct}% · Residencial ${formatGBP(nextTaxRates.propertyTaxGBP)}/mês · Incorporação ${formatGBP(nextTaxRates.incorporationFeeGBP)} · Fundação de Empresa ${formatGBP(nextFoundationFee)}.`,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: Date.now(),
+  });
+
+  return buildUpdatedSnapshot({
+    world: {
+      ...w,
+      taxRates: nextTaxRates,
+      companyFoundationFeeGBP: nextFoundationFee,
+    },
+  });
 }
 
 export async function fsDeleteNotaryCertificate(docId: string): Promise<GameSnapshot> {

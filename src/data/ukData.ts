@@ -1154,6 +1154,34 @@ export function getNotaryFees(raw?: Partial<Record<keyof typeof DEFAULT_NOTARY_F
   };
 }
 
+export const DEFAULT_TAX_RATES = {
+  incomeTaxPct: 20,
+  corporateTaxPct: 19,
+  vatPct: 20,
+  nationalInsurancePct: 8,
+  propertyTaxGBP: 50,
+  incorporationFeeGBP: 150,
+} as const;
+
+export function getTaxRates(raw?: Partial<Record<keyof typeof DEFAULT_TAX_RATES, number>> | null) {
+  const cleanPct = (v: unknown, fallback: number) => {
+    const n = parseFlexibleDecimal(v as number | string | null | undefined);
+    return Number.isFinite(n) ? Math.min(60, Math.max(0, Math.round(n * 100) / 100)) : fallback;
+  };
+  const cleanGBP = (v: unknown, fallback: number) => {
+    const n = parseFlexibleDecimal(v as number | string | null | undefined);
+    return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : fallback;
+  };
+  return {
+    incomeTaxPct: cleanPct(raw?.incomeTaxPct, DEFAULT_TAX_RATES.incomeTaxPct),
+    corporateTaxPct: cleanPct(raw?.corporateTaxPct, DEFAULT_TAX_RATES.corporateTaxPct),
+    vatPct: cleanPct(raw?.vatPct, DEFAULT_TAX_RATES.vatPct),
+    nationalInsurancePct: cleanPct(raw?.nationalInsurancePct, DEFAULT_TAX_RATES.nationalInsurancePct),
+    propertyTaxGBP: cleanGBP(raw?.propertyTaxGBP, DEFAULT_TAX_RATES.propertyTaxGBP),
+    incorporationFeeGBP: cleanGBP(raw?.incorporationFeeGBP, DEFAULT_TAX_RATES.incorporationFeeGBP),
+  };
+}
+
 export function randomId(prefix = 'id'): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
 }

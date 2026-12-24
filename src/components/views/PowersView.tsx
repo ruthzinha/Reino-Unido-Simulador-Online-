@@ -9,6 +9,7 @@ import {
   FileCheck2,
   Landmark,
   Lock,
+  Receipt,
   Scale,
   ScrollText,
   ShieldCheck,
@@ -50,12 +51,15 @@ import type {
   Election,
   GameSnapshot,
   GazetteEntry,
+  IncorporationCertificate,
   InternalElection,
   LegalArticle,
   LegislativeHouseId,
   MinutaType,
+  NotaryDocument,
   OpenContract,
   ParliamentaryCPI,
+  PropertyRentalListing,
   SabatinaEntry,
   WorldState,
 } from '../../types/game';
@@ -115,6 +119,7 @@ import { LiveSessionPanel } from '../LiveSessionPanel';
 import { LegalDocumentEditor, LegalDocumentView } from '../LegalDocumentEditor';
 import { CitizenAvatar, CrownSvg, GiftBoxSvg, InstitutionBanner } from '../UkSymbols';
 import { InstitutionLogo } from '../InstitutionLogo';
+import { RoyalRevenuePanel } from '../RoyalRevenuePanel';
 import { TreasuryFinancePanel } from '../TreasuryFinancePanel';
 import { DevolvedExecutivePanel } from './DevolvedExecutivePanel';
 import { DevolvedLegislaturePanel } from './DevolvedLegislaturePanel';
@@ -133,6 +138,9 @@ interface PowersViewProps {
   courtCases: CourtCase[];
   claims: ChristmasClaim[];
   companies?: Company[];
+  notaryDocs?: NotaryDocument[];
+  incorporationCertificates?: IncorporationCertificate[];
+  propertyRentals?: PropertyRentalListing[];
   treasuryTransactions?: BankTransaction[];
   openContracts?: OpenContract[];
   barExams?: import('../../types/game').BarExam[];
@@ -152,10 +160,14 @@ function isBankInitialSub(raw?: string): boolean {
   return raw === 'bank' || raw === 'banco' || raw === 'central_bank' || raw === 'nsi';
 }
 
+function isTaxInitialSub(raw?: string): boolean {
+  return raw === 'receita' || raw === 'receita_real' || raw === 'tax' || raw === 'tributos';
+}
+
 function normalizeSub(raw?: string): PowerSub {
   if (raw === 'parliament') return 'commons';
   if (raw === 'legislation') return 'crown';
-  if (isBankInitialSub(raw)) return 'executive';
+  if (isBankInitialSub(raw) || isTaxInitialSub(raw)) return 'executive';
   if (raw && raw.startsWith('judiciary:')) return 'judiciary';
   if (raw && raw.startsWith('devolved:')) return 'devolved';
   if (
@@ -234,6 +246,9 @@ export function PowersView({
   courtCases,
   claims,
   companies = [],
+  notaryDocs = [],
+  incorporationCertificates = [],
+  propertyRentals = [],
   treasuryTransactions = [],
   openContracts = [],
   barExams = [],
@@ -250,8 +265,8 @@ export function PowersView({
   const initialOrganTab = extractOrganTab(initialSub);
 
   const [crownSub, setCrownSub] = useState<'casa_real' | 'sancao' | 'arquivo'>('casa_real');
-  const [execSub, setExecSub] = useState<'gabinete' | 'cartorio' | 'decretos' | 'orcamento' | 'banco'>(
-    isBankInitialSub(initialSub) ? 'banco' : 'gabinete',
+  const [execSub, setExecSub] = useState<'gabinete' | 'cartorio' | 'decretos' | 'orcamento' | 'receita' | 'banco'>(
+    isBankInitialSub(initialSub) ? 'banco' : isTaxInitialSub(initialSub) ? 'receita' : 'gabinete',
   );
   const [commonsSub, setCommonsSub] = useState<'plenario' | 'bancadas' | 'pauta' | 'sessoes'>('plenario');
   const [lordsSub, setLordsSub] = useState<'plenario' | 'bancadas' | 'revisao' | 'sessoes'>('plenario');
@@ -264,6 +279,8 @@ export function PowersView({
       }
       if (isBankInitialSub(initialSub)) {
         setExecSub('banco');
+      } else if (isTaxInitialSub(initialSub)) {
+        setExecSub('receita');
       }
     }
   }, [initialSub]);
@@ -2187,6 +2204,13 @@ export function PowersView({
                 activeCls: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/65',
               },
               {
+                id: 'receita' as const,
+                label: 'Receita Real',
+                icon: Receipt,
+                iconColor: 'text-amber-400',
+                activeCls: 'bg-amber-500/20 text-amber-200 border-amber-400/65',
+              },
+              {
                 id: 'banco' as const,
                 label: 'Banco da Inglaterra',
                 icon: Landmark,
@@ -3436,6 +3460,28 @@ export function PowersView({
           </div>
             </>
           )}
+          {/* 2A. RECEITA REAL · SISTEMA TRIBUTÁRIO DO REINO UNIDO */}
+          {execSub === 'receita' && (
+            <RoyalRevenuePanel
+              world={world}
+              me={me}
+              citizens={citizens}
+              companies={companies}
+              notaryDocs={notaryDocs}
+              incorporationCertificates={incorporationCertificates}
+              propertyRentals={propertyRentals}
+              treasuryTransactions={treasuryTransactions}
+              openContracts={openContracts}
+              isRoyalAdmin={isRoyalAdmin}
+              sessionToken={sessionToken}
+              onSnapshot={onSnapshot}
+              onNotify={onNotify}
+              onOpenNotary={() => onNavigate?.('more', 'notary')}
+              onOpenCabinet={() => setExecSub('gabinete')}
+              onOpenBudget={() => setExecSub('orcamento')}
+            />
+          )}
+
           {/* 2B. BANCO DA INGLATERRA & NS&I (Integrado em 10 Downing Street) */}
           {execSub === 'banco' && (
             <div className="space-y-5">

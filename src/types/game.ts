@@ -495,6 +495,7 @@ export interface WorldState {
   notaryHeadName?: string | null;
   notaryStaff?: SeatHolder[];
   notaryFees?: NotaryFeesConfig;
+  taxRates?: TaxRatesConfig;
   organApplicants: Record<string, SeatHolder[]>;
   sabatinas: SabatinaEntry[];
   nations?: Record<NationId, DevolvedNationState>;
@@ -558,6 +559,15 @@ export interface NotaryFeesConfig {
   procuracaoGBP: number;
   certidaoGBP: number;
   contratoGBP: number;
+}
+
+export interface TaxRatesConfig {
+  incomeTaxPct: number;
+  corporateTaxPct: number;
+  vatPct: number;
+  nationalInsurancePct: number;
+  propertyTaxGBP: number;
+  incorporationFeeGBP: number;
 }
 
 export interface PartyBoardElection {

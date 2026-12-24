@@ -23,6 +23,7 @@ import type {
   NotaryFeesConfig,
   PostAuthorProfileType,
   SabatinaEntry,
+  TaxRatesConfig,
 } from '../types/game';
 import { isFirebaseConnected, connectFirebaseWithConfig, getDefaultAppletFirebaseConfig } from './firebaseCdn';
 import { defaultWorldState } from './firestoreSync';
@@ -187,6 +188,7 @@ import {
   fsUpdateElectionCalendar,
   fsUpdateMyProfile,
   fsUpdateNotaryFees,
+  fsUpdateTaxRates,
   fsUpdateUniversitySettings,
   fsVoteBillAmendment,
   fsVoteBudget,
@@ -2339,4 +2341,12 @@ export function submitBarExamAttempt(
 ): Promise<{ snapshot: GameSnapshot; passed: boolean; scorePct: number; correctCount: number; totalQuestions: number }> {
   if (isFirebaseConnected()) return fsSubmitBarExamAttempt(examId, answers);
   return apiRequest('/api/bar-exams/submit', 'POST', token, { examId, answers });
+}
+
+export function updateTaxRates(
+  patch: Partial<TaxRatesConfig> & { companyFoundationFeeGBP?: number },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsUpdateTaxRates(patch);
+  return apiRequest<GameSnapshot>('/api/treasury/tax-rates', 'POST', token, patch);
 }

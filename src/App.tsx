@@ -1378,6 +1378,9 @@ function ReinoUnidoApp() {
             courtCases={courtCases}
             claims={claims}
             companies={companies}
+            notaryDocs={notaryDocs}
+            incorporationCertificates={snapshot?.incorporationCertificates || []}
+            propertyRentals={snapshot?.propertyRentals || []}
             treasuryTransactions={snapshot?.treasuryTransactions || []}
             openContracts={snapshot?.openContracts || world.openContracts || []}
             barExams={snapshot?.barExams || []}
