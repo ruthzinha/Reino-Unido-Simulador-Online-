@@ -108,7 +108,12 @@ import {
   isCommercialBankCompany,
   isPropertyMortgagedByLoan,
 } from '../../utils/banking';
-import { formatRelativeTime, getCitizenOffices, getResignableOffices } from '../../utils/citizenOffices';
+import {
+  formatRelativeTime,
+  getCitizenOffices,
+  getResignableOffices,
+  getUniqueProfileBadges,
+} from '../../utils/citizenOffices';
 import {
   GENDER_OPTIONS,
   type GenderType,
@@ -126,7 +131,14 @@ import {
   OfficialCertificateModal,
   UkIdentityCard,
 } from '../UkIdentityCard';
-import { CitizenAvatar, CrownSvg, GiftBoxSvg, RoyalCoatOfArmsSvg, VectorAvatarIcon } from '../UkSymbols';
+import {
+  CitizenAvatar,
+  CrimsonWaxSealSvg,
+  CrownSvg,
+  GiftBoxSvg,
+  RoyalCoatOfArmsSvg,
+  VectorAvatarIcon,
+} from '../UkSymbols';
 import { BankingView } from './BankingView';
 import { StockExchangeView } from './StockExchangeView';
 import { CompaniesView } from './CompaniesView';
@@ -376,8 +388,8 @@ export function MoreView({
   const [pollAnswerDrafts, setPollAnswerDrafts] = useState<Record<string, Record<string, number>>>({});
 
   // Profile state
-  const [profileSubTab, setProfileSubTab] = useState<'resumo' | 'docs' | 'diplomas' | 'edit'>(
-    initialSub === 'profile_edit' ? 'edit' : 'resumo'
+  const [profileSubTab, setProfileSubTab] = useState<'docs' | 'diplomas' | 'edit'>(
+    initialSub === 'profile_edit' ? 'edit' : 'docs'
   );
   const [profName, setProfName] = useState(me.politicalName);
   const [profGender, setProfGender] = useState<GenderType>(me.gender || 'masculino');
@@ -2972,54 +2984,74 @@ export function MoreView({
                           Nenhuma averbação de divórcio registrada até o momento.
                         </p>
                       ) : (
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                           {divorceDocs.map((d) => {
                             const isRoyalSigned = d.signatureStatus === 'signed';
                             return (
                               <div
                                 key={d.id}
-                                className="p-4 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2 text-xs"
+                                className="rounded-xl p-[6px] shadow-md"
+                                style={{
+                                  background:
+                                    'repeating-linear-gradient(45deg, #F3DDD9 0px, #F3DDD9 3px, #C87B78 3px, #C87B78 4.5px, #E6B5B0 4.5px, #E6B5B0 7px, #B54C4E 7px, #B54C4E 8px)',
+                                }}
                               >
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300 font-mono-num">
-                                    {d.crownNumber || d.protocol}
-                                  </span>
-                                  <span
-                                    className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase border ${
-                                      isRoyalSigned
-                                        ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
-                                        : 'bg-amber-500/20 border-amber-400/40 text-amber-200'
-                                    }`}
+                                <div className="relative bg-[#FBF7EC] border-2 border-[#C5A059] p-4 text-[#111827] space-y-2.5 text-xs overflow-hidden">
+                                  <div className="pointer-events-none absolute inset-1.5 border border-[#B54C4E]/30" />
+                                  <div className="relative z-10 flex items-center justify-between gap-2 border-b border-[#D8C59B] pb-2">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <RoyalCoatOfArmsSvg className="w-7 h-7 shrink-0" />
+                                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#6F1D1B] font-mono-num truncate">
+                                        {d.crownNumber || d.protocol}
+                                      </span>
+                                    </div>
+                                    <span
+                                      className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase border shrink-0 ${
+                                        isRoyalSigned
+                                          ? 'bg-emerald-700/15 border-emerald-700/35 text-emerald-900'
+                                          : 'bg-amber-700/15 border-amber-700/35 text-[#6F1D1B]'
+                                      }`}
+                                    >
+                                      {isRoyalSigned ? 'Selo Real' : 'Aguardando Real'}
+                                    </span>
+                                  </div>
+                                  <div
+                                    className="relative z-10 font-bold text-sm text-[#0F172A]"
+                                    style={{ fontFamily: "'Fraunces', Georgia, serif" }}
                                   >
-                                    {isRoyalSigned ? 'Selo Real' : 'Aguardando Real'}
-                                  </span>
+                                    {d.title}
+                                  </div>
+                                  <div className="relative z-10 text-[#374151]">
+                                    Partes: <strong>{d.parties}</strong>
+                                  </div>
+                                  <div className="relative z-10 pt-2 border-t border-[#D8C59B] flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-1.5 text-[11px] text-[#4B5563]">
+                                      <CrimsonWaxSealSvg className="w-6 h-6 shrink-0" />
+                                      <span>Averbado em {new Date(d.createdAt).toLocaleDateString('pt-BR')}</span>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setCertPreview({
+                                          title: d.title,
+                                          subtitle: 'Chancelaria da Coroa · Averbação de Divórcio Civil',
+                                          protocol: d.protocol,
+                                          crownNumber: d.crownNumber,
+                                          issuedAt: d.createdAt,
+                                          parties: d.parties,
+                                          body: d.body,
+                                          signatureStatus: d.signatureStatus || 'pending_royal',
+                                          royalSignedBy: d.royalSignedBy,
+                                          royalSignedAt: d.royalSignedAt,
+                                          royalSealCode: d.royalSealCode,
+                                        })
+                                      }
+                                      className="px-2.5 py-1 rounded-lg bg-[#6F1D1B] hover:bg-[#8A2522] text-[#FBF7EC] text-[10px] font-bold shrink-0"
+                                    >
+                                      Visualizar Averbação
+                                    </button>
+                                  </div>
                                 </div>
-                                <div className="font-bold text-sm text-white">{d.title}</div>
-                                <div className="text-[var(--ink-soft)]">Partes: {d.parties}</div>
-                                <div className="text-[11px] text-[var(--ink-soft)]">
-                                  Averbado em {new Date(d.createdAt).toLocaleDateString('pt-BR')}
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setCertPreview({
-                                      title: d.title,
-                                      subtitle: 'Chancelaria da Coroa · Averbação de Divórcio Civil',
-                                      protocol: d.protocol,
-                                      crownNumber: d.crownNumber,
-                                      issuedAt: d.createdAt,
-                                      parties: d.parties,
-                                      body: d.body,
-                                      signatureStatus: d.signatureStatus || 'pending_royal',
-                                      royalSignedBy: d.royalSignedBy,
-                                      royalSignedAt: d.royalSignedAt,
-                                      royalSealCode: d.royalSealCode,
-                                    })
-                                  }
-                                  className="px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold"
-                                >
-                                  Visualizar Averbação
-                                </button>
                               </div>
                             );
                           })}
@@ -3310,117 +3342,178 @@ export function MoreView({
                           ];
                         }
                         const isRoyalSigned = d.signatureStatus === 'signed';
-                        const holderCitizen = d.holderUserId
-                          ? citizens.find((c) => c.userId === d.holderUserId)
-                          : undefined;
+                        const isIdentityCardDoc = d.type === 'identidade_eleitoral';
+                        if (isIdentityCardDoc) {
+                          return (
+                            <div
+                              key={d.id}
+                              className="p-3.5 rounded-xl bg-gradient-to-br from-[#071A40] via-[#0B2358] to-[#122E6B] border border-[#D4AF37]/45 text-xs space-y-2 text-white"
+                            >
+                              <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/15">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <RoyalCoatOfArmsSvg className="w-7 h-7 shrink-0" />
+                                  <div className="min-w-0">
+                                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#F2D388] font-mono-num">
+                                      Chancelaria da Coroa · {d.crownNumber || d.protocol}
+                                    </div>
+                                    <div className="text-[11px] text-blue-100/80 truncate">
+                                      Lavrado por {d.authorName} · Emissão: {new Date(d.createdAt).toLocaleDateString('pt-BR')}
+                                      {typeof d.feePaidGBP === 'number' && d.feePaidGBP > 0 ? ` · Taxa £${d.feePaidGBP}` : ''}
+                                    </div>
+                                  </div>
+                                </div>
+                                <span
+                                  className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase shrink-0 border ${
+                                    isRoyalSigned
+                                      ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+                                      : 'bg-amber-500/20 border-amber-400/40 text-amber-200'
+                                  }`}
+                                >
+                                  {isRoyalSigned ? 'Selo Real Aplicado' : 'Aguardando Assinatura Real'}
+                                </span>
+                              </div>
+                              <div className="text-sm font-bold text-white">{d.title}</div>
+                              <div className="text-blue-100/85">Titular: {displayParties}</div>
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/15">
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedNotaryIdDoc(d)}
+                                  className="px-3 py-1 rounded-lg bg-[#D4AF37] hover:bg-[#F2D388] text-[#071124] text-[10px] font-bold"
+                                >
+                                  Visualizar Cartão Oficial
+                                </button>
+                                <span className="font-serif italic text-[11px] text-amber-200/90">
+                                  {isRoyalSigned
+                                    ? `${d.royalSignedBy || 'Elizabeth II, Regina'} · Selo Real Validado`
+                                    : 'Aguardando Assinatura Real da Monarca'}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        }
                         return (
                           <div
                             key={d.id}
-                            className={`p-3.5 rounded-xl bg-[var(--paper)] border text-xs space-y-2 ${
-                              isRoyalSigned ? 'border-emerald-400/40' : 'border-amber-400/40'
-                            }`}
+                            className="rounded-xl p-[6px] shadow-md"
+                            style={{
+                              background:
+                                'repeating-linear-gradient(45deg, #F3DDD9 0px, #F3DDD9 3px, #C87B78 3px, #C87B78 4.5px, #E6B5B0 4.5px, #E6B5B0 7px, #B54C4E 7px, #B54C4E 8px)',
+                            }}
                           >
-                            <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
-                              <div className="flex items-center gap-2 min-w-0">
-                                <RoyalCoatOfArmsSvg className="w-7 h-7 shrink-0" />
-                                <div className="min-w-0">
-                                  <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300 font-mono-num">
-                                    Chancelaria da Coroa · {d.crownNumber || d.protocol} · {d.type.toUpperCase()}
-                                  </div>
-                                  <div className="text-[11px] text-[var(--ink-soft)] truncate">
-                                    Lavrado por {d.authorName} · Emissão: {new Date(d.createdAt).toLocaleDateString('pt-BR')}
-                                    {typeof d.feePaidGBP === 'number' && d.feePaidGBP > 0 ? ` · Taxa £${d.feePaidGBP}` : ''}
+                            <div className="relative bg-[#FBF7EC] border-2 border-[#C5A059] p-4 text-[#111827] text-xs space-y-2.5 overflow-hidden">
+                              <div className="pointer-events-none absolute inset-1.5 border border-[#B54C4E]/30" />
+                              <div className="relative z-10 flex items-center justify-between gap-2 pb-2 border-b border-[#D8C59B]">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <RoyalCoatOfArmsSvg className="w-7 h-7 shrink-0" />
+                                  <div className="min-w-0">
+                                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#6F1D1B] font-mono-num">
+                                      Chancelaria da Coroa · {d.crownNumber || d.protocol} · {d.type.toUpperCase()}
+                                    </div>
+                                    <div className="text-[11px] text-[#4B5563] truncate">
+                                      Lavrado por {d.authorName} · Emissão: {new Date(d.createdAt).toLocaleDateString('pt-BR')}
+                                      {typeof d.feePaidGBP === 'number' && d.feePaidGBP > 0 ? ` · Taxa £${d.feePaidGBP}` : ''}
+                                    </div>
                                   </div>
                                 </div>
-                              </div>
-                              <span
-                                className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase shrink-0 border ${
-                                  isRoyalSigned
-                                    ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
-                                    : 'bg-amber-500/20 border-amber-400/40 text-amber-200'
-                                }`}
-                              >
-                                {isRoyalSigned ? 'Selo Real Aplicado' : 'Aguardando Assinatura Real'}
-                              </span>
-                            </div>
-                            <div className="text-sm font-bold text-white">{d.title}</div>
-                            <div className="text-[var(--ink-soft)]">Partes: {displayParties}</div>
-                            {birthDayMonthLabel && (
-                              <div className="text-[11px] text-[#E8C966]">
-                                Data de Nascimento: <strong>{birthDayMonthLabel}</strong> · Data de Emissão:{' '}
-                                <span className="font-mono-num">{new Date(d.createdAt).toLocaleDateString('pt-BR')}</span>
-                              </div>
-                            )}
-                            <p className="whitespace-pre-line">{displayBody}</p>
-                            <AttachmentBadges docUrl={d.docUrl} pdfName={d.pdfName} pdfDataUrl={d.pdfDataUrl} />
-                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (d.type === 'identidade_eleitoral') {
-                                      setExpandedNotaryIdDoc(d);
-                                      return;
-                                    }
-                                    setCertPreview({
-                                      title: d.type === 'nascimento' ? 'CERTIDÃO DE NASCIMENTO' : d.title,
-                                      subtitle: `Chancelaria da Coroa · Cartório Real (${d.type.toUpperCase()})`,
-                                      protocol: d.protocol,
-                                      crownNumber: d.crownNumber,
-                                      issuedAt: d.createdAt,
-                                      parties: displayParties,
-                                      body: displayBody,
-                                      metadata: birthRows || [
-                                        { label: 'Nº Registro Oficial', value: d.crownNumber || `CHC-${d.protocol}` },
-                                        { label: 'Partes / Titular', value: displayParties, fullWidth: true },
-                                        ...(displayFiliation ? [{ label: 'Filiação', value: displayFiliation, fullWidth: true }] : []),
-                                        ...(birthDayMonthLabel
-                                          ? [{ label: 'Data de Nascimento', value: birthDayMonthLabel }]
-                                          : []),
-                                        { label: 'Data de Emissão', value: new Date(d.createdAt).toLocaleDateString('pt-BR') },
-                                        { label: 'Registrador / Cartório', value: `Cartório Real · ${d.authorName}` },
-                                      ],
-                                      signatureStatus: d.signatureStatus || 'pending_royal',
-                                      royalSignedBy: d.royalSignedBy,
-                                      royalSignedAt: d.royalSignedAt,
-                                      royalSealCode: d.royalSealCode,
-                                      citizenIdentity: holderCitizen,
-                                    });
-                                  }}
-                                  className="px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold"
+                                <span
+                                  className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase shrink-0 border ${
+                                    isRoyalSigned
+                                      ? 'bg-emerald-700/15 border-emerald-700/35 text-emerald-900'
+                                      : 'bg-amber-700/15 border-amber-700/35 text-[#6F1D1B]'
+                                  }`}
                                 >
-                                  Visualizar Documento Oficial
-                                </button>
-                                {(d.type === 'nascimento' || d.type === 'irmandade') &&
-                                  (notaryAuth.canManage ||
-                                    d.holderUserId === me.userId ||
-                                    d.authorId === me.userId ||
-                                    (d.involvedUserIds || []).includes(me.userId) ||
-                                    Boolean(
-                                      d.birthDetails &&
-                                        (d.birthDetails.childUserId === me.userId ||
-                                          d.birthDetails.parents.some((p) => p.userId === me.userId))
-                                    )) && (
-                                    <button
-                                      type="button"
-                                      disabled={deletingNotaryDocId === d.id}
-                                      onClick={() => setConfirmDeleteNotaryDoc(d)}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600/20 hover:bg-rose-600/35 border border-rose-400/40 text-rose-200 text-[10px] font-bold disabled:opacity-50"
-                                    >
-                                      <Trash2 className="w-3 h-3" />
-                                      <span>{deletingNotaryDocId === d.id ? 'Excluindo...' : 'Excluir Certidão'}</span>
-                                    </button>
-                                  )}
+                                  {isRoyalSigned ? 'Selo Real Aplicado' : 'Aguardando Assinatura Real'}
+                                </span>
                               </div>
-                              <span
-                                className={`font-serif italic text-[11px] ${
-                                  isRoyalSigned ? 'text-emerald-200' : 'text-amber-200/90'
-                                }`}
+                              <div
+                                className="relative z-10 text-sm font-bold text-[#0F172A]"
+                                style={{ fontFamily: "'Fraunces', Georgia, serif" }}
                               >
-                                {isRoyalSigned
-                                  ? `${d.royalSignedBy || 'Elizabeth II, Regina'} · Selo Real Validado`
-                                  : 'Aguardando Assinatura Real da Monarca'}
-                              </span>
+                                {d.title}
+                              </div>
+                              <div className="relative z-10 text-[#374151]">
+                                Partes: <strong>{displayParties}</strong>
+                              </div>
+                              {birthDayMonthLabel && (
+                                <div className="relative z-10 text-[11px] text-[#6F1D1B]">
+                                  Data de Nascimento: <strong>{birthDayMonthLabel}</strong> · Data de Emissão:{' '}
+                                  <span className="font-mono-num">{new Date(d.createdAt).toLocaleDateString('pt-BR')}</span>
+                                </div>
+                              )}
+                              <p
+                                className="relative z-10 whitespace-pre-line text-[#1F2937] leading-relaxed"
+                                style={{ fontFamily: "'Source Serif 4', Georgia, serif" }}
+                              >
+                                {displayBody}
+                              </p>
+                              <AttachmentBadges docUrl={d.docUrl} pdfName={d.pdfName} pdfDataUrl={d.pdfDataUrl} />
+                              <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#D8C59B]">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setCertPreview({
+                                        title: d.type === 'nascimento' ? 'CERTIDÃO DE NASCIMENTO' : d.title,
+                                        subtitle: `Chancelaria da Coroa · Cartório Real (${d.type.toUpperCase()})`,
+                                        protocol: d.protocol,
+                                        crownNumber: d.crownNumber,
+                                        issuedAt: d.createdAt,
+                                        parties: displayParties,
+                                        body: displayBody,
+                                        metadata: birthRows || [
+                                          { label: 'Nº Registro Oficial', value: d.crownNumber || `CHC-${d.protocol}` },
+                                          { label: 'Partes / Titular', value: displayParties, fullWidth: true },
+                                          ...(displayFiliation ? [{ label: 'Filiação', value: displayFiliation, fullWidth: true }] : []),
+                                          ...(birthDayMonthLabel
+                                            ? [{ label: 'Data de Nascimento', value: birthDayMonthLabel }]
+                                            : []),
+                                          { label: 'Data de Emissão', value: new Date(d.createdAt).toLocaleDateString('pt-BR') },
+                                          { label: 'Registrador / Cartório', value: `Cartório Real · ${d.authorName}` },
+                                        ],
+                                        signatureStatus: d.signatureStatus || 'pending_royal',
+                                        royalSignedBy: d.royalSignedBy,
+                                        royalSignedAt: d.royalSignedAt,
+                                        royalSealCode: d.royalSealCode,
+                                      });
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg bg-[#6F1D1B] hover:bg-[#8A2522] text-[#FBF7EC] text-[10px] font-bold"
+                                  >
+                                    Visualizar Pergaminho Oficial
+                                  </button>
+                                  {(d.type === 'nascimento' || d.type === 'irmandade') &&
+                                    (notaryAuth.canManage ||
+                                      d.holderUserId === me.userId ||
+                                      d.authorId === me.userId ||
+                                      (d.involvedUserIds || []).includes(me.userId) ||
+                                      Boolean(
+                                        d.birthDetails &&
+                                          (d.birthDetails.childUserId === me.userId ||
+                                            d.birthDetails.parents.some((p) => p.userId === me.userId))
+                                      )) && (
+                                      <button
+                                        type="button"
+                                        disabled={deletingNotaryDocId === d.id}
+                                        onClick={() => setConfirmDeleteNotaryDoc(d)}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-700/15 hover:bg-rose-700/25 border border-rose-700/35 text-rose-900 text-[10px] font-bold disabled:opacity-50"
+                                      >
+                                        <Trash2 className="w-3 h-3" />
+                                        <span>{deletingNotaryDocId === d.id ? 'Excluindo...' : 'Excluir Certidão'}</span>
+                                      </button>
+                                    )}
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  <CrimsonWaxSealSvg className="w-6 h-6 shrink-0" />
+                                  <span
+                                    className={`font-serif italic text-[11px] ${
+                                      isRoyalSigned ? 'text-emerald-900' : 'text-[#6F1D1B]'
+                                    }`}
+                                  >
+                                    {isRoyalSigned
+                                      ? `${d.royalSignedBy || 'Elizabeth II, Regina'} · Selo Real Validado`
+                                      : 'Aguardando Assinatura Real da Monarca'}
+                                  </span>
+                                </div>
+                              </div>
                             </div>
                           </div>
                         );
@@ -4198,184 +4291,214 @@ export function MoreView({
                 doc.birthDetails.parents.some((p) => p.userId === liveMe.userId))
           );
 
-        const activeRoyalTitle =
-          liveMe.royalTitle && liveMe.royalTitle.trim() && liveMe.royalTitle !== 'Nenhum'
-            ? liveMe.royalTitle.trim()
-            : null;
-        const royalHouseBadge = liveMe.isRoyalMember
-          ? liveMe.royalHouseRole || 'Membro da Família Real'
-          : null;
+        const profileParty = getParty(liveMe.party);
+        const profileNation = getNation(liveMe.nation);
+        const uniqueBadges = getUniqueProfileBadges(liveMe, world);
 
         return (
-          <div className="space-y-5">
-            {/* Cartão Superior Compacto do Perfil */}
-            <div className="rounded-3xl bg-gradient-to-br from-[#0B1E45] via-[#132B5E] to-[#3A0E20] border border-[#D4AF37]/35 p-5 sm:p-6 text-white shadow-xl space-y-4">
-              {/* 1. Topo do Card: Foto, Nome, Verificado/Coroa, @arroba, Localização e botão Editar Perfil */}
-              <div className="flex flex-col sm:flex-row sm:items-start gap-4 sm:gap-5 text-center sm:text-left">
-                <div className="mx-auto sm:mx-0 shrink-0">
-                  <CitizenAvatar
-                    avatarUrl={liveMe.avatarUrl}
-                    avatar={liveMe.avatar}
-                    name={liveMe.politicalName}
-                    partyColor={getParty(liveMe.party).color}
-                    sizeClass="w-20 h-20 sm:w-24 sm:h-24"
-                    textClass="text-4xl sm:text-5xl"
-                    roundedClass="rounded-2xl"
-                  />
-                </div>
-
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                    <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
+          <div className="space-y-4">
+            {/* Cartão Superior Compacto (Espelhado no Cartão da Tela Inicial) */}
+            <div className="rounded-3xl bg-gradient-to-br from-[#0B1E45] via-[#132B5E] to-[#3A0E20] border border-[#D4AF37]/35 p-4 sm:p-5 text-white shadow-xl space-y-3">
+              {/* Foto à esquerda + Nome, Verificado/Coroa, @usuario, Partido e Região */}
+              <div className="flex items-center gap-3 min-w-0">
+                <CitizenAvatar
+                  avatarUrl={liveMe.avatarUrl}
+                  avatar={liveMe.avatar}
+                  name={liveMe.politicalName}
+                  partyColor={profileParty.color}
+                  sizeClass="w-13 h-13 sm:w-14 sm:h-14"
+                  textClass="text-2xl"
+                  roundedClass="rounded-full"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <h2 className="font-display text-xl sm:text-2xl font-bold text-white leading-tight truncate">
                       {liveMe.politicalName}
                       {liveMe.familySurname ? ` ${liveMe.familySurname}` : ''}
                     </h2>
                     {liveMe.verified && (
-                      <BadgeCheck className="w-5 h-5 text-sky-400 shrink-0" aria-label="Perfil verificado" />
+                      <BadgeCheck className="w-4 h-4 text-sky-400 shrink-0" aria-label="Perfil verificado" />
                     )}
                     {(liveMe.isRoyalty || liveMe.isRoyalMember) && (
-                      <CrownSvg className="w-5 h-5 shrink-0" />
+                      <CrownSvg className="w-4 h-4 shrink-0" />
                     )}
                   </div>
-
-                  <div className="text-xs sm:text-sm font-mono-num text-[#F5D77A]/90">
-                    @{liveMe.handle || liveMe.userId.slice(0, 8)}
+                  <div className="text-xs text-blue-100/85 truncate mt-0.5">
+                    @{liveMe.handle || liveMe.userId.slice(0, 8)} ·{' '}
+                    {isUnaffiliatedParty(liveMe.party) ? 'Sem Partido' : profileParty.shortName} ·{' '}
+                    {profileNation.name} ({liveMe.constituency || profileNation.capital})
                   </div>
-
-                  <div className="inline-flex items-center justify-center sm:justify-start gap-1.5 text-xs text-blue-100/85">
-                    <MapPin className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
-                    <span>
-                      {getNation(liveMe.nation).name} — {liveMe.constituency || getNation(liveMe.nation).capital}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="mx-auto sm:mx-0 shrink-0">
-                  {profileSubTab === 'edit' ? (
-                    <button
-                      type="button"
-                      onClick={() => setProfileSubTab('resumo')}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-bold whitespace-nowrap transition-colors"
-                    >
-                      <ArrowLeft className="w-3.5 h-3.5" />
-                      <span>Voltar ao Perfil</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setProfileSubTab('edit')}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#F5D77A] text-[#071124] text-xs font-bold whitespace-nowrap shadow-sm transition-colors"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                      <span>Editar Perfil</span>
-                    </button>
-                  )}
                 </div>
               </div>
 
-              {/* 2. Biografia / Lema e Etiquetas Compactas de Cargos Públicos, Títulos & Ordem dos Advogados */}
-              <div className="pt-3.5 border-t border-white/10 space-y-3">
-                {(liveMe.slogan || liveMe.bio) && (
-                  <div className="space-y-1 text-center sm:text-left">
-                    {liveMe.slogan && (
-                      <p className="text-xs italic text-[#F5D77A]/95">“{liveMe.slogan}”</p>
-                    )}
-                    {liveMe.bio && (
-                      <p className="text-xs text-blue-100/85 leading-relaxed line-clamp-2">
-                        {liveMe.bio}
-                      </p>
-                    )}
-                  </div>
+              {/* Etiquetas Compactas Lado a Lado (Sem Títulos Repetidos) */}
+              <div className="flex flex-wrap gap-1.5">
+                {uniqueBadges.map((cargo) => (
+                  <span
+                    key={cargo}
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[11px] font-bold border ${
+                      cargo.includes('Monarca') || cargo.includes('Casa Real') || cargo.includes('Família Real')
+                        ? 'bg-amber-400 text-slate-950 border-amber-300'
+                        : cargo.includes('Ordem dos Advogados')
+                        ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
+                        : 'bg-white/15 text-white border-white/15'
+                    }`}
+                  >
+                    {cargo}
+                  </span>
+                ))}
+              </div>
+
+              {/* Único Botão Discreto: Editar Perfil (+ Renunciar se aplicável) */}
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                {profileSubTab === 'edit' ? (
+                  <button
+                    type="button"
+                    onClick={() => setProfileSubTab('docs')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/12 hover:bg-white/20 border border-white/20 text-white text-[11px] font-bold transition-colors"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Voltar ao Perfil</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setProfileSubTab('edit')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/12 hover:bg-white/20 border border-[#D4AF37]/40 text-[#F5D77A] text-[11px] font-bold transition-colors"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>Editar Perfil</span>
+                  </button>
                 )}
 
-                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                  {myOffices.length > 0 ? (
-                    myOffices.map((cargo) => (
-                      <span
-                        key={cargo}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border text-[11px] font-bold ${
-                          cargo.includes('Monarca') || cargo.includes('Casa Real')
-                            ? 'bg-[#D4AF37]/20 border-[#F5D77A]/60 text-[#F5D77A]'
-                            : 'bg-[#071124]/70 border-[#D4AF37]/45 text-[#F5D77A]'
-                        }`}
-                      >
-                        {cargo.includes('Monarca') || cargo.includes('Casa Real') ? (
-                          <CrownSvg className="w-3.5 h-3.5 shrink-0" />
-                        ) : (
-                          <Award className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
-                        )}
-                        <span>{cargo}</span>
-                      </span>
-                    ))
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-[#071124]/60 border border-white/15 text-[11px] font-semibold text-blue-100/90">
-                      <Award className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
-                      <span>{getGenderedCitizenNoun(liveMe.gender)}</span>
-                    </span>
-                  )}
-
-                  {activeRoyalTitle && (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-500/15 border border-[#D4AF37]/50 text-[11px] font-bold text-amber-200">
-                      <CrownSvg className="w-3.5 h-3.5 shrink-0" />
-                      <span>Título: {activeRoyalTitle}</span>
-                    </span>
-                  )}
-
-                  {royalHouseBadge && !myOffices.some((o) => o.includes(royalHouseBadge)) && (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-500/15 border border-[#D4AF37]/50 text-[11px] font-bold text-amber-200">
-                      <CrownSvg className="w-3.5 h-3.5 shrink-0" />
-                      <span>Casa Real: {royalHouseBadge}</span>
-                    </span>
-                  )}
-
-                  {liveMe.approvedBar && (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-500/15 border border-emerald-400/45 text-[11px] font-bold text-emerald-200">
-                      <Scale className="w-3.5 h-3.5 shrink-0" />
-                      <span>Ordem dos Advogados · Suprema Corte</span>
-                    </span>
-                  )}
-                </div>
-
-                {!isRoyalAdmin && resignableOffices.length > 0 && (
-                  <div className="pt-1 flex justify-center sm:justify-start">
-                    {!confirmResign ? (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmResign(true)}
-                        className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-[11px] font-bold transition-colors"
-                      >
-                        Renunciar ao Cargo
-                      </button>
-                    ) : (
-                      <div className="w-full p-3 rounded-2xl bg-black/35 border border-amber-400/40 space-y-2 text-xs text-left">
-                        <p className="text-[11px] text-amber-100">
-                          Confirma sua renúncia de <strong>{resignableOffices.join(', ')}</strong>? O cargo ficará vago imediatamente e uma nota será publicada na Gazeta Oficial do Reino Unido.
-                        </p>
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={handleResignOffice}
-                            className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold"
-                          >
-                            Confirmar Renúncia
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmResign(false)}
-                            className="px-3.5 py-1.5 rounded-lg border border-white/20 text-white text-[11px]"
-                          >
-                            Cancelar
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                {!isRoyalAdmin && resignableOffices.length > 0 && profileSubTab !== 'edit' && !confirmResign && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmResign(true)}
+                    className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-[11px] font-bold transition-colors"
+                  >
+                    Renunciar ao Cargo
+                  </button>
                 )}
               </div>
+
+              {confirmResign && !isRoyalAdmin && resignableOffices.length > 0 && (
+                <div className="p-3 rounded-2xl bg-black/35 border border-amber-400/40 space-y-2 text-xs">
+                  <p className="text-[11px] text-amber-100">
+                    Confirma sua renúncia de <strong>{resignableOffices.join(', ')}</strong>? O cargo ficará vago imediatamente e uma nota será publicada na Gazeta Oficial do Reino Unido.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleResignOffice}
+                      className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold"
+                    >
+                      Confirmar Renúncia
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmResign(false)}
+                      className="px-3.5 py-1.5 rounded-lg border border-white/20 text-white text-[11px]"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
-            {/* 3 Abas Públicas Horizontais Roláveis */}
+            {/* Dados Civis & Biografia Integrados Diretamente no Corpo do Perfil */}
+            {profileSubTab !== 'edit' && (
+              <div className="bg-[var(--card)] border border-[var(--line)] rounded-3xl p-4 sm:p-5 space-y-3.5">
+                {(liveMe.slogan || liveMe.bio) && (
+                  <div className="space-y-1 pb-3 border-b border-[var(--line)]">
+                    {liveMe.slogan && (
+                      <p className="text-xs italic text-[#F5D77A]">“{liveMe.slogan}”</p>
+                    )}
+                    <p className="text-xs text-[var(--ink-soft)] leading-relaxed whitespace-pre-line">
+                      {liveMe.bio?.trim() || 'Nenhuma biografia cadastrada ainda.'}
+                    </p>
+                  </div>
+                )}
+
+                {!liveMe.slogan && !liveMe.bio && (
+                  <p className="text-xs text-[var(--ink-soft)] pb-3 border-b border-[var(--line)]">
+                    Nenhuma biografia cadastrada ainda. Use o botão &quot;Editar Perfil&quot; para adicionar seu lema e apresentação.
+                  </p>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+                  <div className="p-3 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-0.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Registro Civil
+                    </div>
+                    <div className="font-mono-num font-bold text-white truncate">
+                      {liveMe.ukIdNumber || 'Aguardando emissão no Cartório'}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-0.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Estado Civil
+                    </div>
+                    <div className="font-bold text-white">
+                      {getGenderedMaritalStatus(liveMe.maritalStatus, liveMe.gender, liveMe.spouseName)}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-0.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Gênero
+                    </div>
+                    <div className="font-bold text-white">{getGenderLabel(liveMe.gender)}</div>
+                  </div>
+                  <div className="p-3 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-0.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Filiação Partidária
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-white truncate">
+                        {isUnaffiliatedParty(liveMe.party) ? 'Sem Partido' : profileParty.name}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => goSub('parties')}
+                        className="text-[11px] font-bold text-[#F5D77A] hover:underline shrink-0"
+                      >
+                        Partidos →
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {(liveMe.familyLinks || []).length > 0 && (
+                  <div className="pt-2 border-t border-[var(--line)] space-y-1.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#F5D77A]">
+                      Vínculos Familiares Registrados ({(liveMe.familyLinks || []).length})
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(liveMe.familyLinks || []).map((l) => (
+                        <span
+                          key={l.id}
+                          className="px-2.5 py-1 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-[11px] text-white"
+                        >
+                          <strong className="text-[#F5D77A]">
+                            {l.relation === 'pai_mae'
+                              ? 'Filiação'
+                              : l.relation === 'filho'
+                              ? 'Filho(a)'
+                              : 'Irmão/Irmã'}
+                            :
+                          </strong>{' '}
+                          {l.targetName}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Apenas 2 Abas Principais: Documentos / Cartório e Certificados & Diplomas */}
             {profileSubTab !== 'edit' && (
               <div
                 className="flex flex-nowrap items-center gap-1.5 overflow-x-auto scrollbar-hide p-1.5 rounded-2xl bg-[#0b1120] border border-[#d4af37]/25"
@@ -4383,7 +4506,6 @@ export function MoreView({
                 aria-label="Seções do Perfil"
               >
                 {[
-                  { id: 'resumo' as const, label: 'Resumo', icon: User },
                   { id: 'docs' as const, label: 'Documentos / Cartório', icon: FileCheck2 },
                   { id: 'diplomas' as const, label: 'Certificados & Diplomas', icon: GraduationCap },
                 ].map((item) => {
@@ -4410,192 +4532,7 @@ export function MoreView({
               </div>
             )}
 
-            {/* ABA: RESUMO */}
-            {profileSubTab === 'resumo' && (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                <div className="lg:col-span-7 bg-[var(--card)] border border-[var(--line)] rounded-3xl p-5 sm:p-6 space-y-4">
-                  <div className="space-y-1.5">
-                    <h3 className="font-display text-lg font-bold text-white">Biografia &amp; Perfil Civil</h3>
-                    <p className="text-xs text-[var(--ink-soft)] leading-relaxed whitespace-pre-line">
-                      {liveMe.bio?.trim() || 'Nenhuma biografia cadastrada ainda. Use o botão "Editar Perfil" no topo para adicionar uma apresentação.'}
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-[var(--line)] text-xs">
-                    <div className="p-3.5 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-1">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Registro Civil
-                      </div>
-                      <div className="font-mono-num font-bold text-white">
-                        {liveMe.ukIdNumber || 'Aguardando emissão no Cartório'}
-                      </div>
-                    </div>
-                    <div className="p-3.5 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-1">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Estado Civil
-                      </div>
-                      <div className="font-bold text-white">
-                        {getGenderedMaritalStatus(liveMe.maritalStatus, liveMe.gender, liveMe.spouseName)}
-                      </div>
-                    </div>
-                    <div className="p-3.5 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-1">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Filiação Partidária
-                      </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-white truncate">
-                          {isUnaffiliatedParty(liveMe.party) ? 'Sem Partido' : getParty(liveMe.party).name}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => goSub('parties')}
-                          className="text-[11px] font-bold text-[#F5D77A] hover:underline shrink-0"
-                        >
-                          Ver Partidos →
-                        </button>
-                      </div>
-                    </div>
-                    <div className="p-3.5 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-1">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Gênero
-                      </div>
-                      <div className="font-bold text-white">{getGenderLabel(liveMe.gender)}</div>
-                    </div>
-                  </div>
-
-                  {(liveMe.familyLinks || []).length > 0 && (
-                    <div className="pt-3 border-t border-[var(--line)] space-y-2">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#F5D77A]">
-                        Vínculos Familiares Registrados ({(liveMe.familyLinks || []).length})
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        {(liveMe.familyLinks || []).map((l) => (
-                          <span
-                            key={l.id}
-                            className="px-3 py-1 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-[11px] text-white"
-                          >
-                            <strong className="text-[#F5D77A]">
-                              {l.relation === 'pai_mae'
-                                ? 'Filiação'
-                                : l.relation === 'filho'
-                                ? 'Filho(a)'
-                                : 'Irmão/Irmã'}
-                              :
-                            </strong>{' '}
-                            {l.targetName}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <div className="lg:col-span-5 bg-[var(--card)] border border-[var(--line)] rounded-3xl p-5 sm:p-6 space-y-4">
-                  <h3 className="font-display text-lg font-bold text-white">Sessão &amp; Segurança</h3>
-
-                  {isRealRoyalOwner && (
-                    <div className="p-3.5 rounded-xl bg-amber-500/15 border border-amber-400/40 space-y-2 text-xs">
-                      <div className="font-bold flex items-center gap-1.5 text-amber-200">
-                        <CrownSvg className="w-4 h-4" /> Modo de Visualização
-                      </div>
-                      <button
-                        type="button"
-                        onClick={onTogglePreviewMode}
-                        className="px-3 py-1.5 rounded-lg bg-[#1B4299] hover:bg-[#2352BA] text-white font-bold"
-                      >
-                        {citizenPreviewMode ? 'Voltar ao Modo Coroa Admin' : 'Simular Visão de Cidadão Comum'}
-                      </button>
-                    </div>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={onLogout}
-                    className="w-full py-2.5 rounded-xl border border-amber-300/40 text-amber-200 font-bold text-xs hover:bg-amber-400/15 flex items-center justify-center gap-1.5"
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                    <span>Sair da Sessão</span>
-                  </button>
-
-                  {!isRealRoyalOwner && (
-                    <div className="p-3.5 rounded-xl bg-rose-500/15 border border-rose-400/40 space-y-2 text-xs">
-                      <div className="font-bold text-rose-200 flex items-center gap-1.5">
-                        <AlertTriangle className="w-4 h-4" /> Excluir Minha Conta
-                      </div>
-                      {deleteStep === 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setDeleteStep(1)}
-                          className="w-full py-2 rounded-lg border border-rose-400/50 text-rose-200 hover:bg-rose-600/20 font-bold flex items-center justify-center gap-1.5"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Excluir Minha Conta</span>
-                        </button>
-                      )}
-                      {deleteStep === 1 && (
-                        <div className="space-y-2">
-                          <p className="text-[11px] text-rose-100">
-                            Tem certeza? Todos os seus cargos serão liberados e seus dados removidos permanentemente.
-                          </p>
-                          <div className="flex gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setDeleteStep(2)}
-                              className="flex-1 py-1.5 rounded-lg bg-rose-600 text-white font-bold"
-                            >
-                              Sim, Prosseguir
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setDeleteStep(0)}
-                              className="px-3 py-1.5 rounded-lg border border-[var(--line)]"
-                            >
-                              Voltar
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                      {deleteStep === 2 && (
-                        <div className="space-y-2">
-                          <p className="text-[11px] text-rose-100">
-                            Segunda confirmação: digite <strong>EXCLUIR</strong> abaixo para confirmar.
-                          </p>
-                          <input
-                            type="text"
-                            value={deleteText}
-                            onChange={(e) => setDeleteText(e.target.value)}
-                            placeholder="Digite EXCLUIR"
-                            className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--paper)] border border-rose-400/50 text-white"
-                          />
-                          <div className="flex gap-2">
-                            <button
-                              type="button"
-                              disabled={busy || deleteText.trim().toUpperCase() !== 'EXCLUIR'}
-                              onClick={handleDeleteAccount}
-                              className="flex-1 py-1.5 rounded-lg bg-rose-600 text-white font-bold disabled:opacity-45"
-                            >
-                              Confirmar Exclusão Definitiva
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setDeleteStep(0);
-                                setDeleteText('');
-                              }}
-                              className="px-3 py-1.5 rounded-lg border border-[var(--line)]"
-                            >
-                              Cancelar
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* ABA 2: DOCUMENTOS / CARTÓRIO */}
+            {/* ABA 1: DOCUMENTOS / CARTÓRIO */}
             {profileSubTab === 'docs' && (
               <div className="bg-[var(--card)] border border-[var(--line)] rounded-3xl p-5 sm:p-6">
                 <ProfileDocumentsSection
@@ -4625,7 +4562,7 @@ export function MoreView({
               </div>
             )}
 
-            {/* ABA 3: CERTIFICADOS & DIPLOMAS */}
+            {/* ABA 2: CERTIFICADOS & DIPLOMAS */}
             {profileSubTab === 'diplomas' && (
               <div className="bg-[var(--card)] border border-[var(--line)] rounded-3xl p-5 sm:p-6">
                 <ProfileDocumentsSection
@@ -4643,12 +4580,112 @@ export function MoreView({
               </div>
             )}
 
+            {/* Sessão & Segurança (Compacto no rodapé do perfil) */}
+            {profileSubTab !== 'edit' && (
+              <div className="bg-[var(--card)] border border-[var(--line)] rounded-3xl p-4 sm:p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                    Sessão &amp; Segurança
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {isRealRoyalOwner && (
+                      <button
+                        type="button"
+                        onClick={onTogglePreviewMode}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#1B4299] hover:bg-[#2352BA] text-white text-xs font-bold"
+                      >
+                        <CrownSvg className="w-3.5 h-3.5" />
+                        <span>{citizenPreviewMode ? 'Voltar ao Modo Coroa Admin' : 'Simular Visão de Cidadão'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={onLogout}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-300/40 text-amber-200 text-xs font-bold hover:bg-amber-400/15"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>Sair da Sessão</span>
+                    </button>
+                    {!isRealRoyalOwner && deleteStep === 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setDeleteStep(1)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-400/45 text-rose-200 hover:bg-rose-600/20 text-xs font-bold"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Excluir Conta</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {!isRealRoyalOwner && deleteStep === 1 && (
+                  <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 space-y-2 text-xs">
+                    <p className="text-[11px] text-rose-100">
+                      Tem certeza? Todos os seus cargos serão liberados e seus dados removidos permanentemente.
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setDeleteStep(2)}
+                        className="px-3.5 py-1.5 rounded-lg bg-rose-600 text-white font-bold"
+                      >
+                        Sim, Prosseguir
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteStep(0)}
+                        className="px-3 py-1.5 rounded-lg border border-[var(--line)]"
+                      >
+                        Voltar
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {!isRealRoyalOwner && deleteStep === 2 && (
+                  <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 space-y-2 text-xs">
+                    <p className="text-[11px] text-rose-100">
+                      Segunda confirmação: digite <strong>EXCLUIR</strong> abaixo para confirmar.
+                    </p>
+                    <input
+                      type="text"
+                      value={deleteText}
+                      onChange={(e) => setDeleteText(e.target.value)}
+                      placeholder="Digite EXCLUIR"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--paper)] border border-rose-400/50 text-white"
+                    />
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        disabled={busy || deleteText.trim().toUpperCase() !== 'EXCLUIR'}
+                        onClick={handleDeleteAccount}
+                        className="px-3.5 py-1.5 rounded-lg bg-rose-600 text-white font-bold disabled:opacity-45"
+                      >
+                        Confirmar Exclusão Definitiva
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDeleteStep(0);
+                          setDeleteText('');
+                        }}
+                        className="px-3 py-1.5 rounded-lg border border-[var(--line)]"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* TELA FOCADA DE EDIÇÃO DE PERFIL (aberta pelo botão único "Editar Perfil" no topo) */}
             {profileSubTab === 'edit' && (
               <form
                 onSubmit={async (e) => {
                   await handleSaveProfile(e);
-                  setProfileSubTab('resumo');
+                  setProfileSubTab('docs');
                 }}
                 className="bg-[var(--card)] border border-[#D4AF37]/30 rounded-3xl p-5 sm:p-7 space-y-5 max-w-3xl mx-auto"
               >
@@ -4656,7 +4693,7 @@ export function MoreView({
                   <h3 className="font-display text-xl font-bold text-white">Editar Perfil</h3>
                   <button
                     type="button"
-                    onClick={() => setProfileSubTab('resumo')}
+                    onClick={() => setProfileSubTab('docs')}
                     className="text-xs font-bold text-slate-300 hover:text-white"
                   >
                     Cancelar
@@ -4841,7 +4878,7 @@ export function MoreView({
                 <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--line)]">
                   <button
                     type="button"
-                    onClick={() => setProfileSubTab('resumo')}
+                    onClick={() => setProfileSubTab('docs')}
                     className="px-4 py-2.5 rounded-xl border border-[var(--line)] text-xs font-bold text-slate-200 hover:bg-white/5"
                   >
                     Cancelar

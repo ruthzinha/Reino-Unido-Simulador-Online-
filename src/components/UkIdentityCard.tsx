@@ -830,8 +830,8 @@ export function OfficialCertificateModal({
                   </div>
                 </div>
 
-                {/* Optional Photo Identity for personal documents (ID, Passaporte, etc.) */}
-                {citizenIdentity && party && (
+                {/* Optional Photo Identity strictly for personal travel passport */}
+                {citizenIdentity && party && (!isCivil || /passaporte/i.test(cleanTitle)) && (
                   <div className="flex flex-col items-center gap-1.5 py-1">
                     <CitizenAvatar
                       avatarUrl={citizenIdentity.avatarUrl}

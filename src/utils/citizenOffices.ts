@@ -335,6 +335,70 @@ export function getCitizenOffices(citizen: Citizen, world: WorldState): string[]
   return Array.from(new Set(offices));
 }
 
+function normalizeBadgeKey(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/^(titulo|casa real)\s*:\s*/i, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+export function getUniqueProfileBadges(citizen: Citizen, world: WorldState): string[] {
+  const rawOffices = getCitizenOffices(citizen, world);
+  const g = citizen.gender;
+  const barLabel = 'Ordem dos Advogados · Suprema Corte';
+  const bareLawyerKeys = new Set(['advogado', 'advogada', 'advogade']);
+
+  const candidateBadges: string[] = [];
+  for (const raw of rawOffices) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const norm = normalizeBadgeKey(trimmed);
+    if (bareLawyerKeys.has(norm)) {
+      candidateBadges.push(barLabel);
+      continue;
+    }
+    candidateBadges.push(trimmed);
+  }
+
+  if (citizen.approvedBar && !candidateBadges.some((b) => normalizeBadgeKey(b).includes('ordem dos advogados'))) {
+    candidateBadges.push(barLabel);
+  }
+
+  // Fallback citizen noun if someone has no public offices at all
+  if (candidateBadges.length === 0) {
+    candidateBadges.push(getGenderedCitizenNoun(g));
+  }
+
+  const deduped: string[] = [];
+  const seenKeys: string[] = [];
+
+  for (const badge of candidateBadges) {
+    const key = normalizeBadgeKey(badge);
+    if (!key) continue;
+
+    // Skip exact or redundant royal/family overlaps (e.g., "Sua Majestade · Família Real" vs "Monarca · Família Real" or "Família Real")
+    const isDuplicate = seenKeys.some((existing) => {
+      if (existing === key) return true;
+      if (
+        (existing.includes('monarca') || existing.includes('familia real') || existing.includes('casa real')) &&
+        (key === 'monarca' || key === 'familia real' || key === 'casa real')
+      ) {
+        return true;
+      }
+      return false;
+    });
+    if (isDuplicate) continue;
+
+    seenKeys.push(key);
+    deduped.push(badge);
+  }
+
+  return deduped;
+}
+
 export function getResignableOffices(
   citizen: Citizen,
   world: WorldState,

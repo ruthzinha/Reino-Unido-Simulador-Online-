@@ -41,7 +41,7 @@ import {
   UkIdentityCard,
   type CertificateMetadataItem,
 } from './UkIdentityCard';
-import { RoyalCoatOfArmsSvg } from './UkSymbols';
+import { CrimsonWaxSealSvg, RoyalCoatOfArmsSvg } from './UkSymbols';
 
 export type ProfileCredentialsTab = 'docs' | 'diplomas';
 
@@ -155,6 +155,11 @@ export function ProfileDocumentsSection({
     [citizen, linkedNotaryDocs]
   );
 
+  const parchmentNotaryDocs = useMemo(
+    () => linkedNotaryDocs.filter((d) => d.type !== 'identidade_eleitoral'),
+    [linkedNotaryDocs]
+  );
+
   const diplomas = citizen.universityDiplomas || [];
   const legacyCourses = useMemo(() => {
     const diplomaCourseTitles = new Set(
@@ -185,6 +190,8 @@ export function ProfileDocumentsSection({
     legacyCourses.length;
 
   const twoColGrid = variant === 'page' ? 'grid-cols-1 xl:grid-cols-2' : 'grid-cols-1 sm:grid-cols-2';
+  const parchmentGrid =
+    variant === 'page' ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2';
 
   function openNotaryDocumentModal(doc: NotaryDocument) {
     if (doc.type === 'identidade_eleitoral') {
@@ -448,21 +455,23 @@ export function ProfileDocumentsSection({
           <div className="space-y-2.5">
             <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
               <FileText className="w-3.5 h-3.5" />
-              <span>Acervo Oficial do Cartório Real ({linkedNotaryDocs.length})</span>
+              <span>Acervo Oficial do Cartório Real ({parchmentNotaryDocs.length})</span>
             </h4>
 
-            {linkedNotaryDocs.length === 0 ? (
+            {parchmentNotaryDocs.length === 0 ? (
               <div className="p-5 rounded-2xl bg-black/25 border border-amber-300/25 text-xs text-blue-100/85 space-y-1.5">
                 <div className="font-display font-bold text-sm text-amber-200">
-                  Nenhum documento emitido pelo Cartório Real
+                  {identityDoc
+                    ? 'Nenhuma certidão ou ato civil emitido no Cartório Real'
+                    : 'Nenhum documento emitido pelo Cartório Real'}
                 </div>
                 <p className="text-[11px] text-blue-100/75 leading-relaxed">
-                  Para obter o Documento Oficial de Identidade e Registro Eleitoral, Passaporte Britânico ou Certidões Civis, solicite a emissão formal no Cartório Real.
+                  Certidões de Nascimento, Casamento, Divórcio, Irmandade, Passaporte e demais atos públicos emitidos no Cartório Real aparecerão aqui em formato oficial de pergaminho.
                 </p>
               </div>
             ) : (
-              <div className={`grid ${twoColGrid} gap-3`}>
-                {linkedNotaryDocs.map((doc) => {
+              <div className={`grid ${parchmentGrid} gap-3.5`}>
+                {parchmentNotaryDocs.map((doc) => {
                   const isSigned = doc.signatureStatus === 'signed';
                   let cardParties = doc.parties;
                   let cardBody = doc.body;
@@ -522,71 +531,104 @@ export function ProfileDocumentsSection({
                           openNotaryDocumentModal(doc);
                         }
                       }}
-                      className="cursor-pointer text-left rounded-2xl overflow-hidden bg-[#FBF7EC] hover:bg-[#FDFBF5] text-[#111827] border-2 border-[#C5A059]/75 hover:border-[#9E2A2B] transition-all shadow-sm group"
+                      className="cursor-pointer rounded-xl p-[6px] shadow-md hover:shadow-xl hover:-translate-y-0.5 transition-all flex flex-col group"
+                      style={{
+                        background:
+                          'repeating-linear-gradient(45deg, #F3DDD9 0px, #F3DDD9 3px, #C87B78 3px, #C87B78 4.5px, #E6B5B0 4.5px, #E6B5B0 7px, #B54C4E 7px, #B54C4E 8px)',
+                      }}
                     >
-                      <div className="px-4 py-2.5 bg-[#6F1D1B] text-[#FBF7EC] border-b border-[#C5A059]/70 flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <RoyalCoatOfArmsSvg className="w-6 h-6 shrink-0" />
-                          <div className="min-w-0">
-                            <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-[#F2D388] truncate">
-                              Chancelaria da Coroa
-                            </div>
-                            <div className="text-[10px] font-semibold text-[#FBF7EC]/90 truncate">
-                              {NOTARY_TYPE_LABEL[doc.type] || doc.type}
-                            </div>
+                      <div className="relative flex-1 bg-[#FBF7EC] border-2 border-[#C5A059] px-4 py-4 text-[#111827] flex flex-col justify-between gap-3 overflow-hidden">
+                        {/* Fine crimson inner parchment border */}
+                        <div className="pointer-events-none absolute inset-1.5 border border-[#B54C4E]/30" />
+
+                        {/* Subtle watermark */}
+                        <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-[0.055]">
+                          <RoyalCoatOfArmsSvg className="w-36 h-36" />
+                        </div>
+
+                        {/* Top Official Header & Crest */}
+                        <div className="relative z-10 text-center space-y-1.5">
+                          <RoyalCoatOfArmsSvg className="w-11 h-11 mx-auto drop-shadow-xs" />
+                          <div className="text-[8.5px] font-extrabold uppercase tracking-[0.14em] text-[#6F1D1B]">
+                            Chancelaria da Coroa · Reino Unido
+                          </div>
+                          <div className="text-[9px] font-semibold uppercase tracking-wider text-[#4B5563]">
+                            {NOTARY_TYPE_LABEL[doc.type] || doc.type}
+                          </div>
+                          <h5
+                            className="text-base font-bold uppercase tracking-wide text-[#0F172A] leading-snug line-clamp-2 pt-0.5"
+                            style={{ fontFamily: "'Fraunces', Georgia, serif" }}
+                          >
+                            {doc.title}
+                          </h5>
+                          <div className="text-[9.5px] font-mono-num text-[#374151]">
+                            Reg. <strong>{doc.crownNumber || doc.protocol}</strong>
+                          </div>
+
+                          {/* Gold ornamental divider */}
+                          <div className="flex items-center gap-2 pt-1">
+                            <span className="flex-1 h-[2px] border-t border-b border-[#C5A059]/80" />
+                            <span className="w-1.5 h-1.5 rotate-45 bg-[#C5A059]" />
+                            <span className="flex-1 h-[2px] border-t border-b border-[#C5A059]/80" />
                           </div>
                         </div>
-                        <span className="font-mono-num text-[10px] font-bold text-[#F2D388] shrink-0">
-                          {doc.crownNumber || doc.protocol}
-                        </span>
-                      </div>
 
-                      <div className="p-4 space-y-2">
-                        <div
-                          className="font-display text-sm font-bold text-[#0F172A] line-clamp-1"
-                          style={{ fontFamily: "'Fraunces', Georgia, serif" }}
-                        >
-                          {doc.title}
-                        </div>
-                        <div className="text-[11px] text-slate-700 line-clamp-1">
-                          Titular / Partes: <strong>{cardParties}</strong>
-                        </div>
-                        <p className="text-[11px] text-slate-600 line-clamp-2 leading-relaxed">
-                          {cardBody}
-                        </p>
-
-                        <div className="pt-2 border-t border-[#D8C59B] flex flex-wrap items-center justify-between gap-2 text-[10px]">
-                          <span
-                            className={`font-bold uppercase tracking-wider ${
-                              isSigned ? 'text-emerald-800' : 'text-[#9E2A2B]'
-                            }`}
+                        {/* Formal Parchment Body Excerpt */}
+                        <div className="relative z-10 text-center space-y-1.5 px-1">
+                          <div className="text-[11px] font-semibold text-[#6F1D1B] line-clamp-2">
+                            {cardParties}
+                          </div>
+                          <p
+                            className="text-[11px] text-[#1F2937] line-clamp-3 leading-relaxed"
+                            style={{ fontFamily: "'Source Serif 4', Georgia, serif" }}
                           >
-                            {isSigned ? 'Assinado · Selo Real' : 'Aguardando Assinatura Real'}
-                          </span>
-                          <div className="flex items-center gap-2 shrink-0">
-                            {allowDelete && (
-                              <button
-                                type="button"
-                                disabled={isDeletingThis}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setConfirmDeleteDoc(doc);
-                                }}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-700/10 hover:bg-rose-700/20 border border-rose-700/35 text-rose-800 font-bold transition-colors disabled:opacity-50"
-                                title="Excluir certidão e desvincular parentesco"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                                <span>{isDeletingThis ? 'Excluindo...' : 'Excluir'}</span>
-                              </button>
-                            )}
-                            <span className="inline-flex items-center gap-1 font-semibold text-[#112240]">
+                            {cardBody}
+                          </p>
+                        </div>
+
+                        {/* Footer: Wax Seal & Signature Status */}
+                        <div className="relative z-10 pt-2 border-t border-[#D8C59B] flex flex-col gap-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <CrimsonWaxSealSvg className="w-8 h-8 shrink-0" />
+                              <div className="min-w-0 text-left">
+                                <div
+                                  className={`text-[9px] font-extrabold uppercase tracking-wider truncate ${
+                                    isSigned ? 'text-emerald-800' : 'text-[#9E2A2B]'
+                                  }`}
+                                >
+                                  {isSigned ? 'Selo Real Validado' : 'Aguardando Selo Real'}
+                                </div>
+                                <div className="text-[9px] text-[#4B5563] font-mono-num">
+                                  {new Date(doc.createdAt).toLocaleDateString('pt-BR')}
+                                </div>
+                              </div>
+                            </div>
+
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#6F1D1B] text-[#FBF7EC] text-[10px] font-bold shrink-0 group-hover:bg-[#8A2522] transition-colors">
                               {(doc.docUrl || doc.pdfDataUrl) && (
-                                <Paperclip className="w-3 h-3 text-[#8C6D2F] mr-1" />
+                                <Paperclip className="w-3 h-3 text-[#F2D388]" />
                               )}
                               <Maximize2 className="w-3 h-3" />
-                              Abrir
+                              <span>Abrir</span>
                             </span>
                           </div>
+
+                          {allowDelete && (
+                            <button
+                              type="button"
+                              disabled={isDeletingThis}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setConfirmDeleteDoc(doc);
+                              }}
+                              className="w-full inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md bg-rose-700/10 hover:bg-rose-700/20 border border-rose-700/35 text-rose-800 text-[10px] font-bold transition-colors disabled:opacity-50"
+                              title="Excluir certidão e desvincular parentesco"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>{isDeletingThis ? 'Excluindo...' : 'Excluir Certidão'}</span>
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
