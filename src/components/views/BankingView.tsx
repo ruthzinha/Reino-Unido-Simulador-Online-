@@ -45,6 +45,7 @@ import {
   bankLoanAction,
   centralBankAuditCommercialBank,
   centralBankToggleBankLicense,
+  claimDailyIncome,
   closeBankAccount,
   closeSavingsAccount,
   companyManageProperty,
@@ -519,13 +520,35 @@ export function BankingView({
   }
 
   async function handleOpenCommercialBank(bankId: string) {
+    const isFirstBonus = !me.commercialBonusClaimed && myBankAccounts.length === 0;
     setBusy(true);
     try {
       const next = await openBankAccount(bankId, sessionToken);
       onSnapshot(next);
-      onNotify('Conta corrente aberta com sucesso no Banco Comercial!');
+      onNotify(
+        isFirstBonus
+          ? 'Conta Comercial aberta! Bônus inicial de £2.500 creditado na sua conta.'
+          : 'Conta corrente aberta com sucesso no Banco Comercial!'
+      );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao abrir conta corrente.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleClaimDailyIncomeInBank() {
+    setBusy(true);
+    try {
+      const next = await claimDailyIncome(sessionToken);
+      onSnapshot(next);
+      onNotify(
+        primaryBankAccount
+          ? `Renda diária de £500 creditada na sua Conta Comercial (${primaryBankAccount.bankName})!`
+          : 'Renda diária de £500 creditada na sua Conta Comercial!'
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao resgatar renda diária.');
     } finally {
       setBusy(false);
     }
@@ -1268,7 +1291,7 @@ export function BankingView({
                 ) : (
                   <div className="p-3.5 rounded-xl bg-[#081736]/75 border border-[#d4af37]/30 flex flex-wrap items-center justify-between gap-3 text-xs">
                     <span className="text-slate-200">
-                      Abra uma conta corrente em um Banco Comercial para vincular seu cartão oficial.
+                      Abra sua primeira <strong>Conta Comercial</strong> em um Banco Comercial para receber o bônus inicial de <strong className="text-[#f5d77a]">£2.500</strong>, liberar recebimentos e resgatar a renda diária.
                     </span>
                     <button
                       type="button"
@@ -1324,6 +1347,66 @@ export function BankingView({
                   <span className="text-xs font-bold text-white whitespace-nowrap">Extrato</span>
                 </button>
               </div>
+
+              {/* Renda Diária (£500) vinculada à Conta Comercial */}
+              {(() => {
+                const DAILY_COOLDOWN_MS = 86_400_000;
+                const lastDailyAt = Number(me.lastDailyIncomeAt || 0);
+                const elapsedMs = lastDailyAt > 0 ? nowTickMs - lastDailyAt : DAILY_COOLDOWN_MS;
+                const remainingMs = Math.max(0, DAILY_COOLDOWN_MS - elapsedMs);
+                const hoursLeft = Math.floor(remainingMs / 3_600_000);
+                const minsLeft = Math.ceil((remainingMs % 3_600_000) / 60_000);
+                const belowLimit = me.balanceGBP < 10_000;
+                const hasCommercial = Boolean(primaryBankAccount);
+                const canClaim = hasCommercial && belowLimit && remainingMs <= 0;
+
+                return (
+                  <div className="rounded-2xl border border-emerald-500/30 bg-[#0b1120] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-400/35 flex items-center justify-center text-emerald-300 shrink-0">
+                        <Banknote className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-display text-sm font-bold text-white">
+                          Renda Diária (£500)
+                        </div>
+                        <div className="text-[11px] text-slate-400 truncate">
+                          {hasCommercial && primaryBankAccount
+                            ? `Depósito direto em ${primaryBankAccount.bankName} · Cc. ${primaryBankAccount.accountNumber}`
+                            : 'Exige Conta Comercial aberta em banco autorizado'}
+                        </div>
+                      </div>
+                    </div>
+                    {!hasCommercial ? (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('bancos')}
+                        className="px-3.5 py-2 rounded-xl bg-[#d4af37] hover:bg-amber-400 text-[#0b1120] font-bold whitespace-nowrap shrink-0"
+                      >
+                        Abrir Conta Comercial
+                      </button>
+                    ) : canClaim ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={handleClaimDailyIncomeInBank}
+                        className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold whitespace-nowrap shrink-0"
+                      >
+                        Coletar £500
+                      </button>
+                    ) : belowLimit ? (
+                      <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#081736] border border-white/10 text-slate-300 font-mono-num font-bold whitespace-nowrap shrink-0">
+                        <Clock className="w-3.5 h-3.5 text-[#d4af37]" />
+                        {hoursLeft}h {minsLeft}m
+                      </span>
+                    ) : (
+                      <span className="px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-amber-200 font-bold whitespace-nowrap shrink-0">
+                        Saldo ≥ £10.000
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           )}
 
@@ -2128,10 +2211,14 @@ export function BankingView({
                             type="button"
                             disabled={busy}
                             onClick={() => handleOpenCommercialBank(bk.id)}
-                            className="w-full py-2.5 rounded-xl bg-[#d4af37] hover:bg-amber-400 text-[#0b1120] text-xs font-bold flex items-center justify-center gap-1.5"
+                            className="w-full py-2.5 px-3 rounded-xl bg-[#d4af37] hover:bg-amber-400 text-[#0b1120] text-xs font-bold flex items-center justify-center gap-1.5"
                           >
-                            <Banknote className="w-4 h-4" />
-                            <span>Abrir Conta Corrente ({formatGBP(bk.openingFeeGBP ?? 0)})</span>
+                            <Banknote className="w-4 h-4 shrink-0" />
+                            <span>
+                              {!me.commercialBonusClaimed && myBankAccounts.length === 0
+                                ? 'Abrir 1ª Conta Comercial (+£2.500 Bônus)'
+                                : `Abrir Conta Corrente (${formatGBP(bk.openingFeeGBP ?? 0)})`}
+                            </span>
                           </button>
                         ) : isPrimaryHere ? (
                           <div className="w-full py-2 rounded-xl bg-[#d4af37]/15 border border-[#d4af37]/50 text-[#f5d77a] text-xs font-bold flex items-center justify-center gap-1.5">

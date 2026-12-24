@@ -868,6 +868,7 @@ export interface Citizen {
   residencePropertyName?: string;
   lastRentDay?: number;
   lastDailyIncomeAt?: number;
+  commercialBonusClaimed?: boolean;
   ultimoAcesso?: number;
   isOnline?: boolean;
   lastSeen?: number;

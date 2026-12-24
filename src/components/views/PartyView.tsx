@@ -23,6 +23,7 @@ import {
   getNation,
   getParty,
   hasActiveCivilRegistry,
+  hasUnifiedIdentityDoc,
   isMonarchCitizen,
   isUnaffiliatedParty,
   type UKParty,
@@ -81,6 +82,7 @@ interface PartyViewProps {
   notaryDocs?: NotaryDocument[];
   sessionToken: string | null;
   onSnapshot: (snap: GameSnapshot) => void;
+  onOpenNotary?: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -92,6 +94,7 @@ export function PartyView({
   notaryDocs = [],
   sessionToken,
   onSnapshot,
+  onOpenNotary,
   onNotify,
 }: PartyViewProps) {
   const [scopeFilter, setScopeFilter] = useState<PartyScopeFilter>('todos');
@@ -102,9 +105,11 @@ export function PartyView({
   const [busy, setBusy] = useState(false);
   const [splitModalOpen, setSplitModalOpen] = useState(false);
   const [confirmResign, setConfirmResign] = useState<{ role: BoardRole; label: string } | null>(null);
+  const [identityBlockAlert, setIdentityBlockAlert] = useState(false);
 
   const isAffiliated = !isUnaffiliatedParty(me.party);
   const isMonarch = isMonarchCitizen(me);
+  const hasIdentityDoc = useMemo(() => hasUnifiedIdentityDoc(me, notaryDocs), [me, notaryDocs]);
   const myParty: UKParty = useMemo(() => getParty(me.party), [me.party]);
 
   // Ao se filiar, abre automaticamente na aba Visão Geral do painel interno "Meu Partido"
@@ -204,10 +209,22 @@ export function PartyView({
   }, [myMembers, memberSearch, myRec.presidentId, myRec.vicePresidentId, myRec.secretaryGeneralId]);
 
   async function handleAffiliate(partyCode: string) {
+    if (isMonarch) {
+      onNotify('O Monarca permanece suprapartidário e não pode se filiar a legendas políticas.');
+      return;
+    }
+    if (partyCode !== 'IND' && !hasIdentityDoc) {
+      setIdentityBlockAlert(true);
+      onNotify(
+        'Ação bloqueada: emita primeiro o Documento Oficial de Identidade e Registro Eleitoral no Cartório Real para se filiar a um partido.'
+      );
+      return;
+    }
     setBusy(true);
     try {
       const next = await affiliateParty(partyCode, sessionToken);
       onSnapshot(next);
+      setIdentityBlockAlert(false);
       if (partyCode === 'IND') {
         onNotify('Você saiu do partido e retornou à condição Sem Partido.');
       } else {
@@ -340,6 +357,33 @@ export function PartyView({
               <span>O Monarca permanece suprapartidário e não pode se filiar a legendas políticas.</span>
             </div>
           )}
+
+          {!isMonarch && !hasIdentityDoc && (
+            <div
+              className={`p-3.5 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-3 transition-colors ${
+                identityBlockAlert
+                  ? 'bg-rose-500/15 border-rose-400/60 text-rose-100'
+                  : 'bg-amber-500/10 border-[#d4af37]/45 text-amber-100'
+              }`}
+            >
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                <Lock className="w-4 h-4 text-[#d4af37] shrink-0 mt-0.5" />
+                <div>
+                  <strong>Filiação bloqueada sem documento oficial:</strong> Para se filiar a qualquer partido político, você precisa emitir antes o{' '}
+                  <strong>Documento Oficial de Identidade e Registro Eleitoral</strong> no Cartório Real.
+                </div>
+              </div>
+              {onOpenNotary && (
+                <button
+                  type="button"
+                  onClick={onOpenNotary}
+                  className="px-3.5 py-2 rounded-xl bg-[#d4af37] hover:bg-amber-400 text-[#0b1120] text-xs font-bold whitespace-nowrap shrink-0 transition-colors"
+                >
+                  Emitir no Cartório Real
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Sub-abas horizontais: Todos, União, Regionais */}
@@ -434,14 +478,28 @@ export function PartyView({
                   </div>
                 </div>
 
-                <div className="px-4 pb-4">
+                <div className="px-4 pb-4 space-y-2">
+                  {!isMonarch && !hasIdentityDoc && !isRegionalRestricted && (
+                    <div className="text-[11px] text-amber-200/90 flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5 text-[#d4af37] shrink-0" />
+                      <span>Requer Documento Oficial emitido no Cartório Real.</span>
+                    </div>
+                  )}
                   <button
                     type="button"
                     disabled={busy || isMonarch || isRegionalRestricted}
                     onClick={() => handleAffiliate(p.code)}
-                    className="w-full py-2.5 px-4 rounded-xl bg-[#d4af37] hover:bg-amber-400 disabled:opacity-45 disabled:hover:bg-[#d4af37] text-[#0b1120] text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors"
+                    className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-45 ${
+                      !isMonarch && !hasIdentityDoc
+                        ? 'bg-[#081736] hover:bg-[#102657] border border-[#d4af37]/45 text-amber-200'
+                        : 'bg-[#d4af37] hover:bg-amber-400 disabled:hover:bg-[#d4af37] text-[#0b1120]'
+                    }`}
                   >
-                    <UserPlus className="w-4 h-4" />
+                    {!isMonarch && !hasIdentityDoc ? (
+                      <Lock className="w-4 h-4 text-[#d4af37]" />
+                    ) : (
+                      <UserPlus className="w-4 h-4" />
+                    )}
                     <span>Filiar-se ao {p.shortName}</span>
                   </button>
                 </div>

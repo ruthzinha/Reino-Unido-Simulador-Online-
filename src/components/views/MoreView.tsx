@@ -42,7 +42,9 @@ import {
   getSeasonalGifts,
   getSectorLabel,
   getUkSeasonMode,
+  hasUnifiedIdentityDoc,
   isLegacyRemovedNotaryDoc,
+  isMonarchCitizen,
   isUnaffiliatedParty,
   parseFlexibleDecimal,
   type NationId,
@@ -625,6 +627,14 @@ export function MoreView({
 
   // Handlers
   async function handleAffiliateParty(partyCode: string) {
+    if (isMonarchCitizen(me) || me.isRoyalty) {
+      onNotify('O Monarca permanece suprapartidário e não pode se filiar a legendas políticas.');
+      return;
+    }
+    if (partyCode !== 'IND' && !hasUnifiedIdentityDoc(me, notaryDocs)) {
+      onNotify('Para se filiar a um partido político, emita primeiro o Documento Oficial de Identidade e Registro Eleitoral no Cartório Real.');
+      return;
+    }
     setBusy(true);
     try {
       const next = await affiliateParty(partyCode, sessionToken);
@@ -2053,6 +2063,11 @@ export function MoreView({
           notaryDocs={notaryDocs}
           sessionToken={sessionToken}
           onSnapshot={onSnapshot}
+          onOpenNotary={() => {
+            setNotaryCivilSection('atos');
+            if (onNavigate) onNavigate('more', 'notary_atos');
+            else setSub('notary');
+          }}
           onNotify={onNotify}
         />
       )}

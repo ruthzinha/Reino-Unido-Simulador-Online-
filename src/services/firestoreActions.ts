@@ -731,7 +731,8 @@ export async function fsRegisterCitizen(payload: {
     isRoyalMember: false,
     approvalStatus: 'pending',
     followingIds: [],
-    balanceGBP: 1500,
+    balanceGBP: 0,
+    commercialBonusClaimed: false,
     savingsGBP: 0,
     loanGBP: 0,
     creditScore: 720,
@@ -4257,15 +4258,24 @@ export async function fsSendBankTransfer(toIdOrKey: string, amountGBP: number, d
     throw new Error('Não é possível realizar transferência para a própria conta.');
   }
 
+  const companiesList = await getExtrasArray<Company>('companies');
   const { firestoreMod, db } = getActiveBundleOrThrow();
   const senderSnap = await firestoreMod.getDoc(firestoreMod.doc(db, 'jogadores', me.userId));
   const targetSnap = await firestoreMod.getDoc(firestoreMod.doc(db, 'jogadores', target.userId));
-  const freshSenderBalance = senderSnap.exists() && typeof senderSnap.data()?.balanceGBP === 'number'
-    ? (senderSnap.data()!.balanceGBP as number)
-    : me.balanceGBP;
-  const freshTargetBalance = targetSnap.exists() && typeof targetSnap.data()?.balanceGBP === 'number'
-    ? (targetSnap.data()!.balanceGBP as number)
-    : target.balanceGBP;
+  const freshSender = senderSnap.exists()
+    ? docToCitizen(senderSnap.id, senderSnap.data() as Record<string, unknown>)
+    : me;
+  const freshTarget = targetSnap.exists()
+    ? docToCitizen(targetSnap.id, targetSnap.data() as Record<string, unknown>)
+    : target;
+  if (getCitizenCommercialAccounts(freshSender, companiesList).length === 0) {
+    throw new Error('Abra primeiro uma Conta Comercial em um Banco Comercial autorizado para realizar transferências.');
+  }
+  if (getCitizenCommercialAccounts(freshTarget, companiesList).length === 0) {
+    throw new Error('O destinatário precisa possuir uma Conta Comercial aberta em um Banco Comercial autorizado para receber valores.');
+  }
+  const freshSenderBalance = freshSender.balanceGBP;
+  const freshTargetBalance = freshTarget.balanceGBP;
 
   if (freshSenderBalance < amount) throw new Error('Saldo insuficiente.');
 
@@ -5069,16 +5079,31 @@ function getCitizenPrimaryBankAccount(c: Citizen, companies?: Company[]): BankAc
 
 export async function fsOpenBankAccount(compId: string): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const userRef = firestoreMod.doc(db, 'jogadores', me.userId);
+  const freshUserSnap = await firestoreMod.getDoc(userRef);
+  const freshMe = freshUserSnap.exists()
+    ? docToCitizen(freshUserSnap.id, freshUserSnap.data() as Record<string, unknown>)
+    : me;
+
   const list = await getExtrasArray<Company>('companies');
   const bank = list.find((c) => c.id === compId && c.authorized && isCommercialBankCompany(c));
   if (!bank) throw new Error('Banco Comercial autorizado não encontrado. Corretoras devem ser acessadas na aba Investir.');
-  const existingAccounts = getCitizenBankAccounts(me, list);
+  const existingAccounts = getCitizenCommercialAccounts(freshMe, list);
   if (existingAccounts.some((a) => a.bankId === bank.id)) {
     throw new Error('Você já possui uma conta corrente aberta neste banco.');
   }
-  const fee = bank.openingFeeGBP || 0;
-  if (me.balanceGBP < fee) throw new Error(`Saldo insuficiente para taxa de abertura (£${fee}).`);
-  const branchCode = generateBranchCode(`${bank.id}_${me.userId}`);
+
+  const isFirstCommercialBonus = existingAccounts.length === 0 && !freshMe.commercialBonusClaimed;
+  const INITIAL_COMMERCIAL_BONUS_GBP = 2500;
+  const rawFee = bank.openingFeeGBP || 0;
+  const effectiveFee = isFirstCommercialBonus ? 0 : rawFee;
+  if (freshMe.balanceGBP < effectiveFee) {
+    throw new Error(`Saldo insuficiente para taxa de abertura (£${effectiveFee}).`);
+  }
+
+  const now = Date.now();
+  const branchCode = generateBranchCode(`${bank.id}_${freshMe.userId}`);
   const accNum = generateAccountDigits();
   const newAcc: BankAccount = {
     id: bank.id,
@@ -5087,28 +5112,34 @@ export async function fsOpenBankAccount(compId: string): Promise<GameSnapshot> {
     branchCode,
     accountNumber: accNum,
     isPrimary: existingAccounts.length === 0 || !existingAccounts.some((a) => a.isPrimary),
-    openedAt: Date.now(),
+    openedAt: now,
   };
   const nextAccounts = [...existingAccounts, newAcc];
   const primaryAcc = nextAccounts.find((a) => a.isPrimary) || newAcc;
-  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const bonusCredit = isFirstCommercialBonus ? INITIAL_COMMERCIAL_BONUS_GBP : 0;
+  const nextBalance = freshMe.balanceGBP - effectiveFee + bonusCredit;
+  const nextBonusClaimed = Boolean(freshMe.commercialBonusClaimed || isFirstCommercialBonus);
+
   const updatedMe: Citizen = {
-    ...me,
-    balanceGBP: me.balanceGBP - fee,
+    ...freshMe,
+    balanceGBP: nextBalance,
+    commercialBonusClaimed: nextBonusClaimed,
     bankId: primaryAcc.bankId,
     bankName: primaryAcc.bankName,
     bankAccountNumber: primaryAcc.accountNumber,
     bankAccounts: nextAccounts,
   };
-  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
-    balanceGBP: updatedMe.balanceGBP,
+  await firestoreMod.updateDoc(userRef, {
+    balanceGBP: nextBalance,
+    commercialBonusClaimed: nextBonusClaimed,
     bankId: primaryAcc.bankId,
     bankName: primaryAcc.bankName,
     bankAccountNumber: primaryAcc.accountNumber,
     bankAccounts: nextAccounts,
     updatedAt: firestoreMod.serverTimestamp(),
   });
-  const wasAlreadyClient = (bank.clients || []).includes(me.userId);
+
+  const wasAlreadyClient = (bank.clients || []).includes(freshMe.userId);
   const nextTotalClientes = wasAlreadyClient
     ? Math.max(0, bank.totalClientes ?? (bank.clients || []).length)
     : Math.max(0, bank.totalClientes ?? (bank.clients || []).length) + 1;
@@ -5116,10 +5147,10 @@ export async function fsOpenBankAccount(compId: string): Promise<GameSnapshot> {
     c.id === bank.id
       ? {
           ...c,
-          cashGBP: (c.cashGBP || 0) + fee,
-          clients: Array.from(new Set([...(c.clients || []), me.userId])),
+          cashGBP: (c.cashGBP || 0) + effectiveFee,
+          clients: Array.from(new Set([...(c.clients || []), freshMe.userId])),
           totalClientes: nextTotalClientes,
-          updatedAt: Date.now(),
+          updatedAt: now,
         }
       : c
   );
@@ -5129,28 +5160,45 @@ export async function fsOpenBankAccount(compId: string): Promise<GameSnapshot> {
   }
 
   let visibleTx = snap.transactions || [];
-  if (fee > 0) {
+  if (isFirstCommercialBonus || effectiveFee > 0) {
     const txList = await getExtrasArray<BankTransaction>('transactions');
-    const feeTx: BankTransaction = {
-      id: genId('tx'),
-      fromId: me.userId,
-      fromName: me.politicalName,
-      toId: bank.id,
-      toName: bank.name,
-      amountGBP: fee,
-      category: 'company',
-      description: `Abertura de conta corrente — ${bank.name}`,
-      claimed: true,
-      createdAt: Date.now(),
-    };
-    const nextTx = [feeTx, ...txList].slice(0, 150);
+    const createdTxs: BankTransaction[] = [];
+    if (isFirstCommercialBonus) {
+      createdTxs.push({
+        id: genId('tx'),
+        fromId: bank.id,
+        fromName: `${bank.name} · Bônus Inicial`,
+        toId: freshMe.userId,
+        toName: `${freshMe.politicalName} · Cc. ${accNum}`,
+        amountGBP: INITIAL_COMMERCIAL_BONUS_GBP,
+        category: 'royal_grant',
+        description: `Bônus Inicial de Abertura de Conta Comercial — ${bank.name} (Ag. ${branchCode} · Cc. ${accNum})`,
+        claimed: true,
+        createdAt: now,
+      });
+    }
+    if (effectiveFee > 0) {
+      createdTxs.push({
+        id: genId('tx'),
+        fromId: freshMe.userId,
+        fromName: freshMe.politicalName,
+        toId: bank.id,
+        toName: bank.name,
+        amountGBP: effectiveFee,
+        category: 'company',
+        description: `Abertura de conta corrente — ${bank.name}`,
+        claimed: true,
+        createdAt: now,
+      });
+    }
+    const nextTx = [...createdTxs, ...txList].slice(0, 150);
     await setExtrasArray('transactions', nextTx);
-    visibleTx = nextTx.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId);
+    visibleTx = nextTx.filter((t) => freshMe.isRoyalty || t.fromId === freshMe.userId || t.toId === freshMe.userId);
   }
 
   return buildUpdatedSnapshot({
     currentUser: updatedMe,
-    citizens: (snap.citizens || []).map((c) => (c.userId === me.userId ? updatedMe : c)),
+    citizens: (snap.citizens || []).map((c) => (c.userId === freshMe.userId ? updatedMe : c)),
     companies: nextList,
     transactions: visibleTx,
   });
@@ -5327,6 +5375,10 @@ export async function fsAuthorizeCompany(compId: string, decision: 'approve' | '
 
 export async function fsClaimChristmasGift(giftKey: string, locationName: string, rewardGBP: number): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
+  const companiesList = await getExtrasArray<Company>('companies');
+  if (getCitizenCommercialAccounts(me, companiesList).length === 0) {
+    throw new Error('Abra primeiro uma Conta Comercial em um Banco Comercial autorizado para receber valores e recompensas.');
+  }
   const list = await getExtrasArray<ChristmasClaim>('christmasClaims');
   if (list.some((c) => c.userId === me.userId && c.day === snap.world.day && c.giftKey === giftKey)) {
     throw new Error('Presente já recolhido hoje neste local.');
@@ -5669,6 +5721,15 @@ export async function fsClaimDailyIncome(): Promise<GameSnapshot> {
     ? docToCitizen(freshSnap.id, freshSnap.data() as Record<string, unknown>)
     : me;
 
+  const companiesList = await getExtrasArray<Company>('companies');
+  const commercialAccounts = getCitizenCommercialAccounts(freshMe, companiesList);
+  if (commercialAccounts.length === 0) {
+    throw new Error(
+      'É obrigatório abrir uma Conta Comercial em um Banco Comercial autorizado antes de resgatar a renda diária.'
+    );
+  }
+  const primaryAcc = commercialAccounts.find((a) => a.isPrimary) || commercialAccounts[0];
+
   const DAILY_INCOME_GBP = 500;
   const MAX_BALANCE_GBP = 10_000;
   const COOLDOWN_MS = 86_400_000; // 24 horas
@@ -5710,10 +5771,10 @@ export async function fsClaimDailyIncome(): Promise<GameSnapshot> {
     fromId: 'tesouro_uk',
     fromName: 'Tesouro do Reino Unido',
     toId: freshMe.userId,
-    toName: freshMe.politicalName,
+    toName: `${freshMe.politicalName} · ${primaryAcc.bankName}`,
     amountGBP: DAILY_INCOME_GBP,
     category: 'royal_grant',
-    description: 'Renda Diária de Auxílio (£500 para contas abaixo de £10.000)',
+    description: `Renda Diária (£500) depositada em ${primaryAcc.bankName} (Ag. ${primaryAcc.branchCode || '0001'} · Cc. ${primaryAcc.accountNumber})`,
     claimed: true,
     createdAt: now,
   };
@@ -6598,7 +6659,7 @@ export async function fsCreateNotaryDoc(payload: {
       : payload.parties.trim().slice(0, 160);
   const resolvedBody =
     payload.type === 'identidade_eleitoral'
-      ? `Documento Oficial Unificado de Identidade Civil e Registro Eleitoral emitido perante a Chancelaria da Coroa do Reino Unido. Registro Oficial nº ${uniqueOfficialCode}. Circunscrição eleitoral: ${holderCitizen?.constituency || getNation(holderCitizen?.nation || me.nation).capital} (${getNation(holderCitizen?.nation || me.nation).name}). Status eleitoral: Habilitado(a) para Votar e Concorrer a Cargos Eletivos.`
+      ? `Documento Oficial Unificado de Identidade Civil e Registro Eleitoral emitido perante a Chancelaria da Coroa do Reino Unido. Registro Oficial nº ${uniqueOfficialCode}. Circunscrição eleitoral: ${holderCitizen?.constituency || getNation(holderCitizen?.nation || me.nation).capital} (${getNation(holderCitizen?.nation || me.nation).name}).`
       : payload.body.trim().slice(0, 1400);
 
   const item: NotaryDocument = {
@@ -8401,9 +8462,22 @@ export async function fsCoalitionRespond(proposalId: string, accept: boolean): P
 // Party System (Affiliation, Mesa Diretora, Alliances)
 export async function fsPartyAffiliate(partyCode: string): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
-  if (isMonarchCitizen(me)) throw new Error('O Monarca permanece suprapartidário e não pode se filiar a legendas políticas.');
+  if (isMonarchCitizen(me) || me.isRoyalty) {
+    throw new Error('O Monarca permanece suprapartidário e não pode se filiar a legendas políticas.');
+  }
   const targetParty = UK_PARTIES.find((p) => p.code === partyCode);
   if (!targetParty) throw new Error('Partido inválido.');
+
+  if (targetParty.code !== 'IND') {
+    const activeNotaryDocs = (await getExtrasArray<NotaryDocument>('notaryDocs')).filter(
+      (d) => !isLegacyRemovedNotaryDoc(d)
+    );
+    if (!hasUnifiedIdentityDoc(me, activeNotaryDocs)) {
+      throw new Error(
+        'Para se filiar a um partido político, emita primeiro o Documento Oficial de Identidade e Registro Eleitoral no Cartório Real.'
+      );
+    }
+  }
 
   if (
     targetParty.code !== 'IND' &&

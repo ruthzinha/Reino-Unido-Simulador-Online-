@@ -384,54 +384,30 @@ export function RoyalBritishSealSvg({ className = 'w-20 h-20' }: { className?: s
 }
 
 export function RoyalCoatOfArmsSvg({ className = 'w-12 h-12' }: { className?: string }) {
+  const [imgErr, setImgErr] = useState(false);
+
+  if (!imgErr) {
+    return (
+      <img
+        src="/assets/royal-coat-of-arms-uk.svg"
+        alt="Brasão Real do Reino Unido (Royal Coat of Arms)"
+        className={`${className} object-contain select-none pointer-events-none`}
+        draggable={false}
+        onError={() => setImgErr(true)}
+      />
+    );
+  }
+
   return (
     <svg viewBox="0 0 120 110" className={className} fill="none" aria-label="Brasão Real do Reino Unido (Royal Coat of Arms)">
-      {/* Crowned Lion Crest & Helmet */}
       <path d="M51 11C51 7 55 5 60 5C65 5 69 7 69 11L66 16H54L51 11Z" fill="#E8B84B" stroke="#78350F" strokeWidth="1.2" />
       <circle cx="60" cy="4" r="1.8" fill="#C8102E" />
       <path d="M49 16H71L68 23H52L49 16Z" fill="#CBD5E1" stroke="#475569" strokeWidth="1" />
-
-      {/* Garter Belt around Shield */}
       <ellipse cx="60" cy="52" rx="22" ry="26" fill="#012169" stroke="#E8B84B" strokeWidth="2" />
-
-      {/* Quartered Royal Shield */}
       <path d="M42 32H78V57C78 69 60 76 60 76C60 76 42 69 42 57V32Z" fill="#B91C1C" stroke="#FBBF24" strokeWidth="2" />
-      {/* Q2: Scotland (Gold) */}
       <path d="M60 32H78V52H60V32Z" fill="#F59E0B" />
-      {/* Q3: Ireland (Blue) */}
       <path d="M42 52H60V76C50 71 42 64 42 57V52Z" fill="#012169" />
-      {/* Shield Dividing Cross */}
       <path d="M60 32V76M42 52H78" stroke="#FDE68A" strokeWidth="1.4" />
-      {/* England Lions Passant (Q1 & Q4) */}
-      <path d="M46 37H56M46 42H56M46 47H56" stroke="#FDE68A" strokeWidth="2" strokeLinecap="round" />
-      <path d="M64 56H74M64 61H74M64 66H73" stroke="#FDE68A" strokeWidth="2" strokeLinecap="round" />
-      {/* Scotland Lion Rampant (Q2) */}
-      <path d="M66 47L69 37L73 42L69 48" stroke="#991B1B" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-      {/* Ireland Harp (Q3) */}
-      <path d="M47 56C47 54 54 54 54 57V65H49V56Z" stroke="#FDE68A" strokeWidth="1.4" fill="none" />
-      <path d="M50 57V64M52 57V64" stroke="#FDE68A" strokeWidth="0.8" />
-
-      {/* Left Supporter: Crowned English Lion */}
-      <g>
-        <path d="M39 74C30 72 24 62 24 49C24 41 28 36 33 36C36 36 38 40 39 45" stroke="#E8B84B" strokeWidth="4.2" strokeLinecap="round" fill="none" />
-        <path d="M24 49L39 43M25 58L39 54M29 68L39 67" stroke="#E8B84B" strokeWidth="2.4" strokeLinecap="round" />
-        <circle cx="29" cy="36" r="5" fill="#D97706" stroke="#FDE68A" strokeWidth="1" />
-        <path d="M25 31L29 27L33 31H25Z" fill="#FBBF24" />
-        <path d="M20 55C15 48 16 39 21 37" stroke="#E8B84B" strokeWidth="1.8" strokeLinecap="round" fill="none" />
-      </g>
-
-      {/* Right Supporter: Scottish Unicorn with Gold Horn & Chain */}
-      <g>
-        <path d="M81 74C90 72 96 62 96 49C96 41 92 36 87 36C84 36 82 40 81 45" stroke="#F1F5F9" strokeWidth="4.2" strokeLinecap="round" fill="none" />
-        <path d="M96 49L81 43M95 58L81 54M91 68L81 67" stroke="#F1F5F9" strokeWidth="2.4" strokeLinecap="round" />
-        <circle cx="91" cy="36" r="4.5" fill="#E2E8F0" stroke="#94A3B8" strokeWidth="1" />
-        {/* Unicorn Golden Horn */}
-        <path d="M93 32L101 20" stroke="#FBBF24" strokeWidth="2.2" strokeLinecap="round" />
-        {/* Gold Collar & Chain */}
-        <path d="M86 41C89 48 92 58 85 72" stroke="#F59E0B" strokeWidth="1.2" strokeDasharray="2 1.5" fill="none" />
-      </g>
-
-      {/* Faixa Inferior em Português */}
       <path d="M18 82H102C106 82 108 93 102 96H18C12 93 14 82 18 82Z" fill="#0F172A" stroke="#E8B84B" strokeWidth="1.6" />
       <text x="60" y="91.5" fill="#FDE68A" fontSize="6.1" fontWeight="800" letterSpacing="0.8" textAnchor="middle">
         REINO UNIDO · COROA

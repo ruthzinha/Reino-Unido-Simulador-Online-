@@ -222,6 +222,7 @@ interface StoredCitizen {
     lastYieldAmountGBP?: number;
   };
   balanceGBP: number;
+  commercialBonusClaimed?: boolean;
   savingsGBP: number;
   loanGBP: number;
   creditScore: number;
@@ -635,6 +636,7 @@ interface StoredNotaryDoc {
     | 'filiacao'
     | 'nascimento'
     | 'irmandade'
+    | 'identidade_eleitoral'
     | 'identidade'
     | 'cidadania'
     | 'titulo_eleitoral'
@@ -2362,7 +2364,8 @@ async function startServer() {
       isRoyalMember: false,
       approvalStatus: 'pending',
       followingIds: [],
-      balanceGBP: 1500,
+      balanceGBP: 0,
+      commercialBonusClaimed: false,
       savingsGBP: 0,
       loanGBP: 0,
       creditScore: 720,
@@ -4241,6 +4244,22 @@ async function startServer() {
     if (!VALID_PARTIES.has(nextParty)) {
       res.status(400).json({ error: 'Partido inválido.' });
       return;
+    }
+    if (nextParty !== 'IND') {
+      const hasDoc = (dbState.notaryDocs || []).some(
+        (d) =>
+          d.type === 'identidade_eleitoral' &&
+          (d.holderUserId === me.userId ||
+            (Array.isArray(d.involvedUserIds) && d.involvedUserIds.includes(me.userId)) ||
+            d.authorId === me.userId)
+      );
+      if (!hasDoc) {
+        res.status(400).json({
+          error:
+            'Para se filiar a um partido político, emita primeiro o Documento Oficial de Identidade e Registro Eleitoral no Cartório Real.',
+        });
+        return;
+      }
     }
     me.party = nextParty;
     me.updatedAt = Date.now();
@@ -6600,28 +6619,37 @@ async function startServer() {
       });
       return;
     }
-    const existingAccounts = getServerBankAccounts(me);
+    const existingAccounts = getServerBankAccounts(me).filter((a) => {
+      const bk = dbState.companies.find((c) => c.id === a.bankId);
+      return !bk || (bk.sector === 'bank' && bk.id !== NSI_COMPANY_ID_SERVER && !bk.isPublicSavingsInstitution);
+    });
     if (existingAccounts.some((a) => a.bankId === bank.id)) {
       res.status(400).json({ error: 'Você já possui uma conta aberta neste banco.' });
       return;
     }
-    const fee = bank.openingFeeGBP || 0;
+    const isFirstCommercialBonus = existingAccounts.length === 0 && !me.commercialBonusClaimed;
+    const INITIAL_COMMERCIAL_BONUS_GBP = 2500;
+    const fee = isFirstCommercialBonus ? 0 : (bank.openingFeeGBP || 0);
     if (me.balanceGBP < fee) {
       res.status(400).json({ error: `Saldo insuficiente para taxa de abertura (£${fee}).` });
       return;
     }
     const accNum = `RU-BCO-${bank.companyNumber.replace(/\D/g, '').slice(-3) || '100'}-${Math.floor(1000 + Math.random() * 8999)}`;
+    const now = Date.now();
     const newAcc = {
       id: bank.id,
       bankId: bank.id,
       bankName: bank.name,
       accountNumber: accNum,
       isPrimary: existingAccounts.length === 0 || !existingAccounts.some((a) => a.isPrimary),
-      openedAt: Date.now(),
+      openedAt: now,
     };
     const nextAccounts = [...existingAccounts, newAcc];
     const primaryAcc = nextAccounts.find((a) => a.isPrimary) || newAcc;
-    me.balanceGBP -= fee;
+    me.balanceGBP = me.balanceGBP - fee + (isFirstCommercialBonus ? INITIAL_COMMERCIAL_BONUS_GBP : 0);
+    if (isFirstCommercialBonus) {
+      me.commercialBonusClaimed = true;
+    }
     me.bankAccounts = nextAccounts;
     me.bankId = primaryAcc.bankId;
     me.bankName = primaryAcc.bankName;
@@ -6633,6 +6661,20 @@ async function startServer() {
     bank.clients = Array.from(new Set([...prevClients, me.userId]));
     if (!wasClient) {
       bank.totalClientes = Math.max(0, Number(bank.totalClientes ?? prevClients.length) || 0) + 1;
+    }
+    if (isFirstCommercialBonus) {
+      dbState.transactions.unshift({
+        id: newId('tx'),
+        fromId: bank.id,
+        fromName: `${bank.name} · Bônus Inicial`,
+        toId: me.userId,
+        toName: `${me.politicalName} · Cc. ${accNum}`,
+        amountGBP: INITIAL_COMMERCIAL_BONUS_GBP,
+        category: 'royal_grant',
+        description: `Bônus Inicial de Abertura de Conta Comercial — ${bank.name} (Cc. ${accNum})`,
+        claimed: true,
+        createdAt: now,
+      });
     }
     commitAndBroadcast();
     res.json(buildUserSnapshot(me));
@@ -6958,6 +7000,18 @@ async function startServer() {
   app.post('/api/economy/daily-income', (req: Request, res: Response) => {
     const me = requireAuth(req, res);
     if (!me) return;
+    const commercialAccounts = getServerBankAccounts(me).filter((a) => {
+      const bk = dbState.companies.find((c) => c.id === a.bankId);
+      return !bk || (bk.sector === 'bank' && bk.authorized && bk.id !== NSI_COMPANY_ID_SERVER && !bk.isPublicSavingsInstitution);
+    });
+    if (commercialAccounts.length === 0) {
+      res.status(400).json({
+        error:
+          'É obrigatório abrir uma Conta Comercial em um Banco Comercial autorizado antes de resgatar a renda diária.',
+      });
+      return;
+    }
+    const primaryAcc = commercialAccounts.find((a) => a.isPrimary) || commercialAccounts[0];
     if (me.balanceGBP >= 10_000) {
       res.status(400).json({
         error: 'Renda diária disponível apenas para contas com saldo inferior a £10.000.',
@@ -6983,10 +7037,10 @@ async function startServer() {
       fromId: 'tesouro_uk',
       fromName: 'Tesouro do Reino Unido',
       toId: me.userId,
-      toName: me.politicalName,
+      toName: `${me.politicalName} · ${primaryAcc.bankName}`,
       amountGBP: 500,
       category: 'royal_grant',
-      description: 'Renda Diária de Auxílio (£500 para contas abaixo de £10.000)',
+      description: `Renda Diária (£500) depositada em ${primaryAcc.bankName} (Cc. ${primaryAcc.accountNumber})`,
       claimed: true,
       createdAt: now,
     });

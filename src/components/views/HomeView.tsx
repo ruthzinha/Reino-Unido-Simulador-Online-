@@ -15,7 +15,6 @@ import {
   Percent,
   Radio,
   ScrollText,
-  ShieldCheck,
   Sparkles,
   ThumbsUp,
   TrendingUp,
@@ -25,10 +24,10 @@ import {
 } from 'lucide-react';
 import {
   formatGBP,
-  getCitizenUnifiedIdentityDoc,
   getNation,
   getNewYearCountdown,
   getParty,
+  isMonarchCitizen,
   type SeasonalPreviewMode,
 } from '../../data/ukData';
 import type {
@@ -46,10 +45,10 @@ import type {
   WorldState,
 } from '../../types/game';
 import { claimDailyIncome, resignOffice } from '../../services/worldService';
+import { getCitizenCommercialAccounts } from '../../utils/banking';
 import { getCitizenOffices, getResignableOffices } from '../../utils/citizenOffices';
 import { getGenderedCitizenNoun } from '../../utils/gender';
 import { hasPendingVoteInInternalElection } from '../../utils/internalElections';
-import { ExpandedUkIdentityCardModal, UkIdentityCard } from '../UkIdentityCard';
 import { ArtDecoGoldFrame, CitizenAvatar, CrownSvg } from '../UkSymbols';
 
 interface HomeViewProps {
@@ -106,7 +105,6 @@ export function HomeView({
   onNotify,
 }: HomeViewProps) {
   const [confirmResignHome, setConfirmResignHome] = useState(false);
-  const [expandedIdOpen, setExpandedIdOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [claimingDaily, setClaimingDaily] = useState(false);
   const [currentTime, setCurrentTime] = useState(() => new Date());
@@ -120,7 +118,6 @@ export function HomeView({
   const myNation = getNation(me.nation);
   const myOffices = getCitizenOffices(me, world);
   const resignableOffices = getResignableOffices(me, world, companies);
-  const myUnifiedIdDoc = getCitizenUnifiedIdentityDoc(me, notaryDocs);
   const isPM = world.pmUserId === me.userId && !isRoyalAdmin;
 
   async function handleResignOfficeHome() {
@@ -142,7 +139,11 @@ export function HomeView({
     try {
       const next = await claimDailyIncome(sessionToken);
       onSnapshot(next);
-      onNotify('Renda diária de £500 creditada na sua conta!');
+      onNotify(
+        primaryCommercialAccount
+          ? `Renda diária de £500 creditada na sua Conta Comercial (${primaryCommercialAccount.bankName})!`
+          : 'Renda diária de £500 creditada na sua conta comercial!'
+      );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Não foi possível resgatar a renda diária.');
     } finally {
@@ -167,6 +168,10 @@ export function HomeView({
     session: livePlenarySessions![item.id]!,
   }));
 
+  const myCommercialAccounts = getCitizenCommercialAccounts(me, companies);
+  const primaryCommercialAccount =
+    myCommercialAccounts.find((a) => a.isPrimary) || myCommercialAccounts[0] || null;
+  const hasCommercialAccount = myCommercialAccounts.length > 0;
   const DAILY_COOLDOWN_MS = 86_400_000;
   const lastDailyAt = Number(me.lastDailyIncomeAt || 0);
   const dailyElapsedMs = lastDailyAt > 0 ? currentTime.getTime() - lastDailyAt : DAILY_COOLDOWN_MS;
@@ -174,7 +179,7 @@ export function HomeView({
   const dailyHoursLeft = Math.floor(dailyRemainingMs / 3_600_000);
   const dailyMinutesLeft = Math.ceil((dailyRemainingMs % 3_600_000) / 60_000);
   const isBalanceBelowLimit = me.balanceGBP < 10_000;
-  const canClaimDailyNow = isBalanceBelowLimit && dailyRemainingMs <= 0;
+  const canClaimDailyNow = hasCommercialAccount && isBalanceBelowLimit && dailyRemainingMs <= 0;
 
   const activeBills = bills.filter(
     (b) => b.status === 'commons_debate' || b.status === 'lords_review'
@@ -237,9 +242,10 @@ export function HomeView({
     });
   }
 
+  const isMonarchOrCrown = isRoyalAdmin || isMonarchCitizen(me) || Boolean(me.isRoyalty);
   for (const el of openElections.slice(0, 2)) {
     const isJoined = el.candidates?.some((c) => c.userId === me.userId);
-    if (el.status === 'voting' && !el.hasVoted) {
+    if (el.status === 'voting' && !el.hasVoted && !isMonarchOrCrown) {
       urgentTasks.push({
         id: `task_vote_${el.id}`,
         badge: 'Urna',
@@ -249,7 +255,7 @@ export function HomeView({
         actionLabel: 'Votar',
         onClick: () => onNavigate('elections'),
       });
-    } else if ((el.status === 'candidacy' || el.status === 'campaign') && !isJoined && !isRoyalAdmin) {
+    } else if ((el.status === 'candidacy' || el.status === 'campaign') && !isJoined && !isMonarchOrCrown) {
       urgentTasks.push({
         id: `task_cand_${el.id}`,
         badge: el.status === 'campaign' ? 'Campanha' : 'Eleição',
@@ -582,45 +588,6 @@ export function HomeView({
                 </div>
               )}
 
-              {/* Unified Official Identity & Electoral Card OR Discreet Shortcut Notice */}
-              {myUnifiedIdDoc ? (
-                <div className="pt-1">
-                  <UkIdentityCard
-                    citizen={me}
-                    crownNumber={myUnifiedIdDoc.crownNumber}
-                    signatureStatus={myUnifiedIdDoc.signatureStatus || 'pending_royal'}
-                    royalSignedBy={myUnifiedIdDoc.royalSignedBy}
-                    royalSealCode={myUnifiedIdDoc.royalSealCode}
-                    issuedAt={myUnifiedIdDoc.createdAt}
-                    compact
-                    onClick={() => setExpandedIdOpen(true)}
-                  />
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => onNavigate('more', 'notary_atos')}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-black/30 hover:bg-black/40 border border-[#D4AF37]/35 flex flex-wrap items-center justify-between gap-2 text-left transition-colors"
-                >
-                  <span className="inline-flex items-center gap-2 text-[11px] font-semibold text-amber-100/90 min-w-0">
-                    <ShieldCheck className="w-4 h-4 text-[#F2D388] shrink-0" />
-                    <span className="truncate">
-                      Documento Oficial não emitido · Emitir no Cartório Real
-                    </span>
-                  </span>
-                  <span className="text-[11px] font-bold text-[#F2D388] inline-flex items-center gap-0.5 shrink-0">
-                    Emitir <ChevronRight className="w-3.5 h-3.5" />
-                  </span>
-                </button>
-              )}
-
-              <ExpandedUkIdentityCardModal
-                open={expandedIdOpen}
-                onClose={() => setExpandedIdOpen(false)}
-                citizen={me}
-                doc={myUnifiedIdDoc}
-              />
-
               {/* 3 Player Stats */}
               <div className="grid grid-cols-3 gap-2 pt-0.5">
                 <button
@@ -759,7 +726,7 @@ export function HomeView({
             )}
           </section>
 
-          {/* 2C. RENDA DIÁRIA (£500 apenas para contas com saldo < £10.000) */}
+          {/* 2C. RENDA DIÁRIA (£500 via Conta Comercial para saldo < £10.000) */}
           <section className="bg-[var(--card)] border border-emerald-500/30 rounded-2xl p-4 space-y-2.5 shadow-sm">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -771,12 +738,22 @@ export function HomeView({
                     Renda Diária (£500)
                   </h2>
                   <p className="text-[11px] text-[var(--ink-soft)] truncate">
-                    Exclusiva para contas com saldo menor que £10.000
+                    {hasCommercialAccount && primaryCommercialAccount
+                      ? `Depósito na Conta Comercial · ${primaryCommercialAccount.bankName}`
+                      : 'Requer Conta Comercial aberta em banco autorizado'}
                   </p>
                 </div>
               </div>
 
-              {canClaimDailyNow ? (
+              {!hasCommercialAccount ? (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('more', 'bank')}
+                  className="px-3.5 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#E8C966] text-[#071124] text-xs font-bold whitespace-nowrap shrink-0 transition-colors shadow-xs"
+                >
+                  Abrir Conta
+                </button>
+              ) : canClaimDailyNow ? (
                 <button
                   type="button"
                   disabled={claimingDaily}
@@ -797,11 +774,17 @@ export function HomeView({
               )}
             </div>
 
-            {!isBalanceBelowLimit && (
+            {!hasCommercialAccount ? (
+              <div className="text-[11px] text-amber-200/95 bg-amber-500/10 border border-[#D4AF37]/35 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Abra sua primeira <strong>Conta Comercial</strong> no Banco para receber o bônus inicial de <strong>£2.500</strong> e liberar o resgate da renda diária.
+                </span>
+              </div>
+            ) : !isBalanceBelowLimit ? (
               <div className="text-[11px] text-amber-200/90 bg-amber-500/10 border border-amber-400/25 rounded-xl px-3 py-2">
                 Seu saldo atual ({formatGBP(me.balanceGBP)}) é igual ou superior a £10.000. A renda diária é restrita a contas abaixo de £10.000.
               </div>
-            )}
+            ) : null}
           </section>
 
           {/* 3. "SUA VEZ" IMMEDIATE TASKS */}

@@ -636,7 +636,10 @@ export function ElectionsView({
 
   let candidacyBlockReason: string | null = null;
   if (activeElection) {
-    if (isImprisoned) {
+    if (isMonarchOrCrown) {
+      candidacyBlockReason =
+        'A Coroa mantém neutralidade política e é proibida de concorrer a cargos eletivos, mesmo possuindo documento oficial.';
+    } else if (isImprisoned) {
       candidacyBlockReason =
         'Você cumpre pena no Sistema Penitenciário e está suspenso(a) de concorrer a eleições.';
     } else if (!hasCivilRegistry) {

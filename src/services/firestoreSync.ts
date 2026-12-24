@@ -390,6 +390,7 @@ export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen 
       typeof raw.lastDailyIncomeAt === 'number' && !Number.isNaN(raw.lastDailyIncomeAt)
         ? raw.lastDailyIncomeAt
         : 0,
+    commercialBonusClaimed: Boolean(raw.commercialBonusClaimed),
     ultimoAcesso:
       raw.ultimoAcesso !== undefined && raw.ultimoAcesso !== null && raw.ultimoAcesso !== 0
         ? tsToMillis(raw.ultimoAcesso, 0) || undefined
@@ -492,6 +493,7 @@ export function citizenToFirestoreDoc(c: Citizen, serverTimestampVal: unknown): 
     residencePropertyName: c.residencePropertyName || '',
     lastRentDay: c.lastRentDay || 0,
     lastDailyIncomeAt: c.lastDailyIncomeAt || 0,
+    commercialBonusClaimed: Boolean(c.commercialBonusClaimed),
     ...(typeof c.ultimoAcesso === 'number' && c.ultimoAcesso > 0 ? { ultimoAcesso: c.ultimoAcesso } : {}),
     ...(typeof c.isOnline === 'boolean' ? { is_online: c.isOnline, isOnline: c.isOnline } : {}),
     ...(typeof c.lastSeen === 'number' && c.lastSeen > 0 ? { last_seen: c.lastSeen, lastSeen: c.lastSeen } : {}),
