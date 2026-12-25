@@ -1202,6 +1202,8 @@ export type PostAuthorProfileType =
   | 'party'
   | 'journal';
 
+export type JournalCategory = 'materia' | 'opiniao' | 'urgente';
+
 export interface AgoraPost {
   id: string;
   authorId: string;
@@ -1218,6 +1220,7 @@ export interface AgoraPost {
   postAsBadge?: string;
   journalCompanyId?: string;
   journalName?: string;
+  journalCategory?: JournalCategory;
   repostOfId?: string;
   repostAuthorName?: string;
   repostContent?: string;

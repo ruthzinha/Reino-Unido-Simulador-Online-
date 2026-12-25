@@ -47,6 +47,7 @@ import type {
 import { normalizeGender } from '../utils/gender';
 import { DEFAULT_MANDATE_DURATIONS, getMandateDurations } from '../utils/mandates';
 import { ensurePublicUniversitiesInList } from '../utils/universityHelpers';
+import { filterActivePosts } from '../utils/postLifecycle';
 import {
   filterFreshNotifications,
   generateAccountDigits,
@@ -1418,15 +1419,15 @@ function assembleSnapshotFromSlices(
   const postBodiesMap =
     postBodiesDoc?.map && typeof postBodiesDoc.map === 'object' ? postBodiesDoc.map : {};
 
-  const posts: AgoraPost[] = Array.from(slices.posts.values())
-    .map((p) => {
+  const posts: AgoraPost[] = filterActivePosts(
+    Array.from(slices.posts.values()).map((p) => {
       const fullBody = postBodiesMap[p.id];
       if (typeof fullBody === 'string' && fullBody.length > (p.content?.length || 0)) {
         return { ...p, content: fullBody };
       }
       return p;
     })
-    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  ).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
   const chats: Record<string, ChatMessage[]> = {
     westminster_geral: [],

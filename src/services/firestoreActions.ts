@@ -1,6 +1,12 @@
 import { formatMonarchRoyalSignature } from '../utils/passport';
 import { findMentionedCitizens, normalizeCitizenHandle } from '../utils/mentions';
 import {
+  POST_MAX_LENGTH,
+  filterActivePosts,
+  isPostExpired,
+  normalizeJournalCategory,
+} from '../utils/postLifecycle';
+import {
   COMMONS_SEATS_CAPACITY,
   DEVOLVED_SEATS_CAPACITY,
   INSTITUTION_CAPACITIES,
@@ -88,6 +94,7 @@ import type {
   ExecutiveDecree,
   FictionalPerson,
   GameSnapshot,
+  JournalCategory,
   GazetteEntry,
   GovernmentBudget,
   InternalElection,
@@ -2855,6 +2862,7 @@ export async function fsCreateAgoraPost(
   opts?: {
     postAsType?: PostAuthorProfileType;
     postAsId?: string;
+    journalCategory?: JournalCategory;
     docUrl?: string;
     pdfName?: string;
     pdfDataUrl?: string;
@@ -3057,9 +3065,12 @@ export async function fsCreateAgoraPost(
     isOfficialInstitutionPost = true;
   }
 
-  const fullContent = content.trim().slice(0, 5000);
+  const fullContent = content.trim().slice(0, POST_MAX_LENGTH);
   const firestoreSummaryContent = fullContent.slice(0, 500);
   const att = cleanAttachmentInput(opts);
+  const resolvedJournalCategory = journal
+    ? normalizeJournalCategory(opts?.journalCategory)
+    : undefined;
   const post: AgoraPost = {
     id,
     authorId: me.userId,
@@ -3076,6 +3087,7 @@ export async function fsCreateAgoraPost(
     ...(postAsBadge ? { postAsBadge } : {}),
     ...(journal?.id ? { journalCompanyId: journal.id } : {}),
     ...(journal?.name ? { journalName: journal.name } : {}),
+    ...(resolvedJournalCategory ? { journalCategory: resolvedJournalCategory } : {}),
     content: fullContent,
     imageUrl: imageUrl || '',
     ...att,
@@ -3126,7 +3138,8 @@ export async function fsCreateAgoraPost(
     ).catch(() => {});
   }
 
-  return buildUpdatedSnapshot({ posts: [post, ...(snap.posts || [])] });
+  const activeExisting = filterActivePosts(snap.posts || []);
+  return buildUpdatedSnapshot({ posts: [post, ...activeExisting] });
 }
 
 export async function fsLikeAgoraPost(postId: string): Promise<GameSnapshot> {
@@ -3206,7 +3219,51 @@ export async function fsDeleteAgoraPost(postId: string): Promise<GameSnapshot> {
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `posts/${postId}`);
   }
-  return buildUpdatedSnapshot({ posts: (snap.posts || []).filter((p) => p.id !== postId) });
+  return buildUpdatedSnapshot({ posts: filterActivePosts((snap.posts || []).filter((p) => p.id !== postId)) });
+}
+
+export async function fsCleanupExpiredPosts(): Promise<GameSnapshot | null> {
+  const snap = getLatestFirestoreSnapshot();
+  if (!snap) return null;
+  const now = Date.now();
+  const currentPosts = snap.posts || [];
+  const expiredPosts = currentPosts.filter((p) => isPostExpired(p, now));
+  if (expiredPosts.length === 0) return null;
+
+  try {
+    const { firestoreMod, db } = getActiveBundleOrThrow();
+    const expiredIds = new Set(expiredPosts.map((p) => p.id));
+    await Promise.all(
+      expiredPosts.map((p) =>
+        firestoreMod.deleteDoc(firestoreMod.doc(db, 'posts', p.id)).catch(() => {
+          // Ignora silenciosamente se as regras não permitirem deleção por este cliente
+        })
+      )
+    );
+    try {
+      const bodiesRef = firestoreMod.doc(db, 'extras', 'post_bodies');
+      const prevBodies = await firestoreMod.getDoc(bodiesRef);
+      if (prevBodies.exists() && typeof prevBodies.data()?.map === 'object') {
+        const prevMap = prevBodies.data().map as Record<string, string>;
+        const nextEntries = Object.entries(prevMap).filter(([id]) => !expiredIds.has(id));
+        if (nextEntries.length !== Object.keys(prevMap).length) {
+          await firestoreMod
+            .setDoc(bodiesRef, {
+              map: Object.fromEntries(nextEntries),
+              updatedAt: firestoreMod.serverTimestamp(),
+            })
+            .catch(() => {});
+        }
+      }
+    } catch {
+      // Ignora erro de limpeza secundária de corpo longo
+    }
+  } catch {
+    // Sempre filtra localmente mesmo se a conexão oscilar
+  }
+
+  const freshPosts = currentPosts.filter((p) => !isPostExpired(p, now));
+  return buildUpdatedSnapshot({ posts: freshPosts });
 }
 
 export async function fsSendChatMessage(channelId: string, text: string): Promise<GameSnapshot> {

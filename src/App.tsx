@@ -25,6 +25,7 @@ import {
   checkPlayerApproval,
   claimChristmasGift,
   cleanupExpiredNotifications,
+  cleanupExpiredPosts,
   fetchWorldState,
   logoutSession,
   markNotificationsRead,
@@ -36,6 +37,7 @@ import { auth, ensureAuthPersistence } from './firebase';
 import { getRedirectResult, onAuthStateChanged, signInAnonymously, signOut } from 'firebase/auth';
 import { recoverAndDeduplicatePlayer } from './services/playerRecovery';
 import { formatRelativeTime } from './utils/citizenOffices';
+import { filterActivePosts } from './utils/postLifecycle';
 import { listDmThreadsForUser } from './utils/dmChannel';
 import {
   SAVINGS_YIELD_INTERVAL_MS,
@@ -508,6 +510,16 @@ function ReinoUnidoApp() {
         }
       }
 
+      // 1b. Limpeza automática de publicações expiradas (>= 7 dias / 168 horas)
+      try {
+        const cleanedPosts = await cleanupExpiredPosts(tokenRef.current);
+        if (!cancelled && cleanedPosts) {
+          setSnapshot(cleanedPosts);
+        }
+      } catch {
+        // ignore transient error
+      }
+
       // 2. Rendimento automático periódico da Conta Poupança
       const sa = snapshotRef.current?.currentUser?.savingsAccount;
       if (
@@ -669,7 +681,11 @@ function ReinoUnidoApp() {
   const elections = snapshot?.elections || [];
   const internalElections = snapshot?.internalElections || [];
   const gazette = snapshot?.gazette || [];
-  const posts = snapshot?.posts || [];
+  const rawPosts = snapshot?.posts || [];
+  const posts = useMemo(
+    () => filterActivePosts(rawPosts, nowMs),
+    [rawPosts, nowMs]
+  );
   const chats = snapshot?.chats || {};
   const courtCases = snapshot?.courtCases || [];
   const companies = snapshot?.companies || [];
@@ -1229,8 +1245,8 @@ function ReinoUnidoApp() {
         <nav className="hidden md:flex items-center justify-center gap-6 border-t border-white/10 bg-[#06122B]/70 h-9 px-6 text-xs font-medium relative z-20">
           {[
             { id: 'home', label: 'Início' },
-            { id: 'comms', label: SOCIAL_NETWORK_NAME },
             { id: 'powers', label: 'Poderes' },
+            { id: 'comms', label: SOCIAL_NETWORK_NAME },
             { id: 'elections', label: 'Eleições' },
             { id: 'gazette', label: 'Gazeta' },
             { id: 'nations', label: 'Nações & Regiões' },
@@ -1498,15 +1514,68 @@ function ReinoUnidoApp() {
         )}
       </main>
 
-      {/* Mobile Bottom Navigation — Drawn Vector Icons (Silvery-Gray / Royal Gold #D4AF37) */}
+      {/* Mobile Bottom Navigation — Exact Order: [Início] | [Poderes] | [Rede] | [+] | [Eleições] | [Gazeta] | [Nações & Regiões] */}
       <nav
         aria-label="Navegação principal"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#071124]/96 backdrop-blur-lg border-t border-[#D4AF37]/25 grid grid-cols-6 shadow-[0_-6px_24px_rgba(0,0,0,0.5)] pb-[env(safe-area-inset-bottom)]"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#071124]/98 backdrop-blur-lg border-t border-[#D4AF37]/25 grid grid-cols-7 items-end shadow-[0_-6px_24px_rgba(0,0,0,0.55)] pb-[env(safe-area-inset-bottom)]"
       >
         {[
           { id: 'home', label: 'Início', icon: Home },
-          { id: 'comms', label: 'Rede', icon: MessageSquare },
           { id: 'powers', label: 'Poderes', icon: Landmark },
+          { id: 'comms', label: 'Rede', icon: MessageSquare },
+        ].map((item) => {
+          const isActive = !fromQuickAccess && tab === item.id;
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => navigateToRoot(item.id as MainTab)}
+              aria-current={isActive ? 'page' : undefined}
+              className={`relative min-h-[56px] px-0.5 py-1.5 flex flex-col items-center justify-center gap-0.5 transition-all ${
+                isActive
+                  ? 'text-[#D4AF37] bg-[#D4AF37]/[0.08]'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {isActive && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-0 inset-x-2 h-[2px] rounded-full bg-[#D4AF37]"
+                />
+              )}
+              <Icon
+                aria-hidden="true"
+                strokeWidth={1.75}
+                className={`w-[18px] h-[18px] shrink-0 transition-transform ${
+                  isActive ? 'text-[#D4AF37] scale-105' : 'text-slate-400'
+                }`}
+              />
+              <span
+                className={`leading-[1.08] tracking-tight text-center text-[9.5px] ${
+                  isActive ? 'font-bold text-[#D4AF37]' : 'font-medium text-slate-400'
+                }`}
+              >
+                {item.label}
+              </span>
+            </button>
+          );
+        })}
+
+        {/* Central Gold Circular "+" Publish Button */}
+        <div className="flex items-center justify-center min-h-[56px] relative">
+          <button
+            type="button"
+            onClick={() => setCreateOpen(true)}
+            aria-label="Nova publicação"
+            title="Nova publicação"
+            className="w-11 h-11 -mt-4 rounded-full bg-gradient-to-br from-[#F2D16B] via-[#D4AF37] to-[#B89225] text-[#071124] border-2 border-[#071124] shadow-[0_6px_18px_rgba(212,175,55,0.45)] flex items-center justify-center active:scale-95 transition-transform"
+          >
+            <Plus className="w-6 h-6" strokeWidth={2.75} />
+          </button>
+        </div>
+
+        {[
           { id: 'elections', label: 'Eleições', icon: Vote },
           { id: 'gazette', label: 'Gazeta', icon: ScrollText },
           { id: 'nations', label: 'Nações & Regiões', icon: Globe },
@@ -1519,7 +1588,7 @@ function ReinoUnidoApp() {
               type="button"
               onClick={() => navigateToRoot(item.id as MainTab)}
               aria-current={isActive ? 'page' : undefined}
-              className={`relative min-h-[54px] px-0.5 py-1.5 flex flex-col items-center justify-center gap-0.5 transition-all ${
+              className={`relative min-h-[56px] px-0.5 py-1.5 flex flex-col items-center justify-center gap-0.5 transition-all ${
                 isActive
                   ? 'text-[#D4AF37] bg-[#D4AF37]/[0.08]'
                   : 'text-slate-400 hover:text-slate-200'
@@ -1528,19 +1597,19 @@ function ReinoUnidoApp() {
               {isActive && (
                 <span
                   aria-hidden="true"
-                  className="absolute top-0 inset-x-3 h-[2px] rounded-full bg-[#D4AF37]"
+                  className="absolute top-0 inset-x-2 h-[2px] rounded-full bg-[#D4AF37]"
                 />
               )}
               <Icon
                 aria-hidden="true"
                 strokeWidth={1.75}
-                className={`w-[19px] h-[19px] shrink-0 transition-transform ${
+                className={`w-[18px] h-[18px] shrink-0 transition-transform ${
                   isActive ? 'text-[#D4AF37] scale-105' : 'text-slate-400'
                 }`}
               />
               <span
-                className={`leading-[1.08] tracking-tight text-center ${
-                  item.id === 'nations' ? 'text-[9px]' : 'text-[10px]'
+                className={`leading-[1.05] tracking-tight text-center ${
+                  item.id === 'nations' ? 'text-[8px]' : 'text-[9.5px]'
                 } ${
                   isActive ? 'font-bold text-[#D4AF37]' : 'font-medium text-slate-400'
                 }`}
@@ -1552,12 +1621,20 @@ function ReinoUnidoApp() {
         })}
       </nav>
 
-      {/* Create Action Sheet (+ Criar) */}
+      {/* Create Action Sheet (+ Nova Publicação: Rede Britânia | Jornais | Instituições) */}
       <CreateActionModal
         open={createOpen}
+        me={me}
+        world={world}
+        citizens={visibleCitizens}
         myMediaCompanies={myMediaCompanies}
+        companies={companies}
+        isRoyalAdmin={isRoyalAdmin}
+        sessionToken={sessionToken}
         onClose={() => setCreateOpen(false)}
+        onSnapshot={applySnapshot}
         onSelect={(target: CreateActionTarget) => navigateTo(target.tab, target.sub)}
+        onNotify={showToast}
       />
 
       {/* Search & Directory Modal */}

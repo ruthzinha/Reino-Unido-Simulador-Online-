@@ -454,6 +454,7 @@ interface StoredPost {
   postAsBadge?: string;
   journalCompanyId?: string;
   journalName?: string;
+  journalCategory?: 'materia' | 'opiniao' | 'urgente';
   repostOfId?: string;
   repostAuthorName?: string;
   repostContent?: string;
@@ -1881,7 +1882,7 @@ function buildUserSnapshot(me: StoredCitizen | null) {
       hasVoted: Boolean(e.ballots[me.userId]),
     })),
     gazette: dbState.gazette,
-    posts: dbState.posts,
+    posts: dbState.posts.filter((p) => !p.createdAt || Date.now() - p.createdAt < 7 * 24 * 60 * 60 * 1000),
     chats: dbState.chats,
     courtCases: dbState.courtCases,
     companies: dbState.companies,
@@ -2180,7 +2181,26 @@ function cleanImageDataUrl(val: unknown, maxLen: number): string | undefined {
   return trimmed;
 }
 
+const POST_TTL_MS_SERVER = 7 * 24 * 60 * 60 * 1000;
+const POST_MAX_LENGTH_SERVER = 8000;
+
+function purgeExpiredPostsServer(): boolean {
+  const cutoff = Date.now() - POST_TTL_MS_SERVER;
+  const before = dbState.posts.length;
+  dbState.posts = dbState.posts.filter((p) => !p.createdAt || p.createdAt > cutoff);
+  return dbState.posts.length !== before;
+}
+
 async function startServer() {
+  if (purgeExpiredPostsServer()) {
+    commitAndBroadcast();
+  }
+  setInterval(() => {
+    if (purgeExpiredPostsServer()) {
+      commitAndBroadcast();
+    }
+  }, 5 * 60 * 1000);
+
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '2mb' }));
@@ -5664,10 +5684,22 @@ async function startServer() {
   });
 
   // Rede Britânia Posts (personal, government, ministry, crown, supreme_court, organs, party, journal + long text + photo + PDF/docs)
+  app.post('/api/posts/cleanup', (req: Request, res: Response) => {
+    const me = getAuthenticatedUser(req);
+    const removed = purgeExpiredPostsServer();
+    if (removed) {
+      commitAndBroadcast();
+      res.json(buildUserSnapshot(me));
+      return;
+    }
+    res.json(null);
+  });
+
   app.post('/api/posts', (req: Request, res: Response) => {
     const me = requireAuth(req, res);
     if (!me || !requireNotImprisoned(me, res)) return;
-    const content = cleanStr(req.body?.content, 5000);
+    purgeExpiredPostsServer();
+    const content = cleanStr(req.body?.content, POST_MAX_LENGTH_SERVER);
     const imageUrl = cleanImageDataUrl(req.body?.imageUrl, 600_000) || '';
     const att = cleanAttachmentInputServer(req.body || {});
     const rawPostAsType = cleanStr(req.body?.postAsType, 32);
@@ -5851,6 +5883,12 @@ async function startServer() {
       : ['debate', 'campanha', 'economia', 'coroa', 'imprensa'].includes(req.body?.tag)
       ? req.body.tag
       : 'debate';
+    const rawJournalCategory = cleanStr(req.body?.journalCategory, 20);
+    const journalCategory: StoredPost['journalCategory'] = journalCompanyId
+      ? rawJournalCategory === 'opiniao' || rawJournalCategory === 'urgente'
+        ? rawJournalCategory
+        : 'materia'
+      : undefined;
     dbState.posts.unshift({
       id: newId('post'),
       authorId: me.userId,
@@ -5867,6 +5905,7 @@ async function startServer() {
       postAsBadge: postAsBadge || undefined,
       journalCompanyId: journalCompanyId || undefined,
       journalName: journalName || undefined,
+      journalCategory,
       content,
       imageUrl: imageUrl || undefined,
       ...att,

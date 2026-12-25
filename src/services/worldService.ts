@@ -16,6 +16,7 @@ import type {
   GazetteEntry,
   InternalElectionInstitutionKey,
   InternalElectionTargetRole,
+  JournalCategory,
   LegalArticle,
   LegislativeHouseId,
   MandateDurationsConfig,
@@ -65,6 +66,7 @@ import {
   fsClaimOrAssignOrganLeadership,
   fsClaimRegionalViceSpeaker,
   fsCleanupExpiredNotifications,
+  fsCleanupExpiredPosts,
   fsCloseSessionAndGenerateMinutes,
   fsCoalitionPropose,
   fsCoalitionRespond,
@@ -928,6 +930,7 @@ export function createAgoraPost(
   opts?: {
     postAsType?: PostAuthorProfileType;
     postAsId?: string;
+    journalCategory?: JournalCategory;
     docUrl?: string;
     pdfName?: string;
     pdfDataUrl?: string;
@@ -941,6 +944,11 @@ export function createAgoraPost(
     journalCompanyId,
     ...(opts || {}),
   });
+}
+
+export function cleanupExpiredPosts(token?: string | null): Promise<GameSnapshot | null> {
+  if (isFirebaseConnected()) return fsCleanupExpiredPosts();
+  return apiRequest<GameSnapshot | null>('/api/posts/cleanup', 'POST', token, {});
 }
 
 export function likeAgoraPost(postId: string, token?: string | null): Promise<GameSnapshot> {
