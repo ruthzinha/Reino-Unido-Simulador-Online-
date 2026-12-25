@@ -43,7 +43,7 @@ const DEVOLVED_CAP = 7;
 const ORGAN_CAPS: Record<string, number> = {
   supremeCourt: 5,
   cps: 3,
-  scotlandYard: 4,
+  scotlandYard: 3,
   auditOffice: 3,
   electoralCommission: 3,
   monetaryCommittee: 3,

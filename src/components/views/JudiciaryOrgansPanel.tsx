@@ -275,7 +275,7 @@ export function JudiciaryOrgansPanel({
   const [inqNoteAttach, setInqNoteAttach] = useState<
     Record<string, { docUrl: string; pdfName: string; pdfDataUrl: string }>
   >({});
-  const [policeSubTab, setPoliceSubTab] = useState<'inquiries' | 'prison'>('inquiries');
+  const [policeSubTab, setPoliceSubTab] = useState<'officers' | 'inquiries' | 'prison'>('officers');
 
   // Comissão Eleitoral (Subabas, 4 Modais e Crimes Eleitorais)
   const [ecSubTab, setEcSubTab] = useState<'comissarios' | 'plenario' | 'processos'>('comissarios');
@@ -582,7 +582,9 @@ export function JudiciaryOrgansPanel({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-6 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3.5 shadow-xs">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="font-display text-base font-bold">Presidência, Composição & Vagas</h3>
+            <h3 className="font-display text-base font-bold">
+              {organKey === 'scotlandYard' ? 'Quadro de Oficiais & Vagas' : 'Presidência, Composição & Vagas'}
+            </h3>
             <span className="font-mono-num text-xs font-bold px-2.5 py-0.5 rounded bg-[var(--paper)] border border-[var(--line)] text-slate-200">
               {totalOccupied}/{cap} cadeiras ocupadas
             </span>
@@ -2741,36 +2743,80 @@ export function JudiciaryOrgansPanel({
 
       {/* 3. POLÍCIA METROPOLITANA */}
       {organTab === 'scotland_yard' && (
-        <div className="space-y-5">
-          {/* Sub-abas da Polícia Metropolitana */}
-          <div className="flex flex-wrap items-center gap-2 p-2 rounded-2xl bg-[#0b1120] border border-[#d4af37]/30">
-            <button
-              type="button"
-              onClick={() => setPoliceSubTab('inquiries')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
-                policeSubTab === 'inquiries'
-                  ? 'bg-[#d4af37] text-[#0b1120] shadow-xs'
-                  : 'text-slate-300 hover:text-white hover:bg-white/5'
-              }`}
-            >
-              <Shield className="w-3.5 h-3.5" />
-              <span>Inquéritos &amp; Operações</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setPoliceSubTab('prison')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
-                policeSubTab === 'prison'
-                  ? 'bg-[#d4af37] text-[#0b1120] shadow-xs'
-                  : 'text-slate-300 hover:text-white hover:bg-white/5'
-              }`}
-            >
-              <Lock className="w-3.5 h-3.5" />
-              <span>Penitenciária de Sua Majestade</span>
-            </button>
+        <div className="space-y-4">
+          <InstitutionBanner
+            src={UK_ASSETS.metropolitanPolice}
+            alt="Polícia Metropolitana de Londres"
+            subtitle="Segurança Pública · New Scotland Yard, Londres"
+            title="Polícia Metropolitana"
+          />
+
+          {/* Grade compacta de 3 ícones modulares de acesso direto */}
+          <div className="grid grid-cols-3 gap-2.5 items-stretch">
+            {[
+              {
+                id: 'officers' as const,
+                label: 'Oficiais',
+                icon: Users,
+                iconColor: 'text-sky-300',
+                bgTint: 'bg-sky-500/15',
+                borderActive: 'border-sky-400/70 shadow-[0_0_0_1px_rgba(56,189,248,0.35)]',
+                borderHover: 'hover:border-sky-400/55',
+              },
+              {
+                id: 'inquiries' as const,
+                label: 'Inquéritos',
+                icon: Search,
+                iconColor: 'text-[#F5D77A]',
+                bgTint: 'bg-[#d4af37]/15',
+                borderActive: 'border-[#d4af37] shadow-[0_0_0_1px_rgba(212,175,55,0.45)]',
+                borderHover: 'hover:border-[#d4af37]/60',
+              },
+              {
+                id: 'prison' as const,
+                label: 'Penitenciária',
+                icon: Lock,
+                iconColor: 'text-rose-300',
+                bgTint: 'bg-rose-500/15',
+                borderActive: 'border-rose-400/70 shadow-[0_0_0_1px_rgba(251,113,133,0.35)]',
+                borderHover: 'hover:border-rose-400/55',
+              },
+            ].map((item) => {
+              const Icon = item.icon;
+              const isActive = policeSubTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setPoliceSubTab(item.id)}
+                  className={`h-full min-h-[88px] flex flex-col items-center justify-center gap-2 px-2 py-3 rounded-2xl border text-center transition-all ${
+                    isActive
+                      ? `bg-[#172554] ${item.borderActive}`
+                      : `bg-[#0f172a]/90 border-[#1e3560] hover:bg-[#172554]/80 ${item.borderHover}`
+                  }`}
+                >
+                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${item.bgTint}`}>
+                    <Icon className={`w-4 h-4 ${item.iconColor}`} />
+                  </div>
+                  <span className="text-[11px] sm:text-xs font-bold leading-tight text-slate-100">
+                    {item.label}
+                  </span>
+                </button>
+              );
+            })}
           </div>
 
-          {policeSubTab === 'prison' ? (
+          {policeSubTab === 'officers' && (
+            renderOrganHeaderAndSabatina(
+              'scotlandYard',
+              world.scotlandYard || [],
+              INSTITUTION_CAPACITIES.scotlandYard,
+              false,
+              'Instaura inquéritos policiais, realiza diligências investigativas contra jogadores suspeitos de ilícitos e remete o relatório conclusivo à Promotoria da Coroa.'
+            )
+          )}
+
+          {policeSubTab === 'prison' && (
             <HmPrisonPanel
               me={me}
               citizens={citizens}
@@ -2779,23 +2825,9 @@ export function JudiciaryOrgansPanel({
               onSnapshot={onSnapshot}
               onNotify={onNotify}
             />
-          ) : (
-            <>
-          <InstitutionBanner
-            src={UK_ASSETS.metropolitanPolice}
-            alt="Polícia Metropolitana de Londres"
-            subtitle="Segurança Pública · Inquéritos & Investigação"
-            title="Polícia Metropolitana"
-          />
-
-          {renderOrganHeaderAndSabatina(
-            'scotlandYard',
-            world.scotlandYard || [],
-            INSTITUTION_CAPACITIES.scotlandYard,
-            false,
-            'Instaura inquéritos policiais, realiza diligências investigativas contra jogadores suspeitos de ilícitos e remete o relatório conclusivo à Promotoria da Coroa.'
           )}
 
+          {policeSubTab === 'inquiries' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <form
               onSubmit={handleOpenInquiry}
@@ -2984,7 +3016,6 @@ export function JudiciaryOrgansPanel({
               )}
             </div>
           </div>
-            </>
           )}
         </div>
       )}

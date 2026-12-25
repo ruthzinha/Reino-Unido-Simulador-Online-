@@ -10,7 +10,7 @@ export const INSTITUTION_CAPACITIES = {
   devolved: DEVOLVED_SEATS_CAPACITY,
   supremeCourt: 5,
   cps: 3,
-  scotlandYard: 4,
+  scotlandYard: 3,
   auditOffice: 3,
   electoralCommission: 3,
   monetaryCommittee: 3,
