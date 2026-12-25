@@ -5,10 +5,10 @@ import { normalizeGender } from './gender';
 
 export type UkRegionIsoCode = 'ENG' | 'SCT' | 'WLS' | 'NIR';
 
-export type UkPassportCountryCode = 'GB' | 'NIR';
+export type UkPassportCountryCode = 'GBR';
 
-export function getPassportCountryCode(nationId?: string | null): UkPassportCountryCode {
-  return nationId === 'northern_ireland' ? 'NIR' : 'GB';
+export function getPassportCountryCode(_nationId?: string | null): UkPassportCountryCode {
+  return 'GBR';
 }
 
 export function getRegionIsoCode(nationId?: string | null): UkRegionIsoCode {
@@ -103,6 +103,24 @@ export function splitPassportNames(citizen: Citizen): {
   };
 }
 
+/**
+ * Retorna uma assinatura limpa e legível com Primeiro e Último nome
+ * (evitando duplicação ou corte na borda direita do passaporte).
+ */
+export function getPassportSignatureName(citizen: Citizen): string {
+  const raw = `${(citizen.politicalName || '').trim()} ${(citizen.familySurname || '').trim()}`.trim();
+  if (!raw) return 'Cidadão';
+  const tokens = raw.split(/\s+/).filter(Boolean);
+  const deduped: string[] = [];
+  for (const t of tokens) {
+    if (deduped.length === 0 || deduped[deduped.length - 1].toLowerCase() !== t.toLowerCase()) {
+      deduped.push(t);
+    }
+  }
+  if (deduped.length <= 2) return deduped.join(' ');
+  return `${deduped[0]} ${deduped[deduped.length - 1]}`;
+}
+
 export function getPassportBirthplaceLabel(citizen: Citizen): string {
   const nation = getNation(citizen.nation);
   const place = (citizen.constituency || '').trim();
@@ -191,8 +209,8 @@ export function getPassportBirthDateFromCertificate(
 }
 
 /**
- * Gera exatamente 2 linhas MRZ (44 chars) mantendo o código regional
- * e usando dia/mês da certidão quando disponível (sem inventar ano).
+ * Gera exatamente 2 linhas MRZ (44 chars) com o código oficial GBR
+ * e dia/mês da certidão quando disponível (sem inventar ano).
  */
 export function buildPassportMrzLines(
   citizen: Citizen,
@@ -200,7 +218,6 @@ export function buildPassportMrzLines(
   birthDateInfo?: PassportBirthDateInfo | null
 ): [string, string] {
   const { surname, givenNames } = splitPassportNames(citizen);
-  const countryCode = getPassportCountryCode(citizen.nation);
   const sexCode = getPassportSexCode(citizen.gender);
   const passportNum = getPassportNumber(doc, citizen)
     .toUpperCase()
@@ -216,12 +233,12 @@ export function buildPassportMrzLines(
 
   const sTok = sanitizeMrzToken(surname) || 'UK';
   const gTok = sanitizeMrzToken(givenNames) || 'CITIZEN';
-  const line1 = `P<${countryCode}${sTok}<<${gTok}`.padEnd(44, '<').slice(0, 44);
+  const line1 = `P<GBR${sTok}<<${gTok}`.padEnd(44, '<').slice(0, 44);
 
-  // Linha 2: Código do passaporte + código do país (GB ou NIR) + dia/mês da certidão se houver
+  // Linha 2: Código do passaporte + código oficial GBR + dia/mês da certidão se houver
   const checkDigit = String((passportNum.charCodeAt(0) + passportNum.charCodeAt(passportNum.length - 1)) % 10);
   const birthTok = birthDateInfo?.mrzToken ? `${birthDateInfo.mrzToken}` : '';
-  const line2Core = `${passportNum}${checkDigit}${countryCode}${birthTok}${sexCode}${expMm}${expDd}`;
+  const line2Core = `${passportNum}${checkDigit}GBR${birthTok}${sexCode}${expMm}${expDd}`;
   const line2 = `${line2Core}`.padEnd(42, '<').slice(0, 42) + '04';
 
   return [line1, line2];

@@ -11,6 +11,7 @@ import {
   getPassportNationalityLabel,
   getPassportNumber,
   getPassportSexCode,
+  getPassportSignatureName,
   splitPassportNames,
 } from '../utils/passport';
 import { RoyalCoatOfArmsSvg } from './UkSymbols';
@@ -82,15 +83,11 @@ export function BritishPassportModal({
     .join('')
     .toUpperCase();
 
-  // Escala automática da assinatura do titular para exibir o nome completo sem corte (...)
+  const signatureDisplayName = getPassportSignatureName(citizen);
   const holderSigSizeClass =
-    fullName.length > 28
-      ? 'text-[10.5px] sm:text-[12px]'
-      : fullName.length > 22
-      ? 'text-[12px] sm:text-[13.5px]'
-      : fullName.length > 16
-      ? 'text-[13.5px] sm:text-[15px]'
-      : 'text-base sm:text-[17px]';
+    signatureDisplayName.length > 22
+      ? 'text-[12px] sm:text-[13px]'
+      : 'text-[14px] sm:text-[16px]';
 
   return (
     <div
@@ -183,15 +180,15 @@ export function BritishPassportModal({
                 'radial-gradient(circle at 20% 20%, rgba(255,255,255,0.65), transparent 55%), repeating-linear-gradient(125deg, rgba(22,55,95,0.035) 0px, rgba(22,55,95,0.035) 1px, transparent 1px, transparent 9px), repeating-linear-gradient(-125deg, rgba(22,55,95,0.025) 0px, rgba(22,55,95,0.025) 1px, transparent 1px, transparent 11px)',
             }}
           >
-            {/* Marca d'água / carimbo de segurança do Brasão Real à direita (azul-acinzentado #7C96A8) */}
+            {/* Marca d'água / carimbo de segurança do Brasão Real inteiro dentro da página (azul-acinzentado #7C96A8) */}
             <div
-              className="pointer-events-none absolute -right-4 sm:right-0 top-[56%] -translate-y-1/2 flex items-center justify-end"
+              className="pointer-events-none absolute right-5 sm:right-7 top-[56%] -translate-y-1/2 flex items-center justify-center"
               style={{ opacity: 0.32 }}
               aria-hidden="true"
             >
               <RoyalCoatOfArmsSvg
                 variant="watermark"
-                className="w-44 h-44 sm:w-52 sm:h-52"
+                className="w-36 h-36 sm:w-40 sm:h-40"
               />
             </div>
 
@@ -371,12 +368,12 @@ export function BritishPassportModal({
                     <div className="text-[8px] font-semibold text-[#475E75] mb-1 whitespace-nowrap">
                       Assinatura do Titular
                     </div>
-                    <div className="h-6 flex items-center overflow-visible">
+                    <div className="min-h-6 flex items-center w-full overflow-hidden">
                       <span
-                        className={`${holderSigSizeClass} font-bold text-[#0F213B] leading-none whitespace-nowrap`}
+                        className={`${holderSigSizeClass} font-bold text-[#0F213B] leading-tight break-words max-w-full`}
                         style={{ fontFamily: "'Dancing Script', cursive" }}
                       >
-                        {fullName}
+                        {signatureDisplayName}
                       </span>
                     </div>
                   </div>
