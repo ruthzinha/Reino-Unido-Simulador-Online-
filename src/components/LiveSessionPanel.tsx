@@ -1150,7 +1150,7 @@ export function LiveSessionPanel({
   const displayedTitle = session.customName?.trim() || 'Plenário & Sessão ao Vivo';
 
   return (
-    <div className="bg-slate-950/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl text-slate-100">
+    <div className="bg-[#121F46]/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl text-slate-100">
 
       {/* TOP BAR (Intact structure: Title + Rename Pencil + Status + Audio + Session Controls) */}
       <div className="p-4 sm:p-5 pb-3.5 space-y-3 border-b border-slate-800/80">
@@ -1172,7 +1172,7 @@ export function LiveSessionPanel({
                     onChange={(e) => setTitleDraft(e.target.value)}
                     placeholder={`Ex: Plenário Winston Churchill - ${institutionName}`}
                     maxLength={90}
-                    className="px-2.5 py-1 rounded-lg bg-slate-900 border border-amber-400/60 text-xs sm:text-sm font-bold text-white min-w-[220px] sm:min-w-[300px] focus:outline-hidden"
+                    className="px-2.5 py-1 rounded-lg bg-[#172554] border border-amber-400/60 text-xs sm:text-sm font-bold text-white min-w-[220px] sm:min-w-[300px] focus:outline-hidden"
                   />
                   <button
                     type="button"
@@ -1292,7 +1292,7 @@ export function LiveSessionPanel({
 
         {/* Pauta Banner & Dynamic Agenda Selector */}
         {editingTopic && canModerate ? (
-          <div className="p-3.5 rounded-xl bg-slate-900 border border-amber-400/35 space-y-3">
+          <div className="p-3.5 rounded-xl bg-[#172554] border border-amber-400/35 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-amber-300">
                 {isJudicial ? <Scale className="w-3.5 h-3.5" /> : <ScrollText className="w-3.5 h-3.5" />}
@@ -1321,7 +1321,7 @@ export function LiveSessionPanel({
                     ? 'Ex: Julgamento colegiado de revisão constitucional ou impugnação eleitoral...'
                     : 'Ex: Ordem do dia, projeto de lei, moção ou decreto em apreciação...'
                 }
-                className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white"
+                className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg bg-[#121F46] border border-slate-700 text-xs text-white"
               />
               <button
                 type="button"
@@ -1376,7 +1376,7 @@ export function LiveSessionPanel({
                     {eligibleBills.map((bill) => (
                       <div
                         key={bill.id}
-                        className="p-2.5 rounded-xl bg-slate-950/85 border border-slate-800 flex flex-wrap items-center justify-between gap-2"
+                        className="p-2.5 rounded-xl bg-[#121F46]/85 border border-slate-800 flex flex-wrap items-center justify-between gap-2"
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -1437,7 +1437,7 @@ export function LiveSessionPanel({
                     {eligibleJudicialItems.map((item) => (
                       <div
                         key={item.key}
-                        className="p-2.5 rounded-xl bg-slate-950/85 border border-slate-800 flex flex-wrap items-center justify-between gap-2"
+                        className="p-2.5 rounded-xl bg-[#121F46]/85 border border-slate-800 flex flex-wrap items-center justify-between gap-2"
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -1492,7 +1492,7 @@ export function LiveSessionPanel({
             )}
           </div>
         ) : (
-          <div className="px-3 py-2 rounded-xl bg-slate-900/60 border border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
+          <div className="px-3 py-2 rounded-xl bg-[#172554]/60 border border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
               <div className="text-xs text-slate-300 truncate">
@@ -1541,7 +1541,7 @@ export function LiveSessionPanel({
 
       {/* 1. PALCO DE VOZ — SOMENTE VISÍVEL QUANDO A SESSÃO ESTIVER ABERTA/AO VIVO */}
       {!session.isOpen ? (
-        <div className="bg-slate-900/75 border-b border-slate-800 px-4 sm:px-6 py-6 flex flex-col items-center justify-center text-center gap-3">
+        <div className="bg-[#172554]/75 border-b border-slate-800 px-4 sm:px-6 py-6 flex flex-col items-center justify-center text-center gap-3">
           <div className="w-11 h-11 rounded-2xl bg-slate-800/90 border border-slate-700 flex items-center justify-center text-slate-400">
             <MicOff className="w-5 h-5" />
           </div>
@@ -1567,10 +1567,10 @@ export function LiveSessionPanel({
       ) : (
       <>
       {/* 0. BARRA DE PRESENÇA, QUÓRUM & VOTAÇÃO EM PLENÁRIO */}
-      <div className="bg-[#081736]/90 border-b border-amber-400/20 px-3 sm:px-5 py-3 space-y-3">
+      <div className="bg-[#172554]/90 border-b border-amber-400/20 px-3 sm:px-5 py-3 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950/75 border border-slate-700 text-xs font-mono-num font-bold text-white">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#121F46]/75 border border-slate-700 text-xs font-mono-num font-bold text-white">
               <Users className="w-3.5 h-3.5 text-amber-300" />
               Presentes: {attendanceList.length}/{totalActiveMembers || 0}
             </span>
@@ -1617,7 +1617,7 @@ export function LiveSessionPanel({
         </div>
 
         {showAttendanceList && (
-          <div className="p-2.5 rounded-xl bg-slate-950/75 border border-slate-800 space-y-1.5">
+          <div className="p-2.5 rounded-xl bg-[#121F46]/75 border border-slate-800 space-y-1.5">
             <div className="text-[11px] font-bold text-amber-300">
               Membros presentes nesta sessão ({attendanceList.length})
             </div>
@@ -1630,7 +1630,7 @@ export function LiveSessionPanel({
                 {attendanceList.map((a) => (
                   <span
                     key={a.userId}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900 border border-slate-700 text-[11px] text-slate-200"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#172554] border border-slate-700 text-[11px] text-slate-200"
                   >
                     <span className="font-bold text-white">{a.name}</span>
                     <span className="text-slate-400">· {a.role}</span>
@@ -1652,7 +1652,7 @@ export function LiveSessionPanel({
           const negChoice: PlenaryVoteChoice = av.mode === 'judicial' ? 'deny' : 'no';
 
           return (
-            <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-950/95 border border-amber-400/50 space-y-3 shadow-lg">
+            <div className="p-3.5 sm:p-4 rounded-2xl bg-[#121F46]/95 border border-amber-400/50 space-y-3 shadow-lg">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-amber-300">
@@ -1771,7 +1771,7 @@ export function LiveSessionPanel({
                   {av.votes.map((v) => (
                     <span
                       key={v.userId}
-                      className="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-200"
+                      className="px-2 py-0.5 rounded bg-[#172554] border border-slate-700 text-slate-200"
                     >
                       <strong className="text-white">{getShortDisplayName(v.name)}:</strong>{' '}
                       {formatVoteChoiceLabel(v.choice, av.mode)}
@@ -1794,7 +1794,7 @@ export function LiveSessionPanel({
               {session.deliberations!.map((d) => (
                 <div
                   key={d.id}
-                  className="px-3 py-1.5 rounded-lg bg-slate-950/70 border border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                  className="px-3 py-1.5 rounded-lg bg-[#121F46]/70 border border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px]"
                 >
                   <span className="text-slate-100 font-semibold truncate">
                     {d.itemNumber ? `${d.itemNumber} — ` : ''}{d.title}
@@ -1809,7 +1809,7 @@ export function LiveSessionPanel({
         )}
       </div>
 
-      <div className="bg-slate-900/80 border-b border-slate-800 px-3 sm:px-5 py-3 space-y-2.5">
+      <div className="bg-[#172554]/80 border-b border-slate-800 px-3 sm:px-5 py-3 space-y-2.5">
         <div className="grid grid-cols-4 gap-2 sm:gap-3">
           {[1, 2, 3, 4].map((slotNumber) => {
             const spk = slotsMap[slotNumber];
@@ -1821,9 +1821,9 @@ export function LiveSessionPanel({
               return (
                 <div
                   key={slotNumber}
-                  className="py-2 px-1.5 rounded-xl bg-slate-950/50 border border-slate-800/80 flex flex-col items-center justify-center gap-1.5 min-w-0"
+                  className="py-2 px-1.5 rounded-xl bg-[#121F46]/50 border border-slate-800/80 flex flex-col items-center justify-center gap-1.5 min-w-0"
                 >
-                  <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full border border-dashed border-slate-700 bg-slate-900/70 flex items-center justify-center text-slate-600">
+                  <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full border border-dashed border-slate-700 bg-[#172554]/70 flex items-center justify-center text-slate-600">
                     <MicOff className="w-4 h-4" />
                   </div>
                   <span className="text-[11px] font-medium text-slate-500 truncate max-w-full">
@@ -1841,8 +1841,8 @@ export function LiveSessionPanel({
                 key={slotNumber}
                 className={`relative py-2 px-1.5 rounded-xl border transition-all flex flex-col items-center justify-center gap-1.5 min-w-0 ${
                   isActivelySpeaking
-                    ? 'bg-slate-900 border-amber-400 shadow-[0_0_16px_rgba(245,158,11,0.35)] ring-1 ring-amber-400/70'
-                    : 'bg-slate-950/80 border-slate-800'
+                    ? 'bg-[#172554] border-amber-400 shadow-[0_0_16px_rgba(245,158,11,0.35)] ring-1 ring-amber-400/70'
+                    : 'bg-[#121F46]/80 border-slate-800'
                 }`}
               >
                 {/* Discreet close/eject button for self or Chair moderation */}
@@ -1981,7 +1981,7 @@ export function LiveSessionPanel({
             className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border flex items-center gap-1.5 transition-colors ${
               session.queue.length > 0
                 ? 'bg-amber-500/15 text-amber-200 border-amber-400/45 hover:bg-amber-500/25'
-                : 'bg-slate-950/70 text-slate-400 border-slate-800 hover:text-slate-200'
+                : 'bg-[#121F46]/70 text-slate-400 border-slate-800 hover:text-slate-200'
             }`}
           >
             <Users className="w-3.5 h-3.5" />
@@ -2043,7 +2043,7 @@ export function LiveSessionPanel({
 
         {/* Expandable Queue Panel (shown when opened or when Chair has queued items) */}
         {(showQueuePanel || (canModerate && session.queue.length > 0)) && (
-          <div className="p-2.5 rounded-xl bg-slate-950/85 border border-slate-800 space-y-2">
+          <div className="p-2.5 rounded-xl bg-[#121F46]/85 border border-slate-800 space-y-2">
             <div className="flex items-center justify-between text-[11px] text-slate-400 px-1">
               <span className="font-bold text-slate-200">
                 Oradores na Fila ({session.queue.length})
@@ -2068,7 +2068,7 @@ export function LiveSessionPanel({
                   return (
                     <div
                       key={item.id}
-                      className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs"
+                      className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-[#172554] border border-slate-800 text-xs"
                     >
                       <span className="text-[10px] font-mono-num font-bold text-slate-400">
                         {idx + 1}º
@@ -2120,9 +2120,9 @@ export function LiveSessionPanel({
 
       {/* 3. CHAT DE TEXTO CONECTADO LOGO ABAIXO — OCULTO ENQUANTO EM RECESSO / SUSPENSA */}
       {session.isOpen && (
-      <div className="flex flex-col bg-slate-950/60">
+      <div className="flex flex-col bg-[#121F46]/60">
         {/* Chat Subheader */}
-        <div className="px-4 py-2 border-b border-slate-800/80 flex items-center justify-between bg-slate-900/40">
+        <div className="px-4 py-2 border-b border-slate-800/80 flex items-center justify-between bg-[#172554]/40">
           <div className="flex items-center gap-2">
             <MessageSquare className="w-3.5 h-3.5 text-amber-400" />
             <span className="text-xs font-bold text-slate-200">
@@ -2214,7 +2214,7 @@ export function LiveSessionPanel({
                       className={`inline-block max-w-full px-3.5 py-2 rounded-2xl rounded-tl-sm border text-xs leading-relaxed break-words ${
                         isMeMsg
                           ? 'bg-sky-950/60 border-sky-500/35 text-slate-100'
-                          : 'bg-slate-900/95 border-slate-800 text-slate-200'
+                          : 'bg-[#172554]/95 border-slate-800 text-slate-200'
                       }`}
                     >
                       <ChatMessageText text={m.text} variant="dark" />
@@ -2235,7 +2235,7 @@ export function LiveSessionPanel({
         ) : (
           <form
             onSubmit={handleSendMessage}
-            className="p-3 bg-slate-900/90 border-t border-slate-800 flex items-center gap-2"
+            className="p-3 bg-[#172554]/90 border-t border-slate-800 flex items-center gap-2"
           >
             <span
               className={`hidden sm:inline-flex px-2 py-1 rounded-lg text-[10px] font-bold border shrink-0 ${myCurrentBadge.badgeClass}`}
@@ -2249,7 +2249,7 @@ export function LiveSessionPanel({
               onChange={(e) => setChatInput(e.target.value)}
               placeholder="Escreva sua fala ou cole um link (máx. 1000 caracteres)..."
               maxLength={1000}
-              className="flex-1 px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-hidden focus:border-amber-400"
+              className="flex-1 px-3.5 py-2 rounded-xl bg-[#121F46] border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-hidden focus:border-amber-400"
             />
             <button
               type="submit"

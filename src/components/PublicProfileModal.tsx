@@ -134,15 +134,15 @@ export function PublicProfileModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
+      className="fixed inset-0 z-50 bg-[#0F1A3B]/75 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="max-w-2xl w-full max-h-[92vh] overflow-y-auto rounded-3xl bg-[#071124] border border-[#D4AF37]/40 text-white shadow-2xl"
+        className="max-w-2xl w-full max-h-[92vh] overflow-y-auto rounded-3xl bg-[#172554] border border-[#D4AF37]/40 text-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Horizontal Cover Image (X/Twitter style) */}
-        <div className="relative h-36 sm:h-44 w-full overflow-hidden bg-gradient-to-br from-[#0B2358] via-[#0D1D3A] to-[#2B0F22]">
+        <div className="relative h-36 sm:h-44 w-full overflow-hidden bg-gradient-to-br from-[#172554] via-[#172554] to-[#2B0F22]">
           {citizen.coverUrl ? (
             <img
               src={citizen.coverUrl}
@@ -156,7 +156,7 @@ export function PublicProfileModal({
             />
           )}
           <div
-            className="absolute inset-0 bg-gradient-to-t from-[#071124] via-transparent to-black/35"
+            className="absolute inset-0 bg-gradient-to-t from-[#121F46] via-transparent to-[#121F46]/55"
             aria-hidden="true"
           />
 
@@ -175,7 +175,7 @@ export function PublicProfileModal({
                   type="button"
                   disabled={uploadingCover}
                   onClick={() => coverInputRef.current?.click()}
-                  className="px-3 py-1.5 rounded-full bg-black/55 hover:bg-black/75 border border-[#D4AF37]/45 text-[11px] font-bold text-[#F5D77A] flex items-center gap-1.5 backdrop-blur-xs transition-colors"
+                  className="px-3 py-1.5 rounded-full bg-[#121F46]/75 hover:bg-[#0F1A3B]/75 border border-[#D4AF37]/45 text-[11px] font-bold text-[#F5D77A] flex items-center gap-1.5 backdrop-blur-xs transition-colors"
                 >
                   <Camera className="w-3.5 h-3.5" />
                   <span>{uploadingCover ? 'Enviando...' : 'Alterar Capa'}</span>
@@ -185,7 +185,7 @@ export function PublicProfileModal({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-full bg-black/55 hover:bg-black/80 border border-white/20 text-white backdrop-blur-xs transition-colors"
+              className="p-1.5 rounded-full bg-[#121F46]/75 hover:bg-[#0F1A3B]/80 border border-white/20 text-white backdrop-blur-xs transition-colors"
               aria-label="Fechar perfil"
             >
               <X className="w-4 h-4" />
@@ -196,7 +196,7 @@ export function PublicProfileModal({
         {/* Compact Left-Aligned Profile Header */}
         <div className="px-4 sm:px-6 pb-5 space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3 -mt-10 sm:-mt-12 relative z-10">
-            <div className="rounded-full p-1 bg-[#071124] ring-2 ring-[#D4AF37]/70 shadow-xl">
+            <div className="rounded-full p-1 bg-[#121F46] ring-2 ring-[#D4AF37]/70 shadow-xl">
               <CitizenAvatar
                 avatarUrl={citizen.avatarUrl}
                 avatar={citizen.avatar}
@@ -218,7 +218,7 @@ export function PublicProfileModal({
                   }}
                   aria-label="Enviar mensagem direta"
                   title="Enviar mensagem direta (DM)"
-                  className="w-9 h-9 rounded-full bg-[#0D1D3A] hover:bg-[#17305F] border border-[#D4AF37]/45 text-[#F5D77A] flex items-center justify-center transition-colors"
+                  className="w-9 h-9 rounded-full bg-[#172554] hover:bg-[#17305F] border border-[#D4AF37]/45 text-[#F5D77A] flex items-center justify-center transition-colors"
                 >
                   <Mail className="w-4 h-4" />
                 </button>
@@ -242,7 +242,7 @@ export function PublicProfileModal({
                   onClick={() => onToggleFollow(citizen.userId)}
                   className={`px-4 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors ${
                     isFollowing
-                      ? 'bg-[#0D1D3A] border border-[#D4AF37]/45 text-[#F5D77A] hover:bg-rose-500/20 hover:text-rose-200 hover:border-rose-400/50'
+                      ? 'bg-[#172554] border border-[#D4AF37]/45 text-[#F5D77A] hover:bg-rose-500/20 hover:text-rose-200 hover:border-rose-400/50'
                       : 'bg-[#D4AF37] text-[#071124] hover:bg-[#E8C966]'
                   }`}
                 >
@@ -320,7 +320,7 @@ export function PublicProfileModal({
           )}
 
           {/* Dados Civis & Biografia Integrados no Corpo do Perfil */}
-          <div className="p-4 rounded-2xl bg-[#0D1D3A]/75 border border-white/10 space-y-3">
+          <div className="p-4 rounded-2xl bg-[#172554]/75 border border-white/10 space-y-3">
             {(citizen.slogan || citizen.bio) && (
               <div className="text-xs text-slate-200 leading-relaxed space-y-1 pb-2 border-b border-white/10">
                 {citizen.slogan && (
@@ -333,7 +333,7 @@ export function PublicProfileModal({
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-              <div className="p-2.5 rounded-xl bg-black/25 border border-white/10 space-y-0.5">
+              <div className="p-2.5 rounded-xl bg-[#121F46]/45 border border-white/10 space-y-0.5">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                   Registro Civil
                 </div>
@@ -341,7 +341,7 @@ export function PublicProfileModal({
                   {citizen.ukIdNumber || 'Aguardando emissão no Cartório'}
                 </div>
               </div>
-              <div className="p-2.5 rounded-xl bg-black/25 border border-white/10 space-y-0.5">
+              <div className="p-2.5 rounded-xl bg-[#121F46]/45 border border-white/10 space-y-0.5">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                   Estado Civil
                 </div>
@@ -349,13 +349,13 @@ export function PublicProfileModal({
                   {getGenderedMaritalStatus(citizen.maritalStatus, citizen.gender, citizen.spouseName)}
                 </div>
               </div>
-              <div className="p-2.5 rounded-xl bg-black/25 border border-white/10 space-y-0.5">
+              <div className="p-2.5 rounded-xl bg-[#121F46]/45 border border-white/10 space-y-0.5">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                   Gênero
                 </div>
                 <div className="font-bold text-white">{getGenderLabel(citizen.gender)}</div>
               </div>
-              <div className="p-2.5 rounded-xl bg-black/25 border border-white/10 space-y-0.5">
+              <div className="p-2.5 rounded-xl bg-[#121F46]/45 border border-white/10 space-y-0.5">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                   Filiação Partidária
                 </div>
@@ -374,7 +374,7 @@ export function PublicProfileModal({
                   {(citizen.familyLinks || []).map((l) => (
                     <span
                       key={l.id}
-                      className="px-2.5 py-1 rounded-lg bg-black/30 border border-white/10 text-[11px] text-white"
+                      className="px-2.5 py-1 rounded-lg bg-[#121F46]/50 border border-white/10 text-[11px] text-white"
                     >
                       <strong className="text-[#F5D77A]">
                         {l.relation === 'pai_mae'
@@ -394,7 +394,7 @@ export function PublicProfileModal({
 
           {/* Abas Principais do Perfil: Publicações isolada de Documentos e Diplomas */}
           <div
-            className="flex flex-nowrap items-center gap-1.5 overflow-x-auto scrollbar-hide p-1 rounded-2xl bg-[#0D1D3A]/85 border border-white/10"
+            className="flex flex-nowrap items-center gap-1.5 overflow-x-auto scrollbar-hide p-1 rounded-2xl bg-[#172554]/85 border border-white/10"
             role="tablist"
             aria-label="Seções do Perfil Social"
           >
@@ -429,14 +429,14 @@ export function PublicProfileModal({
           {sectionTab === 'posts' && (
             <div className="space-y-2.5">
               {userPosts.length === 0 ? (
-                <div className="p-6 rounded-2xl bg-[#0D1D3A]/55 border border-white/10 text-center text-xs text-slate-300">
+                <div className="p-6 rounded-2xl bg-[#172554]/55 border border-white/10 text-center text-xs text-slate-300">
                   Nenhuma publicação realizada por este perfil ainda.
                 </div>
               ) : (
                 userPosts.slice(0, 15).map((post) => (
                   <article
                     key={post.id}
-                    className="p-4 rounded-2xl bg-[#0D1D3A]/75 border border-white/10 space-y-2"
+                    className="p-4 rounded-2xl bg-[#172554]/75 border border-white/10 space-y-2"
                   >
                     <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
                       <span className="font-bold text-[#F5D77A]">
@@ -451,7 +451,7 @@ export function PublicProfileModal({
                       <img
                         src={post.imageUrl}
                         alt=""
-                        className="w-full h-auto max-h-[520px] object-contain rounded-xl bg-black/30 border border-white/10"
+                        className="w-full h-auto max-h-[520px] object-contain rounded-xl bg-[#121F46]/50 border border-white/10"
                       />
                     )}
                     <div className="flex items-center gap-4 text-[11px] text-slate-400 pt-1">

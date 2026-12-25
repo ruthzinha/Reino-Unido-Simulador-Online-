@@ -307,6 +307,20 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "email", "role", "createdAt"]
+    },
+    "RegisteredDevice": {
+      "title": "RegisteredDevice",
+      "description": "Anti-fake device lock record ensuring at most 1 non-admin account per device.",
+      "type": "object",
+      "properties": {
+        "deviceId": { "type": "string", "minLength": 14, "maxLength": 52, "pattern": "^dev_[a-zA-Z0-9]{10,48}$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 120 },
+        "politicalName": { "type": "string", "maxLength": 80 },
+        "createdAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["deviceId", "userId", "createdAt"]
     }
   },
   "firestore": {
@@ -417,6 +431,10 @@
     "/extras/{domainKey}": {
       "schema": { "$ref": "#/entities/WorldState" },
       "description": "Real-time auxiliary simulation domains (companies, courts, polls, notifications)."
+    },
+    "/dispositivos_registrados/{deviceId}": {
+      "schema": { "$ref": "#/entities/RegisteredDevice" },
+      "description": "Indexed device lock registry preventing multiple fake accounts per device (admin exempt)."
     }
   }
 }

@@ -102,7 +102,7 @@ export function resolveInstitutionLogo(
       url: customUrl,
       crestKey,
       isOfficialCrest: Boolean(crestKey),
-      bgClass: crestKey ? OFFICIAL_INSTITUTION_LOGOS[crestKey].bgClass : 'bg-[#0b1120]',
+      bgClass: crestKey ? OFFICIAL_INSTITUTION_LOGOS[crestKey].bgClass : 'bg-[#121F46]',
     };
   }
 
@@ -129,6 +129,6 @@ export function resolveInstitutionLogo(
     url: undefined,
     crestKey: null,
     isOfficialCrest: false,
-    bgClass: 'bg-gradient-to-br from-[#13295b] to-[#08132d]',
+    bgClass: 'bg-gradient-to-br from-[#13295b] to-[#121F46]',
   };
 }

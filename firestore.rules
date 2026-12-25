@@ -806,5 +806,23 @@ service cloud.firestore {
       allow create, update: if isValidId(emailDocId) && isRoyalAdmin() && incoming().email is string && incoming().email.size() >= 3 && incoming().email.size() <= 160;
       allow delete: if isValidId(emailDocId) && isRoyalAdmin();
     }
+
+    // Anti-Fake Device Registry (`dispositivos_registrados`) — 1 account per device (Admin exempt)
+    match /dispositivos_registrados/{deviceId} {
+      allow get: if isValidId(deviceId) && isSignedIn();
+      allow list: if isRoyalAdmin();
+      allow create: if isValidId(deviceId) &&
+        isSignedIn() &&
+        deviceId.matches('^dev_[a-zA-Z0-9]{10,48}$') &&
+        incoming().keys().hasAll(['deviceId', 'userId', 'createdAt']) &&
+        incoming().keys().hasOnly(['deviceId', 'userId', 'email', 'politicalName', 'createdAt', 'createdAtMs']) &&
+        incoming().deviceId == deviceId &&
+        incoming().userId == request.auth.uid &&
+        (!('email' in incoming()) || (incoming().email is string && incoming().email.size() <= 120)) &&
+        (!('politicalName' in incoming()) || (incoming().politicalName is string && incoming().politicalName.size() <= 80)) &&
+        (!('createdAtMs' in incoming()) || incoming().createdAtMs is number) &&
+        incoming().createdAt == request.time;
+      allow update, delete: if isValidId(deviceId) && isRoyalAdmin();
+    }
   }
 }

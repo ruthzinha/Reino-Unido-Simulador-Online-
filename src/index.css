@@ -3,13 +3,13 @@
 
 @layer base {
   :root {
-    /* Vibrant Royal Navy & Metallic Gold (#D4AF37) Canvas */
-    --paper: #0f172a;
-    --paper-2: #132044;
+    /* Padronização Azul-Marinho Profundo (referência: cartão Acesso Rápido #172554) */
+    --paper: #101B3D;
+    --paper-2: #121F46;
     --card: #172554;
     --ink: #F4F7FD;
     --ink-soft: #B6C5DE;
-    --royal-navy: #0f172a;
+    --royal-navy: #172554;
     --union-blue: #1e3a8a;
     --union-red: #9E1B32;
     --crown-gold: #D4AF37;
@@ -23,9 +23,9 @@
   }
 
   .dark {
-    /* Vibrant Royal Navy Mode */
-    --paper: #0f172a;
-    --paper-2: #14224A;
+    /* Modo Azul-Marinho Profundo */
+    --paper: #101B3D;
+    --paper-2: #121F46;
     --card: #172554;
     --ink: #F1F5FD;
     --ink-soft: #B6C5DE;

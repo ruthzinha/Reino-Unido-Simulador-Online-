@@ -403,7 +403,7 @@ export function HomeView({
   return (
     <div className="space-y-5">
       {/* BANNER COMPACTO DE ANO NOVO 2027 (1-2 LINHAS HORIZONTAIS) */}
-      <section className="relative overflow-hidden rounded-2xl border border-[#D4AF37]/45 bg-gradient-to-r from-[#071124] via-[#0F244F] to-[#071124] shadow-md px-4 py-2.5">
+      <section className="relative overflow-hidden rounded-2xl border border-[#D4AF37]/45 bg-gradient-to-r from-[#121F46] via-[#0F244F] to-[#121F46] shadow-md px-4 py-2.5">
         <div
           className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(212,175,55,0.16),transparent_70%)]"
           aria-hidden="true"
@@ -424,22 +424,22 @@ export function HomeView({
             </span>
           ) : (
             <div className="inline-flex items-center gap-1.5 sm:gap-2 font-mono-num tabular-nums text-xs sm:text-sm font-bold">
-              <span className="px-2 py-1 rounded-lg bg-[#07132B]/85 border border-[#D4AF37]/35 text-[#F5D77A]">
+              <span className="px-2 py-1 rounded-lg bg-[#121F46]/85 border border-[#D4AF37]/35 text-[#F5D77A]">
                 {nyCountdown.days}
                 <span className="text-[10px] font-sans font-medium text-slate-300 ml-0.5">d</span>
               </span>
               <span className="text-[#D4AF37]/60">:</span>
-              <span className="px-2 py-1 rounded-lg bg-[#07132B]/85 border border-[#D4AF37]/35 text-[#F5D77A]">
+              <span className="px-2 py-1 rounded-lg bg-[#121F46]/85 border border-[#D4AF37]/35 text-[#F5D77A]">
                 {String(nyCountdown.hours).padStart(2, '0')}
                 <span className="text-[10px] font-sans font-medium text-slate-300 ml-0.5">h</span>
               </span>
               <span className="text-[#D4AF37]/60">:</span>
-              <span className="px-2 py-1 rounded-lg bg-[#07132B]/85 border border-[#D4AF37]/35 text-[#F5D77A]">
+              <span className="px-2 py-1 rounded-lg bg-[#121F46]/85 border border-[#D4AF37]/35 text-[#F5D77A]">
                 {String(nyCountdown.minutes).padStart(2, '0')}
                 <span className="text-[10px] font-sans font-medium text-slate-300 ml-0.5">m</span>
               </span>
               <span className="text-[#D4AF37]/60">:</span>
-              <span className="px-2 py-1 rounded-lg bg-[#07132B]/85 border border-[#D4AF37]/35 text-[#F5D77A]">
+              <span className="px-2 py-1 rounded-lg bg-[#121F46]/85 border border-[#D4AF37]/35 text-[#F5D77A]">
                 {String(nyCountdown.seconds).padStart(2, '0')}
                 <span className="text-[10px] font-sans font-medium text-slate-300 ml-0.5">s</span>
               </span>
@@ -452,15 +452,15 @@ export function HomeView({
         {/* LEFT COLUMN: PLAYER IDENTITY HEADER + QUICK ACCESS APP GRID + SUA VEZ */}
         <div className="lg:col-span-6 space-y-5">
           {/* 1. COMPACT IDENTITY & CARGOS HEADER */}
-          <section className="relative rounded-3xl overflow-hidden bg-[#07132B] text-white shadow-xl border border-[#D4AF37]/40">
+          <section className="relative rounded-3xl overflow-hidden bg-[#172554] text-white shadow-xl border border-[#D4AF37]/40">
             <img
               src="/assets/aistudio/image_57f72b53_6c79dedf.jpg"
               alt=""
               aria-hidden="true"
-              className="absolute inset-0 w-full h-full object-cover object-[center_36%] opacity-50 brightness-95 saturate-110"
+              className="absolute inset-0 w-full h-full object-cover object-[center_36%] opacity-48 brightness-95 saturate-110"
             />
             <div
-              className="absolute inset-0 bg-gradient-to-br from-[#071124]/75 via-[#0B1C3E]/60 to-[#071124]/92 pointer-events-none"
+              className="absolute inset-0 bg-gradient-to-br from-[#172554]/80 via-[#172554]/62 to-[#121F46]/92 pointer-events-none"
               aria-hidden="true"
             />
             <div
@@ -563,7 +563,7 @@ export function HomeView({
                       Renunciar ao Cargo
                     </button>
                   ) : (
-                    <div className="p-2.5 rounded-xl bg-black/35 border border-amber-300/40 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <div className="p-2.5 rounded-xl bg-[#121F46]/55 border border-amber-300/40 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                       <span className="text-amber-100">
                         Confirmar renúncia de <strong>{resignableOffices.join(', ')}</strong>? A vaga será liberada imediatamente.
                       </span>
@@ -594,7 +594,7 @@ export function HomeView({
                 <button
                   type="button"
                   onClick={() => onNavigate('more', 'bank')}
-                  className="text-left rounded-2xl bg-black/25 hover:bg-black/35 px-3 py-2.5 transition-colors min-w-0"
+                  className="text-left rounded-2xl bg-[#121F46]/45 hover:bg-[#121F46]/55 px-3 py-2.5 transition-colors min-w-0"
                 >
                   <div className="text-[10px] text-blue-100/75">Patrimônio</div>
                   <div className="font-mono-num text-sm sm:text-base font-bold text-white truncate">
@@ -606,7 +606,7 @@ export function HomeView({
                 <button
                   type="button"
                   onClick={() => onNavigate('more', 'rankings')}
-                  className="text-left rounded-2xl bg-black/25 hover:bg-black/35 px-3 py-2.5 transition-colors min-w-0"
+                  className="text-left rounded-2xl bg-[#121F46]/45 hover:bg-[#121F46]/55 px-3 py-2.5 transition-colors min-w-0"
                 >
                   <div className="text-[10px] text-blue-100/75">Pontos</div>
                   <div className="font-mono-num text-sm sm:text-base font-bold text-white truncate">
@@ -618,7 +618,7 @@ export function HomeView({
                 <button
                   type="button"
                   onClick={() => onNavigate('powers', 'commons')}
-                  className="text-left rounded-2xl bg-black/25 hover:bg-black/35 px-3 py-2.5 transition-colors min-w-0"
+                  className="text-left rounded-2xl bg-[#121F46]/45 hover:bg-[#121F46]/55 px-3 py-2.5 transition-colors min-w-0"
                 >
                   <div className="text-[10px] text-blue-100/75">Projetos</div>
                   <div className="font-mono-num text-sm sm:text-base font-bold text-white truncate">
@@ -645,7 +645,7 @@ export function HomeView({
                     key={act.label}
                     type="button"
                     onClick={act.onClick}
-                    className="flex flex-col items-center gap-1.5 p-2 rounded-2xl hover:bg-[#0D1E42] active:scale-95 transition-all group"
+                    className="flex flex-col items-center gap-1.5 p-2 rounded-2xl hover:bg-[#172554] active:scale-95 transition-all group"
                   >
                     <div
                       className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${act.colorClass} text-white flex items-center justify-center shadow-md ring-1 ring-white/20 group-hover:scale-105 transition-transform`}

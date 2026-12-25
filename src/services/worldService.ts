@@ -310,6 +310,7 @@ export interface RegisterPayload {
   slogan?: string;
   adminPasscode?: string;
   claimRoyalAdmin?: boolean;
+  deviceId?: string;
 }
 
 export async function registerCitizen(payload: RegisterPayload, token?: string | null): Promise<GameSnapshot> {

@@ -1918,7 +1918,7 @@ export function FloatingVoiceBar({ onReturnToPlenary }: FloatingVoiceBarProps) {
   return (
     <div className="sticky top-[60px] z-20 px-3 sm:px-6 pt-2 pointer-events-none">
       <div className="max-w-6xl mx-auto flex justify-center sm:justify-end">
-        <div className="pointer-events-auto inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-full bg-[#081736]/95 backdrop-blur-md border border-[#D4AF37]/60 shadow-[0_8px_28px_rgba(0,0,0,0.45)] text-xs text-white">
+        <div className="pointer-events-auto inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-full bg-[#172554]/95 backdrop-blur-md border border-[#D4AF37]/60 shadow-[0_8px_28px_rgba(0,0,0,0.45)] text-xs text-white">
           <button
             type="button"
             onClick={() => onReturnToPlenary(activeSession.institutionId)}

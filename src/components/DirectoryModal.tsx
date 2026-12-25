@@ -88,14 +88,14 @@ export function DirectoryModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-[#0F1A3B]/75 backdrop-blur-xs flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div
         className="bg-[var(--card)] border border-[var(--line)] rounded-3xl max-w-lg w-full max-h-[82vh] flex flex-col overflow-hidden shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-5 py-4 border-b border-[var(--line)] bg-[#081736] space-y-3">
+        <div className="px-5 py-4 border-b border-[var(--line)] bg-[#172554] space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-display text-lg font-bold text-white">
               Buscar & Diretório
@@ -280,7 +280,7 @@ export function DirectoryModal({
         </div>
 
         {(onNavigateService || onOpenTutorial) && (
-          <div className="px-4 py-3 border-t border-[#d4af37]/25 bg-[#081736] shrink-0">
+          <div className="px-4 py-3 border-t border-[#d4af37]/25 bg-[#172554] shrink-0">
             <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37] mb-2">
               Serviços & Central
             </div>

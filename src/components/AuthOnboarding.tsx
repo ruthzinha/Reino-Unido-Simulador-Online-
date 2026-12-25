@@ -27,6 +27,10 @@ import { defaultWorldState, fetchFirestoreSnapshotOnce, writeStoredPlayerUid } f
 import { fsCheckEmailBanned } from '../services/firestoreActions';
 import { recoverAndDeduplicatePlayer } from '../services/playerRecovery';
 import { formatDateTimePtBR, type BannedEmailRecord } from '../utils/moderation';
+import {
+  DEVICE_ALREADY_REGISTERED_MESSAGE,
+  getOrCreateDeviceId,
+} from '../utils/deviceId';
 
 interface AuthOnboardingProps {
   adminClaimed: boolean;
@@ -378,6 +382,7 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated, o
         }
       }
 
+      const deviceId = isAdmin ? undefined : getOrCreateDeviceId();
       const snapshot = await registerCitizen({
         name: cleanName,
         email: cleanEmail,
@@ -389,6 +394,7 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated, o
         avatarUrl: avatarUrl || undefined,
         slogan: slogan.trim(),
         claimRoyalAdmin: isAdmin,
+        deviceId,
       });
       onAuthenticated(snapshot);
     } catch (err) {
@@ -410,6 +416,15 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated, o
         );
         setLoading(false);
         onBanned?.(record);
+        return;
+      }
+      if (msg.startsWith('DISPOSITIVO_JA_REGISTRADO:')) {
+        const friendly =
+          msg.slice('DISPOSITIVO_JA_REGISTRADO:'.length).trim() ||
+          DEVICE_ALREADY_REGISTERED_MESSAGE;
+        await signOut(auth).catch(() => {});
+        setErrorMsg(friendly);
+        setLoading(false);
         return;
       }
       // Liberação de acesso local imediata sem bloquear o jogador
@@ -473,7 +488,7 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated, o
   const selectedParty = getParty(party);
 
   return (
-    <div className="min-h-screen bg-[#071327] text-[var(--ink)] relative overflow-hidden flex items-center justify-center px-4 py-8">
+    <div className="min-h-screen bg-[#121F46] text-[var(--ink)] relative overflow-hidden flex items-center justify-center px-4 py-8">
       {/* Rich Royal Ambient Backdrop */}
       <img
         src={UK_ASSETS.westminster}
@@ -489,7 +504,7 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated, o
 
       <div className="relative z-10 w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 rounded-3xl overflow-hidden border border-amber-300/25 shadow-2xl">
         {/* Left Royal Editorial Showcase */}
-        <div className="lg:col-span-5 bg-gradient-to-br from-[#081632] via-[#0B2358] to-[#560D20] text-white p-6 sm:p-8 flex flex-col justify-between gap-6">
+        <div className="lg:col-span-5 bg-gradient-to-br from-[#172554] via-[#172554] to-[#560D20] text-white p-6 sm:p-8 flex flex-col justify-between gap-6">
           <div className="space-y-5">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
@@ -520,7 +535,7 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated, o
                   className={`text-left p-3 rounded-2xl border transition-all ${
                     nation === n.id
                       ? 'bg-white/15 border-amber-300/70 shadow-sm'
-                      : 'bg-black/20 border-white/10 hover:bg-white/10'
+                      : 'bg-[#121F46]/40 border-white/10 hover:bg-white/10'
                   }`}
                 >
                   <div className="flex items-center gap-1.5">
@@ -789,7 +804,7 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated, o
                           className={`w-9 h-9 rounded-lg border flex items-center justify-center transition-colors ${
                             avatar === av
                               ? 'border-[#D4AF37] bg-[#D4AF37]/15 text-[#D4AF37]'
-                              : 'border-[#1E3560] bg-[#081530] text-slate-400 hover:text-slate-200'
+                              : 'border-[#1E3560] bg-[#172554] text-slate-400 hover:text-slate-200'
                           }`}
                         >
                           <VectorAvatarIcon
@@ -817,7 +832,7 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated, o
                     handleRegisterSubmit(e);
                   }}
                   disabled={loading}
-                  className="flex-1 py-3 px-4 rounded-xl bg-[#012169] hover:bg-[#081736] text-white font-bold text-sm transition-all shadow-sm cursor-pointer"
+                  className="flex-1 py-3 px-4 rounded-xl bg-[#012169] hover:bg-[#172554] text-white font-bold text-sm transition-all shadow-sm cursor-pointer"
                 >
                   {loading ? 'Criando Cidadania...' : 'Criar Conta de Cidadão e Entrar'}
                 </button>

@@ -133,15 +133,15 @@ export function DirectMessageModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+      className="fixed inset-0 z-50 bg-[#0F1A3B]/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl h-[82vh] max-h-[680px] rounded-3xl bg-[#071124] border border-[#D4AF37]/40 text-white shadow-2xl overflow-hidden flex flex-col"
+        className="w-full max-w-3xl h-[82vh] max-h-[680px] rounded-3xl bg-[#121F46] border border-[#D4AF37]/40 text-white shadow-2xl overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top bar */}
-        <div className="px-4 sm:px-5 py-3.5 bg-[#0B1B3B] border-b border-[#D4AF37]/30 flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-5 py-3.5 bg-[#172554] border-b border-[#D4AF37]/30 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             {selectedPeer && (
               <button
@@ -179,7 +179,7 @@ export function DirectMessageModal({
         <div className="flex-1 flex min-h-0">
           {/* Left: Inbox & Search */}
           <div
-            className={`w-full sm:w-72 border-r border-white/10 bg-[#08152E] flex flex-col min-h-0 ${
+            className={`w-full sm:w-72 border-r border-white/10 bg-[#121F46] flex flex-col min-h-0 ${
               selectedPeer ? 'hidden sm:flex' : 'flex'
             }`}
           >
@@ -191,7 +191,7 @@ export function DirectMessageModal({
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Iniciar conversa (@usuario)..."
-                  className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#0D1D3A] border border-white/15 focus:border-[#D4AF37]/60 text-xs text-white placeholder:text-slate-400 outline-none"
+                  className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#172554] border border-white/15 focus:border-[#D4AF37]/60 text-xs text-white placeholder:text-slate-400 outline-none"
                 />
               </div>
               {searchQuery.trim() && (
@@ -296,13 +296,13 @@ export function DirectMessageModal({
 
           {/* Right: Active Conversation */}
           <div
-            className={`flex-1 flex flex-col min-h-0 bg-[#071124] ${
+            className={`flex-1 flex flex-col min-h-0 bg-[#121F46] ${
               selectedPeer ? 'flex' : 'hidden sm:flex'
             }`}
           >
             {!selectedPeer ? (
               <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-2">
-                <div className="w-12 h-12 rounded-2xl bg-[#0D1D3A] border border-[#D4AF37]/30 flex items-center justify-center">
+                <div className="w-12 h-12 rounded-2xl bg-[#172554] border border-[#D4AF37]/30 flex items-center justify-center">
                   <Mail className="w-6 h-6 text-[#D4AF37]" />
                 </div>
                 <h4 className="font-display text-lg font-bold text-white">
@@ -314,7 +314,7 @@ export function DirectMessageModal({
               </div>
             ) : (
               <>
-                <div className="px-4 py-3 border-b border-white/10 bg-[#0A1833] flex items-center justify-between gap-2 shrink-0">
+                <div className="px-4 py-3 border-b border-white/10 bg-[#121F46] flex items-center justify-between gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => onOpenProfile?.(selectedPeer)}
@@ -367,7 +367,7 @@ export function DirectMessageModal({
                             className={`max-w-[82%] px-3.5 py-2 rounded-2xl text-xs leading-relaxed break-words ${
                               isMine
                                 ? 'bg-gradient-to-r from-[#D4AF37] to-[#B89225] text-[#071124] font-medium rounded-br-sm'
-                                : 'bg-[#0F2246] border border-white/10 text-slate-100 rounded-bl-sm'
+                                : 'bg-[#172554] border border-white/10 text-slate-100 rounded-bl-sm'
                             }`}
                           >
                             <ChatMessageText text={msg.text} variant={isMine ? 'gold' : 'dark'} />
@@ -403,7 +403,7 @@ export function DirectMessageModal({
                 ) : (
                   <form
                     onSubmit={handleSend}
-                    className="p-3 border-t border-white/10 bg-[#0A1833] flex items-center gap-2 shrink-0"
+                    className="p-3 border-t border-white/10 bg-[#121F46] flex items-center gap-2 shrink-0"
                   >
                     <input
                       type="text"
@@ -411,7 +411,7 @@ export function DirectMessageModal({
                       value={draft}
                       onChange={(e) => setDraft(e.target.value)}
                       placeholder={`Mensagem ou link para ${selectedPeer.politicalName}...`}
-                      className="flex-1 px-3.5 py-2.5 rounded-full bg-[#071124] border border-white/15 focus:border-[#D4AF37]/60 text-xs text-white placeholder:text-slate-400 outline-none"
+                      className="flex-1 px-3.5 py-2.5 rounded-full bg-[#121F46] border border-white/15 focus:border-[#D4AF37]/60 text-xs text-white placeholder:text-slate-400 outline-none"
                     />
                     <button
                       type="submit"

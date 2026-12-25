@@ -934,6 +934,10 @@ interface GameDatabase {
   adminUserId: string;
   adminEmail: string;
   adminRecoveryHash: string;
+  registeredDevices?: Record<
+    string,
+    { deviceId: string; userId: string; email?: string; politicalName?: string; createdAt: number }
+  >;
   world: StoredWorld;
   citizens: Record<string, StoredCitizen>;
   bills: StoredBill[];
@@ -1244,6 +1248,7 @@ function createInitialDb(): GameDatabase {
     adminUserId: '',
     adminEmail: DEFAULT_ADMIN_EMAIL,
     adminRecoveryHash: '',
+    registeredDevices: {},
     world: {
       epoch: now,
       day: 1,
@@ -2391,6 +2396,23 @@ async function startServer() {
       return;
     }
 
+    // Trava Anti-Fake leve (1 conta por dispositivo) — exceção total para admin
+    const isAdminBypassServer =
+      wantsRoyalAdminClaim ||
+      (rawEmail !== '' && (rawEmail === DEFAULT_ADMIN_EMAIL || rawEmail === configuredAdminEmail));
+    const rawDeviceId = cleanStr(body.deviceId, 64).replace(/[^a-zA-Z0-9_]/g, '');
+    const cleanDeviceId = /^dev_[a-zA-Z0-9]{10,48}$/.test(rawDeviceId) ? rawDeviceId : '';
+    if (!isAdminBypassServer && cleanDeviceId) {
+      dbState.registeredDevices = dbState.registeredDevices || {};
+      if (dbState.registeredDevices[cleanDeviceId]) {
+        res.status(403).json({
+          error:
+            'DISPOSITIVO_JA_REGISTRADO:Já existe uma conta vinculada a este dispositivo. Para manter a justiça no jogo, é permitida apenas 1 conta por aparelho. Caso já possua uma conta, volte e entre com o seu e-mail cadastrado.',
+        });
+        return;
+      }
+    }
+
     const uid = newId('cit');
     const citizen: StoredCitizen = {
       userId: uid,
@@ -2440,6 +2462,16 @@ async function startServer() {
     };
 
     dbState.citizens[uid] = citizen;
+    if (!isAdminBypassServer && cleanDeviceId) {
+      dbState.registeredDevices = dbState.registeredDevices || {};
+      dbState.registeredDevices[cleanDeviceId] = {
+        deviceId: cleanDeviceId,
+        userId: uid,
+        email: rawEmail || undefined,
+        politicalName: name,
+        createdAt: now,
+      };
+    }
     if (dbState.adminUserId) {
       pushNotification(
         dbState.adminUserId,

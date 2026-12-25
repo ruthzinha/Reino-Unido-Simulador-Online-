@@ -515,7 +515,7 @@ export function CompaniesView({
         key={c.id}
         type="button"
         onClick={() => openCompanySheet(c.id)}
-        className="w-full text-left rounded-2xl bg-[#0a1128] hover:bg-[#101c3d] border border-[#d4af37]/35 hover:border-[#d4af37]/75 p-4 transition-all shadow-sm group"
+        className="w-full text-left rounded-2xl bg-[#172554] hover:bg-[#101c3d] border border-[#d4af37]/35 hover:border-[#d4af37]/75 p-4 transition-all shadow-sm group"
       >
         <div className="flex items-start gap-3.5">
           <InstitutionLogo
@@ -681,9 +681,9 @@ export function CompaniesView({
     });
 
     const gridBtnCls =
-      'flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl bg-[#0f172a] hover:bg-[#17254a] border border-[#d4af37]/30 hover:border-[#d4af37]/70 text-center transition-all group';
+      'flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl bg-[#172554] hover:bg-[#17254a] border border-[#d4af37]/30 hover:border-[#d4af37]/70 text-center transition-all group';
     const gridIconCls =
-      'w-10 h-10 rounded-xl bg-gradient-to-br from-[#162d66] to-[#0a1636] border border-[#d4af37]/45 text-[#d4af37] flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform';
+      'w-10 h-10 rounded-xl bg-gradient-to-br from-[#162d66] to-[#121F46] border border-[#d4af37]/45 text-[#d4af37] flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform';
 
     return (
       <div className="space-y-4">
@@ -724,7 +724,7 @@ export function CompaniesView({
         </div>
 
         {/* 1. CABEÇALHO DA FICHA DA EMPRESA */}
-        <section className="rounded-3xl bg-gradient-to-br from-[#0a1128] via-[#0f172a] to-[#081024] border border-[#d4af37]/45 p-5 shadow-xl space-y-4">
+        <section className="rounded-3xl bg-gradient-to-br from-[#172554] via-[#172554] to-[#121F46] border border-[#d4af37]/45 p-5 shadow-xl space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center gap-4">
             {/* Logo quadrada + ícone dourado de câmera para alterar foto */}
             <div className="relative w-20 h-20 shrink-0">
@@ -751,7 +751,7 @@ export function CompaniesView({
                     onClick={() => logoInputRef.current?.click()}
                     title="Alterar foto da empresa"
                     aria-label="Alterar foto da empresa"
-                    className="absolute -bottom-1.5 -right-1.5 w-7 h-7 rounded-full bg-[#d4af37] hover:bg-[#f5d77a] text-[#0a1128] border-2 border-[#0a1128] flex items-center justify-center shadow-md transition-transform hover:scale-105"
+                    className="absolute -bottom-1.5 -right-1.5 w-7 h-7 rounded-full bg-[#d4af37] hover:bg-[#f5d77a] text-[#0a1128] border-2 border-[#172554] flex items-center justify-center shadow-md transition-transform hover:scale-105"
                   >
                     <Camera className="w-3.5 h-3.5" />
                   </button>
@@ -788,7 +788,7 @@ export function CompaniesView({
                       ? 'Capital Aberto (PLC)'
                       : 'Capital Fechado'}
                 </span>
-                <span className="px-2.5 py-0.5 rounded-md bg-black/40 border border-[#d4af37]/30 text-[#f5d77a] text-[10px] font-mono-num font-bold">
+                <span className="px-2.5 py-0.5 rounded-md bg-[#121F46]/60 border border-[#d4af37]/30 text-[#f5d77a] text-[10px] font-mono-num font-bold">
                   {comp.companyNumber}
                 </span>
               </div>
@@ -823,21 +823,21 @@ export function CompaniesView({
 
           {/* 2. BARRA RESUMO DE 4 COLUNAS */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
-            <div className="rounded-2xl bg-[#070d1f] border border-[#d4af37]/35 px-3.5 py-2.5">
+            <div className="rounded-2xl bg-[#121F46] border border-[#d4af37]/35 px-3.5 py-2.5">
               <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">CAIXA</div>
               <div className="font-mono-num text-base sm:text-lg font-bold text-[#f5d77a] mt-0.5 truncate">
                 {formatGBP(cashGBP)}
               </div>
             </div>
 
-            <div className="rounded-2xl bg-[#070d1f] border border-[#d4af37]/35 px-3.5 py-2.5">
+            <div className="rounded-2xl bg-[#121F46] border border-[#d4af37]/35 px-3.5 py-2.5">
               <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">EQUIPE</div>
               <div className="font-mono-num text-base sm:text-lg font-bold text-white mt-0.5">
                 {empCount} <span className="text-xs font-sans font-normal text-slate-400">pessoa(s)</span>
               </div>
             </div>
 
-            <div className="rounded-2xl bg-[#070d1f] border border-[#d4af37]/35 px-3.5 py-2.5">
+            <div className="rounded-2xl bg-[#121F46] border border-[#d4af37]/35 px-3.5 py-2.5">
               <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                 {isOpenCapital ? `BOLSA · ${comp.ticker || 'LSE'}` : 'BOLSA / CAPITAL'}
               </div>
@@ -859,7 +859,7 @@ export function CompaniesView({
               )}
             </div>
 
-            <div className="rounded-2xl bg-[#070d1f] border border-[#d4af37]/35 px-3.5 py-2.5">
+            <div className="rounded-2xl bg-[#121F46] border border-[#d4af37]/35 px-3.5 py-2.5">
               <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">FISCAL</div>
               <div
                 className={`text-base sm:text-lg font-bold mt-0.5 flex items-center gap-1.5 ${
@@ -904,7 +904,7 @@ export function CompaniesView({
                 className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 border transition-all ${
                   active
                     ? 'bg-[#d4af37] border-[#d4af37] text-[#0a1128] shadow-sm'
-                    : 'bg-[#0a1128] border-[#d4af37]/30 text-slate-200 hover:border-[#d4af37]/70 hover:text-white'
+                    : 'bg-[#172554] border-[#d4af37]/30 text-slate-200 hover:border-[#d4af37]/70 hover:text-white'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -933,7 +933,7 @@ export function CompaniesView({
                 setBusy(false);
               }
             }}
-            className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/55 p-4 space-y-3 text-xs"
+            className="rounded-2xl bg-[#172554] border border-[#d4af37]/55 p-4 space-y-3 text-xs"
           >
             <div className="flex items-center justify-between">
               <div className="font-bold text-sm text-[#f5d77a]">Depositar no Caixa da Empresa</div>
@@ -951,7 +951,7 @@ export function CompaniesView({
                 value={depositAmt}
                 onChange={(e) => setDepositAmt(e.target.value)}
                 placeholder="Valor £"
-                className="flex-1 px-3 py-2 rounded-xl bg-[#0f172a] border border-[#d4af37]/35 text-white font-mono-num"
+                className="flex-1 px-3 py-2 rounded-xl bg-[#172554] border border-[#d4af37]/35 text-white font-mono-num"
               />
               <button
                 type="submit"
@@ -986,7 +986,7 @@ export function CompaniesView({
                 setBusy(false);
               }
             }}
-            className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/55 p-4 space-y-3 text-xs"
+            className="rounded-2xl bg-[#172554] border border-[#d4af37]/55 p-4 space-y-3 text-xs"
           >
             <div className="flex items-center justify-between">
               <div className="font-bold text-sm text-[#f5d77a]">Transferência do Caixa Empresarial</div>
@@ -1001,7 +1001,7 @@ export function CompaniesView({
                 value={transferTarget}
                 onChange={(e) => setTransferTarget(e.target.value)}
                 placeholder="Chave Instantânea (£), @usuário ou CRN da empresa"
-                className="px-3 py-2 rounded-xl bg-[#0f172a] border border-[#d4af37]/35 text-white"
+                className="px-3 py-2 rounded-xl bg-[#172554] border border-[#d4af37]/35 text-white"
               />
               <input
                 type="number"
@@ -1010,7 +1010,7 @@ export function CompaniesView({
                 value={transferAmt}
                 onChange={(e) => setTransferAmt(e.target.value)}
                 placeholder="Valor £"
-                className="px-3 py-2 rounded-xl bg-[#0f172a] border border-[#d4af37]/35 text-white font-mono-num"
+                className="px-3 py-2 rounded-xl bg-[#172554] border border-[#d4af37]/35 text-white font-mono-num"
               />
             </div>
             <div className="flex gap-2">
@@ -1019,7 +1019,7 @@ export function CompaniesView({
                 value={transferDesc}
                 onChange={(e) => setTransferDesc(e.target.value)}
                 placeholder="Descrição ou motivo da transferência..."
-                className="flex-1 px-3 py-2 rounded-xl bg-[#0f172a] border border-[#d4af37]/35 text-white"
+                className="flex-1 px-3 py-2 rounded-xl bg-[#172554] border border-[#d4af37]/35 text-white"
               />
               <button
                 type="submit"
@@ -1033,7 +1033,7 @@ export function CompaniesView({
         )}
 
         {activeAction === 'mudar_banco' && (
-          <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/55 p-4 space-y-3 text-xs">
+          <div className="rounded-2xl bg-[#172554] border border-[#d4af37]/55 p-4 space-y-3 text-xs">
             <div className="flex items-center justify-between">
               <div className="font-bold text-sm text-[#f5d77a]">Selecionar Banco da Conta Empresarial</div>
               <button type="button" onClick={() => setActiveAction(null)} className="text-slate-400 hover:text-white">
@@ -1047,7 +1047,7 @@ export function CompaniesView({
                 <select
                   value={selectedBankId || commercialBanks[0]?.id || ''}
                   onChange={(e) => setSelectedBankId(e.target.value)}
-                  className="flex-1 min-w-[200px] px-3 py-2 rounded-xl bg-[#0f172a] border border-[#d4af37]/35 text-white font-semibold"
+                  className="flex-1 min-w-[200px] px-3 py-2 rounded-xl bg-[#172554] border border-[#d4af37]/35 text-white font-semibold"
                 >
                   {commercialBanks.map((b) => (
                     <option key={b.id} value={b.id}>
@@ -1104,7 +1104,7 @@ export function CompaniesView({
                 setBusy(false);
               }
             }}
-            className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/55 p-4 space-y-3 text-xs"
+            className="rounded-2xl bg-[#172554] border border-[#d4af37]/55 p-4 space-y-3 text-xs"
           >
             <div className="flex items-center justify-between">
               <div className="font-bold text-sm text-[#f5d77a]">Emitir Nota Fiscal Oficial</div>
@@ -1124,7 +1124,7 @@ export function CompaniesView({
                 value={invoiceDesc}
                 onChange={(e) => setInvoiceDesc(e.target.value)}
                 placeholder="Serviço ou venda faturada..."
-                className="sm:col-span-2 px-3 py-2 rounded-xl bg-[#0f172a] border border-[#d4af37]/35 text-white"
+                className="sm:col-span-2 px-3 py-2 rounded-xl bg-[#172554] border border-[#d4af37]/35 text-white"
               />
               <input
                 type="number"
@@ -1133,7 +1133,7 @@ export function CompaniesView({
                 value={invoiceAmt}
                 onChange={(e) => setInvoiceAmt(e.target.value)}
                 placeholder="Valor Bruto £"
-                className="px-3 py-2 rounded-xl bg-[#0f172a] border border-[#d4af37]/35 text-white font-mono-num"
+                className="px-3 py-2 rounded-xl bg-[#172554] border border-[#d4af37]/35 text-white font-mono-num"
               />
             </div>
             <div className="flex gap-2">
@@ -1142,7 +1142,7 @@ export function CompaniesView({
                 value={invoiceBuyer}
                 onChange={(e) => setInvoiceBuyer(e.target.value)}
                 placeholder="Nome do cliente / tomador (opcional)"
-                className="flex-1 px-3 py-2 rounded-xl bg-[#0f172a] border border-[#d4af37]/35 text-white"
+                className="flex-1 px-3 py-2 rounded-xl bg-[#172554] border border-[#d4af37]/35 text-white"
               />
               <button
                 type="submit"
@@ -1156,7 +1156,7 @@ export function CompaniesView({
         )}
 
         {activeAction === 'notas_fiscais' && (
-          <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/55 p-4 space-y-3 text-xs">
+          <div className="rounded-2xl bg-[#172554] border border-[#d4af37]/55 p-4 space-y-3 text-xs">
             <div className="flex items-center justify-between">
               <div className="font-bold text-sm text-[#f5d77a]">Notas Fiscais Emitidas ({invoicesList.length})</div>
               <button type="button" onClick={() => setActiveAction(null)} className="text-slate-400 hover:text-white">
@@ -1170,7 +1170,7 @@ export function CompaniesView({
                 {invoicesList.map((inv) => (
                   <div
                     key={inv.id}
-                    className="p-3 rounded-xl bg-[#0f172a] border border-white/10 flex flex-wrap items-center justify-between gap-2"
+                    className="p-3 rounded-xl bg-[#172554] border border-white/10 flex flex-wrap items-center justify-between gap-2"
                   >
                     <div>
                       <div className="font-bold text-white">
@@ -1209,7 +1209,7 @@ export function CompaniesView({
                 setBusy(false);
               }
             }}
-            className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/55 p-4 space-y-3 text-xs"
+            className="rounded-2xl bg-[#172554] border border-[#d4af37]/55 p-4 space-y-3 text-xs"
           >
             <div className="flex items-center justify-between">
               <div className="font-bold text-sm text-[#f5d77a]">Distribuir Lucros & Dividendos</div>
@@ -1228,7 +1228,7 @@ export function CompaniesView({
                 value={dividendsAmt}
                 onChange={(e) => setDividendsAmt(e.target.value)}
                 placeholder="Total a distribuir £"
-                className="flex-1 px-3 py-2 rounded-xl bg-[#0f172a] border border-[#d4af37]/35 text-white font-mono-num"
+                className="flex-1 px-3 py-2 rounded-xl bg-[#172554] border border-[#d4af37]/35 text-white font-mono-num"
               />
               <button
                 type="submit"
@@ -1273,7 +1273,7 @@ export function CompaniesView({
                 setBusy(false);
               }
             }}
-            className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/55 p-4 space-y-3 text-xs"
+            className="rounded-2xl bg-[#172554] border border-[#d4af37]/55 p-4 space-y-3 text-xs"
           >
             <div className="flex items-center justify-between">
               <div className="font-bold text-sm text-[#f5d77a]">Crédito Empresarial</div>
@@ -1294,7 +1294,7 @@ export function CompaniesView({
                 className={`px-3 py-1.5 rounded-lg font-bold border ${
                   creditMode === 'boe_instant'
                     ? 'bg-[#d4af37] text-[#0a1128] border-[#d4af37]'
-                    : 'bg-[#0f172a] text-slate-300 border-white/15'
+                    : 'bg-[#172554] text-slate-300 border-white/15'
                 }`}
               >
                 Linha Banco da Inglaterra
@@ -1306,7 +1306,7 @@ export function CompaniesView({
                   className={`px-3 py-1.5 rounded-lg font-bold border ${
                     creditMode === 'request_bank'
                       ? 'bg-[#d4af37] text-[#0a1128] border-[#d4af37]'
-                      : 'bg-[#0f172a] text-slate-300 border-white/15'
+                      : 'bg-[#172554] text-slate-300 border-white/15'
                   }`}
                 >
                   Pedir a Banco Comercial
@@ -1319,7 +1319,7 @@ export function CompaniesView({
                   className={`px-3 py-1.5 rounded-lg font-bold border ${
                     creditMode === 'repay'
                       ? 'bg-emerald-500 text-slate-950 border-emerald-400'
-                      : 'bg-[#0f172a] text-slate-300 border-white/15'
+                      : 'bg-[#172554] text-slate-300 border-white/15'
                   }`}
                 >
                   Quitar Dívida
@@ -1330,7 +1330,7 @@ export function CompaniesView({
               <select
                 value={creditBankId || commercialBanks[0]?.id || ''}
                 onChange={(e) => setCreditBankId(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-[#0f172a] border border-[#d4af37]/35 text-white"
+                className="w-full px-3 py-2 rounded-xl bg-[#172554] border border-[#d4af37]/35 text-white"
               >
                 {commercialBanks.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -1347,7 +1347,7 @@ export function CompaniesView({
                 value={creditAmt}
                 onChange={(e) => setCreditAmt(e.target.value)}
                 placeholder="Valor £"
-                className="w-36 px-3 py-2 rounded-xl bg-[#0f172a] border border-[#d4af37]/35 text-white font-mono-num"
+                className="w-36 px-3 py-2 rounded-xl bg-[#172554] border border-[#d4af37]/35 text-white font-mono-num"
               />
               {creditMode === 'request_bank' && (
                 <input
@@ -1355,7 +1355,7 @@ export function CompaniesView({
                   value={creditReason}
                   onChange={(e) => setCreditReason(e.target.value)}
                   placeholder="Finalidade..."
-                  className="flex-1 px-3 py-2 rounded-xl bg-[#0f172a] border border-[#d4af37]/35 text-white"
+                  className="flex-1 px-3 py-2 rounded-xl bg-[#172554] border border-[#d4af37]/35 text-white"
                 />
               )}
               <button
@@ -1370,7 +1370,7 @@ export function CompaniesView({
         )}
 
         {activeAction === 'extrato' && (
-          <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/55 p-4 space-y-3 text-xs">
+          <div className="rounded-2xl bg-[#172554] border border-[#d4af37]/55 p-4 space-y-3 text-xs">
             <div className="flex items-center justify-between">
               <div className="font-bold text-sm text-[#f5d77a]">Extrato Bancário & Movimentações ({compTransactions.length})</div>
               <button type="button" onClick={() => setActiveAction(null)} className="text-slate-400 hover:text-white">
@@ -1386,7 +1386,7 @@ export function CompaniesView({
                   return (
                     <div
                       key={tx.id}
-                      className="p-2.5 rounded-xl bg-[#0f172a] border border-white/10 flex items-center justify-between gap-2"
+                      className="p-2.5 rounded-xl bg-[#172554] border border-white/10 flex items-center justify-between gap-2"
                     >
                       <div className="min-w-0">
                         <div className="font-semibold text-white truncate">{tx.description}</div>
@@ -1427,7 +1427,7 @@ export function CompaniesView({
           const nowTs = Date.now();
 
           return (
-            <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/55 p-4 sm:p-5 space-y-5 text-xs">
+            <div className="rounded-2xl bg-[#172554] border border-[#d4af37]/55 p-4 sm:p-5 space-y-5 text-xs">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="text-[10px] font-bold uppercase tracking-widest text-[#d4af37]">
@@ -1467,7 +1467,7 @@ export function CompaniesView({
                         className={`text-left p-3.5 rounded-xl border transition-all space-y-2 ${
                           active
                             ? 'bg-[#13214a] border-[#d4af37] shadow-lg'
-                            : 'bg-[#0f172a] border-white/10 hover:border-[#d4af37]/45'
+                            : 'bg-[#172554] border-white/10 hover:border-[#d4af37]/45'
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">
@@ -1481,15 +1481,15 @@ export function CompaniesView({
                         </div>
                         <p className="text-[11px] text-slate-300 leading-relaxed">{proj.description}</p>
                         <div className="grid grid-cols-3 gap-1.5 pt-1 font-mono-num text-[11px]">
-                          <div className="p-2 rounded-lg bg-[#0a1128] border border-white/10">
+                          <div className="p-2 rounded-lg bg-[#172554] border border-white/10">
                             <div className="text-[9px] text-slate-400">Custo</div>
                             <div className="font-bold text-rose-300">{formatGBP(proj.constructionCostGBP)}</div>
                           </div>
-                          <div className="p-2 rounded-lg bg-[#0a1128] border border-white/10">
+                          <div className="p-2 rounded-lg bg-[#172554] border border-white/10">
                             <div className="text-[9px] text-slate-400">Mercado</div>
                             <div className="font-bold text-emerald-300">{formatGBP(proj.estimatedMarketValueGBP)}</div>
                           </div>
-                          <div className="p-2 rounded-lg bg-[#0a1128] border border-white/10">
+                          <div className="p-2 rounded-lg bg-[#172554] border border-white/10">
                             <div className="text-[9px] text-slate-400">Margem</div>
                             <div className="font-bold text-[#f5d77a]">+{pct}%</div>
                           </div>
@@ -1501,7 +1501,7 @@ export function CompaniesView({
               </div>
 
               {/* 2. Localização em Cascata: Região -> Cidade -> Endereço */}
-              <div className="space-y-3 p-4 rounded-xl bg-[#0f172a] border border-white/10">
+              <div className="space-y-3 p-4 rounded-xl bg-[#172554] border border-white/10">
                 <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-200">
                   <MapPin className="w-3.5 h-3.5 text-[#d4af37]" />
                   <span>2. Localização e Endereço do Imóvel</span>
@@ -1520,7 +1520,7 @@ export function CompaniesView({
                         setBuildCity(nextCity);
                         setBuildStreet(getStreetsForCity(nextCity)[0] || '');
                       }}
-                      className="w-full px-3 py-2 rounded-xl bg-[#0a1128] border border-[#d4af37]/35 text-white text-xs"
+                      className="w-full px-3 py-2 rounded-xl bg-[#172554] border border-[#d4af37]/35 text-white text-xs"
                     >
                       {UK_NATIONS.map((n) => (
                         <option key={n.id} value={n.id}>
@@ -1539,7 +1539,7 @@ export function CompaniesView({
                         setBuildCity(nextCity);
                         setBuildStreet(getStreetsForCity(nextCity)[0] || '');
                       }}
-                      className="w-full px-3 py-2 rounded-xl bg-[#0a1128] border border-[#d4af37]/35 text-white text-xs"
+                      className="w-full px-3 py-2 rounded-xl bg-[#172554] border border-[#d4af37]/35 text-white text-xs"
                     >
                       {citiesForNation.map((city) => (
                         <option key={city} value={city}>
@@ -1556,7 +1556,7 @@ export function CompaniesView({
                     <select
                       value={safeStreet}
                       onChange={(e) => setBuildStreet(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-[#0a1128] border border-[#d4af37]/35 text-white text-xs"
+                      className="w-full px-3 py-2 rounded-xl bg-[#172554] border border-[#d4af37]/35 text-white text-xs"
                     >
                       {streetsForCity.map((st) => (
                         <option key={st} value={st}>
@@ -1574,7 +1574,7 @@ export function CompaniesView({
                       value={buildNumber}
                       onChange={(e) => setBuildNumber(e.target.value.replace(/[^0-9A-Za-z-]/g, ''))}
                       placeholder="Ex: 14"
-                      className="w-full px-3 py-2 rounded-xl bg-[#0a1128] border border-[#d4af37]/35 text-white text-xs font-mono-num"
+                      className="w-full px-3 py-2 rounded-xl bg-[#172554] border border-[#d4af37]/35 text-white text-xs font-mono-num"
                     />
                   </label>
 
@@ -1604,18 +1604,18 @@ export function CompaniesView({
                     value={buildCustomName}
                     onChange={(e) => setBuildCustomName(e.target.value)}
                     placeholder={`${selectedProject.name} — ${fullAddress}`}
-                    className="w-full px-3 py-2 rounded-xl bg-[#0a1128] border border-white/15 text-white text-xs"
+                    className="w-full px-3 py-2 rounded-xl bg-[#172554] border border-white/15 text-white text-xs"
                   />
                 </label>
 
-                <div className="p-3 rounded-xl bg-[#0a1128] border border-[#d4af37]/25 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <div className="p-3 rounded-xl bg-[#172554] border border-[#d4af37]/25 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                   <span className="text-slate-400">Endereço oficial no mercado:</span>
                   <strong className="text-white">{locationPreview}</strong>
                 </div>
               </div>
 
               {/* 3. Resumo Financeiro e Confirmação */}
-              <div className="p-4 rounded-xl bg-[#0f172a] border border-[#d4af37]/35 space-y-3">
+              <div className="p-4 rounded-xl bg-[#172554] border border-[#d4af37]/35 space-y-3">
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono-num">
                   <div>
                     <div className="text-[10px] text-slate-400">Caixa da Empresa</div>
@@ -1701,7 +1701,7 @@ export function CompaniesView({
                 </div>
 
                 {companyBuiltProps.length === 0 ? (
-                  <div className="p-4 rounded-xl bg-[#0f172a] border border-white/10 text-[11px] text-slate-400">
+                  <div className="p-4 rounded-xl bg-[#172554] border border-white/10 text-[11px] text-slate-400">
                     Nenhum imóvel construído em estoque no momento. Inicie sua primeira obra acima para anunciar à venda ou para aluguel.
                   </div>
                 ) : (
@@ -1760,7 +1760,7 @@ export function CompaniesView({
                       return (
                         <div
                           key={prop.id}
-                          className="p-3.5 rounded-xl bg-[#0f172a] border border-[#d4af37]/25 space-y-3"
+                          className="p-3.5 rounded-xl bg-[#172554] border border-[#d4af37]/25 space-y-3"
                         >
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div>
@@ -1791,7 +1791,7 @@ export function CompaniesView({
                             </span>
                             {isPropOwner ? (
                               <>
-                                <div className="inline-flex items-center rounded-lg bg-[#0a1128] border border-white/15 px-2 py-1">
+                                <div className="inline-flex items-center rounded-lg bg-[#172554] border border-white/15 px-2 py-1">
                                   <span className="text-[11px] font-bold text-[#d4af37] mr-1">£</span>
                                   <input
                                     type="text"
@@ -1862,7 +1862,7 @@ export function CompaniesView({
                               onChange={(e) =>
                                 setPropRentDrafts((prev) => ({ ...prev, [prop.id]: e.target.value }))
                               }
-                              className="w-24 px-2 py-1.5 rounded-lg bg-[#0a1128] border border-white/15 font-mono-num text-white text-xs"
+                              className="w-24 px-2 py-1.5 rounded-lg bg-[#172554] border border-white/15 font-mono-num text-white text-xs"
                             />
                             <input
                               type="number"
@@ -1873,7 +1873,7 @@ export function CompaniesView({
                                 setPropIntervalDrafts((prev) => ({ ...prev, [prop.id]: e.target.value }))
                               }
                               title="Ciclo em dias"
-                              className="w-16 px-2 py-1.5 rounded-lg bg-[#0a1128] border border-white/15 font-mono-num text-white text-xs"
+                              className="w-16 px-2 py-1.5 rounded-lg bg-[#172554] border border-white/15 font-mono-num text-white text-xs"
                             />
                             <span className="text-[10px] text-slate-400">dias</span>
                             <button
@@ -1916,7 +1916,7 @@ export function CompaniesView({
                           </div>
 
                           {prop.tenantId && (
-                            <div className="p-2.5 rounded-lg bg-[#0a1128] border border-sky-400/30 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <div className="p-2.5 rounded-lg bg-[#172554] border border-sky-400/30 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                               <span className="text-sky-200">
                                 Inquilino: <strong className="text-white">{prop.tenantName}</strong>{' '}
                                 {canCharge
@@ -2014,7 +2014,7 @@ export function CompaniesView({
                     setBusy(false);
                   }
                 }}
-                className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/55 p-4 sm:p-5 space-y-4 text-xs"
+                className="rounded-2xl bg-[#172554] border border-[#d4af37]/55 p-4 sm:p-5 space-y-4 text-xs"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div>
@@ -2038,7 +2038,7 @@ export function CompaniesView({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="p-3 rounded-xl bg-[#0f172a] border border-white/10 space-y-1.5">
+                  <div className="p-3 rounded-xl bg-[#172554] border border-white/10 space-y-1.5">
                     <label className="block text-[11px] font-semibold text-slate-200">
                       Taxa de juros para empréstimos (%)
                     </label>
@@ -2051,14 +2051,14 @@ export function CompaniesView({
                         setBankRatesDraft((prev) => ({ ...prev, loanRate: e.target.value }))
                       }
                       placeholder="8,50"
-                      className="w-full px-3 py-2 rounded-lg bg-[#0a1128] border border-[#d4af37]/35 font-mono-num text-white"
+                      className="w-full px-3 py-2 rounded-lg bg-[#172554] border border-[#d4af37]/35 font-mono-num text-white"
                     />
                     <div className="text-[10px] text-slate-400">
                       Livre definição pelo proprietário do banco.
                     </div>
                   </div>
 
-                  <div className="p-3 rounded-xl bg-[#0f172a] border border-white/10 space-y-1.5">
+                  <div className="p-3 rounded-xl bg-[#172554] border border-white/10 space-y-1.5">
                     <label className="block text-[11px] font-semibold text-slate-200">
                       Taxa de rendimento para poupança (%)
                     </label>
@@ -2071,7 +2071,7 @@ export function CompaniesView({
                         setBankRatesDraft((prev) => ({ ...prev, savingsRate: e.target.value }))
                       }
                       placeholder="4,00"
-                      className={`w-full px-3 py-2 rounded-lg bg-[#0a1128] border font-mono-num text-white ${
+                      className={`w-full px-3 py-2 rounded-lg bg-[#172554] border font-mono-num text-white ${
                         savingsExceedsCap ? 'border-rose-500' : 'border-[#d4af37]/35'
                       }`}
                     />
@@ -2080,7 +2080,7 @@ export function CompaniesView({
                     </div>
                   </div>
 
-                  <div className="p-3 rounded-xl bg-[#0f172a] border border-white/10 space-y-1.5">
+                  <div className="p-3 rounded-xl bg-[#172554] border border-white/10 space-y-1.5">
                     <label className="block text-[11px] font-semibold text-slate-200">
                       Tarifa de manutenção/transferência (£)
                     </label>
@@ -2093,7 +2093,7 @@ export function CompaniesView({
                         setBankRatesDraft((prev) => ({ ...prev, transferFee: e.target.value }))
                       }
                       placeholder="5,00"
-                      className="w-full px-3 py-2 rounded-lg bg-[#0a1128] border border-[#d4af37]/35 font-mono-num text-white"
+                      className="w-full px-3 py-2 rounded-lg bg-[#172554] border border-[#d4af37]/35 font-mono-num text-white"
                     />
                     <div className="text-[10px] text-slate-400">
                       Exibida aos cidadãos na comparação de bancos.
@@ -2133,7 +2133,7 @@ export function CompaniesView({
             const bankRepossessedProps = propertyRentals.filter((r) => r.ownerCompanyId === comp.id);
 
             return (
-              <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/55 p-4 sm:p-5 space-y-5 text-xs">
+              <div className="rounded-2xl bg-[#172554] border border-[#d4af37]/55 p-4 sm:p-5 space-y-5 text-xs">
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <div className="text-[10px] font-bold uppercase tracking-widest text-[#d4af37]">
@@ -2161,7 +2161,7 @@ export function CompaniesView({
                     Empréstimos Ativos com Garantia de Imóvel ({mortgagedLoans.length})
                   </div>
                   {mortgagedLoans.length === 0 ? (
-                    <div className="p-3.5 rounded-xl bg-[#0f172a] border border-white/10 text-[11px] text-slate-400">
+                    <div className="p-3.5 rounded-xl bg-[#172554] border border-white/10 text-[11px] text-slate-400">
                       Nenhum contrato ativo garantido por imóvel no momento.
                     </div>
                   ) : (
@@ -2177,7 +2177,7 @@ export function CompaniesView({
                         return (
                           <div
                             key={req.id}
-                            className={`p-3.5 rounded-xl bg-[#0f172a] border space-y-2.5 ${
+                            className={`p-3.5 rounded-xl bg-[#172554] border space-y-2.5 ${
                               isOverdue ? 'border-rose-500/60' : 'border-white/10'
                             }`}
                           >
@@ -2249,7 +2249,7 @@ export function CompaniesView({
                     )}
                   </div>
                   {bankRepossessedProps.length === 0 ? (
-                    <div className="p-3.5 rounded-xl bg-[#0f172a] border border-white/10 text-[11px] text-slate-400">
+                    <div className="p-3.5 rounded-xl bg-[#172554] border border-white/10 text-[11px] text-slate-400">
                       Nenhum imóvel retomado por inadimplência no patrimônio deste banco.
                     </div>
                   ) : (
@@ -2292,7 +2292,7 @@ export function CompaniesView({
                         return (
                           <div
                             key={prop.id}
-                            className="p-3.5 rounded-xl bg-[#0f172a] border border-[#d4af37]/25 space-y-2.5"
+                            className="p-3.5 rounded-xl bg-[#172554] border border-[#d4af37]/25 space-y-2.5"
                           >
                             <div className="flex flex-wrap items-start justify-between gap-2">
                               <div>
@@ -2316,7 +2316,7 @@ export function CompaniesView({
                               <span className="text-[11px] text-slate-300 font-semibold min-w-[55px]">
                                 Venda:
                               </span>
-                              <div className="inline-flex items-center rounded-lg bg-[#0a1128] border border-white/15 px-2 py-1">
+                              <div className="inline-flex items-center rounded-lg bg-[#172554] border border-white/15 px-2 py-1">
                                 <span className="text-[11px] font-bold text-[#d4af37] mr-1">£</span>
                                 <input
                                   type="text"
@@ -2392,7 +2392,7 @@ export function CompaniesView({
               if (!hasExclusiveShortcuts) return null;
 
               return (
-                <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/35 p-4 space-y-3">
+                <div className="rounded-2xl bg-[#172554] border border-[#d4af37]/35 p-4 space-y-3">
                   <div className="text-xs font-bold uppercase tracking-wider text-[#d4af37]">
                     Ações Rápidas da Empresa
                   </div>
@@ -2466,10 +2466,10 @@ export function CompaniesView({
             })()}
 
             {/* Cartão com detalhes do registro */}
-            <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/35 p-4 space-y-3 text-xs">
+            <div className="rounded-2xl bg-[#172554] border border-[#d4af37]/35 p-4 space-y-3 text-xs">
               <div className="font-display text-base font-bold text-white">Detalhes do Registro</div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="p-3 rounded-xl bg-[#0f172a] border border-white/10 flex items-center gap-3">
+                <div className="p-3 rounded-xl bg-[#172554] border border-white/10 flex items-center gap-3">
                   <CitizenAvatar
                     avatarUrl={ownerCit?.avatarUrl}
                     avatar={ownerCit?.avatar}
@@ -2483,21 +2483,21 @@ export function CompaniesView({
                   </div>
                 </div>
 
-                <div className="p-3 rounded-xl bg-[#0f172a] border border-white/10">
+                <div className="p-3 rounded-xl bg-[#172554] border border-white/10">
                   <div className="text-[10px] uppercase tracking-wider text-slate-400">Desde</div>
                   <div className="font-bold text-white text-sm font-mono-num mt-0.5">
                     {formatDateTimePtBR(comp.createdAt)}
                   </div>
                 </div>
 
-                <div className="p-3 rounded-xl bg-[#0f172a] border border-white/10">
+                <div className="p-3 rounded-xl bg-[#172554] border border-white/10">
                   <div className="text-[10px] uppercase tracking-wider text-slate-400">Regime</div>
                   <div className="font-bold text-white text-sm mt-0.5">
                     {isOpenCapital ? 'Capital Aberto (PLC / S.A.)' : 'Capital Fechado (Ltda.)'}
                   </div>
                 </div>
 
-                <div className="p-3 rounded-xl bg-[#0f172a] border border-white/10 flex items-center justify-between gap-2">
+                <div className="p-3 rounded-xl bg-[#172554] border border-white/10 flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <div className="text-[10px] uppercase tracking-wider text-slate-400">Banco da conta</div>
                     <div className="font-bold text-white text-sm truncate mt-0.5">
@@ -2515,7 +2515,7 @@ export function CompaniesView({
                   )}
                 </div>
 
-                <div className="sm:col-span-2 p-3 rounded-xl bg-[#0f172a] border border-white/10 flex flex-wrap items-center justify-between gap-2">
+                <div className="sm:col-span-2 p-3 rounded-xl bg-[#172554] border border-white/10 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="text-[10px] uppercase tracking-wider text-slate-400">Impostos ({nationInfo.name})</div>
                     <div className="font-bold text-white text-sm mt-0.5">
@@ -2557,7 +2557,7 @@ export function CompaniesView({
                       setBusy(false);
                     }
                   }}
-                  className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/35 p-4 space-y-2.5"
+                  className="rounded-2xl bg-[#172554] border border-[#d4af37]/35 p-4 space-y-2.5"
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-sm text-white">Registrar Operação do Setor</span>
@@ -2577,14 +2577,14 @@ export function CompaniesView({
                       value={serviceTitle}
                       onChange={(e) => setServiceTitle(e.target.value)}
                       placeholder="Descrição do atendimento ou contrato..."
-                      className="flex-1 px-3 py-2 rounded-xl bg-[#0f172a] border border-white/15 text-white"
+                      className="flex-1 px-3 py-2 rounded-xl bg-[#172554] border border-white/15 text-white"
                     />
                     <input
                       type="number"
                       min={0}
                       value={serviceAmt}
                       onChange={(e) => setServiceAmt(e.target.value)}
-                      className="w-24 px-2.5 py-2 rounded-xl bg-[#0f172a] border border-white/15 text-white font-mono-num"
+                      className="w-24 px-2.5 py-2 rounded-xl bg-[#172554] border border-white/15 text-white font-mono-num"
                     />
                     <button
                       type="submit"
@@ -2597,7 +2597,7 @@ export function CompaniesView({
                 </form>
 
                 {canManage && (
-                  <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/35 p-4 space-y-2.5">
+                  <div className="rounded-2xl bg-[#172554] border border-[#d4af37]/35 p-4 space-y-2.5">
                     <div className="font-bold text-sm text-white">Venda / Transferência de Controle</div>
                     {comp.forSalePriceGBP ? (
                       <div className="flex items-center justify-between gap-2">
@@ -2632,7 +2632,7 @@ export function CompaniesView({
                           value={salePriceInput}
                           onChange={(e) => setSalePriceInput(e.target.value)}
                           placeholder="Preço £"
-                          className="flex-1 px-3 py-2 rounded-xl bg-[#0f172a] border border-white/15 text-white font-mono-num"
+                          className="flex-1 px-3 py-2 rounded-xl bg-[#172554] border border-white/15 text-white font-mono-num"
                         />
                         <button
                           type="button"
@@ -2672,7 +2672,7 @@ export function CompaniesView({
         {sheetTab === 'dinheiro' && (
           <div className="space-y-4">
             {/* Cartão destacando Caixa da empresa e Status Fiscal */}
-            <div className="rounded-2xl bg-gradient-to-r from-[#0a1128] via-[#101e44] to-[#0a1128] border border-[#d4af37]/50 p-5 flex flex-wrap items-center justify-between gap-4">
+            <div className="rounded-2xl bg-gradient-to-r from-[#172554] via-[#101e44] to-[#172554] border border-[#d4af37]/50 p-5 flex flex-wrap items-center justify-between gap-4">
               <div>
                 <div className="text-xs font-bold uppercase tracking-wider text-[#d4af37]">
                   Caixa da Empresa
@@ -2702,7 +2702,7 @@ export function CompaniesView({
             </div>
 
             {/* Grade 4x2 de botões com ícones */}
-            <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/35 p-4">
+            <div className="rounded-2xl bg-[#172554] border border-[#d4af37]/35 p-4">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 {[
                   { id: 'depositar' as const, label: 'Depositar', icon: ArrowDownLeft },
@@ -2734,7 +2734,7 @@ export function CompaniesView({
             </div>
 
             {/* Tabela resumo de impostos regionais e faturamento (30 dias) */}
-            <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/35 p-4 space-y-3 text-xs">
+            <div className="rounded-2xl bg-[#172554] border border-[#d4af37]/35 p-4 space-y-3 text-xs">
               <div className="font-display text-base font-bold text-white">
                 Impostos Regionais & Faturamento (Últimos 30 dias)
               </div>
@@ -2796,7 +2796,7 @@ export function CompaniesView({
         {sheetTab === 'equipe' && (
           <div className="space-y-4">
             {/* Grade de botões: Contratar, Criar cargo, Pagar equipe */}
-            <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/35 p-4">
+            <div className="rounded-2xl bg-[#172554] border border-[#d4af37]/35 p-4">
               <div className="grid grid-cols-3 gap-2.5">
                 <button
                   type="button"
@@ -2867,7 +2867,7 @@ export function CompaniesView({
                     setBusy(false);
                   }
                 }}
-                className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/55 p-4 space-y-3 text-xs"
+                className="rounded-2xl bg-[#172554] border border-[#d4af37]/55 p-4 space-y-3 text-xs"
               >
                 <div className="flex items-center justify-between">
                   <div className="font-bold text-sm text-[#f5d77a]">Contratar Colaborador</div>
@@ -2885,7 +2885,7 @@ export function CompaniesView({
                           setHireRole(r.title);
                           setHireSalary(String(r.defaultSalaryGBP));
                         }}
-                        className="px-2.5 py-1 rounded-lg bg-[#0f172a] border border-[#d4af37]/35 text-[#f5d77a] text-[11px] font-semibold hover:bg-[#17254a]"
+                        className="px-2.5 py-1 rounded-lg bg-[#172554] border border-[#d4af37]/35 text-[#f5d77a] text-[11px] font-semibold hover:bg-[#17254a]"
                       >
                         {r.title} ({formatGBP(r.defaultSalaryGBP)})
                       </button>
@@ -2896,7 +2896,7 @@ export function CompaniesView({
                   <select
                     value={hireUid || hireCandidates[0]?.userId || ''}
                     onChange={(e) => setHireUid(e.target.value)}
-                    className="px-3 py-2 rounded-xl bg-[#0f172a] border border-white/15 text-white"
+                    className="px-3 py-2 rounded-xl bg-[#172554] border border-white/15 text-white"
                   >
                     {hireCandidates.map((ct) => (
                       <option key={ct.userId} value={ct.userId}>
@@ -2909,7 +2909,7 @@ export function CompaniesView({
                     value={hireRole}
                     onChange={(e) => setHireRole(e.target.value)}
                     placeholder="Cargo"
-                    className="px-3 py-2 rounded-xl bg-[#0f172a] border border-white/15 text-white"
+                    className="px-3 py-2 rounded-xl bg-[#172554] border border-white/15 text-white"
                   />
                   <div className="flex gap-2">
                     <input
@@ -2918,7 +2918,7 @@ export function CompaniesView({
                       value={hireSalary}
                       onChange={(e) => setHireSalary(e.target.value)}
                       placeholder="£/mês"
-                      className="w-24 px-2.5 py-2 rounded-xl bg-[#0f172a] border border-white/15 text-white font-mono-num"
+                      className="w-24 px-2.5 py-2 rounded-xl bg-[#172554] border border-white/15 text-white font-mono-num"
                     />
                     <button
                       type="submit"
@@ -2958,7 +2958,7 @@ export function CompaniesView({
                     setBusy(false);
                   }
                 }}
-                className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/55 p-4 space-y-3 text-xs"
+                className="rounded-2xl bg-[#172554] border border-[#d4af37]/55 p-4 space-y-3 text-xs"
               >
                 <div className="flex items-center justify-between">
                   <div className="font-bold text-sm text-[#f5d77a]">Criar Novo Cargo na Empresa</div>
@@ -2973,7 +2973,7 @@ export function CompaniesView({
                     value={newRoleTitle}
                     onChange={(e) => setNewRoleTitle(e.target.value)}
                     placeholder="Ex: Diretor Financeiro, Redator-Chefe, Gerente..."
-                    className="flex-1 min-w-[180px] px-3 py-2 rounded-xl bg-[#0f172a] border border-white/15 text-white"
+                    className="flex-1 min-w-[180px] px-3 py-2 rounded-xl bg-[#172554] border border-white/15 text-white"
                   />
                   <input
                     type="number"
@@ -2982,7 +2982,7 @@ export function CompaniesView({
                     value={newRoleSalary}
                     onChange={(e) => setNewRoleSalary(e.target.value)}
                     placeholder="Salário £/mês"
-                    className="w-32 px-3 py-2 rounded-xl bg-[#0f172a] border border-white/15 text-white font-mono-num"
+                    className="w-32 px-3 py-2 rounded-xl bg-[#172554] border border-white/15 text-white font-mono-num"
                   />
                   <button
                     type="submit"
@@ -2996,7 +2996,7 @@ export function CompaniesView({
             )}
 
             {/* Barra de progresso Incentivo ao emprego */}
-            <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/35 p-4 space-y-2 text-xs">
+            <div className="rounded-2xl bg-[#172554] border border-[#d4af37]/35 p-4 space-y-2 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="font-bold text-white flex items-center gap-2">
                   <Percent className="w-4 h-4 text-[#d4af37]" />
@@ -3006,7 +3006,7 @@ export function CompaniesView({
                   {employmentDiscountPct}% de desconto nos impostos (máx. 20%)
                 </span>
               </div>
-              <div className="w-full h-2.5 rounded-full bg-[#0f172a] border border-white/10 overflow-hidden">
+              <div className="w-full h-2.5 rounded-full bg-[#172554] border border-white/10 overflow-hidden">
                 <div
                   className="h-full bg-gradient-to-r from-[#d4af37] to-emerald-400 transition-all"
                   style={{ width: `${(employmentDiscountPct / 20) * 100}%` }}
@@ -3018,7 +3018,7 @@ export function CompaniesView({
             </div>
 
             {/* Lista PESSOAS */}
-            <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/35 p-4 space-y-3 text-xs">
+            <div className="rounded-2xl bg-[#172554] border border-[#d4af37]/35 p-4 space-y-3 text-xs">
               <div className="flex items-center justify-between">
                 <span className="font-bold uppercase tracking-wider text-[#d4af37]">
                   PESSOAS ({1 + empCount})
@@ -3032,7 +3032,7 @@ export function CompaniesView({
 
               <div className="space-y-2">
                 {/* Dono / Fundador */}
-                <div className="p-3 rounded-xl bg-[#0f172a] border border-[#d4af37]/30 flex items-center justify-between gap-3">
+                <div className="p-3 rounded-xl bg-[#172554] border border-[#d4af37]/30 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <CitizenAvatar
                       avatarUrl={ownerCit?.avatarUrl}
@@ -3059,7 +3059,7 @@ export function CompaniesView({
                   return (
                     <div
                       key={emp.userId}
-                      className="p-3 rounded-xl bg-[#0f172a] border border-white/10 flex items-center justify-between gap-3"
+                      className="p-3 rounded-xl bg-[#172554] border border-white/10 flex items-center justify-between gap-3"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <CitizenAvatar
@@ -3118,7 +3118,7 @@ export function CompaniesView({
         {sheetTab === 'acoes' && (
           <div className="space-y-4">
             {!isOpenCapital ? (
-              <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/45 p-5 space-y-4 text-xs">
+              <div className="rounded-2xl bg-[#172554] border border-[#d4af37]/45 p-5 space-y-4 text-xs">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="flex items-start gap-3">
                     <div className="w-11 h-11 rounded-xl bg-amber-500/15 border border-[#d4af37]/45 flex items-center justify-center text-[#d4af37] shrink-0">
@@ -3171,7 +3171,7 @@ export function CompaniesView({
                         setBusy(false);
                       }
                     }}
-                    className="p-4 rounded-2xl bg-[#0f172a] border border-[#d4af37]/45 space-y-3"
+                    className="p-4 rounded-2xl bg-[#172554] border border-[#d4af37]/45 space-y-3"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-bold text-sm text-[#f5d77a]">
@@ -3201,7 +3201,7 @@ export function CompaniesView({
                           value={ipoTicker}
                           onChange={(e) => setIpoTicker(e.target.value.toUpperCase())}
                           placeholder="EX: WIN"
-                          className="w-full px-3 py-2 rounded-xl bg-[#0a1128] border border-white/15 text-white font-mono-num font-bold"
+                          className="w-full px-3 py-2 rounded-xl bg-[#172554] border border-white/15 text-white font-mono-num font-bold"
                         />
                       </div>
                       <div>
@@ -3212,7 +3212,7 @@ export function CompaniesView({
                           min={10}
                           value={ipoTotal}
                           onChange={(e) => setIpoTotal(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl bg-[#0a1128] border border-white/15 text-white font-mono-num"
+                          className="w-full px-3 py-2 rounded-xl bg-[#172554] border border-white/15 text-white font-mono-num"
                         />
                       </div>
                       <div>
@@ -3224,7 +3224,7 @@ export function CompaniesView({
                           step="0.5"
                           value={ipoPrice}
                           onChange={(e) => setIpoPrice(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl bg-[#0a1128] border border-white/15 text-white font-mono-num"
+                          className="w-full px-3 py-2 rounded-xl bg-[#172554] border border-white/15 text-white font-mono-num"
                         />
                       </div>
                       <div>
@@ -3235,7 +3235,7 @@ export function CompaniesView({
                           min={1}
                           value={ipoSale}
                           onChange={(e) => setIpoSale(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl bg-[#0a1128] border border-white/15 text-white font-mono-num"
+                          className="w-full px-3 py-2 rounded-xl bg-[#172554] border border-white/15 text-white font-mono-num"
                         />
                       </div>
                     </div>
@@ -3261,7 +3261,7 @@ export function CompaniesView({
             ) : (
               <>
                 {/* Preço na Bolsa + Valor de mercado */}
-                <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/45 p-5 grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+                <div className="rounded-2xl bg-[#172554] border border-[#d4af37]/45 p-5 grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
                   <div className="md:col-span-7 space-y-2">
                     <div className="flex items-center gap-2">
                       <span className="px-2.5 py-0.5 rounded bg-[#d4af37] text-[#0a1128] font-mono-num text-xs font-bold">
@@ -3292,7 +3292,7 @@ export function CompaniesView({
                 </div>
 
                 {/* Botões de ação de Ações */}
-                <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/35 p-4">
+                <div className="rounded-2xl bg-[#172554] border border-[#d4af37]/35 p-4">
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
                     <button
                       type="button"
@@ -3347,7 +3347,7 @@ export function CompaniesView({
 
                 {/* Inline Stock Action Forms */}
                 {activeAction === 'negociar_bolsa' && (
-                  <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/55 p-4 space-y-3 text-xs">
+                  <div className="rounded-2xl bg-[#172554] border border-[#d4af37]/55 p-4 space-y-3 text-xs">
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-sm text-[#f5d77a]">
                         Negociar Ações · {comp.ticker || comp.companyNumber}
@@ -3372,7 +3372,7 @@ export function CompaniesView({
                         type="button"
                         onClick={() => setTradeSide('buy')}
                         className={`px-3 py-1.5 rounded-lg font-bold ${
-                          tradeSide === 'buy' ? 'bg-emerald-600 text-white' : 'bg-[#0f172a] text-slate-300'
+                          tradeSide === 'buy' ? 'bg-emerald-600 text-white' : 'bg-[#172554] text-slate-300'
                         }`}
                       >
                         Comprar
@@ -3381,7 +3381,7 @@ export function CompaniesView({
                         type="button"
                         onClick={() => setTradeSide('sell')}
                         className={`px-3 py-1.5 rounded-lg font-bold ${
-                          tradeSide === 'sell' ? 'bg-rose-600 text-white' : 'bg-[#0f172a] text-slate-300'
+                          tradeSide === 'sell' ? 'bg-rose-600 text-white' : 'bg-[#172554] text-slate-300'
                         }`}
                       >
                         Vender (suas: {comp.shareholders?.[me.userId] || 0})
@@ -3391,7 +3391,7 @@ export function CompaniesView({
                         min={1}
                         value={tradeShares}
                         onChange={(e) => setTradeShares(e.target.value)}
-                        className="w-24 px-3 py-1.5 rounded-lg bg-[#0f172a] border border-white/15 text-white font-mono-num"
+                        className="w-24 px-3 py-1.5 rounded-lg bg-[#172554] border border-white/15 text-white font-mono-num"
                       />
                       <button
                         type="button"
@@ -3421,7 +3421,7 @@ export function CompaniesView({
                 )}
 
                 {activeAction === 'acoes_venda' && (
-                  <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/55 p-4 space-y-2.5 text-xs">
+                  <div className="rounded-2xl bg-[#172554] border border-[#d4af37]/55 p-4 space-y-2.5 text-xs">
                     <div className="font-bold text-sm text-[#f5d77a]">Atualizar Lote de Ações à Venda</div>
                     <div className="flex gap-2">
                       <input
@@ -3430,7 +3430,7 @@ export function CompaniesView({
                         max={comp.totalShares}
                         value={sharesOfferInput}
                         onChange={(e) => setSharesOfferInput(e.target.value)}
-                        className="w-32 px-3 py-2 rounded-xl bg-[#0f172a] border border-white/15 text-white font-mono-num"
+                        className="w-32 px-3 py-2 rounded-xl bg-[#172554] border border-white/15 text-white font-mono-num"
                       />
                       <button
                         type="button"
@@ -3457,7 +3457,7 @@ export function CompaniesView({
                 )}
 
                 {(activeAction === 'emitir_acoes' || activeAction === 'recomprar_acoes') && (
-                  <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/55 p-4 space-y-2.5 text-xs">
+                  <div className="rounded-2xl bg-[#172554] border border-[#d4af37]/55 p-4 space-y-2.5 text-xs">
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-sm text-[#f5d77a]">
                         {activeAction === 'emitir_acoes' ? 'Emitir Novas Ações no Mercado' : 'Recomprar Ações do Mercado'}
@@ -3473,7 +3473,7 @@ export function CompaniesView({
                         value={stockManageQty}
                         onChange={(e) => setStockManageQty(e.target.value)}
                         placeholder="Quantidade de ações"
-                        className="w-36 px-3 py-2 rounded-xl bg-[#0f172a] border border-white/15 text-white font-mono-num"
+                        className="w-36 px-3 py-2 rounded-xl bg-[#172554] border border-white/15 text-white font-mono-num"
                       />
                       <button
                         type="button"
@@ -3507,26 +3507,26 @@ export function CompaniesView({
                 )}
 
                 {/* Cartão Lastro do capital */}
-                <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/35 p-4 space-y-3 text-xs">
+                <div className="rounded-2xl bg-[#172554] border border-[#d4af37]/35 p-4 space-y-3 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="font-display text-base font-bold text-white">Lastro do capital</span>
                     <span className="font-mono-num text-[#f5d77a] font-bold">{lastroPct}% utilizado</span>
                   </div>
                   <div className="grid grid-cols-3 gap-2.5">
-                    <div className="p-3 rounded-xl bg-[#0f172a] border border-white/10">
+                    <div className="p-3 rounded-xl bg-[#172554] border border-white/10">
                       <div className="text-[10px] uppercase text-slate-400">Caixa</div>
                       <div className="font-mono-num text-sm font-bold text-emerald-300 mt-0.5">{formatGBP(cashGBP)}</div>
                     </div>
-                    <div className="p-3 rounded-xl bg-[#0f172a] border border-white/10">
+                    <div className="p-3 rounded-xl bg-[#172554] border border-white/10">
                       <div className="text-[10px] uppercase text-slate-400">Teto</div>
                       <div className="font-mono-num text-sm font-bold text-[#f5d77a] mt-0.5">{formatGBP(tetoLastroGBP)}</div>
                     </div>
-                    <div className="p-3 rounded-xl bg-[#0f172a] border border-white/10">
+                    <div className="p-3 rounded-xl bg-[#172554] border border-white/10">
                       <div className="text-[10px] uppercase text-slate-400">Em ações</div>
                       <div className="font-mono-num text-sm font-bold text-white mt-0.5">{formatGBP(emAcoesGBP)}</div>
                     </div>
                   </div>
-                  <div className="w-full h-2.5 rounded-full bg-[#0f172a] border border-white/10 overflow-hidden">
+                  <div className="w-full h-2.5 rounded-full bg-[#172554] border border-white/10 overflow-hidden">
                     <div
                       className="h-full bg-gradient-to-r from-[#d4af37] to-sky-400 transition-all"
                       style={{ width: `${lastroPct}%` }}
@@ -3535,7 +3535,7 @@ export function CompaniesView({
                 </div>
 
                 {/* Tabela Acionistas e negociações */}
-                <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/35 p-4 space-y-3 text-xs">
+                <div className="rounded-2xl bg-[#172554] border border-[#d4af37]/35 p-4 space-y-3 text-xs">
                   <div className="font-display text-base font-bold text-white">Acionistas e negociações</div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse">
@@ -3592,7 +3592,7 @@ export function CompaniesView({
         {sheetTab === 'socios' && (
           <div className="space-y-4">
             {/* Campo CRN com botão Copiar */}
-            <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/35 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="rounded-2xl bg-[#172554] border border-[#d4af37]/35 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
               <div>
                 <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                   Registro Oficial (CRN)
@@ -3609,7 +3609,7 @@ export function CompaniesView({
                   onNotify(`CRN ${comp.companyNumber} copiado!`);
                   setTimeout(() => setCopiedCrn(false), 2000);
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0f172a] hover:bg-[#17254a] border border-[#d4af37]/50 text-[#f5d77a] font-bold"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#172554] hover:bg-[#17254a] border border-[#d4af37]/50 text-[#f5d77a] font-bold"
               >
                 {copiedCrn ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                 <span>{copiedCrn ? 'Copiado' : 'Copiar'}</span>
@@ -3617,7 +3617,7 @@ export function CompaniesView({
             </div>
 
             {/* Cartão Quadro Societário */}
-            <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/35 p-4 space-y-4 text-xs">
+            <div className="rounded-2xl bg-[#172554] border border-[#d4af37]/35 p-4 space-y-4 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="font-display text-base font-bold text-white">Quadro Societário</div>
@@ -3636,7 +3636,7 @@ export function CompaniesView({
 
               {/* Barra de distribuição 100% */}
               <div className="space-y-1.5">
-                <div className="w-full h-3.5 rounded-full bg-[#0f172a] border border-white/10 overflow-hidden flex">
+                <div className="w-full h-3.5 rounded-full bg-[#172554] border border-white/10 overflow-hidden flex">
                   {partnersList.map((p, idx) => {
                     const colors = ['bg-[#d4af37]', 'bg-sky-500', 'bg-emerald-500', 'bg-indigo-500', 'bg-rose-500'];
                     return (
@@ -3678,7 +3678,7 @@ export function CompaniesView({
                       setBusy(false);
                     }
                   }}
-                  className="p-3.5 rounded-xl bg-[#0f172a] border border-[#d4af37]/45 space-y-2.5"
+                  className="p-3.5 rounded-xl bg-[#172554] border border-[#d4af37]/45 space-y-2.5"
                 >
                   <div className="font-bold text-[#f5d77a]">Incluir Sócio no CRN ({comp.companyNumber})</div>
                   <input
@@ -3686,13 +3686,13 @@ export function CompaniesView({
                     value={addPartnerSearch}
                     onChange={(e) => setAddPartnerSearch(e.target.value)}
                     placeholder="Buscar cidadão pelo nome..."
-                    className="w-full px-3 py-2 rounded-lg bg-[#0a1128] border border-white/15 text-white"
+                    className="w-full px-3 py-2 rounded-lg bg-[#172554] border border-white/15 text-white"
                   />
                   <div className="flex flex-wrap gap-2">
                     <select
                       value={addPartnerUid || availablePartnerCandidates[0]?.userId || ''}
                       onChange={(e) => setAddPartnerUid(e.target.value)}
-                      className="flex-1 min-w-[180px] px-3 py-2 rounded-lg bg-[#0a1128] border border-white/15 text-white"
+                      className="flex-1 min-w-[180px] px-3 py-2 rounded-lg bg-[#172554] border border-white/15 text-white"
                     >
                       {availablePartnerCandidates.map((ct) => (
                         <option key={ct.userId} value={ct.userId}>
@@ -3707,7 +3707,7 @@ export function CompaniesView({
                       value={addPartnerPct}
                       onChange={(e) => setAddPartnerPct(e.target.value)}
                       placeholder="%"
-                      className="w-20 px-2.5 py-2 rounded-lg bg-[#0a1128] border border-white/15 text-white font-mono-num"
+                      className="w-20 px-2.5 py-2 rounded-lg bg-[#172554] border border-white/15 text-white font-mono-num"
                     />
                     <button
                       type="submit"
@@ -3734,7 +3734,7 @@ export function CompaniesView({
                   return (
                     <div
                       key={p.userId}
-                      className="p-3 rounded-xl bg-[#0f172a] border border-white/10 flex items-center justify-between gap-3"
+                      className="p-3 rounded-xl bg-[#172554] border border-white/10 flex items-center justify-between gap-3"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <CitizenAvatar
@@ -3785,7 +3785,7 @@ export function CompaniesView({
   return (
     <div className="space-y-5">
       {/* Cabeçalho Principal Empresas do Reino Unido */}
-      <section className="rounded-3xl bg-gradient-to-r from-[#0a1128] via-[#101e46] to-[#0a1128] border border-[#d4af37]/45 p-5 shadow-lg">
+      <section className="rounded-3xl bg-gradient-to-r from-[#172554] via-[#101e46] to-[#172554] border border-[#d4af37]/45 p-5 shadow-lg">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 rounded-2xl bg-[#d4af37]/15 border border-[#d4af37]/50 flex items-center justify-center text-[#d4af37]">
@@ -3804,7 +3804,7 @@ export function CompaniesView({
             <button
               type="button"
               onClick={() => onNavigate('more', 'stock_exchange')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0f172a] hover:bg-[#17254a] border border-[#d4af37]/50 text-[#f5d77a] text-xs font-bold"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#172554] hover:bg-[#17254a] border border-[#d4af37]/50 text-[#f5d77a] text-xs font-bold"
             >
               <LineChart className="w-3.5 h-3.5" />
               <span>Bolsa de Londres →</span>
@@ -3850,11 +3850,11 @@ export function CompaniesView({
                 className={`relative flex flex-col items-center gap-1.5 p-2.5 rounded-2xl border transition-all active:scale-95 ${
                   active
                     ? `${item.activeBorder} shadow-md`
-                    : 'bg-[#0f172a]/90 border-blue-400/20 hover:bg-[#172554]'
+                    : 'bg-[#172554]/90 border-blue-400/20 hover:bg-[#172554]'
                 }`}
               >
                 {typeof item.count === 'number' && (
-                  <span className="absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#0f172a] border border-[#d4af37]/50 text-[#f3d479] text-[9px] font-bold flex items-center justify-center font-mono-num">
+                  <span className="absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#172554] border border-[#d4af37]/50 text-[#f3d479] text-[9px] font-bold flex items-center justify-center font-mono-num">
                     {item.count}
                   </span>
                 )}
@@ -3922,12 +3922,12 @@ export function CompaniesView({
               value={searchAll}
               onChange={(e) => setSearchAll(e.target.value)}
               placeholder="Buscar empresa por nome, CRN, setor, nação ou ticker..."
-              className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-[#0a1128] border border-[#d4af37]/35 text-xs text-white"
+              className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-[#172554] border border-[#d4af37]/35 text-xs text-white"
             />
           </div>
 
           {filteredAllCompanies.length === 0 ? (
-            <div className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/30 p-6 text-center text-xs text-slate-400">
+            <div className="rounded-2xl bg-[#172554] border border-[#d4af37]/30 p-6 text-center text-xs text-slate-400">
               Nenhuma empresa encontrada com esse filtro.
             </div>
           ) : (
@@ -3949,7 +3949,7 @@ export function CompaniesView({
               className={`flex items-center justify-center gap-2.5 px-3 py-3 rounded-2xl border text-xs font-bold transition-all ${
                 revenueTab === 'crn'
                   ? 'bg-[#172554] border-[#d4af37] text-[#f5d77a] shadow-[0_0_0_1px_rgba(212,175,55,0.35)]'
-                  : 'bg-[#0f172a]/90 border-[#1e3560] text-slate-300 hover:bg-[#172554]/70 hover:text-white'
+                  : 'bg-[#172554]/90 border-[#1e3560] text-slate-300 hover:bg-[#172554]/70 hover:text-white'
               }`}
             >
               <span className="w-8 h-8 rounded-xl bg-indigo-500/20 text-indigo-300 flex items-center justify-center shrink-0">
@@ -3963,7 +3963,7 @@ export function CompaniesView({
               className={`flex items-center justify-center gap-2.5 px-3 py-3 rounded-2xl border text-xs font-bold transition-all ${
                 revenueTab === 'fundar'
                   ? 'bg-[#172554] border-[#d4af37] text-[#f5d77a] shadow-[0_0_0_1px_rgba(212,175,55,0.35)]'
-                  : 'bg-[#0f172a]/90 border-[#1e3560] text-slate-300 hover:bg-[#172554]/70 hover:text-white'
+                  : 'bg-[#172554]/90 border-[#1e3560] text-slate-300 hover:bg-[#172554]/70 hover:text-white'
               }`}
             >
               <span className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center shrink-0">
@@ -3991,12 +3991,12 @@ export function CompaniesView({
           <div className="space-y-4">
           {/* Aprovação de alvarás legados pendentes se houver */}
           {(isRoyalAdmin || isPM) && pendingCompanies.length > 0 && (
-            <div className="rounded-2xl bg-[#0a1128] border border-sky-400/45 p-4 space-y-2 text-xs">
+            <div className="rounded-2xl bg-[#172554] border border-sky-400/45 p-4 space-y-2 text-xs">
               <div className="font-bold text-sm text-sky-200">
                 Alvarás Empresariais Pendentes ({pendingCompanies.length})
               </div>
               {pendingCompanies.map((pc) => (
-                <div key={pc.id} className="p-3 rounded-xl bg-[#0f172a] border border-white/10 flex items-center justify-between gap-2">
+                <div key={pc.id} className="p-3 rounded-xl bg-[#172554] border border-white/10 flex items-center justify-between gap-2">
                   <div>
                     <div className="font-bold text-white">{pc.name}</div>
                     <div className="text-slate-400">{pc.ownerName} · {getSectorLabel(pc.sector)}</div>
@@ -4027,7 +4027,7 @@ export function CompaniesView({
           {/* Formulário limpo: Fundar Nova Empresa (£5.000) com atalho interno para Certificado CRN */}
           <form
             onSubmit={handleCreateCompany}
-            className="rounded-2xl bg-[#0a1128] border border-[#d4af37]/45 p-5 space-y-4 text-xs"
+            className="rounded-2xl bg-[#172554] border border-[#d4af37]/45 p-5 space-y-4 text-xs"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -4066,7 +4066,7 @@ export function CompaniesView({
                   value={compName}
                   onChange={(e) => setCompName(e.target.value)}
                   placeholder="Ex: Windsor Capital, Albion Press..."
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#0f172a] border border-white/15 text-white"
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#172554] border border-white/15 text-white"
                 />
               </div>
 
@@ -4075,7 +4075,7 @@ export function CompaniesView({
                 <select
                   value={compNation}
                   onChange={(e) => setCompNation(e.target.value as NationId)}
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#0f172a] border border-white/15 text-white font-semibold"
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#172554] border border-white/15 text-white font-semibold"
                 >
                   {UK_NATIONS.map((n) => (
                     <option key={n.id} value={n.id}>
@@ -4096,7 +4096,7 @@ export function CompaniesView({
                     required
                     value={selectedCertId}
                     onChange={(e) => setSelectedCertId(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl bg-[#0f172a] border border-[#d4af37]/40 text-white font-bold"
+                    className="w-full px-3 py-2.5 rounded-xl bg-[#172554] border border-[#d4af37]/40 text-white font-bold"
                   >
                     <option value="">Selecione o CRN...</option>
                     {myApprovedCerts.map((c) => (
@@ -4133,7 +4133,7 @@ export function CompaniesView({
                       <strong>Restrição da Ordem dos Advogados:</strong> somente profissionais com <strong>Carteira da Ordem ativa</strong> (sem suspensão ou cassação) podem fundar Escritório de Advocacia.
                     </div>
                   )}
-                  <div className="p-3.5 rounded-xl bg-[#0f172a] border border-white/10 space-y-2.5">
+                  <div className="p-3.5 rounded-xl bg-[#172554] border border-white/10 space-y-2.5">
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-[#f5d77a]">Quadro Societário Inicial</span>
                       <span className={`font-mono-num font-bold ${pctValid ? 'text-emerald-300' : 'text-rose-300'}`}>
@@ -4145,7 +4145,7 @@ export function CompaniesView({
                         Escritório de Advocacia: apenas advogados com Carteira da Ordem ativa podem compor o quadro societário.
                       </div>
                     )}
-                    <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#0a1128] border border-white/10">
+                    <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#172554] border border-white/10">
                       <span className="text-white font-semibold truncate">{me.politicalName} (Fundador)</span>
                       <div className="flex items-center gap-1">
                         <input
@@ -4154,7 +4154,7 @@ export function CompaniesView({
                           max={100}
                           value={founderPct}
                           onChange={(e) => setFounderPct(e.target.value)}
-                          className="w-16 px-2 py-1 rounded bg-[#0f172a] border border-white/15 text-right font-mono-num text-white"
+                          className="w-16 px-2 py-1 rounded bg-[#172554] border border-white/15 text-right font-mono-num text-white"
                         />
                         <span className="text-slate-400">%</span>
                       </div>
@@ -4162,7 +4162,7 @@ export function CompaniesView({
                     {partnerRows.map((p) => (
                       <div
                         key={p.userId}
-                        className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#0a1128] border border-white/10"
+                        className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#172554] border border-white/10"
                       >
                         <span className="text-white truncate">{p.name}</span>
                         <div className="flex items-center gap-2">
@@ -4183,12 +4183,12 @@ export function CompaniesView({
                         value={partnerSearch}
                         onChange={(e) => setPartnerSearch(e.target.value)}
                         placeholder="Filtrar cidadão..."
-                        className="sm:col-span-4 px-2.5 py-1.5 rounded-lg bg-[#0a1128] border border-white/15 text-white"
+                        className="sm:col-span-4 px-2.5 py-1.5 rounded-lg bg-[#172554] border border-white/15 text-white"
                       />
                       <select
                         value={partnerPickUid}
                         onChange={(e) => setPartnerPickUid(e.target.value)}
-                        className="sm:col-span-5 px-2.5 py-1.5 rounded-lg bg-[#0a1128] border border-white/15 text-white"
+                        className="sm:col-span-5 px-2.5 py-1.5 rounded-lg bg-[#172554] border border-white/15 text-white"
                       >
                         <option value="">Adicionar sócio inicial (opcional)...</option>
                         {availableCitizens.slice(0, 40).map((ct) => (
@@ -4204,7 +4204,7 @@ export function CompaniesView({
                           max={99}
                           value={partnerPickPct}
                           onChange={(e) => setPartnerPickPct(e.target.value)}
-                          className="w-16 px-2 py-1.5 rounded-lg bg-[#0a1128] border border-white/15 font-mono-num text-white"
+                          className="w-16 px-2 py-1.5 rounded-lg bg-[#172554] border border-white/15 font-mono-num text-white"
                         />
                         <button
                           type="button"
@@ -4224,7 +4224,7 @@ export function CompaniesView({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-[#0f172a] border border-[#d4af37]/25 text-[11px] text-slate-300">
+                  <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-[#172554] border border-[#d4af37]/25 text-[11px] text-slate-300">
                     <span>
                       Toda empresa recém-fundada inicia em <strong>Capital Fechado</strong>. Para abrir capital (IPO), entre na ficha da empresa.
                     </span>

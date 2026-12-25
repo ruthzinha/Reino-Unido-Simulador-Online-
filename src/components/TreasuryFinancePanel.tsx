@@ -442,7 +442,7 @@ export function TreasuryFinancePanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center rounded-xl bg-[#0f172a] border border-blue-400/20 p-1">
+            <div className="inline-flex items-center rounded-xl bg-[#172554] border border-blue-400/20 p-1">
               {([7, 15, 30] as PeriodDays[]).map((d) => {
                 const active = period === d;
                 return (
@@ -558,7 +558,7 @@ export function TreasuryFinancePanel({
         {/* Dois Gráficos Profissionais Recharts (curvas suaves, gradientes luminosos e crosshair) */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
           {/* Gráfico 1: Evolução do Saldo em Caixa (£) */}
-          <div className="rounded-xl bg-[#0f172a] border border-blue-400/20 p-3.5 space-y-2">
+          <div className="rounded-xl bg-[#172554] border border-blue-400/20 p-3.5 space-y-2">
             <div>
               <div className="text-xs font-bold text-white">Evolução do Saldo em Caixa (£)</div>
               <div className="text-[10px] text-slate-400">
@@ -600,7 +600,7 @@ export function TreasuryFinancePanel({
                       const isUp = pt.balanceDeltaPct > 0;
                       const isDown = pt.balanceDeltaPct < 0;
                       return (
-                        <div className="rounded-xl bg-[#0f172a]/95 border border-[#d4af37]/80 px-3 py-2.5 shadow-2xl text-xs space-y-1">
+                        <div className="rounded-xl bg-[#172554]/95 border border-[#d4af37]/80 px-3 py-2.5 shadow-2xl text-xs space-y-1">
                           <div className="text-[10px] font-semibold text-amber-300">{pt.fullDate}</div>
                           <div className="font-mono-num font-bold text-white text-sm">
                             {formatFullGBP(pt.balance)}
@@ -643,7 +643,7 @@ export function TreasuryFinancePanel({
           </div>
 
           {/* Gráfico 2: Receitas vs Despesas */}
-          <div className="rounded-xl bg-[#0f172a] border border-blue-400/20 p-3.5 space-y-2">
+          <div className="rounded-xl bg-[#172554] border border-blue-400/20 p-3.5 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <div className="text-xs font-bold text-white">Receitas vs. Despesas por Dia</div>
@@ -696,7 +696,7 @@ export function TreasuryFinancePanel({
                       if (!active || !payload?.length) return null;
                       const pt = payload[0].payload as DayPoint;
                       return (
-                        <div className="rounded-xl bg-[#0f172a]/95 border border-[#d4af37]/80 px-3 py-2.5 shadow-2xl text-xs space-y-1.5">
+                        <div className="rounded-xl bg-[#172554]/95 border border-[#d4af37]/80 px-3 py-2.5 shadow-2xl text-xs space-y-1.5">
                           <div className="text-[10px] font-semibold text-amber-300">{pt.fullDate}</div>
                           <div className="flex items-center justify-between gap-4 font-mono-num">
                             <span className="text-emerald-300">Receitas</span>
@@ -774,13 +774,13 @@ export function TreasuryFinancePanel({
                 : 'Distribuição estimada das pastas do Tesouro'}
             </p>
           </div>
-          <div className="px-3 py-1.5 rounded-xl bg-[#0f172a] border border-blue-400/20 text-[11px] font-mono-num">
+          <div className="px-3 py-1.5 rounded-xl bg-[#172554] border border-blue-400/20 text-[11px] font-mono-num">
             <span className="text-slate-400">Teto total: </span>
             <strong className="text-amber-300">{formatGBP(budgetCategories.totalApproved)}</strong>
           </div>
         </div>
 
-        <div className="h-3.5 w-full rounded-full overflow-hidden flex bg-[#0f172a] border border-white/10">
+        <div className="h-3.5 w-full rounded-full overflow-hidden flex bg-[#172554] border border-white/10">
           {budgetCategories.totalApproved > 0 ? (
             budgetCategories.items.map((item) => {
               const share = (item.approved / budgetCategories.totalApproved) * 100;
@@ -827,7 +827,7 @@ export function TreasuryFinancePanel({
                 </div>
 
                 <div className="space-y-1">
-                  <div className="h-2 w-full rounded-full bg-[#0f172a] overflow-hidden border border-white/10">
+                  <div className="h-2 w-full rounded-full bg-[#172554] overflow-hidden border border-white/10">
                     <div
                       style={{
                         width: `${Math.min(100, Math.max(0, execPct))}%`,
@@ -861,7 +861,7 @@ export function TreasuryFinancePanel({
         </div>
 
         {recentStatement.length === 0 ? (
-          <div className="p-4 rounded-xl bg-[#0f172a] border border-blue-400/20 text-xs text-slate-300">
+          <div className="p-4 rounded-xl bg-[#172554] border border-blue-400/20 text-xs text-slate-300">
             Nenhuma movimentação registrada no Tesouro da União até o momento. Impostos arrecadados, taxas de cartório, pagamentos de folha e licitações aparecerão aqui automaticamente.
           </div>
         ) : (

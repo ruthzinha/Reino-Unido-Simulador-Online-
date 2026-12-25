@@ -51,7 +51,7 @@ export function ChatMessageText({ text, variant = 'dark' }: ChatMessageTextProps
     if (safeHref) {
       const linkClass =
         variant === 'gold'
-          ? 'inline-flex items-center gap-1 underline underline-offset-2 font-semibold text-[#071124] decoration-[#071124]/60 hover:decoration-[#071124] bg-black/10 hover:bg-black/15 px-1.5 py-0.5 rounded-md break-all transition-colors'
+          ? 'inline-flex items-center gap-1 underline underline-offset-2 font-semibold text-[#071124] decoration-[#071124]/60 hover:decoration-[#071124] bg-[#121F46]/40 hover:bg-[#121F46]/40 px-1.5 py-0.5 rounded-md break-all transition-colors'
           : 'inline-flex items-center gap-1 underline underline-offset-2 font-semibold text-sky-300 hover:text-sky-200 decoration-sky-400/70 bg-sky-500/15 hover:bg-sky-500/25 px-1.5 py-0.5 rounded-md break-all transition-colors';
 
       nodes.push(

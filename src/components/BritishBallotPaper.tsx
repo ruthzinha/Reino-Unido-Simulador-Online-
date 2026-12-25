@@ -262,7 +262,7 @@ export function BritishBallotPaper({
   if (stage === 'receipt' && receipt) {
     const londonStamp = getLondonClockFormatted(new Date(receipt.castAtMs));
     return (
-      <div className="rounded-3xl bg-[#0b1120] border border-[#d4af37]/40 p-4 sm:p-6 shadow-xl">
+      <div className="rounded-3xl bg-[#121F46] border border-[#d4af37]/40 p-4 sm:p-6 shadow-xl">
         <div
           className="relative p-[6px] sm:p-[8px] rounded-xl"
           style={{
@@ -372,7 +372,7 @@ export function BritishBallotPaper({
 
   if (eligibleHouses.length === 0) {
     return (
-      <div className="rounded-3xl bg-[#0b1120] border border-[#d4af37]/30 p-6 text-center space-y-2 text-white">
+      <div className="rounded-3xl bg-[#121F46] border border-[#d4af37]/30 p-6 text-center space-y-2 text-white">
         <Info className="w-7 h-7 text-[#d4af37] mx-auto" />
         <p className="font-display text-base font-bold">
           Nenhuma seção desta eleição corresponde à sua jurisdição
@@ -386,7 +386,7 @@ export function BritishBallotPaper({
 
   if (pendingHouses.length === 0) {
     return (
-      <div className="rounded-3xl bg-[#0b1120] border border-emerald-400/40 p-6 text-center space-y-3 text-white">
+      <div className="rounded-3xl bg-[#121F46] border border-emerald-400/40 p-6 text-center space-y-3 text-white">
         <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center mx-auto">
           <CheckCircle2 className="w-6 h-6 text-emerald-300" />
         </div>
@@ -421,7 +421,7 @@ export function BritishBallotPaper({
         : 'scale-100';
 
     return (
-      <div className="rounded-3xl bg-[#0b1120] border border-[#d4af37]/40 p-5 sm:p-7 space-y-5 shadow-2xl overflow-hidden select-none">
+      <div className="rounded-3xl bg-[#121F46] border border-[#d4af37]/40 p-5 sm:p-7 space-y-5 shadow-2xl overflow-hidden select-none">
         <div className="text-center space-y-1.5">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#d4af37]/15 border border-[#d4af37]/45 text-[10px] font-bold uppercase tracking-wider text-[#f5d77a]">
             <Lock className="w-3 h-3" />
@@ -539,7 +539,7 @@ export function BritishBallotPaper({
             </div>
 
             {/* Corpo da Urna Azul-Marinho & Dourado Metálico */}
-            <div className="relative w-[260px] sm:w-[300px] h-[160px] rounded-b-2xl rounded-t-md bg-gradient-to-b from-[#162749] via-[#0b152a] to-[#060b16] border-2 border-[#d4af37] shadow-[0_18px_40px_rgba(0,0,0,0.65)] flex flex-col items-center justify-center p-4 gap-2">
+            <div className="relative w-[260px] sm:w-[300px] h-[160px] rounded-b-2xl rounded-t-md bg-gradient-to-b from-[#162749] via-[#121F46] to-[#121F46] border-2 border-[#d4af37] shadow-[0_18px_40px_rgba(0,0,0,0.65)] flex flex-col items-center justify-center p-4 gap-2">
               {/* Frisos metálicos */}
               <div className="pointer-events-none absolute inset-2.5 rounded-lg border border-[#d4af37]/40" />
               <div className="pointer-events-none absolute inset-y-2.5 left-4 w-px bg-[#d4af37]/25" />
@@ -595,7 +595,7 @@ export function BritishBallotPaper({
 
   // Stage 1: Unified Official British Ballot Paper (Cream/Ivory Parchment)
   return (
-    <div className="rounded-3xl bg-[#0b1120] border border-[#d4af37]/40 p-3 sm:p-5 shadow-xl space-y-4">
+    <div className="rounded-3xl bg-[#121F46] border border-[#d4af37]/40 p-3 sm:p-5 shadow-xl space-y-4">
       <div
         className="relative p-[6px] sm:p-[8px] rounded-2xl"
         style={{

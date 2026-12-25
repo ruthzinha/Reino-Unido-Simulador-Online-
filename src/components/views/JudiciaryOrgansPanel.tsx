@@ -591,7 +591,7 @@ export function JudiciaryOrgansPanel({
             </span>
           </div>
           <p className="text-xs text-[var(--ink-soft)]">{desc}</p>
-          <div className="w-full h-2 rounded-full bg-slate-900 border border-slate-700/60 overflow-hidden">
+          <div className="w-full h-2 rounded-full bg-[#172554] border border-slate-700/60 overflow-hidden">
             <div className="h-full bg-amber-400 transition-all duration-300" style={{ width: `${pct}%` }} />
           </div>
 
@@ -694,7 +694,7 @@ export function JudiciaryOrgansPanel({
                   return (
                     <div
                       key={`empty-${idx}`}
-                      className="p-3 rounded-xl border border-slate-800 bg-slate-900/40 flex items-center justify-between gap-2.5 min-h-[58px]"
+                      className="p-3 rounded-xl border border-slate-800 bg-[#172554]/40 flex items-center justify-between gap-2.5 min-h-[58px]"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div className="w-9 h-9 rounded-xl bg-slate-800/80 border border-slate-700/80 flex items-center justify-center text-xs font-bold font-mono-num text-slate-400 shrink-0">
@@ -720,7 +720,7 @@ export function JudiciaryOrgansPanel({
                 return (
                   <div
                     key={m.userId}
-                    className="p-3 rounded-xl bg-slate-900/80 border border-slate-700/70 text-xs flex items-center justify-between gap-2.5 shadow-xs"
+                    className="p-3 rounded-xl bg-[#172554]/80 border border-slate-700/70 text-xs flex items-center justify-between gap-2.5 shadow-xs"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div className="w-9 h-9 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center text-xs font-bold font-mono-num text-slate-200 shrink-0">
@@ -1699,7 +1699,7 @@ export function JudiciaryOrgansPanel({
                     className={`relative h-full min-h-[96px] flex flex-col items-center justify-start gap-2 px-2 py-3 rounded-2xl border text-center transition-all ${
                       isOpen
                         ? 'bg-[#172554] border-[#d4af37] shadow-[0_0_0_1px_rgba(212,175,55,0.45)]'
-                        : `bg-[#0f172a]/90 border-[#1e3560] hover:bg-[#172554]/80 ${action.borderHover}`
+                        : `bg-[#172554]/90 border-[#1e3560] hover:bg-[#172554]/80 ${action.borderHover}`
                     }`}
                   >
                     {action.badge && (
@@ -1749,7 +1749,7 @@ export function JudiciaryOrgansPanel({
                     onClick={() => setSupremeSubTab(tab.id)}
                     className={`min-w-0 inline-flex items-center justify-center gap-1.5 px-2 py-2 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all border ${
                       active
-                        ? 'bg-[#0f172a] border-[#d4af37] text-[#f2d388] shadow-xs'
+                        ? 'bg-[#172554] border-[#d4af37] text-[#f2d388] shadow-xs'
                         : 'bg-transparent border-transparent text-slate-300 hover:text-white hover:bg-white/5'
                     }`}
                   >
@@ -2009,11 +2009,11 @@ export function JudiciaryOrgansPanel({
             {/* MODAIS DAS 3 AÇÕES RÁPIDAS DA SUPREMA CORTE */}
             {supremeModal && (
               <div
-                className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs"
+                className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0F1A3B]/70 backdrop-blur-xs"
                 onClick={() => setSupremeModal(null)}
               >
                 <div
-                  className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-[#0f172a] border border-[#d4af37]/45 shadow-2xl p-5 space-y-4"
+                  className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-[#172554] border border-[#d4af37]/45 shadow-2xl p-5 space-y-4"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <div className="flex items-start justify-between gap-3 border-b border-[var(--line)] pb-3">
@@ -2341,7 +2341,7 @@ export function JudiciaryOrgansPanel({
                     className={`relative h-full min-h-[96px] flex flex-col items-center justify-start gap-2 px-2 py-3 rounded-2xl border text-center transition-all ${
                       isOpen
                         ? 'bg-[#172554] border-[#d4af37] shadow-[0_0_0_1px_rgba(212,175,55,0.45)]'
-                        : `bg-[#0f172a]/90 border-[#1e3560] hover:bg-[#172554]/80 ${action.borderHover}`
+                        : `bg-[#172554]/90 border-[#1e3560] hover:bg-[#172554]/80 ${action.borderHover}`
                     }`}
                   >
                     {action.locked && (
@@ -2385,7 +2385,7 @@ export function JudiciaryOrgansPanel({
                     onClick={() => setCpsSubTab(tab.id)}
                     className={`min-w-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all border ${
                       active
-                        ? 'bg-[#0f172a] border-[#d4af37] text-[#f2d388] shadow-xs'
+                        ? 'bg-[#172554] border-[#d4af37] text-[#f2d388] shadow-xs'
                         : 'bg-transparent border-transparent text-slate-300 hover:text-white hover:bg-white/5'
                     }`}
                   >
@@ -2552,11 +2552,11 @@ export function JudiciaryOrgansPanel({
             {/* MODAIS DAS 3 AÇÕES RÁPIDAS DA PROMOTORIA */}
             {cpsModal && (
               <div
-                className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs"
+                className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0F1A3B]/70 backdrop-blur-xs"
                 onClick={() => setCpsModal(null)}
               >
                 <div
-                  className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-[#0f172a] border border-[#d4af37]/45 shadow-2xl p-5 space-y-4"
+                  className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-[#172554] border border-[#d4af37]/45 shadow-2xl p-5 space-y-4"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <div className="flex items-start justify-between gap-3 border-b border-[var(--line)] pb-3">
@@ -2749,7 +2749,7 @@ export function JudiciaryOrgansPanel({
             <button
               type="button"
               onClick={() => setPoliceSubTab('officers')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0b1120] hover:bg-[#172554] border border-[#d4af37]/30 text-xs font-semibold text-slate-200 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#121F46] hover:bg-[#172554] border border-[#d4af37]/30 text-xs font-semibold text-slate-200 transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5 text-[#d4af37]" />
               <span>Voltar</span>
@@ -2814,7 +2814,7 @@ export function JudiciaryOrgansPanel({
                   className={`h-full min-h-[88px] flex flex-col items-center justify-center gap-2 px-2 py-3 rounded-2xl border text-center transition-all ${
                     isActive
                       ? `bg-[#172554] ${item.borderActive}`
-                      : `bg-[#0f172a]/90 border-[#1e3560] hover:bg-[#172554]/80 ${item.borderHover}`
+                      : `bg-[#172554]/90 border-[#1e3560] hover:bg-[#172554]/80 ${item.borderHover}`
                   }`}
                 >
                   <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${item.bgTint}`}>
@@ -3105,7 +3105,7 @@ export function JudiciaryOrgansPanel({
                     className={`relative h-full min-h-[96px] flex flex-col items-center justify-start gap-2 px-2 py-3 rounded-2xl border text-center transition-all ${
                       isOpen
                         ? 'bg-[#172554] border-[#d4af37] shadow-[0_0_0_1px_rgba(212,175,55,0.45)]'
-                        : `bg-[#0f172a]/90 border-[#1e3560] hover:bg-[#172554]/80 ${action.borderHover}`
+                        : `bg-[#172554]/90 border-[#1e3560] hover:bg-[#172554]/80 ${action.borderHover}`
                     }`}
                   >
                     {action.locked && (
@@ -3155,7 +3155,7 @@ export function JudiciaryOrgansPanel({
                     onClick={() => setEcSubTab(tab.id)}
                     className={`min-w-0 inline-flex items-center justify-center gap-1.5 px-2 py-2 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all border ${
                       active
-                        ? 'bg-[#0f172a] border-[#d4af37] text-[#f2d388] shadow-xs'
+                        ? 'bg-[#172554] border-[#d4af37] text-[#f2d388] shadow-xs'
                         : 'bg-transparent border-transparent text-slate-300 hover:text-white hover:bg-white/5'
                     }`}
                   >
@@ -3310,7 +3310,7 @@ export function JudiciaryOrgansPanel({
                             />
 
                             {comp.decisionNote && (
-                              <div className="p-2.5 rounded-lg bg-[#0f172a] border border-[#d4af37]/30 text-[11px] text-amber-100">
+                              <div className="p-2.5 rounded-lg bg-[#172554] border border-[#d4af37]/30 text-[11px] text-amber-100">
                                 <strong className="text-[#f5d77a]">
                                   Acórdão Eleitoral ({comp.decidedByName || 'Comissão Eleitoral'}):
                                 </strong>{' '}
@@ -3632,11 +3632,11 @@ export function JudiciaryOrgansPanel({
             {/* MODAIS DAS 4 AÇÕES RÁPIDAS DA COMISSÃO ELEITORAL */}
             {ecModal && (
               <div
-                className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs"
+                className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0F1A3B]/70 backdrop-blur-xs"
                 onClick={() => setEcModal(null)}
               >
                 <div
-                  className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl bg-[#0f172a] border border-[#d4af37]/45 shadow-2xl p-5 space-y-4"
+                  className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl bg-[#172554] border border-[#d4af37]/45 shadow-2xl p-5 space-y-4"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <div className="flex items-start justify-between gap-3 border-b border-[var(--line)] pb-3">
@@ -4106,7 +4106,7 @@ export function JudiciaryOrgansPanel({
                   className={`relative h-full min-h-[96px] flex flex-col items-center justify-start gap-2 px-2 py-3 rounded-2xl border text-center transition-all ${
                     isOpen
                       ? 'bg-[#172554] border-[#d4af37] shadow-[0_0_0_1px_rgba(212,175,55,0.45)]'
-                      : `bg-[#0f172a]/90 border-[#1e3560] hover:bg-[#172554]/80 ${action.borderHover}`
+                      : `bg-[#172554]/90 border-[#1e3560] hover:bg-[#172554]/80 ${action.borderHover}`
                   }`}
                 >
                   {action.locked && (
@@ -4150,7 +4150,7 @@ export function JudiciaryOrgansPanel({
                   onClick={() => setAuditSubTab(tab.id)}
                   className={`min-w-0 inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all border ${
                     active
-                      ? 'bg-[#0f172a] border-[#d4af37] text-[#f2d388] shadow-xs'
+                      ? 'bg-[#172554] border-[#d4af37] text-[#f2d388] shadow-xs'
                       : 'bg-transparent border-transparent text-slate-300 hover:text-white hover:bg-white/5'
                   }`}
                 >
@@ -4295,11 +4295,11 @@ export function JudiciaryOrgansPanel({
           {/* MODAIS DO TRIBUNAL DE CONTAS NACIONAL */}
           {auditModal && (
             <div
-              className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+              className="fixed inset-0 z-50 bg-[#0F1A3B]/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
               onClick={() => setAuditModal(null)}
             >
               <div
-                className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-[#0b1530] border border-[#d4af37]/50 shadow-2xl p-5 space-y-4 text-xs text-white"
+                className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-[#121F46] border border-[#d4af37]/50 shadow-2xl p-5 space-y-4 text-xs text-white"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-3">
@@ -4329,7 +4329,7 @@ export function JudiciaryOrgansPanel({
                 </div>
 
                 {!canExecuteAuditActions ? (
-                  <div className="p-4 rounded-xl bg-[#071124] border border-white/10 text-slate-300 flex items-center gap-2">
+                  <div className="p-4 rounded-xl bg-[#121F46] border border-white/10 text-slate-300 flex items-center gap-2">
                     <Lock className="w-4 h-4 text-[#D4AF37] shrink-0" />
                     <span>Exclusivo para membros ativos do Tribunal de Contas Nacional ou a Administradora.</span>
                   </div>
@@ -4341,7 +4341,7 @@ export function JudiciaryOrgansPanel({
                           Analise e emita parecer técnico oficial (Regular, Com Ressalvas ou Irregular) sobre os Orçamentos enviados pelo Governo.
                         </p>
                         {budgets.length === 0 ? (
-                          <div className="p-3.5 rounded-xl bg-[#071124] border border-white/10 text-slate-300">
+                          <div className="p-3.5 rounded-xl bg-[#121F46] border border-white/10 text-slate-300">
                             Nenhum Orçamento protocolado pelo Governo para análise no momento.
                           </div>
                         ) : (
@@ -4350,7 +4350,7 @@ export function JudiciaryOrgansPanel({
                               required
                               value={modalBudgetId || budgets[0]?.id || ''}
                               onChange={(e) => setModalBudgetId(e.target.value)}
-                              className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#071124] text-white"
+                              className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#121F46] text-white"
                             >
                               {budgets.map((b) => (
                                 <option key={b.id} value={b.id}>
@@ -4361,7 +4361,7 @@ export function JudiciaryOrgansPanel({
                             <select
                               value={modalBudgetVerdict}
                               onChange={(e) => setModalBudgetVerdict(e.target.value as BudgetAuditOpinion['verdict'])}
-                              className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#071124] text-white"
+                              className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#121F46] text-white"
                             >
                               <option value="favorable">Regular (Parecer Favorável)</option>
                               <option value="reservations">Com Ressalvas</option>
@@ -4373,7 +4373,7 @@ export function JudiciaryOrgansPanel({
                               value={modalBudgetNote}
                               onChange={(e) => setModalBudgetNote(e.target.value)}
                               placeholder="Fundamentação técnica, receitas, metas fiscais e recomendações..."
-                              className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#071124] text-white"
+                              className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#121F46] text-white"
                             />
                             <AttachmentPicker
                               compact
@@ -4407,7 +4407,7 @@ export function JudiciaryOrgansPanel({
                         <select
                           value={auditTargetType}
                           onChange={(e) => setAuditTargetType(e.target.value as 'ministry' | 'treasury' | 'tender')}
-                          className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#071124] text-white"
+                          className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#121F46] text-white"
                         >
                           <option value="ministry">Secretaria de Estado (Ministério)</option>
                           <option value="treasury">Tesouro Real da União</option>
@@ -4422,7 +4422,7 @@ export function JudiciaryOrgansPanel({
                               const found = UK_MINISTRIES.find((m) => m.id === e.target.value);
                               if (found) setAuditTargetLabel(found.department);
                             }}
-                            className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#071124] text-white"
+                            className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#121F46] text-white"
                           >
                             {UK_MINISTRIES.map((m) => (
                               <option key={m.id} value={m.id}>{m.department}</option>
@@ -4435,7 +4435,7 @@ export function JudiciaryOrgansPanel({
                             value={auditTargetLabel}
                             onChange={(e) => setAuditTargetLabel(e.target.value)}
                             placeholder="Objeto auditado (ex.: Contrato / Tesouro)"
-                            className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#071124] text-white"
+                            className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#121F46] text-white"
                           />
                         )}
 
@@ -4443,7 +4443,7 @@ export function JudiciaryOrgansPanel({
                           <select
                             value={auditVerdict}
                             onChange={(e) => setAuditVerdict(e.target.value as 'regular' | 'reservations' | 'irregular')}
-                            className="px-3 py-2 rounded-xl border border-white/15 bg-[#071124] text-white"
+                            className="px-3 py-2 rounded-xl border border-white/15 bg-[#121F46] text-white"
                           >
                             <option value="regular">Contas Regulares</option>
                             <option value="reservations">Com Ressalvas</option>
@@ -4455,7 +4455,7 @@ export function JudiciaryOrgansPanel({
                             value={auditAmount}
                             onChange={(e) => setAuditAmount(e.target.value)}
                             placeholder="Montante auditado (£)"
-                            className="px-3 py-2 rounded-xl border border-white/15 bg-[#071124] text-white font-mono-num"
+                            className="px-3 py-2 rounded-xl border border-white/15 bg-[#121F46] text-white font-mono-num"
                           />
                         </div>
                         <textarea
@@ -4464,7 +4464,7 @@ export function JudiciaryOrgansPanel({
                           value={auditSummary}
                           onChange={(e) => setAuditSummary(e.target.value)}
                           placeholder="Achados técnicos da auditoria, contratos fiscalizados e recomendações..."
-                          className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#071124] text-white"
+                          className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#121F46] text-white"
                         />
                         <AttachmentPicker
                           compact
@@ -4499,7 +4499,7 @@ export function JudiciaryOrgansPanel({
                           value={irregTitle}
                           onChange={(e) => setIrregTitle(e.target.value)}
                           placeholder="Título da irregularidade (ex.: Desvio em Contrato Ministerial)"
-                          className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#071124] text-white"
+                          className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#121F46] text-white"
                         />
                         <select
                           value={irregTargetUid}
@@ -4509,7 +4509,7 @@ export function JudiciaryOrgansPanel({
                             const c = citizens.find((x) => x.userId === uid);
                             if (c) setIrregTargetName(c.politicalName);
                           }}
-                          className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#071124] text-white"
+                          className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#121F46] text-white"
                         >
                           <option value="">Autoridade / Gestor responsável (opcional)...</option>
                           {nonRoyaltyCitizens.map((c) => (
@@ -4525,7 +4525,7 @@ export function JudiciaryOrgansPanel({
                             value={irregTargetName}
                             onChange={(e) => setIrregTargetName(e.target.value)}
                             placeholder="Órgão ou autoridade apontada"
-                            className="px-3 py-2 rounded-xl border border-white/15 bg-[#071124] text-white"
+                            className="px-3 py-2 rounded-xl border border-white/15 bg-[#121F46] text-white"
                           />
                           <input
                             type="number"
@@ -4533,7 +4533,7 @@ export function JudiciaryOrgansPanel({
                             value={irregAmount}
                             onChange={(e) => setIrregAmount(e.target.value)}
                             placeholder="Valor do dano/rombo (£)"
-                            className="px-3 py-2 rounded-xl border border-white/15 bg-[#071124] text-white font-mono-num"
+                            className="px-3 py-2 rounded-xl border border-white/15 bg-[#121F46] text-white font-mono-num"
                           />
                         </div>
                         <textarea
@@ -4542,7 +4542,7 @@ export function JudiciaryOrgansPanel({
                           value={irregSummary}
                           onChange={(e) => setIrregSummary(e.target.value)}
                           placeholder="Descreva os indícios de desvio, rombo fiscal ou improbidade..."
-                          className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#071124] text-white"
+                          className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#121F46] text-white"
                         />
                         <AttachmentPicker
                           compact
@@ -4629,7 +4629,7 @@ export function JudiciaryOrgansPanel({
                   className={`relative h-full min-h-[96px] flex flex-col items-center justify-start gap-2 px-2 py-3 rounded-2xl border text-center transition-all ${
                     isOpen
                       ? 'bg-[#172554] border-[#d4af37] shadow-[0_0_0_1px_rgba(212,175,55,0.45)]'
-                      : `bg-[#0f172a]/90 border-[#1e3560] hover:bg-[#172554]/80 ${action.borderHover}`
+                      : `bg-[#172554]/90 border-[#1e3560] hover:bg-[#172554]/80 ${action.borderHover}`
                   }`}
                 >
                   {action.locked && (
@@ -4679,7 +4679,7 @@ export function JudiciaryOrgansPanel({
                   onClick={() => setBarSubTab(tab.id)}
                   className={`min-w-0 inline-flex items-center justify-center gap-1.5 px-2 py-2 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all border ${
                     active
-                      ? 'bg-[#0f172a] border-[#d4af37] text-[#f2d388] shadow-xs'
+                      ? 'bg-[#172554] border-[#d4af37] text-[#f2d388] shadow-xs'
                       : 'bg-transparent border-transparent text-slate-300 hover:text-white hover:bg-white/5'
                   }`}
                 >
@@ -4958,11 +4958,11 @@ export function JudiciaryOrgansPanel({
           {/* MODAL 2: TRIBUNAL DE ÉTICA */}
           {barModal === 'ethics' && (
             <div
-              className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+              className="fixed inset-0 z-50 bg-[#0F1A3B]/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
               onClick={() => setBarModal(null)}
             >
               <div
-                className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-[#0b1530] border border-[#d4af37]/50 shadow-2xl p-5 space-y-4 text-xs text-white"
+                className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-[#121F46] border border-[#d4af37]/50 shadow-2xl p-5 space-y-4 text-xs text-white"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-3">
@@ -4982,12 +4982,12 @@ export function JudiciaryOrgansPanel({
                 </div>
 
                 {!canManageBarExamsOrEthics ? (
-                  <div className="p-4 rounded-xl bg-[#071124] border border-white/10 text-slate-300 flex items-center gap-2">
+                  <div className="p-4 rounded-xl bg-[#121F46] border border-white/10 text-slate-300 flex items-center gap-2">
                     <Lock className="w-4 h-4 text-[#D4AF37] shrink-0" />
                     <span>Exclusivo para a Presidência da Ordem dos Advogados ou a Administradora.</span>
                   </div>
                 ) : registeredBarLawyers.length === 0 ? (
-                  <div className="p-4 rounded-xl bg-[#071124] border border-white/10 text-slate-300">
+                  <div className="p-4 rounded-xl bg-[#121F46] border border-white/10 text-slate-300">
                     Nenhum(a) advogado(a) inscrito(a) no Quadro Oficial para julgamento ético.
                   </div>
                 ) : (
@@ -4999,7 +4999,7 @@ export function JudiciaryOrgansPanel({
                       required
                       value={ethicsTargetUid || registeredBarLawyers[0]?.userId || ''}
                       onChange={(e) => setEthicsTargetUid(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#071124] text-white"
+                      className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#121F46] text-white"
                     >
                       {registeredBarLawyers.map((law) => {
                         const st = getCitizenBarStatus(law, world);
@@ -5016,13 +5016,13 @@ export function JudiciaryOrgansPanel({
                       value={ethicsInfraction}
                       onChange={(e) => setEthicsInfraction(e.target.value)}
                       placeholder="Infração ética apontada (ex.: Quebra de sigilo / Patrocínio infiel)"
-                      className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#071124] text-white"
+                      className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#121F46] text-white"
                     />
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <select
                         value={ethicsPenalty}
                         onChange={(e) => setEthicsPenalty(e.target.value as BarEthicsPenalty)}
-                        className="px-3 py-2 rounded-xl border border-white/15 bg-[#071124] text-white"
+                        className="px-3 py-2 rounded-xl border border-white/15 bg-[#121F46] text-white"
                       >
                         <option value="warning">Advertência</option>
                         <option value="suspended">Suspensão Temporária</option>
@@ -5037,7 +5037,7 @@ export function JudiciaryOrgansPanel({
                           value={ethicsDays}
                           onChange={(e) => setEthicsDays(e.target.value)}
                           placeholder="Dias de suspensão"
-                          className="px-3 py-2 rounded-xl border border-white/15 bg-[#071124] text-white font-mono-num"
+                          className="px-3 py-2 rounded-xl border border-white/15 bg-[#121F46] text-white font-mono-num"
                         />
                       )}
                     </div>
@@ -5046,7 +5046,7 @@ export function JudiciaryOrgansPanel({
                       value={ethicsSummary}
                       onChange={(e) => setEthicsSummary(e.target.value)}
                       placeholder="Relato dos fatos e provas éticas (opcional)..."
-                      className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#071124] text-white"
+                      className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#121F46] text-white"
                     />
                     <textarea
                       rows={3}
@@ -5054,7 +5054,7 @@ export function JudiciaryOrgansPanel({
                       value={ethicsDecisionNote}
                       onChange={(e) => setEthicsDecisionNote(e.target.value)}
                       placeholder="Fundamentação do acórdão do Tribunal de Ética..."
-                      className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#071124] text-white"
+                      className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#121F46] text-white"
                     />
                     <button
                       type="submit"
@@ -5072,11 +5072,11 @@ export function JudiciaryOrgansPanel({
           {/* MODAL 3: NOTA INSTITUCIONAL (Restrito à Presidência da Ordem) */}
           {barModal === 'note' && (
             <div
-              className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+              className="fixed inset-0 z-50 bg-[#0F1A3B]/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
               onClick={() => setBarModal(null)}
             >
               <div
-                className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-[#0b1530] border border-[#d4af37]/50 shadow-2xl p-5 space-y-4 text-xs text-white"
+                className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-[#121F46] border border-[#d4af37]/50 shadow-2xl p-5 space-y-4 text-xs text-white"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-3">
@@ -5096,7 +5096,7 @@ export function JudiciaryOrgansPanel({
                 </div>
 
                 {!isBarPresident ? (
-                  <div className="p-4 rounded-xl bg-[#071124] border border-white/10 text-slate-300 flex items-center gap-2">
+                  <div className="p-4 rounded-xl bg-[#121F46] border border-white/10 text-slate-300 flex items-center gap-2">
                     <Lock className="w-4 h-4 text-[#D4AF37] shrink-0" />
                     <span>Restrito à Presidência da Ordem dos Advogados em exercício.</span>
                   </div>
@@ -5111,7 +5111,7 @@ export function JudiciaryOrgansPanel({
                       value={barNoteTitle}
                       onChange={(e) => setBarNoteTitle(e.target.value)}
                       placeholder="Título oficial da Nota ou Parecer Jurídico"
-                      className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#071124] text-white"
+                      className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#121F46] text-white"
                     />
                     <textarea
                       rows={5}
@@ -5119,7 +5119,7 @@ export function JudiciaryOrgansPanel({
                       value={barNoteBody}
                       onChange={(e) => setBarNoteBody(e.target.value)}
                       placeholder="Texto integral da manifestação oficial da Ordem dos Advogados do Reino Unido..."
-                      className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#071124] text-white"
+                      className="w-full px-3 py-2 rounded-xl border border-white/15 bg-[#121F46] text-white"
                     />
                     <AttachmentPicker
                       compact

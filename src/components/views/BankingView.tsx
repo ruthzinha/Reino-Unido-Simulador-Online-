@@ -923,7 +923,7 @@ export function BankingView({
       {/* Cabeçalho Pessoal Limpo (oculto quando em sub-tela interna exclusiva) */}
       {!(activeTab === 'minha_conta' && minhaContaSub !== 'overview') && (
         <>
-          <div className="rounded-2xl border border-[#d4af37]/30 bg-gradient-to-br from-[#0b1120] via-[#081736] to-[#0b1120] p-4 sm:p-5 shadow-lg flex flex-wrap items-center justify-between gap-4">
+          <div className="rounded-2xl border border-[#d4af37]/30 bg-gradient-to-br from-[#121F46] via-[#172554] to-[#121F46] p-4 sm:p-5 shadow-lg flex flex-wrap items-center justify-between gap-4">
             <div>
               <div className="text-[10px] font-bold uppercase tracking-widest text-[#d4af37]">
                 Conta Pessoal · Libra Esterlina (£)
@@ -949,7 +949,7 @@ export function BankingView({
 
           {/* Resumo Rápido */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="p-3 rounded-xl bg-[#0b1120] border border-[#d4af37]/25 text-xs">
+            <div className="p-3 rounded-xl bg-[#121F46] border border-[#d4af37]/25 text-xs">
               <div className="text-[10px] text-slate-400">Conta Poupança</div>
               <div className="font-mono-num font-bold text-emerald-300 mt-0.5">
                 {me.savingsAccount?.opened
@@ -957,19 +957,19 @@ export function BankingView({
                   : 'Não aberta'}
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-[#0b1120] border border-[#d4af37]/25 text-xs">
+            <div className="p-3 rounded-xl bg-[#121F46] border border-[#d4af37]/25 text-xs">
               <div className="text-[10px] text-slate-400">Títulos do Tesouro</div>
               <div className="font-mono-num font-bold text-sky-300 mt-0.5">
                 {formatGBP(me.savingsGBP || 0)}
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-[#0b1120] border border-[#d4af37]/25 text-xs">
+            <div className="p-3 rounded-xl bg-[#121F46] border border-[#d4af37]/25 text-xs">
               <div className="text-[10px] text-slate-400">Dívida de Empréstimo</div>
               <div className="font-mono-num font-bold text-rose-300 mt-0.5">
                 {formatGBP(me.loanGBP || 0)}
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-[#0b1120] border border-[#d4af37]/25 text-xs">
+            <div className="p-3 rounded-xl bg-[#121F46] border border-[#d4af37]/25 text-xs">
               <div className="text-[10px] text-slate-400">Pontuação de Crédito</div>
               <div className="font-mono-num font-bold text-[#d4af37] mt-0.5">
                 {me.creditScore} pts
@@ -978,7 +978,7 @@ export function BankingView({
           </div>
 
           {/* Barra Superior do Banco: EXATAMENTE 2 Abas (Minha Conta e Bancos) */}
-          <div className="grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl bg-[#0b1120] border border-[#d4af37]/25">
+          <div className="grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl bg-[#121F46] border border-[#d4af37]/25">
             {tabs.map((tab) => {
               const active = activeTab === tab.id;
           return (
@@ -999,7 +999,7 @@ export function BankingView({
               {typeof tab.badge === 'number' && tab.badge > 0 && (
                 <span
                   className={`font-mono-num text-[10px] px-1.5 py-0.5 rounded-md ${
-                    active ? 'bg-[#0b1120]/20 text-[#0b1120]' : 'bg-white/10 text-slate-300'
+                    active ? 'bg-[#121F46]/20 text-[#0b1120]' : 'bg-white/10 text-slate-300'
                   }`}
                 >
                   {tab.badge}
@@ -1022,7 +1022,7 @@ export function BankingView({
                 setMinhaContaSub('overview');
                 setConfirmCloseSavings(false);
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#081736] hover:bg-[#102657] border border-[#d4af37]/35 text-xs font-bold text-[#d4af37] transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#172554] hover:bg-[#102657] border border-[#d4af37]/35 text-xs font-bold text-[#d4af37] transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Voltar</span>
@@ -1032,7 +1032,7 @@ export function BankingView({
           {minhaContaSub === 'overview' && (
             <div className="max-w-xl mx-auto space-y-5">
               {/* CARTÃO DE DÉBITO DA CONTA PRINCIPAL */}
-              <div className="rounded-2xl border border-[#d4af37]/30 bg-[#0b1120] p-4 sm:p-5 space-y-4">
+              <div className="rounded-2xl border border-[#d4af37]/30 bg-[#121F46] p-4 sm:p-5 space-y-4">
 
                 {(() => {
                   const cardSeed = `${me.userId}_${activeCardAccount?.bankId || 'sem_banco'}_${activeCardAccount?.accountNumber || '00000000'}`;
@@ -1040,7 +1040,7 @@ export function BankingView({
                   const expiryLabel = formatCardExpiry(activeCardAccount?.openedAt || me.createdAt);
                   const fullCardNum = `${b1} ${b2} ${b3} ${b4}`;
                   return (
-                    <div className="relative rounded-2xl overflow-hidden border border-[#d4af37]/55 bg-gradient-to-br from-[#060b18] via-[#0f1f42] to-[#081022] p-5 sm:p-6 shadow-[0_18px_40px_-14px_rgba(0,0,0,0.85)] select-none">
+                    <div className="relative rounded-2xl overflow-hidden border border-[#d4af37]/55 bg-gradient-to-br from-[#121F46] via-[#172554] to-[#121F46] p-5 sm:p-6 shadow-[0_18px_40px_-14px_rgba(0,0,0,0.85)] select-none">
                       {/* Textura metálica escovada e reflexo especular sutil */}
                       <div
                         className="pointer-events-none absolute inset-0 opacity-30"
@@ -1056,7 +1056,7 @@ export function BankingView({
                         {/* Topo do Cartão: Nome & Brasão do Banco Correspondente */}
                         <div className="flex items-start justify-between gap-3">
                           <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#d4af37]/30 to-[#081736] border border-[#d4af37]/60 flex items-center justify-center shrink-0 overflow-hidden shadow-inner">
+                            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#d4af37]/30 to-[#172554] border border-[#d4af37]/60 flex items-center justify-center shrink-0 overflow-hidden shadow-inner">
                               {activeCardBank?.logoUrl ? (
                                 <img
                                   src={activeCardBank.logoUrl}
@@ -1242,7 +1242,7 @@ export function BankingView({
 
                 {activeCardAccount ? (
                   <div className="grid grid-cols-2 gap-3">
-                    <div className="p-3 rounded-xl bg-[#081736]/80 border border-white/10 flex items-center justify-between gap-2">
+                    <div className="p-3 rounded-xl bg-[#172554]/80 border border-white/10 flex items-center justify-between gap-2">
                       <div>
                         <div className="text-[10px] text-slate-400 uppercase tracking-wider">
                           Código da Agência
@@ -1265,7 +1265,7 @@ export function BankingView({
                       </button>
                     </div>
 
-                    <div className="p-3 rounded-xl bg-[#081736]/80 border border-white/10 flex items-center justify-between gap-2">
+                    <div className="p-3 rounded-xl bg-[#172554]/80 border border-white/10 flex items-center justify-between gap-2">
                       <div>
                         <div className="text-[10px] text-slate-400 uppercase tracking-wider">
                           Número da Conta
@@ -1289,7 +1289,7 @@ export function BankingView({
                     </div>
                   </div>
                 ) : (
-                  <div className="p-3.5 rounded-xl bg-[#081736]/75 border border-[#d4af37]/30 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div className="p-3.5 rounded-xl bg-[#172554]/75 border border-[#d4af37]/30 flex flex-wrap items-center justify-between gap-3 text-xs">
                     <span className="text-slate-200">
                       Abra sua primeira <strong>Conta Comercial</strong> em um Banco Comercial para receber o bônus inicial de <strong className="text-[#f5d77a]">£2.500</strong>, liberar recebimentos e resgatar a renda diária.
                     </span>
@@ -1309,7 +1309,7 @@ export function BankingView({
                 <button
                   type="button"
                   onClick={() => setMinhaContaSub('transfer')}
-                  className="flex flex-col items-center justify-center gap-2 p-4 rounded-2xl bg-[#0b1120] hover:bg-[#081736] border border-[#d4af37]/30 hover:border-[#d4af37]/75 transition-all group"
+                  className="flex flex-col items-center justify-center gap-2 p-4 rounded-2xl bg-[#121F46] hover:bg-[#172554] border border-[#d4af37]/30 hover:border-[#d4af37]/75 transition-all group"
                 >
                   <div className="w-10 h-10 rounded-xl bg-[#d4af37]/15 border border-[#d4af37]/40 flex items-center justify-center text-[#d4af37] group-hover:scale-105 transition-transform">
                     <Send className="w-4 h-4" />
@@ -1319,7 +1319,7 @@ export function BankingView({
                 <button
                   type="button"
                   onClick={() => setMinhaContaSub('keys')}
-                  className="flex flex-col items-center justify-center gap-2 p-4 rounded-2xl bg-[#0b1120] hover:bg-[#081736] border border-[#d4af37]/30 hover:border-[#d4af37]/75 transition-all group"
+                  className="flex flex-col items-center justify-center gap-2 p-4 rounded-2xl bg-[#121F46] hover:bg-[#172554] border border-[#d4af37]/30 hover:border-[#d4af37]/75 transition-all group"
                 >
                   <div className="w-10 h-10 rounded-xl bg-[#d4af37]/15 border border-[#d4af37]/40 flex items-center justify-center text-[#d4af37] group-hover:scale-105 transition-transform">
                     <KeyRound className="w-4 h-4" />
@@ -1329,7 +1329,7 @@ export function BankingView({
                 <button
                   type="button"
                   onClick={() => setMinhaContaSub('savings')}
-                  className="flex flex-col items-center justify-center gap-2 p-4 rounded-2xl bg-[#0b1120] hover:bg-[#081736] border border-[#d4af37]/30 hover:border-[#d4af37]/75 transition-all group"
+                  className="flex flex-col items-center justify-center gap-2 p-4 rounded-2xl bg-[#121F46] hover:bg-[#172554] border border-[#d4af37]/30 hover:border-[#d4af37]/75 transition-all group"
                 >
                   <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center text-emerald-300 group-hover:scale-105 transition-transform">
                     <PiggyBank className="w-4 h-4" />
@@ -1339,7 +1339,7 @@ export function BankingView({
                 <button
                   type="button"
                   onClick={() => setMinhaContaSub('extrato')}
-                  className="flex flex-col items-center justify-center gap-2 p-4 rounded-2xl bg-[#0b1120] hover:bg-[#081736] border border-[#d4af37]/30 hover:border-[#d4af37]/75 transition-all group"
+                  className="flex flex-col items-center justify-center gap-2 p-4 rounded-2xl bg-[#121F46] hover:bg-[#172554] border border-[#d4af37]/30 hover:border-[#d4af37]/75 transition-all group"
                 >
                   <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-400/40 flex items-center justify-center text-sky-300 group-hover:scale-105 transition-transform">
                     <History className="w-4 h-4" />
@@ -1361,7 +1361,7 @@ export function BankingView({
                 const canClaim = hasCommercial && belowLimit && remainingMs <= 0;
 
                 return (
-                  <div className="rounded-2xl border border-emerald-500/30 bg-[#0b1120] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div className="rounded-2xl border border-emerald-500/30 bg-[#121F46] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-400/35 flex items-center justify-center text-emerald-300 shrink-0">
                         <Banknote className="w-4 h-4" />
@@ -1395,7 +1395,7 @@ export function BankingView({
                         Coletar £500
                       </button>
                     ) : belowLimit ? (
-                      <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#081736] border border-white/10 text-slate-300 font-mono-num font-bold whitespace-nowrap shrink-0">
+                      <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#172554] border border-white/10 text-slate-300 font-mono-num font-bold whitespace-nowrap shrink-0">
                         <Clock className="w-3.5 h-3.5 text-[#d4af37]" />
                         {hoursLeft}h {minsLeft}m
                       </span>
@@ -1435,7 +1435,7 @@ export function BankingView({
                 const nsiRate = nsiInstitution?.savingsInterestRatePct ?? 4.25;
 
                 return (
-                  <div className="rounded-2xl border border-[#d4af37]/30 bg-[#0b1120] p-5 space-y-5 max-w-2xl">
+                  <div className="rounded-2xl border border-[#d4af37]/30 bg-[#121F46] p-5 space-y-5 max-w-2xl">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
                         {linkedIsNsi && (
@@ -1470,7 +1470,7 @@ export function BankingView({
                     {!sa?.opened ? (
                       <div className="space-y-4">
                         {nsiInstitution && (
-                          <div className="p-4 rounded-2xl bg-gradient-to-br from-[#081736] to-[#0f1f42] border border-[#d4af37]/45 space-y-3">
+                          <div className="p-4 rounded-2xl bg-gradient-to-br from-[#172554] to-[#172554] border border-[#d4af37]/45 space-y-3">
                             <div className="flex items-start gap-3">
                               <img
                                 src={nsiInstitution.logoUrl || NSI_OFFICIAL_LOGO_URL}
@@ -1509,7 +1509,7 @@ export function BankingView({
                             <select
                               value={savingsBankId}
                               onChange={(e) => setSavingsBankId(e.target.value)}
-                              className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#081736] text-xs text-white"
+                              className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#172554] text-xs text-white"
                             >
                               {nsiInstitution && (
                                 <option value={nsiInstitution.id}>
@@ -1526,7 +1526,7 @@ export function BankingView({
                               type="button"
                               disabled={busy || !savingsBankId}
                               onClick={() => handleOpenSavingsAccount(savingsBankId)}
-                              className="w-full py-2.5 rounded-xl bg-[#081736] hover:bg-[#102657] border border-[#d4af37]/40 disabled:opacity-45 text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                              className="w-full py-2.5 rounded-xl bg-[#172554] hover:bg-[#102657] border border-[#d4af37]/40 disabled:opacity-45 text-white text-xs font-bold flex items-center justify-center gap-1.5"
                             >
                               <PiggyBank className="w-4 h-4 text-[#d4af37]" />
                               <span>Abrir Conta Poupança na Instituição Selecionada</span>
@@ -1535,7 +1535,7 @@ export function BankingView({
                         )}
 
                         {!nsiInstitution && commercialBanks.length === 0 && (
-                          <div className="p-3.5 rounded-xl bg-[#081736]/60 border border-white/10 text-xs text-slate-300">
+                          <div className="p-3.5 rounded-xl bg-[#172554]/60 border border-white/10 text-xs text-slate-300">
                             Nenhuma instituição disponível no momento para abertura de Conta Poupança.
                           </div>
                         )}
@@ -1543,13 +1543,13 @@ export function BankingView({
                     ) : (
                       <div className="space-y-3.5">
                         <div className="grid grid-cols-2 gap-3">
-                          <div className="p-3.5 rounded-xl bg-[#081736] border border-emerald-400/25">
+                          <div className="p-3.5 rounded-xl bg-[#172554] border border-emerald-400/25">
                             <div className="text-[10px] text-slate-400">Saldo na Poupança</div>
                             <div className="font-mono-num text-xl font-bold text-emerald-300 mt-0.5">
                               {formatGBPExact(sa.balanceGBP || 0)}
                             </div>
                           </div>
-                          <div className="p-3.5 rounded-xl bg-[#081736] border border-white/10">
+                          <div className="p-3.5 rounded-xl bg-[#172554] border border-white/10">
                             <div className="text-[10px] text-slate-400">Saldo em Conta Corrente</div>
                             <div className="font-mono-num text-xl font-bold text-white mt-0.5">
                               {formatGBPExact(me.balanceGBP || 0)}
@@ -1557,7 +1557,7 @@ export function BankingView({
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-[#081736]/70 border border-white/10 text-[11px]">
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-[#172554]/70 border border-white/10 text-[11px]">
                           <div className="flex items-center gap-1.5 text-slate-300">
                             <Clock className="w-3.5 h-3.5 text-[#d4af37]" />
                             <span>
@@ -1578,7 +1578,7 @@ export function BankingView({
                               step="1"
                               value={savingsAmount}
                               onChange={(e) => setSavingsAmount(e.target.value)}
-                              className="w-32 px-3 py-2 rounded-xl border border-white/15 bg-[#081736] text-xs font-mono-num text-white"
+                              className="w-32 px-3 py-2 rounded-xl border border-white/15 bg-[#172554] text-xs font-mono-num text-white"
                               placeholder="Valor (£)"
                             />
                             <div className="flex flex-wrap gap-1">
@@ -1587,7 +1587,7 @@ export function BankingView({
                                   key={val}
                                   type="button"
                                   onClick={() => setSavingsAmount(String(val))}
-                                  className="px-2.5 py-2 rounded-lg bg-[#081736] hover:bg-[#102657] border border-white/10 font-mono-num text-[11px] font-bold text-[#d4af37]"
+                                  className="px-2.5 py-2 rounded-lg bg-[#172554] hover:bg-[#102657] border border-white/10 font-mono-num text-[11px] font-bold text-[#d4af37]"
                                 >
                                   {formatGBP(val)}
                                 </button>
@@ -1608,7 +1608,7 @@ export function BankingView({
                               type="button"
                               disabled={busy || Number(savingsAmount) <= 0 || (sa.balanceGBP || 0) < Number(savingsAmount)}
                               onClick={() => handleMoveSavings('withdraw')}
-                              className="py-2.5 px-3 rounded-xl bg-[#081736] hover:bg-[#102657] border border-[#d4af37]/35 disabled:opacity-45 text-white text-xs font-bold whitespace-nowrap"
+                              className="py-2.5 px-3 rounded-xl bg-[#172554] hover:bg-[#102657] border border-[#d4af37]/35 disabled:opacity-45 text-white text-xs font-bold whitespace-nowrap"
                             >
                               Resgatar para Conta Corrente
                             </button>
@@ -1654,7 +1654,7 @@ export function BankingView({
 
           {/* SUB-TELA: CHAVES INSTANTÂNEAS (£) */}
           {minhaContaSub === 'keys' && (
-              <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-4 max-w-2xl">
+              <div className="rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-4 max-w-2xl">
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <div className="flex items-center gap-1.5 text-xs font-bold text-[#d4af37]">
@@ -1680,7 +1680,7 @@ export function BankingView({
                     type="button"
                     disabled={busy || hasHandleKey || myInstantKeys.length >= 3}
                     onClick={() => handleCreateKey('handle')}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#081736] hover:bg-[#102657] border border-[#d4af37]/35 text-xs font-bold text-white disabled:opacity-45"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#172554] hover:bg-[#102657] border border-[#d4af37]/35 text-xs font-bold text-white disabled:opacity-45"
                   >
                     <Plus className="w-3.5 h-3.5 text-[#d4af37]" />
                     <span>@Usuário</span>
@@ -1689,7 +1689,7 @@ export function BankingView({
                     type="button"
                     disabled={busy || hasCitizenIdKey || myInstantKeys.length >= 3}
                     onClick={() => handleCreateKey('citizen_id')}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#081736] hover:bg-[#102657] border border-[#d4af37]/35 text-xs font-bold text-white disabled:opacity-45"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#172554] hover:bg-[#102657] border border-[#d4af37]/35 text-xs font-bold text-white disabled:opacity-45"
                   >
                     <Plus className="w-3.5 h-3.5 text-[#d4af37]" />
                     <span>Identidade Cidadã</span>
@@ -1712,7 +1712,7 @@ export function BankingView({
                 )}
 
                 {myInstantKeys.length === 0 ? (
-                  <div className="p-3.5 rounded-xl bg-[#081736]/60 border border-white/10 text-xs text-slate-400">
+                  <div className="p-3.5 rounded-xl bg-[#172554]/60 border border-white/10 text-xs text-slate-400">
                     Você ainda não cadastrou nenhuma Chave Instantânea (£). Escolha uma das opções acima para gerar a sua.
                   </div>
                 ) : (
@@ -1720,7 +1720,7 @@ export function BankingView({
                     {myInstantKeys.map((k) => (
                       <div
                         key={k.id}
-                        className="p-3 rounded-xl bg-[#081736]/80 border border-white/10 flex items-center justify-between gap-2 text-xs"
+                        className="p-3 rounded-xl bg-[#172554]/80 border border-white/10 flex items-center justify-between gap-2 text-xs"
                       >
                         <div className="min-w-0">
                           <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
@@ -1764,7 +1764,7 @@ export function BankingView({
           {minhaContaSub === 'transfer' && (
               <form
                 onSubmit={handleTransferSubmit}
-                className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-3.5 max-w-2xl"
+                className="rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-3.5 max-w-2xl"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
@@ -1788,7 +1788,7 @@ export function BankingView({
                     value={transferTargetInput}
                     onChange={(e) => setTransferTargetInput(e.target.value)}
                     placeholder="Cole ou digite a Chave Instantânea: @usuario, ID-... ou UK-XXXX-XXXX-XXXX"
-                    className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#081736] text-xs text-white placeholder:text-slate-500"
+                    className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#172554] text-xs text-white placeholder:text-slate-500"
                   />
                 </div>
 
@@ -1826,7 +1826,7 @@ export function BankingView({
                       required
                       value={transferAmount}
                       onChange={(e) => setTransferAmount(e.target.value)}
-                      className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#081736] text-xs font-mono-num text-white"
+                      className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#172554] text-xs font-mono-num text-white"
                     />
                   </div>
                   <div>
@@ -1836,7 +1836,7 @@ export function BankingView({
                       value={transferDesc}
                       onChange={(e) => setTransferDesc(e.target.value)}
                       placeholder="Ex: Pagamento de honorários"
-                      className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#081736] text-xs text-white placeholder:text-slate-500"
+                      className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#172554] text-xs text-white placeholder:text-slate-500"
                     />
                   </div>
                 </div>
@@ -1847,7 +1847,7 @@ export function BankingView({
                       key={preset}
                       type="button"
                       onClick={() => setTransferAmount(String(preset))}
-                      className="px-2.5 py-1 rounded-lg bg-[#081736] hover:bg-[#102657] border border-white/10 font-mono-num text-[11px] font-bold text-[#d4af37]"
+                      className="px-2.5 py-1 rounded-lg bg-[#172554] hover:bg-[#102657] border border-white/10 font-mono-num text-[11px] font-bold text-[#d4af37]"
                     >
                       +{formatGBP(preset)}
                     </button>
@@ -1866,7 +1866,7 @@ export function BankingView({
 
           {/* SUB-TELA: EXTRATO BANCÁRIO COMPLETO */}
           {minhaContaSub === 'extrato' && (
-            <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-4">
+            <div className="rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="font-display text-lg font-bold text-white">
@@ -1877,7 +1877,7 @@ export function BankingView({
                   </p>
                 </div>
 
-                <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#081736] border border-white/10 text-xs">
+                <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#172554] border border-white/10 text-xs">
                   {[
                     { id: 'todos', label: `Todos (${myTransactions.length})` },
                     { id: 'entradas', label: `Entradas (${incomingTransactions.length})` },
@@ -1900,13 +1900,13 @@ export function BankingView({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div className="p-3.5 rounded-xl bg-[#081736] border border-emerald-400/25 flex items-center justify-between">
+                <div className="p-3.5 rounded-xl bg-[#172554] border border-emerald-400/25 flex items-center justify-between">
                   <span className="text-slate-300">Total de Entradas</span>
                   <span className="font-mono-num text-base font-bold text-emerald-300">
                     +{formatGBP(totalEntradas)}
                   </span>
                 </div>
-                <div className="p-3.5 rounded-xl bg-[#081736] border border-rose-400/25 flex items-center justify-between">
+                <div className="p-3.5 rounded-xl bg-[#172554] border border-rose-400/25 flex items-center justify-between">
                   <span className="text-slate-300">Total de Saídas</span>
                   <span className="font-mono-num text-base font-bold text-rose-300">
                     -{formatGBP(totalSaidas)}
@@ -1915,7 +1915,7 @@ export function BankingView({
               </div>
 
               {filteredExtrato.length === 0 ? (
-                <div className="p-8 rounded-xl bg-[#081736]/60 border border-white/10 text-center text-xs text-slate-400">
+                <div className="p-8 rounded-xl bg-[#172554]/60 border border-white/10 text-center text-xs text-slate-400">
                   Nenhum lançamento encontrado para este filtro.
                 </div>
               ) : (
@@ -1925,7 +1925,7 @@ export function BankingView({
                     return (
                       <div
                         key={tx.id}
-                        className="p-3.5 rounded-xl bg-[#081736]/80 border border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs"
+                        className="p-3.5 rounded-xl bg-[#172554]/80 border border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs"
                       >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
                           <div
@@ -1973,7 +1973,7 @@ export function BankingView({
       {activeTab === 'bancos' && (
         <div className="space-y-5">
           {myBankAccounts.length > 0 && (
-            <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-3">
+            <div className="rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-3">
               <div className="flex items-center gap-2">
                 <Wallet className="w-4 h-4 text-[#d4af37]" />
                 <h3 className="font-display text-base font-bold text-white">
@@ -1988,8 +1988,8 @@ export function BankingView({
                       key={acc.id}
                       className={`p-4 rounded-xl border flex flex-col justify-between gap-3 text-xs ${
                         acc.isPrimary
-                          ? 'bg-[#081736] border-[#d4af37]/60'
-                          : 'bg-[#081736]/60 border-white/10'
+                          ? 'bg-[#172554] border-[#d4af37]/60'
+                          : 'bg-[#172554]/60 border-white/10'
                       }`}
                     >
                       <div className="space-y-1.5">
@@ -2057,7 +2057,7 @@ export function BankingView({
 
           {/* Seção Separada: Instituição Pública de Poupança (NS&I) */}
           {nsiInstitution && (
-            <div className="rounded-2xl border border-[#d4af37]/45 bg-gradient-to-br from-[#0b1120] via-[#081736] to-[#0b1120] p-5 space-y-4">
+            <div className="rounded-2xl border border-[#d4af37]/45 bg-gradient-to-br from-[#121F46] via-[#172554] to-[#121F46] p-5 space-y-4">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#d4af37]">
                 <ShieldCheck className="w-4 h-4" />
                 <span>Instituição Pública de Poupança</span>
@@ -2108,7 +2108,7 @@ export function BankingView({
             </div>
           )}
 
-          <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-4">
+          <div className="rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="font-display text-lg font-bold text-white">
@@ -2121,7 +2121,7 @@ export function BankingView({
             </div>
 
             {commercialBanks.length === 0 ? (
-              <div className="p-6 rounded-xl bg-[#081736]/60 border border-white/10 text-center text-xs text-slate-300">
+              <div className="p-6 rounded-xl bg-[#172554]/60 border border-white/10 text-center text-xs text-slate-300">
                 Nenhum Banco Comercial autorizado no momento. Você pode fundar um na seção <strong>Empresas</strong> escolhendo o setor <strong>Banco Comercial</strong>.
               </div>
             ) : (
@@ -2139,8 +2139,8 @@ export function BankingView({
                       key={bk.id}
                       className={`rounded-2xl border p-5 space-y-4 text-xs ${
                         isPrimaryHere
-                          ? 'border-[#d4af37]/60 bg-[#081736]'
-                          : 'border-white/12 bg-[#081736]/80'
+                          ? 'border-[#d4af37]/60 bg-[#172554]'
+                          : 'border-white/12 bg-[#172554]/80'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-3">
@@ -2179,25 +2179,25 @@ export function BankingView({
                       </div>
 
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono-num">
-                        <div className="p-2.5 rounded-xl bg-[#0b1120] border border-white/10">
+                        <div className="p-2.5 rounded-xl bg-[#121F46] border border-white/10">
                           <div className="text-[10px] text-slate-400">Juros Crédito</div>
                           <div className="font-bold text-[#d4af37] mt-0.5">
                             {(bk.loanInterestRatePct ?? 8.5).toFixed(1)}%
                           </div>
                         </div>
-                        <div className="p-2.5 rounded-xl bg-[#0b1120] border border-white/10">
+                        <div className="p-2.5 rounded-xl bg-[#121F46] border border-white/10">
                           <div className="text-[10px] text-slate-400">Poupança</div>
                           <div className="font-bold text-emerald-300 mt-0.5">
                             {(bk.savingsInterestRatePct ?? 4.0).toFixed(2)}%
                           </div>
                         </div>
-                        <div className="p-2.5 rounded-xl bg-[#0b1120] border border-white/10">
+                        <div className="p-2.5 rounded-xl bg-[#121F46] border border-white/10">
                           <div className="text-[10px] text-slate-400">Manut. / Transf.</div>
                           <div className="font-bold text-sky-300 mt-0.5">
                             {formatGBPExact(bk.transferFeeGBP ?? 5)}
                           </div>
                         </div>
-                        <div className="p-2.5 rounded-xl bg-[#0b1120] border border-white/10">
+                        <div className="p-2.5 rounded-xl bg-[#121F46] border border-white/10">
                           <div className="text-[10px] text-slate-400">Abertura</div>
                           <div className="font-bold text-white mt-0.5">
                             {formatGBP(bk.openingFeeGBP ?? 0)}
@@ -2244,7 +2244,7 @@ export function BankingView({
                             setActiveTab('minha_conta');
                             setMinhaContaSub('savings');
                           }}
-                          className="w-full py-2 rounded-xl bg-[#0b1120] hover:bg-[#102657] border border-emerald-400/35 text-emerald-300 text-xs font-bold flex items-center justify-center gap-1.5"
+                          className="w-full py-2 rounded-xl bg-[#121F46] hover:bg-[#102657] border border-emerald-400/35 text-emerald-300 text-xs font-bold flex items-center justify-center gap-1.5"
                         >
                           <PiggyBank className="w-4 h-4" />
                           <span>
@@ -2294,7 +2294,7 @@ export function BankingView({
 
       {/* 3. ABA EXTRATO */}
       {activeTab === 'extrato' && (
-        <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-4">
+        <div className="rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="font-display text-lg font-bold text-white">
@@ -2305,7 +2305,7 @@ export function BankingView({
               </p>
             </div>
 
-            <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#081736] border border-white/10 text-xs">
+            <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#172554] border border-white/10 text-xs">
               {[
                 { id: 'todos', label: `Todos (${myTransactions.length})` },
                 { id: 'entradas', label: `Entradas (${incomingTransactions.length})` },
@@ -2328,13 +2328,13 @@ export function BankingView({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            <div className="p-3.5 rounded-xl bg-[#081736] border border-emerald-400/25 flex items-center justify-between">
+            <div className="p-3.5 rounded-xl bg-[#172554] border border-emerald-400/25 flex items-center justify-between">
               <span className="text-slate-300">Total de Entradas</span>
               <span className="font-mono-num text-base font-bold text-emerald-300">
                 +{formatGBP(totalEntradas)}
               </span>
             </div>
-            <div className="p-3.5 rounded-xl bg-[#081736] border border-rose-400/25 flex items-center justify-between">
+            <div className="p-3.5 rounded-xl bg-[#172554] border border-rose-400/25 flex items-center justify-between">
               <span className="text-slate-300">Total de Saídas</span>
               <span className="font-mono-num text-base font-bold text-rose-300">
                 -{formatGBP(totalSaidas)}
@@ -2343,7 +2343,7 @@ export function BankingView({
           </div>
 
           {filteredExtrato.length === 0 ? (
-            <div className="p-8 rounded-xl bg-[#081736]/60 border border-white/10 text-center text-xs text-slate-400">
+            <div className="p-8 rounded-xl bg-[#172554]/60 border border-white/10 text-center text-xs text-slate-400">
               Nenhum lançamento encontrado para este filtro.
             </div>
           ) : (
@@ -2353,7 +2353,7 @@ export function BankingView({
                 return (
                   <div
                     key={tx.id}
-                    className="p-3.5 rounded-xl bg-[#081736]/80 border border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs"
+                    className="p-3.5 rounded-xl bg-[#172554]/80 border border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs"
                   >
                     <div className="flex items-center gap-3 min-w-0 flex-1">
                       <div
@@ -2399,7 +2399,7 @@ export function BankingView({
       {activeTab === 'investir' && (
         <div className="space-y-5">
           {/* Títulos Públicos do Tesouro */}
-          <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-4">
+          <div className="rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
@@ -2426,7 +2426,7 @@ export function BankingView({
                 min={1}
                 value={giltsAmount}
                 onChange={(e) => setGiltsAmount(e.target.value)}
-                className="w-40 px-3 py-2.5 rounded-xl border border-white/15 bg-[#081736] text-xs font-mono-num text-white"
+                className="w-40 px-3 py-2.5 rounded-xl border border-white/15 bg-[#172554] text-xs font-mono-num text-white"
                 placeholder="Valor (£)"
               />
               <button
@@ -2441,7 +2441,7 @@ export function BankingView({
                 type="button"
                 disabled={busy || Number(giltsAmount) <= 0 || (me.savingsGBP || 0) <= 0}
                 onClick={() => handleGilts(-Number(giltsAmount))}
-                className="px-4 py-2.5 rounded-xl bg-[#081736] hover:bg-[#102657] border border-white/15 disabled:opacity-45 text-white text-xs font-bold"
+                className="px-4 py-2.5 rounded-xl bg-[#172554] hover:bg-[#102657] border border-white/15 disabled:opacity-45 text-white text-xs font-bold"
               >
                 Resgatar para Conta
               </button>
@@ -2450,7 +2450,7 @@ export function BankingView({
 
           {/* Bolsa de Valores de Londres + Desempenho */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <div className="lg:col-span-7 rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-3">
+            <div className="lg:col-span-7 rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="font-display text-lg font-bold text-white">
@@ -2463,22 +2463,22 @@ export function BankingView({
                 <TrendingUp className="w-5 h-5 text-emerald-400" />
               </div>
 
-              <div className="p-4 rounded-2xl bg-[#081736] border border-white/10">
+              <div className="p-4 rounded-2xl bg-[#172554] border border-white/10">
                 <StockLineChart points={lseIndexHistory} height={110} />
               </div>
 
               <div className="grid grid-cols-3 gap-2 text-xs">
-                <div className="p-3 rounded-xl bg-[#081736] border border-white/10">
+                <div className="p-3 rounded-xl bg-[#172554] border border-white/10">
                   <div className="text-[10px] text-slate-400">Empresas Listadas</div>
                   <div className="font-mono-num font-bold text-base text-white">{listedCompanies.length}</div>
                 </div>
-                <div className="p-3 rounded-xl bg-[#081736] border border-white/10">
+                <div className="p-3 rounded-xl bg-[#172554] border border-white/10">
                   <div className="text-[10px] text-slate-400">Minha Carteira</div>
                   <div className="font-mono-num font-bold text-base text-[#d4af37]">
                     {formatGBP(myPortfolio.reduce((s, p) => s + p.marketVal, 0))}
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-[#081736] border border-white/10">
+                <div className="p-3 rounded-xl bg-[#172554] border border-white/10">
                   <div className="text-[10px] text-slate-400">Corretora Ativa</div>
                   <div className="font-bold text-xs text-emerald-300 truncate mt-0.5">
                     {myBrokerage ? myBrokerage.name : 'Nenhuma'}
@@ -2487,7 +2487,7 @@ export function BankingView({
               </div>
             </div>
 
-            <div className="lg:col-span-5 rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-3">
+            <div className="lg:col-span-5 rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-3">
               <h3 className="font-display text-lg font-bold text-white">Fatos Relevantes &amp; Pregão</h3>
               {marketFacts.length === 0 ? (
                 <p className="text-xs text-slate-400">
@@ -2498,7 +2498,7 @@ export function BankingView({
                   {marketFacts.slice(0, 10).map((f) => (
                     <div
                       key={f.id}
-                      className="p-3 rounded-xl bg-[#081736] border border-white/10 text-xs space-y-1"
+                      className="p-3 rounded-xl bg-[#172554] border border-white/10 text-xs space-y-1"
                     >
                       <div className="flex items-center justify-between">
                         <span className="font-mono-num font-bold text-[#d4af37]">{f.ticker}</span>
@@ -2520,7 +2520,7 @@ export function BankingView({
           </div>
 
           {/* Corretoras de Valores (Exclusivo desta aba) */}
-          <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-4">
+          <div className="rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-4">
             <div>
               <h3 className="font-display text-lg font-bold text-white">
                 Corretoras de Valores Autorizadas ({brokerages.length})
@@ -2531,7 +2531,7 @@ export function BankingView({
             </div>
 
             {brokerages.length === 0 ? (
-              <div className="p-5 rounded-xl bg-[#081736]/60 border border-white/10 text-xs text-slate-300">
+              <div className="p-5 rounded-xl bg-[#172554]/60 border border-white/10 text-xs text-slate-300">
                 Nenhuma Corretora de Valores autorizada no momento. Funde uma na seção <strong>Empresas</strong> escolhendo o setor <strong>Corretora de Valores &amp; Investimentos</strong>.
               </div>
             ) : (
@@ -2543,8 +2543,8 @@ export function BankingView({
                       key={b.id}
                       className={`p-4 rounded-xl border space-y-3 text-xs ${
                         isActive
-                          ? 'bg-[#081736] border-emerald-400/45'
-                          : 'bg-[#081736]/75 border-white/10'
+                          ? 'bg-[#172554] border-emerald-400/45'
+                          : 'bg-[#172554]/75 border-white/10'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -2574,13 +2574,13 @@ export function BankingView({
                       </div>
 
                       <div className="grid grid-cols-2 gap-2 font-mono-num">
-                        <div className="p-2.5 rounded-xl bg-[#0b1120] border border-white/10">
+                        <div className="p-2.5 rounded-xl bg-[#121F46] border border-white/10">
                           <div className="text-[10px] text-slate-400">Taxa de Corretagem</div>
                           <div className="font-bold text-[#d4af37]">
                             {(b.commissionPct ?? 1.5).toFixed(1)}%
                           </div>
                         </div>
-                        <div className="p-2.5 rounded-xl bg-[#0b1120] border border-white/10">
+                        <div className="p-2.5 rounded-xl bg-[#121F46] border border-white/10">
                           <div className="text-[10px] text-slate-400">Taxa de Adesão</div>
                           <div className="font-bold text-white">
                             {formatGBP(b.openingFeeGBP ?? 0)}
@@ -2607,7 +2607,7 @@ export function BankingView({
 
           {/* Mercado de Ações + Minha Carteira */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <div className="lg:col-span-7 rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-3">
+            <div className="lg:col-span-7 rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="font-display text-lg font-bold text-white">
                   Ações Negociadas ({listedCompanies.length})
@@ -2637,7 +2637,7 @@ export function BankingView({
                     return (
                       <div
                         key={c.id}
-                        className="rounded-xl bg-[#081736]/80 border border-white/10 overflow-hidden"
+                        className="rounded-xl bg-[#172554]/80 border border-white/10 overflow-hidden"
                       >
                         <button
                           type="button"
@@ -2645,7 +2645,7 @@ export function BankingView({
                           className="w-full p-3.5 flex flex-wrap items-center justify-between gap-3 text-left hover:bg-white/5"
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            <div className="px-2.5 py-1 rounded-lg bg-[#0b1120] border border-[#d4af37]/35 font-mono-num text-xs font-bold text-[#d4af37]">
+                            <div className="px-2.5 py-1 rounded-lg bg-[#121F46] border border-[#d4af37]/35 font-mono-num text-xs font-bold text-[#d4af37]">
                               {c.ticker || c.companyNumber}
                             </div>
                             <div className="min-w-0">
@@ -2665,7 +2665,7 @@ export function BankingView({
 
                         {expanded && (
                           <div className="p-3.5 pt-0 border-t border-white/10 space-y-3">
-                            <div className="pt-3 p-3 rounded-xl bg-[#0b1120] border border-white/10">
+                            <div className="pt-3 p-3 rounded-xl bg-[#121F46] border border-white/10">
                               <StockLineChart points={safePrices} height={76} />
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
@@ -2674,7 +2674,7 @@ export function BankingView({
                                 min={1}
                                 value={tradeQty}
                                 onChange={(e) => setTradeQty(e.target.value)}
-                                className="w-24 px-3 py-2 rounded-xl border border-white/15 bg-[#0b1120] text-xs font-mono-num text-white"
+                                className="w-24 px-3 py-2 rounded-xl border border-white/15 bg-[#121F46] text-xs font-mono-num text-white"
                               />
                               <button
                                 type="button"
@@ -2702,7 +2702,7 @@ export function BankingView({
               )}
             </div>
 
-            <div className="lg:col-span-5 rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-3">
+            <div className="lg:col-span-5 rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="font-display text-lg font-bold text-white">Minha Carteira</h3>
                 <LineChart className="w-4 h-4 text-[#d4af37]" />
@@ -2717,7 +2717,7 @@ export function BankingView({
                   {myPortfolio.map(({ company, shares, avgCost, marketVal, pnl }) => (
                     <div
                       key={company.id}
-                      className="p-3 rounded-xl bg-[#081736] border border-white/10 flex items-center justify-between gap-2 text-xs"
+                      className="p-3 rounded-xl bg-[#172554] border border-white/10 flex items-center justify-between gap-2 text-xs"
                     >
                       <div className="min-w-0">
                         <div className="font-bold text-white truncate">
@@ -2750,7 +2750,7 @@ export function BankingView({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <form
             onSubmit={handleRequestBankLoan}
-            className="lg:col-span-6 rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-3.5 text-xs"
+            className="lg:col-span-6 rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-3.5 text-xs"
           >
             <div className="flex items-center gap-2">
               <Landmark className="w-4 h-4 text-[#d4af37]" />
@@ -2768,7 +2768,7 @@ export function BankingView({
                 required
                 value={loanBankId}
                 onChange={(e) => setLoanBankId(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#081736] text-xs text-white"
+                className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#172554] text-xs text-white"
               >
                 <option value="">Selecione o banco comercial...</option>
                 {commercialBanks.map((b) => (
@@ -2786,7 +2786,7 @@ export function BankingView({
               <select
                 value={loanCollateralPropertyId}
                 onChange={(e) => setLoanCollateralPropertyId(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#081736] text-xs text-white"
+                className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#172554] text-xs text-white"
               >
                 <option value="">Sem garantia real (limite padrão £100.000)</option>
                 {ownedCollateralOptions.map((opt) => {
@@ -2815,7 +2815,7 @@ export function BankingView({
             </div>
 
             {selectedCollateralOption && (
-              <div className="p-3 rounded-xl bg-[#081736] border border-[#d4af37]/40 space-y-1.5 text-[11px]">
+              <div className="p-3 rounded-xl bg-[#172554] border border-[#d4af37]/40 space-y-1.5 text-[11px]">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-bold text-[#d4af37] inline-flex items-center gap-1">
                     <Home className="w-3.5 h-3.5" />
@@ -2852,7 +2852,7 @@ export function BankingView({
                   required
                   value={loanReqAmount}
                   onChange={(e) => setLoanReqAmount(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#081736] text-xs font-mono-num text-white"
+                  className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#172554] text-xs font-mono-num text-white"
                 />
               </div>
 
@@ -2861,7 +2861,7 @@ export function BankingView({
                 <select
                   value={loanTermDays}
                   onChange={(e) => setLoanTermDays(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#081736] text-xs text-white"
+                  className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#172554] text-xs text-white"
                 >
                   <option value="3">3 dias (curto prazo)</option>
                   <option value="7">7 dias (padrão)</option>
@@ -2879,7 +2879,7 @@ export function BankingView({
                 value={loanReqReason}
                 onChange={(e) => setLoanReqReason(e.target.value)}
                 placeholder="Ex: Capital de giro, compra de imóvel..."
-                className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#081736] text-xs text-white placeholder:text-slate-500"
+                className="w-full px-3 py-2.5 rounded-xl border border-white/15 bg-[#172554] text-xs text-white placeholder:text-slate-500"
               />
             </div>
 
@@ -2892,7 +2892,7 @@ export function BankingView({
             </button>
           </form>
 
-          <div className="lg:col-span-6 rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-4 text-xs">
+          <div className="lg:col-span-6 rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-4 text-xs">
             <div className="space-y-2.5">
               <h3 className="font-display text-lg font-bold text-white">
                 Minhas Solicitações &amp; Contratos ({myLoanRequests.length})
@@ -2942,7 +2942,7 @@ export function BankingView({
                     return (
                       <div
                         key={req.id}
-                        className={`p-3 rounded-xl bg-[#081736] border space-y-2 ${
+                        className={`p-3 rounded-xl bg-[#172554] border space-y-2 ${
                           isOverdue ? 'border-rose-500/60' : 'border-white/10'
                         }`}
                       >
@@ -2961,7 +2961,7 @@ export function BankingView({
                         </div>
 
                         {req.collateralPropertyName && (
-                          <div className="px-2.5 py-1.5 rounded-lg bg-[#0b1120] border border-[#d4af37]/30 flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                          <div className="px-2.5 py-1.5 rounded-lg bg-[#121F46] border border-[#d4af37]/30 flex flex-wrap items-center justify-between gap-2 text-[10px]">
                             <span className="text-[#f5d77a] font-semibold inline-flex items-center gap-1">
                               <Lock className="w-3 h-3" />
                               Garantia: {req.collateralPropertyName}
@@ -2998,7 +2998,7 @@ export function BankingView({
                                 onChange={(e) =>
                                   setRepayDrafts((prev) => ({ ...prev, [req.id]: e.target.value }))
                                 }
-                                className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#0b1120] border border-white/15 font-mono-num text-white text-[11px]"
+                                className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#121F46] border border-white/15 font-mono-num text-white text-[11px]"
                               />
                               <button
                                 type="button"
@@ -3037,7 +3037,7 @@ export function BankingView({
                   min={1}
                   value={loanRepayAmount}
                   onChange={(e) => setLoanRepayAmount(e.target.value)}
-                  className="flex-1 px-3 py-2 rounded-xl border border-white/15 bg-[#081736] font-mono-num text-white"
+                  className="flex-1 px-3 py-2 rounded-xl border border-white/15 bg-[#172554] font-mono-num text-white"
                 />
                 <button
                   type="button"
@@ -3058,7 +3058,7 @@ export function BankingView({
         <div className="space-y-6">
           {/* Painel dos Bancos Comerciais Gerenciados */}
           {myManagedCommercialBanks.length > 0 && (
-            <div className="rounded-2xl border border-[#d4af37]/35 bg-[#0b1120] p-5 space-y-5 text-xs">
+            <div className="rounded-2xl border border-[#d4af37]/35 bg-[#121F46] p-5 space-y-5 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <div className="w-10 h-10 rounded-xl bg-[#d4af37] text-[#0b1120] flex items-center justify-center font-bold">
@@ -3108,7 +3108,7 @@ export function BankingView({
                 return (
                   <div
                     key={mb.id}
-                    className="p-4 rounded-xl bg-[#081736] border border-white/10 space-y-4"
+                    className="p-4 rounded-xl bg-[#172554] border border-white/10 space-y-4"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
@@ -3122,7 +3122,7 @@ export function BankingView({
                       </span>
                     </div>
 
-                    <div className="p-3.5 rounded-xl bg-[#0b1120] border border-white/10 space-y-3">
+                    <div className="p-3.5 rounded-xl bg-[#121F46] border border-white/10 space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="font-bold text-[#d4af37]">Gerenciar Taxas do Banco</div>
                         <span className="text-[10px] text-sky-200">
@@ -3146,7 +3146,7 @@ export function BankingView({
                                 [mb.id]: { ...draft, loanRate: e.target.value },
                               }))
                             }
-                            className="w-full px-2.5 py-1.5 rounded-lg bg-[#081736] border border-white/15 font-mono-num text-white"
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-[#172554] border border-white/15 font-mono-num text-white"
                           />
                         </div>
                         <div>
@@ -3165,7 +3165,7 @@ export function BankingView({
                                 [mb.id]: { ...draft, savingsRate: e.target.value },
                               }))
                             }
-                            className={`w-full px-2.5 py-1.5 rounded-lg bg-[#081736] border font-mono-num text-white ${
+                            className={`w-full px-2.5 py-1.5 rounded-lg bg-[#172554] border font-mono-num text-white ${
                               savingsExceedsCeiling ? 'border-rose-500' : 'border-white/15'
                             }`}
                           />
@@ -3186,7 +3186,7 @@ export function BankingView({
                                 [mb.id]: { ...draft, transferFee: e.target.value },
                               }))
                             }
-                            className="w-full px-2.5 py-1.5 rounded-lg bg-[#081736] border border-white/15 font-mono-num text-white"
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-[#172554] border border-white/15 font-mono-num text-white"
                           />
                         </div>
                         <div>
@@ -3204,7 +3204,7 @@ export function BankingView({
                                 [mb.id]: { ...draft, openFee: e.target.value },
                               }))
                             }
-                            className="w-full px-2.5 py-1.5 rounded-lg bg-[#081736] border border-white/15 font-mono-num text-white"
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-[#172554] border border-white/15 font-mono-num text-white"
                           />
                         </div>
                       </div>
@@ -3228,14 +3228,14 @@ export function BankingView({
                         Fila de Solicitações de Crédito ({pendingReqs.length})
                       </div>
                       {pendingReqs.length === 0 ? (
-                        <div className="p-3 rounded-xl bg-[#0b1120] border border-white/10 text-slate-400">
+                        <div className="p-3 rounded-xl bg-[#121F46] border border-white/10 text-slate-400">
                           Nenhuma solicitação pendente neste banco.
                         </div>
                       ) : (
                         pendingReqs.map((req) => (
                           <div
                             key={req.id}
-                            className="p-3.5 rounded-xl bg-[#0b1120] border border-[#d4af37]/35 space-y-2.5"
+                            className="p-3.5 rounded-xl bg-[#121F46] border border-[#d4af37]/35 space-y-2.5"
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div>
@@ -3252,7 +3252,7 @@ export function BankingView({
                             </div>
                             <div className="text-[11px] text-slate-300">Finalidade: {req.reason}</div>
                             {req.collateralPropertyName && (
-                              <div className="px-2.5 py-1.5 rounded-lg bg-[#081736] border border-[#d4af37]/35 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                              <div className="px-2.5 py-1.5 rounded-lg bg-[#172554] border border-[#d4af37]/35 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                                 <span className="font-bold text-[#f5d77a] inline-flex items-center gap-1">
                                   <Home className="w-3.5 h-3.5" />
                                   Garantia Real: {req.collateralPropertyName}
@@ -3279,7 +3279,7 @@ export function BankingView({
                                   setLoanRejectReasons((p) => ({ ...p, [req.id]: e.target.value }))
                                 }
                                 placeholder="Motivo da recusa (opcional)..."
-                                className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-lg bg-[#081736] border border-white/15 text-[11px] text-white"
+                                className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-lg bg-[#172554] border border-white/15 text-[11px] text-white"
                               />
                               <button
                                 type="button"
@@ -3303,7 +3303,7 @@ export function BankingView({
                       </div>
 
                       {mortgagedActiveReqs.length === 0 ? (
-                        <div className="p-3 rounded-xl bg-[#0b1120] border border-white/10 text-[11px] text-slate-400">
+                        <div className="p-3 rounded-xl bg-[#121F46] border border-white/10 text-[11px] text-slate-400">
                           Nenhum contrato ativo com garantia imobiliária neste banco.
                         </div>
                       ) : (
@@ -3326,7 +3326,7 @@ export function BankingView({
                             return (
                               <div
                                 key={req.id}
-                                className={`p-3 rounded-xl bg-[#0b1120] border space-y-2 ${
+                                className={`p-3 rounded-xl bg-[#121F46] border space-y-2 ${
                                   isOverdue ? 'border-rose-500/60' : 'border-white/10'
                                 }`}
                               >
@@ -3419,7 +3419,7 @@ export function BankingView({
                             return (
                               <div
                                 key={prop.id}
-                                className="p-3 rounded-xl bg-[#0b1120] border border-[#d4af37]/30 space-y-2"
+                                className="p-3 rounded-xl bg-[#121F46] border border-[#d4af37]/30 space-y-2"
                               >
                                 <div className="flex flex-wrap items-start justify-between gap-2">
                                   <div>
@@ -3439,7 +3439,7 @@ export function BankingView({
                                   ) : null}
                                 </div>
                                 <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-white/10">
-                                  <div className="inline-flex items-center rounded-lg bg-[#081736] border border-white/15 px-2 py-1">
+                                  <div className="inline-flex items-center rounded-lg bg-[#172554] border border-white/15 px-2 py-1">
                                     <span className="text-[11px] font-bold text-[#d4af37] mr-1">£</span>
                                     <input
                                       type="text"
@@ -3494,7 +3494,7 @@ export function BankingView({
 
           {/* Painel das Corretoras Gerenciadas */}
           {myManagedBrokerages.length > 0 && (
-            <div className="rounded-2xl border border-[#d4af37]/35 bg-[#0b1120] p-5 space-y-4 text-xs">
+            <div className="rounded-2xl border border-[#d4af37]/35 bg-[#121F46] p-5 space-y-4 text-xs">
               <div className="font-bold text-sm text-[#d4af37]">
                 Gestão de Corretoras de Valores ({myManagedBrokerages.length})
               </div>
@@ -3507,7 +3507,7 @@ export function BankingView({
                   return (
                     <div
                       key={b.id}
-                      className="p-4 rounded-xl bg-[#081736] border border-white/10 space-y-3"
+                      className="p-4 rounded-xl bg-[#172554] border border-white/10 space-y-3"
                     >
                       <div className="flex items-center justify-between">
                         <div className="font-bold text-white text-sm">{b.name}</div>
@@ -3530,7 +3530,7 @@ export function BankingView({
                                 [b.id]: { ...draft, comm: e.target.value },
                               }))
                             }
-                            className="w-full px-2.5 py-1.5 rounded-lg bg-[#0b1120] border border-white/15 font-mono-num text-white"
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-[#121F46] border border-white/15 font-mono-num text-white"
                           />
                         </div>
                         <div>
@@ -3546,7 +3546,7 @@ export function BankingView({
                                 [b.id]: { ...draft, open: e.target.value },
                               }))
                             }
-                            className="w-full px-2.5 py-1.5 rounded-lg bg-[#0b1120] border border-white/15 font-mono-num text-white"
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-[#121F46] border border-white/15 font-mono-num text-white"
                           />
                         </div>
                       </div>
@@ -3567,7 +3567,7 @@ export function BankingView({
 
           {/* Supervisão do Banco da Inglaterra */}
           {isCentralBankGov && (
-            <div className="rounded-2xl border border-[#d4af37]/35 bg-[#0b1120] p-5 space-y-4 text-xs">
+            <div className="rounded-2xl border border-[#d4af37]/35 bg-[#121F46] p-5 space-y-4 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <ShieldAlert className="w-5 h-5 text-[#d4af37]" />
@@ -3596,7 +3596,7 @@ export function BankingView({
                       key={bk.id}
                       className={`p-4 rounded-xl border space-y-3 ${
                         isLicensed
-                          ? 'bg-[#081736] border-white/10'
+                          ? 'bg-[#172554] border-white/10'
                           : 'bg-rose-950/25 border-rose-500/40'
                       }`}
                     >
@@ -3622,7 +3622,7 @@ export function BankingView({
                       </div>
 
                       {bk.bankAuditNotes && (
-                        <div className="p-2.5 rounded-lg bg-[#0b1120] border border-white/10 text-[11px] text-amber-200/90">
+                        <div className="p-2.5 rounded-lg bg-[#121F46] border border-white/10 text-[11px] text-amber-200/90">
                           <strong>Parecer:</strong> {bk.bankAuditNotes}
                         </div>
                       )}
@@ -3636,7 +3636,7 @@ export function BankingView({
                               [bk.id]: e.target.value as 'regular' | 'reservations' | 'warning',
                             }))
                           }
-                          className="px-2 py-1.5 rounded-lg bg-[#0b1120] border border-white/15 text-[11px] text-white"
+                          className="px-2 py-1.5 rounded-lg bg-[#121F46] border border-white/15 text-[11px] text-white"
                         >
                           <option value="regular">Regular</option>
                           <option value="reservations">Com Ressalvas</option>
@@ -3647,7 +3647,7 @@ export function BankingView({
                           value={auditNoteDraft}
                           onChange={(e) => setCbAuditNotes((p) => ({ ...p, [bk.id]: e.target.value }))}
                           placeholder="Observações da auditoria..."
-                          className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-lg bg-[#0b1120] border border-white/15 text-[11px] text-white"
+                          className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-lg bg-[#121F46] border border-white/15 text-[11px] text-white"
                         />
                         <button
                           type="button"
@@ -3666,7 +3666,7 @@ export function BankingView({
           )}
 
           {!isCentralBankGov && (
-            <div className="p-4 rounded-xl bg-[#081736]/50 border border-white/10 flex items-center gap-2 text-xs text-slate-400">
+            <div className="p-4 rounded-xl bg-[#172554]/50 border border-white/10 flex items-center gap-2 text-xs text-slate-400">
               <Lock className="w-4 h-4 text-[#d4af37]" />
               <span>Controles prudenciais soberanos ficam restritos à diretoria do Banco da Inglaterra.</span>
             </div>

@@ -63,7 +63,7 @@ export function BarLicenseCard({
 
   if (compact) {
     return (
-      <div className="rounded-2xl overflow-hidden border border-[#D4AF37]/45 bg-gradient-to-br from-[#0A1A36] via-[#0F254B] to-[#08152C] shadow-sm">
+      <div className="rounded-2xl overflow-hidden border border-[#D4AF37]/45 bg-gradient-to-br from-[#121F46] via-[#0F254B] to-[#121F46] shadow-sm">
         <div className="px-3.5 py-2 bg-[#061126] border-b border-[#D4AF37]/30 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <Scale className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
@@ -115,12 +115,12 @@ export function BarLicenseCard({
   }
 
   return (
-    <div className="rounded-2xl overflow-hidden border-2 border-[#D4AF37]/55 bg-gradient-to-br from-[#0A1A36] via-[#102854] to-[#071328] shadow-xl text-white">
+    <div className="rounded-2xl overflow-hidden border-2 border-[#D4AF37]/55 bg-gradient-to-br from-[#121F46] via-[#102854] to-[#121F46] shadow-xl text-white">
       {/* Cabeçalho Institucional com Emblema */}
       <div className="px-4 py-3 bg-[#061024] border-b border-[#D4AF37]/40 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#F5D77A] via-[#D4AF37] to-[#9A7214] p-[2px] shrink-0 shadow-md">
-            <div className="w-full h-full rounded-full bg-[#071328] flex items-center justify-center">
+            <div className="w-full h-full rounded-full bg-[#121F46] flex items-center justify-center">
               <Scale className="w-5 h-5 text-[#F5D77A]" strokeWidth={1.9} />
             </div>
           </div>

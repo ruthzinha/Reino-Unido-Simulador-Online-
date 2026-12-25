@@ -458,13 +458,13 @@ export function GdpRegionsPanel({
             </p>
           </div>
           <div className="grid grid-cols-2 gap-2.5 w-full sm:w-auto sm:min-w-[260px] shrink-0">
-            <div className="rounded-xl bg-[#0f172a] border border-sky-400/25 px-3.5 py-2.5 font-mono-num flex flex-col justify-between">
+            <div className="rounded-xl bg-[#172554] border border-sky-400/25 px-3.5 py-2.5 font-mono-num flex flex-col justify-between">
               <div className="text-[10px] uppercase tracking-wider text-sky-300 font-semibold leading-tight">
                 Empresas Ativas
               </div>
               <div className="text-xl font-bold text-white mt-0.5">{companies.length}</div>
             </div>
-            <div className="rounded-xl bg-[#0f172a] border border-amber-400/25 px-3.5 py-2.5 font-mono-num flex flex-col justify-between">
+            <div className="rounded-xl bg-[#172554] border border-amber-400/25 px-3.5 py-2.5 font-mono-num flex flex-col justify-between">
               <div className="text-[10px] uppercase tracking-wider text-amber-300 font-semibold leading-tight">
                 Empregos &amp; Registros
               </div>
@@ -479,7 +479,7 @@ export function GdpRegionsPanel({
             <span>Divisão do PIB por Setor</span>
             <span className="font-mono-num text-amber-300">100%</span>
           </div>
-          <div className="h-3.5 w-full rounded-full overflow-hidden flex bg-[#0f172a] border border-white/10">
+          <div className="h-3.5 w-full rounded-full overflow-hidden flex bg-[#172554] border border-white/10">
             {sectorData.total > 0 ? (
               sectorData.sectors.map((sec) => {
                 const pct = (sec.value / sectorData.total) * 100;
@@ -504,7 +504,7 @@ export function GdpRegionsPanel({
               return (
                 <div
                   key={sec.id}
-                  className="p-2.5 rounded-xl bg-[#0f172a] border border-blue-400/20 flex items-center justify-between gap-2"
+                  className="p-2.5 rounded-xl bg-[#172554] border border-blue-400/20 flex items-center justify-between gap-2"
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <span
@@ -527,7 +527,7 @@ export function GdpRegionsPanel({
         </div>
 
         {/* Gráfico de Barras Profissional Recharts (30 Dias) */}
-        <div className="rounded-xl bg-[#0f172a] border border-blue-400/20 p-3.5 space-y-2">
+        <div className="rounded-xl bg-[#172554] border border-blue-400/20 p-3.5 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="text-xs font-bold text-white">Evolução Diária do PIB (30 dias)</div>
@@ -604,7 +604,7 @@ export function GdpRegionsPanel({
                     const isUp = pt.deltaPct > 0;
                     const isDown = pt.deltaPct < 0;
                     return (
-                      <div className="rounded-xl bg-[#0f172a]/95 border border-[#d4af37]/80 px-3 py-2.5 shadow-2xl text-xs space-y-1.5">
+                      <div className="rounded-xl bg-[#172554]/95 border border-[#d4af37]/80 px-3 py-2.5 shadow-2xl text-xs space-y-1.5">
                         <div className="text-[10px] font-semibold text-amber-300">{pt.fullDate}</div>
                         <div className="flex items-baseline justify-between gap-3">
                           <span className="font-mono-num font-bold text-white text-sm">
@@ -722,7 +722,7 @@ export function GdpRegionsPanel({
               </p>
             </div>
           </div>
-          <div className="px-3 py-1 rounded-xl bg-[#0f172a] border border-blue-400/20 text-[11px] font-mono-num text-amber-300">
+          <div className="px-3 py-1 rounded-xl bg-[#172554] border border-blue-400/20 text-[11px] font-mono-num text-amber-300">
             Total Regional: <strong>{formatGBP(nationRanking.totalRegionalGdp)}</strong>
           </div>
         </div>
@@ -734,7 +734,7 @@ export function GdpRegionsPanel({
             return (
               <div
                 key={item.id}
-                className="rounded-2xl bg-[#0f172a] border border-blue-400/25 p-4 space-y-3 hover:border-amber-400/45 transition-colors"
+                className="rounded-2xl bg-[#172554] border border-blue-400/25 p-4 space-y-3 hover:border-amber-400/45 transition-colors"
               >
                 {/* Topo: Medalha + Nome + Valor £ */}
                 <div className="flex items-center justify-between gap-3">

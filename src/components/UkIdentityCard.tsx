@@ -400,7 +400,7 @@ export function UkIdentityCard({
                 </div>
               </div>
               {royalSealCode && (
-                <span className="hidden sm:inline font-mono-num text-[9px] px-1.5 py-0.5 rounded bg-black/30 border border-[#D4AF37]/35 text-[#F5D77A]">
+                <span className="hidden sm:inline font-mono-num text-[9px] px-1.5 py-0.5 rounded bg-[#121F46]/50 border border-[#D4AF37]/35 text-[#F5D77A]">
                   {royalSealCode}
                 </span>
               )}
@@ -445,7 +445,7 @@ export function ExpandedUkIdentityCardModal({
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-6"
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-[#0F1A3B]/80 backdrop-blur-sm p-3 sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-label="Documento Oficial de Identidade e Registro Eleitoral"
@@ -465,7 +465,7 @@ export function ExpandedUkIdentityCardModal({
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-[#0b1120] border border-[#D4AF37]/50 text-[#F2D388] hover:bg-[#132248] flex items-center justify-center shrink-0"
+            className="w-8 h-8 rounded-full bg-[#121F46] border border-[#D4AF37]/50 text-[#F2D388] hover:bg-[#132248] flex items-center justify-center shrink-0"
             aria-label="Fechar documento"
           >
             <X className="w-4 h-4" />
@@ -652,7 +652,7 @@ export function OfficialCertificateModal({
 
     return (
       <div
-        className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
+        className="fixed inset-0 z-50 bg-[#0F1A3B]/80 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
         onClick={onClose}
       >
         <div
@@ -873,7 +873,7 @@ export function OfficialCertificateModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
+      className="fixed inset-0 z-50 bg-[#0F1A3B]/80 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
       onClick={onClose}
     >
       <div
@@ -1266,7 +1266,7 @@ export function ExpandedDiplomaModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
+      className="fixed inset-0 z-50 bg-[#0F1A3B]/80 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
       onClick={onClose}
     >
       <div
@@ -1494,7 +1494,7 @@ export function CompaniesHouseCertificateCard({
           <RoyalCoatOfArmsSvg className="w-7 h-7 shrink-0" />
           <span>Junta Comercial do Reino Unido · Certificado Oficial</span>
         </span>
-        <span className="font-mono-num text-[11px] font-bold text-amber-300 px-2 py-0.5 rounded bg-black/40 border border-amber-400/30">
+        <span className="font-mono-num text-[11px] font-bold text-amber-300 px-2 py-0.5 rounded bg-[#121F46]/60 border border-amber-400/30">
           {cert.crn}
         </span>
       </div>

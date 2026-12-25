@@ -107,7 +107,7 @@ function InstitutionThumb({
         alt={alt}
         referrerPolicy="no-referrer"
         onError={() => setImgErr(true)}
-        className={`${sizeClass} ${roundedClass} object-cover shrink-0 border-2 bg-[#081530] shadow-xs`}
+        className={`${sizeClass} ${roundedClass} object-cover shrink-0 border-2 bg-[#172554] shadow-xs`}
         style={{ borderColor: accentColor }}
       />
     );
@@ -115,7 +115,7 @@ function InstitutionThumb({
 
   return (
     <div
-      className={`${sizeClass} ${roundedClass} flex items-center justify-center shrink-0 border-2 bg-gradient-to-br from-[#0F2859] to-[#081530] text-[#D4AF37] shadow-xs`}
+      className={`${sizeClass} ${roundedClass} flex items-center justify-center shrink-0 border-2 bg-gradient-to-br from-[#0F2859] to-[#172554] text-[#D4AF37] shadow-xs`}
       style={{ borderColor: accentColor }}
     >
       <Landmark className="w-5 h-5" />
@@ -371,7 +371,7 @@ export function CommsView({
   return (
     <div className="max-w-2xl mx-auto pb-6">
       {/* Sub-abas limpas com indicador dourado inferior (estilo timeline moderna) */}
-      <div className="sticky top-0 z-10 bg-[#050C1D]/92 backdrop-blur-md border-b border-white/10 -mx-4 sm:mx-0 px-4 sm:px-0">
+      <div className="sticky top-0 z-10 bg-[#172554]/95 backdrop-blur-md border-b border-white/10 -mx-4 sm:mx-0 px-4 sm:px-0">
         <div className="grid grid-cols-3">
           {[
             { id: 'rede' as const, label: SOCIAL_NETWORK_NAME },
@@ -420,7 +420,7 @@ export function CommsView({
                   className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
                     active
                       ? 'bg-[#D4AF37] text-[#071124] border-[#E8C966]'
-                      : 'bg-[#0B1936]/75 border-white/10 text-slate-300 hover:text-white hover:border-[#D4AF37]/40'
+                      : 'bg-[#172554]/75 border-white/10 text-slate-300 hover:text-white hover:border-[#D4AF37]/40'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" />
@@ -434,7 +434,7 @@ export function CommsView({
             <button
               type="button"
               onClick={onOpenDirectory}
-              className="px-3 py-1.5 rounded-full bg-[#0F244D] border border-sky-400/35 text-sky-200 hover:text-white text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+              className="px-3 py-1.5 rounded-full bg-[#172554] border border-sky-400/35 text-sky-200 hover:text-white text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0"
             >
               <UserPlus className="w-3.5 h-3.5" />
               <span>Descobrir</span>
@@ -456,7 +456,7 @@ export function CommsView({
                 className={`w-13 h-13 rounded-full flex items-center justify-center border-2 transition-all ${
                   selectedJournalId === null
                     ? 'border-[#D4AF37] bg-[#D4AF37]/20 shadow-[0_0_14px_rgba(212,175,55,0.3)]'
-                    : 'border-[#D4AF37]/35 bg-[#0B1936] group-hover:border-[#D4AF37]'
+                    : 'border-[#D4AF37]/35 bg-[#172554] group-hover:border-[#D4AF37]'
                 }`}
               >
                 <Newspaper className="w-5 h-5 text-[#F5D77A]" />
@@ -480,7 +480,7 @@ export function CommsView({
                   className="flex flex-col items-center gap-1.5 shrink-0 w-16 group"
                 >
                   <div
-                    className={`w-13 h-13 rounded-full overflow-hidden flex items-center justify-center border-2 bg-[#0B1936] transition-all ${
+                    className={`w-13 h-13 rounded-full overflow-hidden flex items-center justify-center border-2 bg-[#172554] transition-all ${
                       isSelected
                         ? 'border-[#F5D77A] ring-2 ring-[#D4AF37]/40'
                         : 'border-[#D4AF37]/35 group-hover:border-[#F5D77A]'
@@ -517,8 +517,8 @@ export function CommsView({
           </div>
 
           {activeJournal && (
-            <div className="rounded-2xl overflow-hidden bg-[#071124] border border-[#D4AF37]/35">
-              <div className="relative h-24 sm:h-32 bg-gradient-to-r from-[#0B2358] via-[#0D1D3A] to-[#2B0F22]">
+            <div className="rounded-2xl overflow-hidden bg-[#172554] border border-[#D4AF37]/35">
+              <div className="relative h-24 sm:h-32 bg-gradient-to-r from-[#172554] via-[#172554] to-[#2B0F22]">
                 {activeJournal.coverUrl && (
                   <img
                     src={activeJournal.coverUrl}
@@ -526,10 +526,10 @@ export function CommsView({
                     className="w-full h-full object-cover"
                   />
                 )}
-                <div className="absolute inset-0 bg-gradient-to-t from-[#071124] via-transparent to-black/30" />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#121F46] via-transparent to-[#121F46]/50" />
                 {canManageActiveJournal && (
                   <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
-                    <label className="cursor-pointer px-2.5 py-1 rounded-full bg-black/65 hover:bg-black/85 border border-[#D4AF37]/45 text-[10.5px] font-bold text-[#F5D77A] backdrop-blur-xs">
+                    <label className="cursor-pointer px-2.5 py-1 rounded-full bg-[#0F1A3B]/65 hover:bg-[#0F1A3B]/85 border border-[#D4AF37]/45 text-[10.5px] font-bold text-[#F5D77A] backdrop-blur-xs">
                       <input
                         type="file"
                         accept="image/*"
@@ -539,7 +539,7 @@ export function CommsView({
                       />
                       Capa
                     </label>
-                    <label className="cursor-pointer px-2.5 py-1 rounded-full bg-black/65 hover:bg-black/85 border border-[#D4AF37]/45 text-[10.5px] font-bold text-[#F5D77A] backdrop-blur-xs">
+                    <label className="cursor-pointer px-2.5 py-1 rounded-full bg-[#0F1A3B]/65 hover:bg-[#0F1A3B]/85 border border-[#D4AF37]/45 text-[10.5px] font-bold text-[#F5D77A] backdrop-blur-xs">
                       <input
                         type="file"
                         accept="image/*"
@@ -553,7 +553,7 @@ export function CommsView({
                 )}
               </div>
               <div className="px-4 pb-3 -mt-6 relative z-10 flex items-end gap-3">
-                <div className="w-12 h-12 rounded-full overflow-hidden border-2 border-[#F5D77A] bg-[#0D1D3A] flex items-center justify-center shrink-0">
+                <div className="w-12 h-12 rounded-full overflow-hidden border-2 border-[#F5D77A] bg-[#172554] flex items-center justify-center shrink-0">
                   {activeJournal.logoUrl ? (
                     <img
                       src={activeJournal.logoUrl}
@@ -668,7 +668,7 @@ export function CommsView({
                           type="button"
                           onClick={() => openCitizenProfileById(p.authorId, p)}
                           title={`Ver perfil de ${authorDisplayName}`}
-                          className="w-10 h-10 rounded-full bg-[#081530] border-2 border-[#D4AF37] flex items-center justify-center p-1 hover:opacity-90 transition-opacity"
+                          className="w-10 h-10 rounded-full bg-[#172554] border-2 border-[#D4AF37] flex items-center justify-center p-1 hover:opacity-90 transition-opacity"
                         >
                           <RoyalCoatOfArmsSvg className="w-8 h-8" />
                         </button>
@@ -677,7 +677,7 @@ export function CommsView({
                           type="button"
                           onClick={() => openCitizenProfileById(p.authorId, p)}
                           title={`Ver perfil de ${authorDisplayName}`}
-                          className="w-10 h-10 rounded-full overflow-hidden border-2 border-[#D4AF37]/80 bg-[#081530] block hover:opacity-90 transition-opacity"
+                          className="w-10 h-10 rounded-full overflow-hidden border-2 border-[#D4AF37]/80 bg-[#172554] block hover:opacity-90 transition-opacity"
                         >
                           <img
                             src={journalComp.logoUrl}
@@ -835,7 +835,7 @@ export function CommsView({
 
                     {/* Quoted Repost Block */}
                     {p.repostContent && (
-                      <div className="p-3 rounded-2xl bg-[#071124]/90 border border-white/10 text-xs text-slate-200 space-y-1">
+                      <div className="p-3 rounded-2xl bg-[#121F46]/90 border border-white/10 text-xs text-slate-200 space-y-1">
                         <div className="font-bold text-[#F5D77A]">{p.repostAuthorName}</div>
                         <p className="whitespace-pre-wrap break-words leading-relaxed">
                           <MentionText
@@ -852,12 +852,12 @@ export function CommsView({
                       <button
                         type="button"
                         onClick={() => setZoomImageUrl(p.imageUrl || null)}
-                        className="block w-full rounded-2xl overflow-hidden border border-white/10 bg-black/30 hover:opacity-95 transition-opacity"
+                        className="block w-full rounded-2xl overflow-hidden border border-white/10 bg-[#121F46]/50 hover:opacity-95 transition-opacity"
                       >
                         <img
                           src={p.imageUrl}
                           alt={`Imagem publicada por ${authorDisplayName}`}
-                          className="w-full h-auto max-h-[520px] object-contain bg-black/25"
+                          className="w-full h-auto max-h-[520px] object-contain bg-[#121F46]/45"
                         />
                       </button>
                     )}
@@ -1063,7 +1063,7 @@ export function CommsView({
                                   setCommentMention((prev) => (prev?.postId === p.id ? null : prev))
                                 }
                                 placeholder="Escrever resposta... (use @ para marcar)"
-                                className="w-full px-3.5 py-1.5 rounded-full border border-white/15 bg-[#071124] focus:border-[#D4AF37]/60 text-xs text-white placeholder:text-slate-500 outline-none"
+                                className="w-full px-3.5 py-1.5 rounded-full border border-white/15 bg-[#121F46] focus:border-[#D4AF37]/60 text-xs text-white placeholder:text-slate-500 outline-none"
                               />
                               {commentMention && commentMention.postId === p.id && (
                                 <MentionAutocomplete
@@ -1109,12 +1109,12 @@ export function CommsView({
       {/* Repost / Quote Modal */}
       {repostTarget && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#0F1A3B]/75 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setRepostTarget(null)}
         >
           <form
             onSubmit={handleConfirmRepost}
-            className="max-w-md w-full rounded-3xl bg-[#0B1936] border border-[#D4AF37]/40 p-5 space-y-3 text-white shadow-2xl"
+            className="max-w-md w-full rounded-3xl bg-[#172554] border border-[#D4AF37]/40 p-5 space-y-3 text-white shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -1137,10 +1137,10 @@ export function CommsView({
               value={repostQuote}
               onChange={(e) => setRepostQuote(e.target.value)}
               placeholder="Adicionar comentário ao citar (opcional)..."
-              className="w-full px-3 py-2.5 rounded-2xl bg-[#071124] border border-white/15 focus:border-[#D4AF37]/60 text-xs text-white outline-none"
+              className="w-full px-3 py-2.5 rounded-2xl bg-[#121F46] border border-white/15 focus:border-[#D4AF37]/60 text-xs text-white outline-none"
             />
 
-            <div className="p-3 rounded-2xl bg-[#071124]/85 border border-white/10 text-xs text-slate-200 space-y-1">
+            <div className="p-3 rounded-2xl bg-[#121F46]/85 border border-white/10 text-xs text-slate-200 space-y-1">
               <div className="font-bold text-[#F5D77A]">
                 {repostTarget.journalName || repostTarget.postAsLabel || repostTarget.authorName}
               </div>
@@ -1161,7 +1161,7 @@ export function CommsView({
       {/* Photo Lightbox */}
       {zoomImageUrl && (
         <div
-          className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#0F1A3B]/90 flex items-center justify-center p-4"
           onClick={() => setZoomImageUrl(null)}
         >
           <button

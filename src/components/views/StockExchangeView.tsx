@@ -254,7 +254,7 @@ export function StockExchangeView({
       {telaBolsa === 'principal' && (
         <>
           {/* Cabeçalho Próprio da Bolsa de Valores de Londres (LSE) */}
-          <div className="rounded-2xl border border-[#d4af37]/35 bg-[#0b1120] p-5 space-y-4 shadow-xl">
+          <div className="rounded-2xl border border-[#d4af37]/35 bg-[#121F46] p-5 space-y-4 shadow-xl">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="space-y-1 min-w-0">
                 <div className="text-[10px] font-bold uppercase tracking-widest text-[#d4af37]">
@@ -310,7 +310,7 @@ export function StockExchangeView({
             </div>
 
             {/* Gráfico de Linha do Índice Geral */}
-            <div className="p-4 rounded-2xl bg-[#081736] border border-white/10">
+            <div className="p-4 rounded-2xl bg-[#172554] border border-white/10">
               <div className="flex items-center justify-between text-[11px] text-slate-400 mb-2">
                 <span>Desempenho do Índice LSE</span>
                 <span className="font-mono-num">Seg–Sex · 08:00 às 16:30</span>
@@ -320,7 +320,7 @@ export function StockExchangeView({
 
             {/* 3 Indicadores Resumo Lado a Lado */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-              <div className="p-3.5 rounded-xl bg-[#081736] border border-[#d4af37]/20">
+              <div className="p-3.5 rounded-xl bg-[#172554] border border-[#d4af37]/20">
                 <div className="text-[10px] uppercase tracking-wider text-slate-400">
                   Empresas Listadas
                 </div>
@@ -328,7 +328,7 @@ export function StockExchangeView({
                   {listedCompanies.length}
                 </div>
               </div>
-              <div className="p-3.5 rounded-xl bg-[#081736] border border-[#d4af37]/20">
+              <div className="p-3.5 rounded-xl bg-[#172554] border border-[#d4af37]/20">
                 <div className="text-[10px] uppercase tracking-wider text-slate-400">
                   Minha Carteira (£)
                 </div>
@@ -336,7 +336,7 @@ export function StockExchangeView({
                   {formatGBP(portfolioTotalGBP)}
                 </div>
               </div>
-              <div className="p-3.5 rounded-xl bg-[#081736] border border-[#d4af37]/20 min-w-0">
+              <div className="p-3.5 rounded-xl bg-[#172554] border border-[#d4af37]/20 min-w-0">
                 <div className="text-[10px] uppercase tracking-wider text-slate-400">
                   Corretora Ativa
                 </div>
@@ -356,7 +356,7 @@ export function StockExchangeView({
             <button
               type="button"
               onClick={() => setTelaBolsa('acoes')}
-              className="flex flex-col items-center justify-center gap-2 p-4 rounded-2xl bg-[#0b1120] hover:bg-[#081736] border border-[#d4af37]/30 hover:border-[#d4af37]/75 transition-all group"
+              className="flex flex-col items-center justify-center gap-2 p-4 rounded-2xl bg-[#121F46] hover:bg-[#172554] border border-[#d4af37]/30 hover:border-[#d4af37]/75 transition-all group"
             >
               <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center text-emerald-300 group-hover:scale-105 transition-transform">
                 <TrendingUp className="w-4 h-4" />
@@ -367,7 +367,7 @@ export function StockExchangeView({
             <button
               type="button"
               onClick={() => setTelaBolsa('carteira')}
-              className="flex flex-col items-center justify-center gap-2 p-4 rounded-2xl bg-[#0b1120] hover:bg-[#081736] border border-[#d4af37]/30 hover:border-[#d4af37]/75 transition-all group"
+              className="flex flex-col items-center justify-center gap-2 p-4 rounded-2xl bg-[#121F46] hover:bg-[#172554] border border-[#d4af37]/30 hover:border-[#d4af37]/75 transition-all group"
             >
               <div className="w-10 h-10 rounded-xl bg-[#d4af37]/15 border border-[#d4af37]/40 flex items-center justify-center text-[#d4af37] group-hover:scale-105 transition-transform">
                 <Briefcase className="w-4 h-4" />
@@ -378,7 +378,7 @@ export function StockExchangeView({
             <button
               type="button"
               onClick={() => setTelaBolsa('corretoras')}
-              className="flex flex-col items-center justify-center gap-2 p-4 rounded-2xl bg-[#0b1120] hover:bg-[#081736] border border-[#d4af37]/30 hover:border-[#d4af37]/75 transition-all group"
+              className="flex flex-col items-center justify-center gap-2 p-4 rounded-2xl bg-[#121F46] hover:bg-[#172554] border border-[#d4af37]/30 hover:border-[#d4af37]/75 transition-all group"
             >
               <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-400/40 flex items-center justify-center text-sky-300 group-hover:scale-105 transition-transform">
                 <Building2 className="w-4 h-4" />
@@ -389,7 +389,7 @@ export function StockExchangeView({
             <button
               type="button"
               onClick={() => setTelaBolsa('pregao')}
-              className="flex flex-col items-center justify-center gap-2 p-4 rounded-2xl bg-[#0b1120] hover:bg-[#081736] border border-[#d4af37]/30 hover:border-[#d4af37]/75 transition-all group"
+              className="flex flex-col items-center justify-center gap-2 p-4 rounded-2xl bg-[#121F46] hover:bg-[#172554] border border-[#d4af37]/30 hover:border-[#d4af37]/75 transition-all group"
             >
               <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-300 group-hover:scale-105 transition-transform">
                 <Newspaper className="w-4 h-4" />
@@ -406,7 +406,7 @@ export function StockExchangeView({
           <button
             type="button"
             onClick={() => setTelaBolsa('principal')}
-            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#0b1120] hover:bg-[#081736] border border-[#d4af37]/30 text-xs font-semibold text-slate-200 transition-colors"
+            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#121F46] hover:bg-[#172554] border border-[#d4af37]/30 text-xs font-semibold text-slate-200 transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5 text-[#d4af37]" />
             Voltar
@@ -414,7 +414,7 @@ export function StockExchangeView({
 
           {/* 1. INVESTIR (LISTA DE AÇÕES NEGOCIADAS) */}
           {telaBolsa === 'acoes' && (
-            <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-4">
+            <div className="rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
@@ -454,7 +454,7 @@ export function StockExchangeView({
               )}
 
               {listedCompanies.length === 0 ? (
-                <div className="p-6 rounded-xl bg-[#081736]/60 border border-white/10 text-center text-xs text-slate-400">
+                <div className="p-6 rounded-xl bg-[#172554]/60 border border-white/10 text-center text-xs text-slate-400">
                   Nenhuma companhia abriu capital na Bolsa de Londres ainda.
                 </div>
               ) : (
@@ -471,7 +471,7 @@ export function StockExchangeView({
                     return (
                       <div
                         key={c.id}
-                        className="rounded-xl bg-[#081736]/85 border border-white/10 overflow-hidden"
+                        className="rounded-xl bg-[#172554]/85 border border-white/10 overflow-hidden"
                       >
                         <button
                           type="button"
@@ -510,7 +510,7 @@ export function StockExchangeView({
 
                         {expanded && (
                           <div className="p-3.5 pt-0 border-t border-white/10 space-y-3">
-                            <div className="pt-3 p-3 rounded-xl bg-[#0b1120] border border-white/10">
+                            <div className="pt-3 p-3 rounded-xl bg-[#121F46] border border-white/10">
                               <StockLineChart points={safePrices} height={82} />
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
@@ -519,7 +519,7 @@ export function StockExchangeView({
                                 min={1}
                                 value={tradeQty}
                                 onChange={(e) => setTradeQty(e.target.value)}
-                                className="w-24 px-3 py-2 rounded-xl border border-white/15 bg-[#0b1120] text-xs font-mono-num text-white"
+                                className="w-24 px-3 py-2 rounded-xl border border-white/15 bg-[#121F46] text-xs font-mono-num text-white"
                               />
                               <button
                                 type="button"
@@ -550,7 +550,7 @@ export function StockExchangeView({
 
           {/* 2. MINHA CARTEIRA */}
           {telaBolsa === 'carteira' && (
-            <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-4">
+            <div className="rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
@@ -582,7 +582,7 @@ export function StockExchangeView({
               )}
 
               {myPortfolio.length === 0 ? (
-                <div className="p-6 rounded-xl bg-[#081736]/60 border border-white/10 text-center space-y-3">
+                <div className="p-6 rounded-xl bg-[#172554]/60 border border-white/10 text-center space-y-3">
                   <p className="text-xs text-slate-400">
                     Você ainda não possui ações em carteira.
                   </p>
@@ -604,7 +604,7 @@ export function StockExchangeView({
                     return (
                       <div
                         key={company.id}
-                        className="p-4 rounded-xl bg-[#081736] border border-white/10 space-y-3 text-xs"
+                        className="p-4 rounded-xl bg-[#172554] border border-white/10 space-y-3 text-xs"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <div className="flex items-center gap-3 min-w-0">
@@ -653,7 +653,7 @@ export function StockExchangeView({
                             onChange={(e) =>
                               setSellQtyMap((prev) => ({ ...prev, [company.id]: e.target.value }))
                             }
-                            className="w-20 px-2.5 py-1.5 rounded-lg border border-white/15 bg-[#0b1120] text-xs font-mono-num text-white"
+                            className="w-20 px-2.5 py-1.5 rounded-lg border border-white/15 bg-[#121F46] text-xs font-mono-num text-white"
                           />
                           <button
                             type="button"
@@ -674,7 +674,7 @@ export function StockExchangeView({
 
           {/* 3. CORRETORAS DE VALORES */}
           {telaBolsa === 'corretoras' && (
-            <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-4">
+            <div className="rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-4">
               <div>
                 <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
                   Acesso à Bolsa de Londres
@@ -688,7 +688,7 @@ export function StockExchangeView({
               </div>
 
               {brokerages.length === 0 ? (
-                <div className="p-5 rounded-xl bg-[#081736]/60 border border-white/10 text-xs text-slate-300">
+                <div className="p-5 rounded-xl bg-[#172554]/60 border border-white/10 text-xs text-slate-300">
                   Nenhuma Corretora de Valores autorizada no momento. Funde uma na seção{' '}
                   <strong>Empresas</strong> escolhendo o setor{' '}
                   <strong>Corretora de Valores &amp; Investimentos</strong>.
@@ -705,8 +705,8 @@ export function StockExchangeView({
                         key={b.id}
                         className={`p-4 rounded-xl border space-y-3 text-xs ${
                           isActive
-                            ? 'bg-[#081736] border-emerald-400/50'
-                            : 'bg-[#081736]/80 border-white/10'
+                            ? 'bg-[#172554] border-emerald-400/50'
+                            : 'bg-[#172554]/80 border-white/10'
                         }`}
                       >
                         <div className="flex items-start justify-between gap-3">
@@ -738,13 +738,13 @@ export function StockExchangeView({
                         </div>
 
                         <div className="grid grid-cols-2 gap-2 font-mono-num">
-                          <div className="p-2.5 rounded-xl bg-[#0b1120] border border-white/10">
+                          <div className="p-2.5 rounded-xl bg-[#121F46] border border-white/10">
                             <div className="text-[10px] text-slate-400">Corretagem</div>
                             <div className="font-bold text-[#d4af37]">
                               {(b.commissionPct ?? 1.5).toFixed(1)}%
                             </div>
                           </div>
-                          <div className="p-2.5 rounded-xl bg-[#0b1120] border border-white/10">
+                          <div className="p-2.5 rounded-xl bg-[#121F46] border border-white/10">
                             <div className="text-[10px] text-slate-400">Taxa de Adesão</div>
                             <div className="font-bold text-white">
                               {formatGBP(b.openingFeeGBP ?? 0)}
@@ -773,7 +773,7 @@ export function StockExchangeView({
           {/* 4. PREGÃO & FATOS RELEVANTES */}
           {telaBolsa === 'pregao' && (
             <div className="space-y-4">
-              <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-3">
+              <div className="rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5">
                     <Clock className="w-5 h-5 text-[#d4af37]" />
@@ -801,7 +801,7 @@ export function StockExchangeView({
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-3">
+              <div className="rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-3">
                 <div>
                   <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
                     Comunicados de Mercado
@@ -820,7 +820,7 @@ export function StockExchangeView({
                     {marketFacts.slice(0, 20).map((f) => (
                       <div
                         key={f.id}
-                        className="p-3.5 rounded-xl bg-[#081736] border border-white/10 text-xs space-y-1"
+                        className="p-3.5 rounded-xl bg-[#172554] border border-white/10 text-xs space-y-1"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-mono-num font-bold text-[#d4af37]">{f.ticker}</span>

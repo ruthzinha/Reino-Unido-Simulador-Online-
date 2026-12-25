@@ -40,7 +40,7 @@ export function StoryViewerModal({ stories, initialIndex, onClose }: StoryViewer
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-[#0F1A3B]/85 backdrop-blur-sm flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div
@@ -63,7 +63,7 @@ export function StoryViewerModal({ stories, initialIndex, onClose }: StoryViewer
 
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <div className="w-8 h-8 rounded-full bg-black/30 flex items-center justify-center text-sm shrink-0">
+              <div className="w-8 h-8 rounded-full bg-[#121F46]/50 flex items-center justify-center text-sm shrink-0">
                 {story.emoji}
               </div>
               <div className="min-w-0">
@@ -77,7 +77,7 @@ export function StoryViewerModal({ stories, initialIndex, onClose }: StoryViewer
             <button
               type="button"
               onClick={onClose}
-              className="w-8 h-8 rounded-full bg-black/30 hover:bg-black/50 flex items-center justify-center"
+              className="w-8 h-8 rounded-full bg-[#121F46]/50 hover:bg-[#121F46]/70 flex items-center justify-center"
               aria-label="Fechar destaque"
             >
               <X className="w-4 h-4" />
@@ -100,7 +100,7 @@ export function StoryViewerModal({ stories, initialIndex, onClose }: StoryViewer
             type="button"
             disabled={index === 0}
             onClick={() => setIndex((i) => Math.max(0, i - 1))}
-            className="w-9 h-9 rounded-full bg-black/30 disabled:opacity-30 flex items-center justify-center hover:bg-black/50"
+            className="w-9 h-9 rounded-full bg-[#121F46]/50 disabled:opacity-30 flex items-center justify-center hover:bg-[#121F46]/70"
             aria-label="Destaque anterior"
           >
             <ChevronLeft className="w-5 h-5" />
@@ -129,7 +129,7 @@ export function StoryViewerModal({ stories, initialIndex, onClose }: StoryViewer
               if (index < stories.length - 1) setIndex((i) => i + 1);
               else onClose();
             }}
-            className="w-9 h-9 rounded-full bg-black/30 flex items-center justify-center hover:bg-black/50"
+            className="w-9 h-9 rounded-full bg-[#121F46]/50 flex items-center justify-center hover:bg-[#121F46]/70"
             aria-label="Próximo destaque"
           >
             <ChevronRight className="w-5 h-5" />

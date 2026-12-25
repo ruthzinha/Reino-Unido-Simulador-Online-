@@ -591,7 +591,7 @@ export function ChristmasLoadingScreen({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#0B132B] text-[#F4F7FC] overflow-y-auto overflow-x-hidden select-none"
+      className="fixed inset-0 z-50 bg-[#121F46] text-[#F4F7FC] overflow-y-auto overflow-x-hidden select-none"
       style={{ backgroundColor: '#0B132B' }}
     >
       {/* Top Discreet Header */}
@@ -611,7 +611,7 @@ export function ChristmasLoadingScreen({
             onClick={handleToggleSound}
             aria-label={soundEnabled && !soundMuted ? 'Silenciar Big Ben e fogos' : 'Ativar som real do Big Ben e fogos'}
             title={soundEnabled && !soundMuted ? 'Silenciar Big Ben e fogos' : 'Ativar som real do Big Ben e fogos'}
-            className="w-8 h-8 rounded-full bg-[#0B132B]/75 border border-[#D4AF37]/50 hover:border-[#D4AF37] text-[#F2C96B] flex items-center justify-center backdrop-blur-xs transition-colors shadow-lg"
+            className="w-8 h-8 rounded-full bg-[#121F46]/75 border border-[#D4AF37]/50 hover:border-[#D4AF37] text-[#F2C96B] flex items-center justify-center backdrop-blur-xs transition-colors shadow-lg"
           >
             {soundEnabled && !soundMuted ? (
               <Volume2 className="w-4 h-4" strokeWidth={1.8} />
@@ -623,8 +623,8 @@ export function ChristmasLoadingScreen({
       </header>
 
       {/* Full-width 3:4 Starry London Background + Coordinate-Locked Big Ben Pulses + Fireworks Canvas */}
-      <div className="relative min-h-[100dvh] w-full flex flex-col items-center bg-[#0B132B]">
-        <div className="relative w-full max-w-[780px] aspect-[3/4] shrink-0 overflow-hidden bg-[#0B132B]">
+      <div className="relative min-h-[100dvh] w-full flex flex-col items-center bg-[#121F46]">
+        <div className="relative w-full max-w-[780px] aspect-[3/4] shrink-0 overflow-hidden bg-[#121F46]">
           <img
             src={LONDON_SKYLINE_SRC}
             alt="Céu noturno estrelado de Londres com Big Ben, Palácio de Westminster, bandeira do Reino Unido, Coroa Real e London Eye"
@@ -833,7 +833,7 @@ export function ChristmasLoadingScreen({
             })}
           </ol>
 
-          <div className="w-full p-3.5 rounded-xl bg-[#0F1B3B]/90 border border-[#D4AF37]/35 text-left flex items-start gap-3 shadow-xl backdrop-blur-xs">
+          <div className="w-full p-3.5 rounded-xl bg-[#172554]/90 border border-[#D4AF37]/35 text-left flex items-start gap-3 shadow-xl backdrop-blur-xs">
             <div className="w-7 h-7 rounded-lg bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#E8C966] flex items-center justify-center shrink-0 mt-0.5">
               <Info className="w-4 h-4" strokeWidth={1.8} />
             </div>

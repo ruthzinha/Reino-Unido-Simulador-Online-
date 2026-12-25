@@ -135,7 +135,7 @@ export function NotaryCrnPanel({
             <select
               value={certSector}
               onChange={(e) => setCertSector(e.target.value as CompanySector)}
-              className="w-full px-3 py-2.5 rounded-xl bg-[#0f172a] border border-[#d4af37]/35 text-white font-semibold"
+              className="w-full px-3 py-2.5 rounded-xl bg-[#172554] border border-[#d4af37]/35 text-white font-semibold"
             >
               {SECTOR_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -186,7 +186,7 @@ export function NotaryCrnPanel({
               {myCerts.map((cert) => (
                 <div
                   key={cert.id}
-                  className="p-3 rounded-xl bg-[#0f172a] border border-white/10 flex items-center justify-between gap-2"
+                  className="p-3 rounded-xl bg-[#172554] border border-white/10 flex items-center justify-between gap-2"
                 >
                   <div className="min-w-0">
                     <div className="font-mono-num font-bold text-[#f5d77a]">{cert.crn}</div>
@@ -241,7 +241,7 @@ export function NotaryCrnPanel({
               {pendingCerts.map((cert) => (
                 <div
                   key={cert.id}
-                  className="p-3 rounded-xl bg-[#0f172a] border border-white/10 flex flex-wrap items-center justify-between gap-2"
+                  className="p-3 rounded-xl bg-[#172554] border border-white/10 flex flex-wrap items-center justify-between gap-2"
                 >
                   <div>
                     <div className="font-bold text-white font-mono-num">

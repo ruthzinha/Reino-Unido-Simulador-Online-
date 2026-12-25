@@ -669,7 +669,7 @@ export const UniversitiesPanel: React.FC<UniversitiesPanelProps> = ({
 
                   {/* Management Panel (Somente Reitor nomeado, Dono privado ou Administrador) */}
                   {isExec && showMgmt && (
-                    <div className="p-4 rounded-xl bg-slate-950/60 border border-amber-400/35 space-y-4 text-xs">
+                    <div className="p-4 rounded-xl bg-[#121F46]/60 border border-amber-400/35 space-y-4 text-xs">
                       <div className="font-bold text-amber-300 flex items-center gap-1.5">
                         <UserPlus className="w-4 h-4" /> Administração da Reitoria · Taxas, Docentes & Minuta
                       </div>

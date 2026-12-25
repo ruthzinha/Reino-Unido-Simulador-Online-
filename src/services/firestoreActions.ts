@@ -1,6 +1,12 @@
 import { formatMonarchRoyalSignature } from '../utils/passport';
 import { findMentionedCitizens, normalizeCitizenHandle } from '../utils/mentions';
 import {
+  DEVICE_ALREADY_REGISTERED_MESSAGE,
+  MASTER_ADMIN_EMAIL,
+  getOrCreateDeviceId,
+  sanitizeDeviceId,
+} from '../utils/deviceId';
+import {
   POST_MAX_LENGTH,
   filterActivePosts,
   isPostExpired,
@@ -538,6 +544,7 @@ export async function fsRegisterCitizen(payload: {
   slogan?: string;
   adminPasscode?: string;
   claimRoyalAdmin?: boolean;
+  deviceId?: string;
 }): Promise<GameSnapshot> {
   const { firestoreMod, db, auth } = getActiveBundleOrThrow();
   const { collection, doc, getDoc, getDocs, setDoc, serverTimestamp } = firestoreMod;
@@ -736,6 +743,30 @@ export async function fsRegisterCitizen(payload: {
     });
   }
 
+  // Trava Anti-Fake leve (1 conta por dispositivo) — executada APENAS na criação de nova conta
+  // Exceção total para conta/e-mail de Administrador (mestre ou adminEmail configurado)
+  const isAdminBypass =
+    wantsRoyalAdminClaim ||
+    (rawEmail !== '' && (rawEmail === MASTER_ADMIN_EMAIL || rawEmail === adminEmail));
+  const cleanDeviceId = !isAdminBypass
+    ? sanitizeDeviceId(payload.deviceId) || sanitizeDeviceId(getOrCreateDeviceId())
+    : '';
+
+  if (!isAdminBypass && cleanDeviceId) {
+    try {
+      const deviceSnap = await getDoc(doc(db, 'dispositivos_registrados', cleanDeviceId));
+      if (deviceSnap.exists()) {
+        throw new Error(`DISPOSITIVO_JA_REGISTRADO:${DEVICE_ALREADY_REGISTERED_MESSAGE}`);
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith('DISPOSITIVO_JA_REGISTRADO:')) {
+        throw err;
+      }
+      // Se houver falha de permissão antes da deploy das regras, não impede login legítimo
+      console.warn('Aviso ao verificar dispositivo registrado:', err);
+    }
+  }
+
   // New player registration -> ALWAYS saved to Firestore collection `jogadores` with status: 'pendente'
   const uid = auth.currentUser?.uid || genId('cit');
   const newCitizen: Citizen = {
@@ -784,10 +815,27 @@ export async function fsRegisterCitizen(payload: {
       aprovado: false,
       approvalStatus: 'pending',
       dataCadastro: serverTimestamp(),
+      ...(cleanDeviceId ? { deviceId: cleanDeviceId } : {}),
     };
     await setDoc(doc(db, 'jogadores', uid), docPayload);
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, `jogadores/${uid}`);
+  }
+
+  // Registra o identificador único do dispositivo após criação bem-sucedida (ignora para admin)
+  if (!isAdminBypass && cleanDeviceId) {
+    try {
+      await setDoc(doc(db, 'dispositivos_registrados', cleanDeviceId), {
+        deviceId: cleanDeviceId,
+        userId: uid,
+        email: rawEmail || '',
+        politicalName: cleanName,
+        createdAt: serverTimestamp(),
+        createdAtMs: now,
+      });
+    } catch (err) {
+      console.warn('Aviso ao salvar dispositivo registrado:', err);
+    }
   }
 
   await updatePartyCounts([...allCitizens, newCitizen]);

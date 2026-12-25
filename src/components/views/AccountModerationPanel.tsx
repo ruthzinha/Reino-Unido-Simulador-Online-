@@ -172,7 +172,7 @@ export function AccountModerationPanel({
   return (
     <div className="space-y-6">
       {/* Cabeçalho */}
-      <div className="bg-[#0b1120] border border-[#d4af37]/35 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-[#121F46] border border-[#d4af37]/35 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-[#d4af37] text-xs font-bold uppercase tracking-wider">
             <ShieldAlert className="w-4 h-4" />
@@ -203,7 +203,7 @@ export function AccountModerationPanel({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <form
           onSubmit={handleSuspendSubmit}
-          className="lg:col-span-5 bg-[#0b1120] border border-amber-400/35 rounded-2xl p-5 space-y-4 h-fit"
+          className="lg:col-span-5 bg-[#121F46] border border-amber-400/35 rounded-2xl p-5 space-y-4 h-fit"
         >
           <div className="border-b border-white/10 pb-3">
             <h4 className="font-display text-lg font-bold text-amber-300 flex items-center gap-2">
@@ -285,7 +285,7 @@ export function AccountModerationPanel({
         </form>
 
         {/* Lista de Contas Suspensas Atualmente */}
-        <div className="lg:col-span-7 bg-[#0b1120] border border-[#d4af37]/30 rounded-2xl p-5 space-y-4">
+        <div className="lg:col-span-7 bg-[#121F46] border border-[#d4af37]/30 rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between border-b border-white/10 pb-3">
             <h4 className="font-display text-lg font-bold text-white flex items-center gap-2">
               <UserX className="w-4 h-4 text-amber-300" />
@@ -342,7 +342,7 @@ export function AccountModerationPanel({
                       </div>
                     </div>
 
-                    <div className="p-2.5 rounded-xl bg-black/30 border border-white/10 text-xs text-slate-200">
+                    <div className="p-2.5 rounded-xl bg-[#121F46]/50 border border-white/10 text-xs text-slate-200">
                       <span className="font-bold text-amber-300">Motivo:</span>{' '}
                       {getSuspensionReasonText(cit)}
                     </div>
@@ -368,7 +368,7 @@ export function AccountModerationPanel({
 
       {/* B) BANIMENTO PERMANENTE */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-5 bg-[#0b1120] border border-rose-500/45 rounded-2xl p-5 space-y-4 h-fit">
+        <div className="lg:col-span-5 bg-[#121F46] border border-rose-500/45 rounded-2xl p-5 space-y-4 h-fit">
           <div className="border-b border-white/10 pb-3">
             <h4 className="font-display text-lg font-bold text-rose-300 flex items-center gap-2">
               <Ban className="w-4 h-4" />
@@ -419,7 +419,7 @@ export function AccountModerationPanel({
         </div>
 
         {/* Lista de E-mails Banidos Permanentemente */}
-        <div className="lg:col-span-7 bg-[#0b1120] border border-rose-500/30 rounded-2xl p-5 space-y-4">
+        <div className="lg:col-span-7 bg-[#121F46] border border-rose-500/30 rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between border-b border-white/10 pb-3">
             <h4 className="font-display text-lg font-bold text-white flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-rose-400" />
@@ -470,7 +470,7 @@ export function AccountModerationPanel({
       {/* Modal de Confirmação Dupla de Banimento Permanente */}
       {banStep > 0 && banTarget && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#0F1A3B]/80 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => {
             if (!busy) {
               setBanStep(0);
@@ -479,7 +479,7 @@ export function AccountModerationPanel({
           }}
         >
           <div
-            className="max-w-md w-full rounded-3xl bg-[#0b1120] border border-rose-500/60 p-6 space-y-4 text-white shadow-2xl"
+            className="max-w-md w-full rounded-3xl bg-[#121F46] border border-rose-500/60 p-6 space-y-4 text-white shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-2">

@@ -172,7 +172,7 @@ export function HmPrisonPanel({
             className={`relative h-full min-h-[96px] flex flex-col items-center justify-center gap-2 px-3 py-3 rounded-2xl border text-center transition-all ${
               activeModal === 'imprison'
                 ? 'bg-[#172554] border-[#d4af37] shadow-[0_0_0_1px_rgba(212,175,55,0.45)]'
-                : 'bg-[#0f172a]/90 border-[#1e3560] hover:bg-[#172554]/80 hover:border-rose-400/60'
+                : 'bg-[#172554]/90 border-[#1e3560] hover:bg-[#172554]/80 hover:border-rose-400/60'
             }`}
           >
             <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-rose-500/15">
@@ -189,7 +189,7 @@ export function HmPrisonPanel({
             className={`relative h-full min-h-[96px] flex flex-col items-center justify-center gap-2 px-3 py-3 rounded-2xl border text-center transition-all ${
               activeModal === 'release'
                 ? 'bg-[#172554] border-[#d4af37] shadow-[0_0_0_1px_rgba(212,175,55,0.45)]'
-                : 'bg-[#0f172a]/90 border-[#1e3560] hover:bg-[#172554]/80 hover:border-emerald-400/60'
+                : 'bg-[#172554]/90 border-[#1e3560] hover:bg-[#172554]/80 hover:border-emerald-400/60'
             }`}
           >
             <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-emerald-500/15">
@@ -217,7 +217,7 @@ export function HmPrisonPanel({
               Durante o cumprimento da pena ficam bloqueadas votações, projetos de lei, discursos, publicações e chats até a liberação automática ou Alvará de Soltura.
             </p>
           </div>
-          <div className="px-3.5 py-2 rounded-xl bg-black/40 border border-rose-400/40 text-right shrink-0">
+          <div className="px-3.5 py-2 rounded-xl bg-[#121F46]/60 border border-rose-400/40 text-right shrink-0">
             <div className="text-[10px] uppercase tracking-wider text-rose-300 font-bold">
               Tempo restante
             </div>
@@ -234,7 +234,7 @@ export function HmPrisonPanel({
       )}
 
       {/* Lista Pública de Detentos Atuais */}
-      <div className="bg-[#0b1120] border border-[#d4af37]/30 rounded-2xl p-5 space-y-4">
+      <div className="bg-[#121F46] border border-[#d4af37]/30 rounded-2xl p-5 space-y-4">
         <div className="space-y-1.5 border-b border-white/10 pb-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -282,7 +282,7 @@ export function HmPrisonPanel({
                     <div className="flex items-center gap-3.5 min-w-0">
                       {/* Avatar do detento com sobreposição visual de grades metálicas verticais */}
                       <div
-                        className="relative w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden shrink-0 border-2 border-slate-500/80 bg-[#091224] shadow-inner"
+                        className="relative w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden shrink-0 border-2 border-slate-500/80 bg-[#121F46] shadow-inner"
                         aria-label={`Detento ${prisoner.politicalName} atrás das grades`}
                       >
                         <div className="w-full h-full brightness-90 contrast-105">
@@ -326,7 +326,7 @@ export function HmPrisonPanel({
                       </div>
                     </div>
 
-                    <div className="px-2.5 py-1.5 rounded-xl bg-[#0b1120] border border-[#d4af37]/35 text-right shrink-0">
+                    <div className="px-2.5 py-1.5 rounded-xl bg-[#121F46] border border-[#d4af37]/35 text-right shrink-0">
                       <div className="flex items-center justify-end gap-1 text-[10px] font-bold text-[#d4af37]">
                         <Clock className="w-3 h-3" />
                         <span>Restante</span>
@@ -342,7 +342,7 @@ export function HmPrisonPanel({
                     </div>
                   </div>
 
-                  <div className="p-2.5 rounded-xl bg-black/30 border border-white/10 text-xs text-slate-200 leading-relaxed">
+                  <div className="p-2.5 rounded-xl bg-[#121F46]/50 border border-white/10 text-xs text-slate-200 leading-relaxed">
                     <span className="font-bold text-rose-300">Motivo da detenção:</span>{' '}
                     {getPrisonReasonText(prisoner)}
                   </div>
@@ -356,11 +356,11 @@ export function HmPrisonPanel({
       {/* Modal 1: Expedir Ordem de Prisão */}
       {canManagePrison && activeModal === 'imprison' && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#0F1A3B]/75 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => !busy && setActiveModal(null)}
         >
           <div
-            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl bg-[#0b1120] border border-[#d4af37]/45 p-5 sm:p-6 space-y-4 shadow-2xl"
+            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl bg-[#121F46] border border-[#d4af37]/45 p-5 sm:p-6 space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-3">
@@ -503,11 +503,11 @@ export function HmPrisonPanel({
       {/* Modal 2: Alvará de Soltura */}
       {canManagePrison && activeModal === 'release' && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#0F1A3B]/75 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => !busy && setActiveModal(null)}
         >
           <div
-            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl bg-[#0b1120] border border-[#d4af37]/45 p-5 sm:p-6 space-y-4 shadow-2xl"
+            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl bg-[#121F46] border border-[#d4af37]/45 p-5 sm:p-6 space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-3">

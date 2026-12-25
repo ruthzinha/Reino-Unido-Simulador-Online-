@@ -248,7 +248,7 @@ export function BarExamPanel({
         {canManageExams && showBuilder && (
           <form
             onSubmit={handlePublishExam}
-            className="p-4 rounded-2xl bg-[#071124] border border-[#D4AF37]/40 space-y-4 text-xs"
+            className="p-4 rounded-2xl bg-[#121F46] border border-[#D4AF37]/40 space-y-4 text-xs"
           >
             <div className="font-bold text-[#F5D77A] text-sm">
               Painel da Presidência — Criar Novo Exame da Ordem
@@ -262,7 +262,7 @@ export function BarExamPanel({
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="Ex.: XLII Exame Unificado da Ordem dos Advogados"
-                  className="w-full px-3 py-2 rounded-xl bg-[#0D1D3A] border border-white/15 text-white"
+                  className="w-full px-3 py-2 rounded-xl bg-[#172554] border border-white/15 text-white"
                 />
               </label>
               <label className="sm:col-span-2 space-y-1">
@@ -272,7 +272,7 @@ export function BarExamPanel({
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Orientações aos candidatos..."
-                  className="w-full px-3 py-2 rounded-xl bg-[#0D1D3A] border border-white/15 text-white"
+                  className="w-full px-3 py-2 rounded-xl bg-[#172554] border border-white/15 text-white"
                 />
               </label>
               <label className="space-y-1">
@@ -284,7 +284,7 @@ export function BarExamPanel({
                   required
                   value={minScorePct}
                   onChange={(e) => setMinScorePct(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#0D1D3A] border border-white/15 text-white font-mono-num"
+                  className="w-full px-3 py-2 rounded-xl bg-[#172554] border border-white/15 text-white font-mono-num"
                 />
               </label>
               <label className="space-y-1">
@@ -293,7 +293,7 @@ export function BarExamPanel({
                   type="datetime-local"
                   value={deadlineLocal}
                   onChange={(e) => setDeadlineLocal(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#0D1D3A] border border-white/15 text-white"
+                  className="w-full px-3 py-2 rounded-xl bg-[#172554] border border-white/15 text-white"
                 />
               </label>
             </div>
@@ -312,7 +312,7 @@ export function BarExamPanel({
               </div>
 
               {questions.map((q, qIdx) => (
-                <div key={q.id} className="p-3.5 rounded-xl bg-[#0D1D3A] border border-white/10 space-y-2.5">
+                <div key={q.id} className="p-3.5 rounded-xl bg-[#172554] border border-white/10 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-[#F5D77A]">Questão {qIdx + 1}</span>
                     {questions.length > 1 && (
@@ -331,7 +331,7 @@ export function BarExamPanel({
                     value={q.prompt}
                     onChange={(e) => updateQuestion(qIdx, { prompt: e.target.value })}
                     placeholder="Enunciado completo da questão..."
-                    className="w-full px-3 py-2 rounded-lg bg-[#071124] border border-white/15 text-white"
+                    className="w-full px-3 py-2 rounded-lg bg-[#121F46] border border-white/15 text-white"
                   />
                   <div className="space-y-1.5">
                     <div className="text-[11px] text-slate-400">
@@ -355,7 +355,7 @@ export function BarExamPanel({
                           value={opt}
                           onChange={(e) => updateOption(qIdx, oIdx, e.target.value)}
                           placeholder={`Alternativa ${String.fromCharCode(65 + oIdx)}`}
-                          className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#071124] border border-white/15 text-white"
+                          className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#121F46] border border-white/15 text-white"
                         />
                         {q.options.length > 2 && (
                           <button
@@ -394,7 +394,7 @@ export function BarExamPanel({
 
         {/* Active Exam Management Banner for President */}
         {canManageExams && openExam && (
-          <div className="p-3.5 rounded-xl bg-[#071124] border border-[#D4AF37]/30 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="p-3.5 rounded-xl bg-[#121F46] border border-[#D4AF37]/30 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div>
               <div className="font-bold text-[#F5D77A]">
                 Exame Vigente: {openExam.title}
@@ -435,7 +435,7 @@ export function BarExamPanel({
             </p>
           </div>
         ) : !openExam ? (
-          <div className="p-5 rounded-2xl bg-[#071124] border border-white/10 text-center space-y-2">
+          <div className="p-5 rounded-2xl bg-[#121F46] border border-white/10 text-center space-y-2">
             <ScrollText className="w-7 h-7 text-[#D4AF37]/60 mx-auto" />
             <p className="text-xs sm:text-sm font-semibold text-slate-200 leading-relaxed">
               Nenhum Exame da Ordem aberto no momento. Aguarde convocação da Presidência da Ordem
@@ -474,7 +474,7 @@ export function BarExamPanel({
           })()
         ) : (
           <form onSubmit={handleSubmitCandidate} className="space-y-3.5 text-xs">
-            <div className="p-3.5 rounded-xl bg-[#071124] border border-[#D4AF37]/30 space-y-1">
+            <div className="p-3.5 rounded-xl bg-[#121F46] border border-[#D4AF37]/30 space-y-1">
               <div className="font-bold text-white text-sm">{openExam.title}</div>
               {openExam.description && (
                 <p className="text-slate-300 leading-relaxed">{openExam.description}</p>
@@ -542,7 +542,7 @@ export function BarExamPanel({
               {openExam.attempts.map((a) => (
                 <div
                   key={a.userId}
-                  className="px-3 py-2 rounded-lg bg-[#071124] border border-white/10 flex items-center justify-between gap-2"
+                  className="px-3 py-2 rounded-lg bg-[#121F46] border border-white/10 flex items-center justify-between gap-2"
                 >
                   <span className="font-semibold text-white truncate">{a.politicalName}</span>
                   <span
@@ -662,11 +662,11 @@ export function BarExamBuilderModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+      className="fixed inset-0 z-50 bg-[#0F1A3B]/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-[#0b1530] border border-[#d4af37]/50 shadow-2xl p-5 space-y-4 text-xs text-white"
+        className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-[#121F46] border border-[#d4af37]/50 shadow-2xl p-5 space-y-4 text-xs text-white"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-3">
@@ -686,7 +686,7 @@ export function BarExamBuilderModal({
         </div>
 
         {!canManageExams ? (
-          <div className="p-4 rounded-xl bg-[#071124] border border-white/10 text-slate-300 flex items-center gap-2">
+          <div className="p-4 rounded-xl bg-[#121F46] border border-white/10 text-slate-300 flex items-center gap-2">
             <Lock className="w-4 h-4 text-[#D4AF37] shrink-0" />
             <span>Exclusivo para a Presidência da Ordem dos Advogados ou a Administradora.</span>
           </div>
@@ -701,7 +701,7 @@ export function BarExamBuilderModal({
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="Ex.: XLII Exame Unificado da Ordem dos Advogados"
-                  className="w-full px-3 py-2 rounded-xl bg-[#071124] border border-white/15 text-white"
+                  className="w-full px-3 py-2 rounded-xl bg-[#121F46] border border-white/15 text-white"
                 />
               </label>
               <label className="sm:col-span-2 space-y-1">
@@ -711,7 +711,7 @@ export function BarExamBuilderModal({
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Orientações aos candidatos..."
-                  className="w-full px-3 py-2 rounded-xl bg-[#071124] border border-white/15 text-white"
+                  className="w-full px-3 py-2 rounded-xl bg-[#121F46] border border-white/15 text-white"
                 />
               </label>
               <label className="space-y-1">
@@ -723,7 +723,7 @@ export function BarExamBuilderModal({
                   required
                   value={minScorePct}
                   onChange={(e) => setMinScorePct(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#071124] border border-white/15 text-white font-mono-num"
+                  className="w-full px-3 py-2 rounded-xl bg-[#121F46] border border-white/15 text-white font-mono-num"
                 />
               </label>
               <label className="space-y-1">
@@ -732,7 +732,7 @@ export function BarExamBuilderModal({
                   type="datetime-local"
                   value={deadlineLocal}
                   onChange={(e) => setDeadlineLocal(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#071124] border border-white/15 text-white"
+                  className="w-full px-3 py-2 rounded-xl bg-[#121F46] border border-white/15 text-white"
                 />
               </label>
             </div>
@@ -751,7 +751,7 @@ export function BarExamBuilderModal({
               </div>
 
               {questions.map((q, qIdx) => (
-                <div key={q.id} className="p-3.5 rounded-xl bg-[#071124] border border-white/10 space-y-2.5">
+                <div key={q.id} className="p-3.5 rounded-xl bg-[#121F46] border border-white/10 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-[#F5D77A]">Questão {qIdx + 1}</span>
                     {questions.length > 1 && (
@@ -770,7 +770,7 @@ export function BarExamBuilderModal({
                     value={q.prompt}
                     onChange={(e) => updateQuestion(qIdx, { prompt: e.target.value })}
                     placeholder="Enunciado completo da questão..."
-                    className="w-full px-3 py-2 rounded-lg bg-[#0D1D3A] border border-white/15 text-white"
+                    className="w-full px-3 py-2 rounded-lg bg-[#172554] border border-white/15 text-white"
                   />
                   <div className="space-y-1.5">
                     <div className="text-[11px] text-slate-400">
@@ -794,7 +794,7 @@ export function BarExamBuilderModal({
                           value={opt}
                           onChange={(e) => updateOption(qIdx, oIdx, e.target.value)}
                           placeholder={`Alternativa ${String.fromCharCode(65 + oIdx)}`}
-                          className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#0D1D3A] border border-white/15 text-white"
+                          className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#172554] border border-white/15 text-white"
                         />
                         {q.options.length > 2 && (
                           <button

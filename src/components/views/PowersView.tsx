@@ -1712,7 +1712,7 @@ export function PowersView({
                   }`}
                 >
                   {typeof item.badge === 'number' && (
-                    <span className="absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#0f172a] border border-[#d4af37]/50 text-[#f3d479] text-[9px] font-bold flex items-center justify-center font-mono-num">
+                    <span className="absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#172554] border border-[#d4af37]/50 text-[#f3d479] text-[9px] font-bold flex items-center justify-center font-mono-num">
                       {item.badge}
                     </span>
                   )}
@@ -2342,7 +2342,7 @@ export function PowersView({
                           />
                         </div>
                       ) : (
-                        <div className="w-13 h-13 rounded-xl border border-dashed border-[#d4af37]/60 bg-[#0f172a] flex items-center justify-center text-sm font-bold text-[#d4af37] shrink-0">
+                        <div className="w-13 h-13 rounded-xl border border-dashed border-[#d4af37]/60 bg-[#172554] flex items-center justify-center text-sm font-bold text-[#d4af37] shrink-0">
                           1º
                         </div>
                       )}
@@ -2397,7 +2397,7 @@ export function PowersView({
                             />
                           </div>
                         ) : (
-                          <div className="w-13 h-13 rounded-xl border border-dashed border-[#d4af37]/45 bg-[#0f172a] flex items-center justify-center text-sm font-bold text-[#d4af37] shrink-0">
+                          <div className="w-13 h-13 rounded-xl border border-dashed border-[#d4af37]/45 bg-[#172554] flex items-center justify-center text-sm font-bold text-[#d4af37] shrink-0">
                             2º
                           </div>
                         )}
@@ -2629,7 +2629,7 @@ export function PowersView({
                               <strong className="text-[#d4af37]">{formatGBP(limitGBP)}</strong>
                             </span>
                           </div>
-                          <div className="h-1.5 w-full rounded-full bg-[#0f172a] overflow-hidden border border-white/10">
+                          <div className="h-1.5 w-full rounded-full bg-[#172554] overflow-hidden border border-white/10">
                             <div
                               className={`h-full rounded-full transition-all ${
                                 quotaPct >= 90
@@ -3408,7 +3408,7 @@ export function PowersView({
                   <button
                     type="button"
                     onClick={() => setExecSub('pib')}
-                    className="px-3 py-1.5 rounded-xl bg-[#0f172a]/85 hover:bg-[#172554] border border-[#d4af37]/55 text-amber-200 text-[11px] font-bold inline-flex items-center gap-1.5 backdrop-blur-sm transition-colors"
+                    className="px-3 py-1.5 rounded-xl bg-[#172554]/85 hover:bg-[#172554] border border-[#d4af37]/55 text-amber-200 text-[11px] font-bold inline-flex items-center gap-1.5 backdrop-blur-sm transition-colors"
                   >
                     <BarChart3 className="w-3.5 h-3.5 text-sky-400" />
                     <span>Ver PIB &amp; Regiões</span>
@@ -3484,7 +3484,7 @@ export function PowersView({
                               />
                             </div>
                           ) : (
-                            <div className="w-12 h-12 rounded-xl border border-dashed border-[#d4af37]/55 bg-[#0f172a] flex items-center justify-center text-xs font-bold text-[#d4af37] shrink-0">
+                            <div className="w-12 h-12 rounded-xl border border-dashed border-[#d4af37]/55 bg-[#172554] flex items-center justify-center text-xs font-bold text-[#d4af37] shrink-0">
                               1º
                             </div>
                           )}
@@ -3558,7 +3558,7 @@ export function PowersView({
                               />
                             </div>
                           ) : (
-                            <div className="w-12 h-12 rounded-xl border border-dashed border-[#d4af37]/45 bg-[#0f172a] flex items-center justify-center text-xs font-bold text-[#d4af37] shrink-0">
+                            <div className="w-12 h-12 rounded-xl border border-dashed border-[#d4af37]/45 bg-[#172554] flex items-center justify-center text-xs font-bold text-[#d4af37] shrink-0">
                               2º
                             </div>
                           )}
@@ -3965,7 +3965,7 @@ export function PowersView({
                           return (
                             <div
                               key={`audit_${inst.id}`}
-                              className="p-3 rounded-xl bg-[#081736]/75 border border-[#d4af37]/25 space-y-2 text-xs"
+                              className="p-3 rounded-xl bg-[#172554]/75 border border-[#d4af37]/25 space-y-2 text-xs"
                             >
                               <div className="flex items-center justify-between gap-2">
                                 <span className="font-bold text-white leading-snug break-words">{inst.name}</span>
@@ -4026,7 +4026,7 @@ export function PowersView({
                     </div>
                   </div>
                 ) : (
-                  <div className="p-3 rounded-xl bg-[#081736]/60 border border-white/10 text-[11px] text-slate-300 flex items-center gap-2">
+                  <div className="p-3 rounded-xl bg-[#172554]/60 border border-white/10 text-[11px] text-slate-300 flex items-center gap-2">
                     <Lock className="w-3.5 h-3.5 text-[#d4af37] shrink-0" />
                     <span>
                       Sigilo Bancário protegido: nomes de titulares, saldos e chaves são exibidos exclusivamente ao Governador, Vice-Governador e membros do Comitê Monetário do Banco da Inglaterra.
@@ -4932,7 +4932,7 @@ export function PowersView({
             <button
               type="button"
               onClick={() => (onNavigate ? onNavigate('powers', 'commons') : setSub('commons'))}
-              className="px-4 py-2 rounded-xl bg-[#012169] hover:bg-[#0B2358] text-white text-xs font-bold whitespace-nowrap"
+              className="px-4 py-2 rounded-xl bg-[#012169] hover:bg-[#172554] text-white text-xs font-bold whitespace-nowrap"
             >
               Ver Governo da União (Westminster)
             </button>
@@ -4988,7 +4988,7 @@ export function PowersView({
                       className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 border ${
                         isActive
                           ? 'bg-[#D4AF37] text-[#0f172a] border-[#D4AF37] shadow-xs'
-                          : 'bg-[#0f172a] border-blue-400/25 text-slate-300 hover:text-white'
+                          : 'bg-[#172554] border-blue-400/25 text-slate-300 hover:text-white'
                       }`}
                     >
                       {nObj.name}

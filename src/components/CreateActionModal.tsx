@@ -90,14 +90,14 @@ function InstitutionEmblem({
         alt={alt}
         referrerPolicy="no-referrer"
         onError={() => setImgErr(true)}
-        className="w-11 h-11 rounded-xl object-cover shrink-0 border-2 bg-[#081530]"
+        className="w-11 h-11 rounded-xl object-cover shrink-0 border-2 bg-[#172554]"
         style={{ borderColor: accentColor }}
       />
     );
   }
   return (
     <div
-      className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 border-2 bg-gradient-to-br from-[#0F2859] to-[#081530] text-[#D4AF37]"
+      className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 border-2 bg-gradient-to-br from-[#0F2859] to-[#172554] text-[#D4AF37]"
       style={{ borderColor: accentColor }}
     >
       <Landmark className="w-5 h-5" />
@@ -287,15 +287,15 @@ export function CreateActionModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-[#0F1A3B]/80 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={handleClose}
     >
       <div
-        className="w-full sm:max-w-xl rounded-t-3xl sm:rounded-3xl bg-[#0B1936] border border-[#D4AF37]/40 text-white shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+        className="w-full sm:max-w-xl rounded-t-3xl sm:rounded-3xl bg-[#172554] border border-[#D4AF37]/40 text-white shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-5 py-3.5 bg-[#071124] border-b border-[#1E3560] flex items-center justify-between gap-3 shrink-0">
+        <div className="px-5 py-3.5 bg-[#121F46] border-b border-[#1E3560] flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             {mode !== 'menu' && (
               <button
@@ -359,7 +359,7 @@ export function CreateActionModal({
               type="button"
               disabled={isImprisoned}
               onClick={() => setMode('rede')}
-              className="w-full text-left p-4 rounded-2xl bg-gradient-to-br from-[#0F244D] to-[#081530] border border-[#D4AF37]/30 hover:border-[#D4AF37] disabled:opacity-50 transition-all flex items-center gap-3.5 group"
+              className="w-full text-left p-4 rounded-2xl bg-gradient-to-br from-[#172554] to-[#172554] border border-[#D4AF37]/30 hover:border-[#D4AF37] disabled:opacity-50 transition-all flex items-center gap-3.5 group"
             >
               <div className="w-12 h-12 rounded-2xl bg-[#D4AF37]/15 border border-[#D4AF37]/45 flex items-center justify-center shrink-0">
                 <Megaphone className="w-5 h-5 text-[#D4AF37]" />
@@ -392,8 +392,8 @@ export function CreateActionModal({
               }}
               className={`w-full text-left p-4 rounded-2xl border transition-all flex items-center gap-3.5 group disabled:opacity-50 ${
                 canPublishJournal
-                  ? 'bg-gradient-to-br from-[#102652] to-[#081530] border-[#D4AF37]/30 hover:border-[#D4AF37]'
-                  : 'bg-[#081530]/75 border-white/10 hover:border-white/25'
+                  ? 'bg-gradient-to-br from-[#102652] to-[#172554] border-[#D4AF37]/30 hover:border-[#D4AF37]'
+                  : 'bg-[#172554]/75 border-white/10 hover:border-white/25'
               }`}
             >
               <div
@@ -435,8 +435,8 @@ export function CreateActionModal({
               onClick={() => setMode('instituicoes')}
               className={`w-full text-left p-4 rounded-2xl border transition-all flex items-center gap-3.5 group ${
                 canPublishOfficial && !isImprisoned
-                  ? 'bg-gradient-to-br from-[#102652] to-[#081530] border-[#D4AF37]/30 hover:border-[#D4AF37]'
-                  : 'bg-[#081530]/75 border-white/10 opacity-60 cursor-not-allowed'
+                  ? 'bg-gradient-to-br from-[#102652] to-[#172554] border-[#D4AF37]/30 hover:border-[#D4AF37]'
+                  : 'bg-[#172554]/75 border-white/10 opacity-60 cursor-not-allowed'
               }`}
             >
               <div
@@ -502,7 +502,7 @@ export function CreateActionModal({
             {mode === 'jornais' && activeJournal && (
               <div className="space-y-2.5">
                 <div className="flex items-center gap-3">
-                  <div className="w-11 h-11 rounded-full overflow-hidden border-2 border-[#D4AF37] bg-[#071124] flex items-center justify-center shrink-0">
+                  <div className="w-11 h-11 rounded-full overflow-hidden border-2 border-[#D4AF37] bg-[#121F46] flex items-center justify-center shrink-0">
                     {activeJournal.logoUrl ? (
                       <img
                         src={activeJournal.logoUrl}
@@ -529,7 +529,7 @@ export function CreateActionModal({
                   <select
                     value={activeJournal.id}
                     onChange={(e) => setSelectedJournalId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#071124] border border-[#1E3560] text-xs font-semibold text-white outline-none focus:border-[#D4AF37]/60"
+                    className="w-full px-3 py-2 rounded-xl bg-[#121F46] border border-[#1E3560] text-xs font-semibold text-white outline-none focus:border-[#D4AF37]/60"
                   >
                     {myMediaCompanies.map((jc) => (
                       <option key={jc.id} value={jc.id}>
@@ -545,7 +545,7 @@ export function CreateActionModal({
               <div className="space-y-2.5">
                 <div className="flex items-center gap-3">
                   {activeOfficial.type === 'crown' ? (
-                    <div className="w-11 h-11 rounded-xl bg-[#071124] border-2 border-[#D4AF37] flex items-center justify-center shrink-0 p-1">
+                    <div className="w-11 h-11 rounded-xl bg-[#121F46] border-2 border-[#D4AF37] flex items-center justify-center shrink-0 p-1">
                       <RoyalCoatOfArmsSvg className="w-9 h-9" />
                     </div>
                   ) : (
@@ -572,7 +572,7 @@ export function CreateActionModal({
                   <select
                     value={activeOfficial.key}
                     onChange={(e) => setSelectedOfficialKey(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#071124] border border-[#1E3560] text-xs font-semibold text-white outline-none focus:border-[#D4AF37]/60"
+                    className="w-full px-3 py-2 rounded-xl bg-[#121F46] border border-[#1E3560] text-xs font-semibold text-white outline-none focus:border-[#D4AF37]/60"
                   >
                     {officialOptions.map((opt) => (
                       <option key={opt.key} value={opt.key}>
@@ -613,7 +613,7 @@ export function CreateActionModal({
                     ? 'Redija o comunicado oficial ou nota institucional... (use @ para mencionar)'
                     : `No que você está pensando? Compartilhe na ${SOCIAL_NETWORK_NAME}... (use @ para mencionar)`
                 }
-                className="w-full px-3.5 py-3 rounded-2xl bg-[#071124] border border-[#1E3560] focus:border-[#D4AF37]/65 text-sm text-white placeholder:text-slate-500 leading-relaxed outline-none resize-y min-h-[140px]"
+                className="w-full px-3.5 py-3 rounded-2xl bg-[#121F46] border border-[#1E3560] focus:border-[#D4AF37]/65 text-sm text-white placeholder:text-slate-500 leading-relaxed outline-none resize-y min-h-[140px]"
               />
               {mention && (
                 <MentionAutocomplete
@@ -664,7 +664,7 @@ export function CreateActionModal({
                         className={`px-3 py-2 rounded-xl border text-xs font-bold transition-all text-center ${
                           active
                             ? cat.activeClass
-                            : 'bg-[#071124] border-[#1E3560] text-slate-300 hover:border-[#D4AF37]/45'
+                            : 'bg-[#121F46] border-[#1E3560] text-slate-300 hover:border-[#D4AF37]/45'
                         }`}
                       >
                         {cat.label}
@@ -677,7 +677,7 @@ export function CreateActionModal({
 
             {/* Exclusive institutional quick tools */}
             {mode === 'instituicoes' && institutionalActions.length > 0 && (
-              <div className="space-y-2 p-3 rounded-2xl bg-[#071124]/80 border border-[#D4AF37]/25">
+              <div className="space-y-2 p-3 rounded-2xl bg-[#121F46]/80 border border-[#D4AF37]/25">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-[#F5D77A]">
                   Atos &amp; Ferramentas Exclusivas da Instituição
                 </div>
@@ -690,7 +690,7 @@ export function CreateActionModal({
                         onClose();
                         onSelect({ tab: act.tab, sub: act.sub });
                       }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0F244D] hover:bg-[#17336B] border border-[#D4AF37]/35 text-[11px] font-semibold text-white transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#172554] hover:bg-[#17336B] border border-[#D4AF37]/35 text-[11px] font-semibold text-white transition-colors"
                       title={act.description}
                     >
                       <span>{act.label}</span>
@@ -703,7 +703,7 @@ export function CreateActionModal({
 
             {/* Image Preview */}
             {imageUrl && (
-              <div className="relative w-full rounded-2xl overflow-hidden border border-[#1E3560] bg-black/40">
+              <div className="relative w-full rounded-2xl overflow-hidden border border-[#1E3560] bg-[#121F46]/60">
                 <img
                   src={imageUrl}
                   alt="Prévia da foto"
@@ -714,7 +714,7 @@ export function CreateActionModal({
                       setImageDims({ width: nw, height: nh });
                     }
                   }}
-                  className="w-full h-auto max-h-[380px] object-contain bg-black/30"
+                  className="w-full h-auto max-h-[380px] object-contain bg-[#121F46]/50"
                 />
                 <button
                   type="button"
@@ -722,7 +722,7 @@ export function CreateActionModal({
                     setImageUrl('');
                     setImageDims(null);
                   }}
-                  className="absolute top-2 right-2 p-1.5 rounded-full bg-black/80 text-white hover:bg-rose-600 transition-colors"
+                  className="absolute top-2 right-2 p-1.5 rounded-full bg-[#0F1A3B]/80 text-white hover:bg-rose-600 transition-colors"
                   aria-label="Remover foto"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -746,7 +746,7 @@ export function CreateActionModal({
 
             {/* Footer Controls */}
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
-              <label className="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#D4AF37]/40 bg-[#071124] hover:bg-[#132852] text-xs font-semibold text-[#F5D77A] transition-colors">
+              <label className="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#D4AF37]/40 bg-[#121F46] hover:bg-[#132852] text-xs font-semibold text-[#F5D77A] transition-colors">
                 <ImagePlus className="w-4 h-4" />
                 <span>{imageUrl ? 'Trocar Foto' : 'Anexar Foto'}</span>
                 <input

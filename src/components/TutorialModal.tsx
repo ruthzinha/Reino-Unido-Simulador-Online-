@@ -242,7 +242,7 @@ export function TutorialModal({ open, onClose }: TutorialModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+      className="fixed inset-0 z-50 bg-[#0F1A3B]/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
       onClick={onClose}
     >
       <div
@@ -250,7 +250,7 @@ export function TutorialModal({ open, onClose }: TutorialModalProps) {
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Modal Header */}
-        <div className="px-5 py-4 bg-[#071124] border-b border-[#D4AF37]/25 flex items-center justify-between gap-3 shrink-0">
+        <div className="px-5 py-4 bg-[#121F46] border-b border-[#D4AF37]/25 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/35 flex items-center justify-center shrink-0">
               <BookOpen className="w-5 h-5 text-[#D4AF37]" />
@@ -300,7 +300,7 @@ export function TutorialModal({ open, onClose }: TutorialModalProps) {
         {/* Section Body */}
         <div className="p-5 overflow-y-auto space-y-4">
           <div className={`p-4 sm:p-5 rounded-2xl bg-gradient-to-br ${active.accent} border border-white/15 flex items-center gap-3.5`}>
-            <div className="w-12 h-12 rounded-2xl bg-black/25 border border-white/15 flex items-center justify-center shrink-0">
+            <div className="w-12 h-12 rounded-2xl bg-[#121F46]/45 border border-white/15 flex items-center justify-center shrink-0">
               <Icon className="w-6 h-6 text-[#F5D77A]" />
             </div>
             <div className="min-w-0">

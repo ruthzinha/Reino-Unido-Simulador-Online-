@@ -213,7 +213,7 @@ export function HemicycleBar({
 
       {/* Proportional party hemicycle progress bar with majority marker */}
       <div className="relative">
-        <div className="w-full h-4 rounded-full bg-slate-900/90 border border-slate-700/80 overflow-hidden flex shadow-inner">
+        <div className="w-full h-4 rounded-full bg-[#172554]/90 border border-slate-700/80 overflow-hidden flex shadow-inner">
           {sortedParties.map((p) => (
             <div
               key={p.code}
@@ -247,7 +247,7 @@ export function HemicycleBar({
               return (
                 <div
                   key={`empty-${idx}`}
-                  className="p-3 rounded-xl border border-slate-800 bg-slate-900/40 flex items-center justify-between gap-2.5 min-h-[72px]"
+                  className="p-3 rounded-xl border border-slate-800 bg-[#172554]/40 flex items-center justify-between gap-2.5 min-h-[72px]"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div className="w-9 h-9 rounded-xl bg-slate-800/80 border border-slate-700/80 flex items-center justify-center text-xs font-bold font-mono-num text-slate-400 shrink-0">
@@ -279,7 +279,7 @@ export function HemicycleBar({
                 key={seat.userId}
                 type="button"
                 onClick={() => onSeatClick?.(seat)}
-                className="p-3 rounded-xl border border-slate-700/70 bg-slate-900/80 hover:bg-slate-800/90 hover:border-slate-600 transition-all text-left min-h-[72px] flex items-center justify-between gap-2.5 shadow-xs"
+                className="p-3 rounded-xl border border-slate-700/70 bg-[#172554]/80 hover:bg-slate-800/90 hover:border-slate-600 transition-all text-left min-h-[72px] flex items-center justify-between gap-2.5 shadow-xs"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="w-9 h-9 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center text-xs font-bold font-mono-num text-slate-200 shrink-0">

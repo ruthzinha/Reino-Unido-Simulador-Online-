@@ -507,7 +507,7 @@ export function LegalDocumentView({
   return (
     <div className="space-y-3 pt-1">
       {/* Official Royal Coat of Arms Document Header */}
-      <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-gradient-to-r from-[#0B1C3D] via-[#132B59] to-[#0B1C3D] border border-amber-400/40">
+      <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-gradient-to-r from-[#172554] via-[#132B59] to-[#172554] border border-amber-400/40">
         <div className="flex items-center gap-3 min-w-0">
           <RoyalCoatOfArmsSvg className="w-11 h-11 shrink-0 drop-shadow" />
           <div className="min-w-0">
@@ -533,7 +533,7 @@ export function LegalDocumentView({
       </div>
       {(hasArticles || formattedText) && (
         <div className="rounded-xl border border-amber-400/25 bg-[#071329]/90 overflow-hidden">
-          <div className="px-3 py-2 bg-[#0B1C3D] border-b border-amber-400/20 flex items-center justify-between gap-2">
+          <div className="px-3 py-2 bg-[#172554] border-b border-amber-400/20 flex items-center justify-between gap-2">
             <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
               <ScrollText className="w-3.5 h-3.5" />
               <span>Texto Normativo Estruturado ({articles?.length || 0} artigo(s))</span>

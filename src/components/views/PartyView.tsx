@@ -333,7 +333,7 @@ export function PartyView({
   if (!isAffiliated) {
     return (
       <div className="space-y-5">
-        <div className="rounded-2xl border border-[#d4af37]/35 bg-gradient-to-br from-[#081736] via-[#0b1120] to-[#0f1f44] p-5 space-y-2 shadow-lg">
+        <div className="rounded-2xl border border-[#d4af37]/35 bg-gradient-to-br from-[#172554] via-[#121F46] to-[#172554] p-5 space-y-2 shadow-lg">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="text-[11px] font-bold uppercase tracking-wider text-[#d4af37]">
@@ -387,7 +387,7 @@ export function PartyView({
         </div>
 
         {/* Sub-abas horizontais: Todos, União, Regionais */}
-        <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto scrollbar-hide p-1.5 rounded-2xl bg-[#0b1120] border border-[#d4af37]/25">
+        <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto scrollbar-hide p-1.5 rounded-2xl bg-[#121F46] border border-[#d4af37]/25">
           {[
             { id: 'todos' as const, label: `Todos (${allParties.length})` },
             { id: 'union' as const, label: `União (${allParties.filter((p) => p.scope === 'union').length})` },
@@ -425,7 +425,7 @@ export function PartyView({
             return (
               <div
                 key={p.code}
-                className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] overflow-hidden flex flex-col justify-between shadow-sm"
+                className="rounded-2xl border border-[#d4af37]/25 bg-[#121F46] overflow-hidden flex flex-col justify-between shadow-sm"
               >
                 <div>
                   <PartyLogoBadge code={p.code} variant="banner" />
@@ -491,7 +491,7 @@ export function PartyView({
                     onClick={() => handleAffiliate(p.code)}
                     className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-45 ${
                       !isMonarch && !hasIdentityDoc
-                        ? 'bg-[#081736] hover:bg-[#102657] border border-[#d4af37]/45 text-amber-200'
+                        ? 'bg-[#172554] hover:bg-[#102657] border border-[#d4af37]/45 text-amber-200'
                         : 'bg-[#d4af37] hover:bg-amber-400 disabled:hover:bg-[#d4af37] text-[#0b1120]'
                     }`}
                   >
@@ -615,7 +615,7 @@ export function PartyView({
   return (
     <div className="space-y-5">
       {/* Cabeçalho Institucional do Partido */}
-      <div className="rounded-2xl border border-[#d4af37]/35 bg-gradient-to-br from-[#081736] via-[#0b1120] to-[#0f1f44] overflow-hidden shadow-lg">
+      <div className="rounded-2xl border border-[#d4af37]/35 bg-gradient-to-br from-[#172554] via-[#121F46] to-[#172554] overflow-hidden shadow-lg">
         <div className="h-2.5 w-full" style={{ backgroundColor: myParty.color }} />
         <div className="p-5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-4 min-w-0">
@@ -652,7 +652,7 @@ export function PartyView({
       </div>
 
       {/* Sub-abas Horizontais Roláveis */}
-      <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto scrollbar-hide p-1.5 rounded-2xl bg-[#0b1120] border border-[#d4af37]/25">
+      <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto scrollbar-hide p-1.5 rounded-2xl bg-[#121F46] border border-[#d4af37]/25">
         {partyTabs.map((tab) => {
           const active = activeTab === tab.id;
           return (
@@ -675,7 +675,7 @@ export function PartyView({
       {/* 1. ABA VISÃO GERAL */}
       {activeTab === 'visao_geral' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <div className="lg:col-span-7 rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-4 text-xs">
+          <div className="lg:col-span-7 rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-4 text-xs">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-display text-lg font-bold text-white">Identidade Partidária</h3>
               <span className="text-[11px] font-semibold text-[#d4af37]">
@@ -684,11 +684,11 @@ export function PartyView({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="p-3.5 rounded-xl bg-[#081736] border border-white/10">
+              <div className="p-3.5 rounded-xl bg-[#172554] border border-white/10">
                 <div className="text-[10px] text-slate-400 uppercase tracking-wider">Nome Oficial</div>
                 <div className="font-semibold text-white mt-1">{myParty.name}</div>
               </div>
-              <div className="p-3.5 rounded-xl bg-[#081736] border border-white/10">
+              <div className="p-3.5 rounded-xl bg-[#172554] border border-white/10">
                 <div className="text-[10px] text-slate-400 uppercase tracking-wider">Sigla &amp; Cores Oficiais</div>
                 <div className="flex items-center gap-2 mt-1">
                   <span
@@ -699,11 +699,11 @@ export function PartyView({
                   <span className="text-slate-400 font-mono-num">({myParty.color})</span>
                 </div>
               </div>
-              <div className="p-3.5 rounded-xl bg-[#081736] border border-white/10">
+              <div className="p-3.5 rounded-xl bg-[#172554] border border-white/10">
                 <div className="text-[10px] text-slate-400 uppercase tracking-wider">Ideologia</div>
                 <div className="font-semibold text-white mt-1">{myParty.ideology}</div>
               </div>
-              <div className="p-3.5 rounded-xl bg-[#081736] border border-white/10">
+              <div className="p-3.5 rounded-xl bg-[#172554] border border-white/10">
                 <div className="text-[10px] text-slate-400 uppercase tracking-wider">Status de Regularidade</div>
                 <div className={`font-bold mt-1 ${isBoardRegular ? 'text-emerald-300' : 'text-amber-300'}`}>
                   {isBoardRegular ? 'Regularizada (Mesa Completa)' : 'Vacância / Eleição Pendente'}
@@ -727,20 +727,20 @@ export function PartyView({
             </div>
           </div>
 
-          <div className="lg:col-span-5 rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-4 text-xs">
+          <div className="lg:col-span-5 rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-4 text-xs">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-lg font-bold text-white">Resumo Orgânico</h3>
               <Users className="w-4 h-4 text-[#d4af37]" />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              <div className="p-3.5 rounded-xl bg-[#081736] border border-white/10">
+              <div className="p-3.5 rounded-xl bg-[#172554] border border-white/10">
                 <div className="text-[10px] text-slate-400">Contagem de Membros</div>
                 <div className="font-mono-num text-2xl font-bold text-white mt-1">
                   {myMembers.length}
                 </div>
               </div>
-              <div className="p-3.5 rounded-xl bg-[#081736] border border-white/10">
+              <div className="p-3.5 rounded-xl bg-[#172554] border border-white/10">
                 <div className="text-[10px] text-slate-400">Alianças Ativas</div>
                 <div className="font-mono-num text-2xl font-bold text-[#d4af37] mt-1">
                   {myAlliances.length}
@@ -753,7 +753,7 @@ export function PartyView({
               {boardSlots.map((slot) => (
                 <div
                   key={slot.role}
-                  className="px-3 py-2 rounded-xl bg-[#081736] border border-white/10 flex items-center justify-between gap-2"
+                  className="px-3 py-2 rounded-xl bg-[#172554] border border-white/10 flex items-center justify-between gap-2"
                 >
                   <span className="text-slate-400">{slot.label}</span>
                   <span className={`font-bold ${slot.occupantName ? 'text-white' : 'text-amber-300'}`}>
@@ -768,7 +768,7 @@ export function PartyView({
 
       {/* 2. ABA FILIADOS (X) */}
       {activeTab === 'filiados' && (
-        <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-4">
+        <div className="rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="font-display text-lg font-bold text-white">
@@ -785,13 +785,13 @@ export function PartyView({
                 value={memberSearch}
                 onChange={(e) => setMemberSearch(e.target.value)}
                 placeholder="Buscar filiado por nome ou cargo..."
-                className="w-full pl-9 pr-3 py-2 rounded-xl border border-white/15 bg-[#081736] text-xs text-white placeholder:text-slate-500"
+                className="w-full pl-9 pr-3 py-2 rounded-xl border border-white/15 bg-[#172554] text-xs text-white placeholder:text-slate-500"
               />
             </div>
           </div>
 
           {filteredMembers.length === 0 ? (
-            <div className="p-6 rounded-xl bg-[#081736]/60 border border-white/10 text-center text-xs text-slate-400">
+            <div className="p-6 rounded-xl bg-[#172554]/60 border border-white/10 text-center text-xs text-slate-400">
               Nenhum filiado encontrado para esta busca.
             </div>
           ) : (
@@ -808,7 +808,7 @@ export function PartyView({
                 return (
                   <div
                     key={member.userId}
-                    className="p-3.5 rounded-xl bg-[#081736] border border-white/10 flex items-center justify-between gap-3 text-xs"
+                    className="p-3.5 rounded-xl bg-[#172554] border border-white/10 flex items-center justify-between gap-3 text-xs"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <CitizenAvatar
@@ -849,7 +849,7 @@ export function PartyView({
       {/* 3. ABA MESA DIRETORA */}
       {activeTab === 'mesa' && (
         <div className="space-y-5">
-          <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-4">
+          <div className="rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="font-display text-lg font-bold text-white">Composição Atual</h3>
@@ -881,8 +881,8 @@ export function PartyView({
                     key={slot.role}
                     className={`p-4 rounded-2xl border flex flex-col justify-between gap-3 text-xs ${
                       isOccupied
-                        ? 'bg-[#081736] border-[#d4af37]/40'
-                        : 'bg-[#081736]/55 border-white/10'
+                        ? 'bg-[#172554] border-[#d4af37]/40'
+                        : 'bg-[#172554]/55 border-white/10'
                     }`}
                   >
                     <div className="space-y-3">
@@ -907,7 +907,7 @@ export function PartyView({
                             sizeClass="w-12 h-12"
                           />
                         ) : (
-                          <div className="w-12 h-12 rounded-full border-2 border-dashed border-slate-600 bg-[#0b1120] flex items-center justify-center text-slate-500 shrink-0">
+                          <div className="w-12 h-12 rounded-full border-2 border-dashed border-slate-600 bg-[#121F46] flex items-center justify-center text-slate-500 shrink-0">
                             <Users className="w-5 h-5" />
                           </div>
                         )}
@@ -948,7 +948,7 @@ export function PartyView({
 
             {/* Painel de Controle Exclusivo da Mesa Diretora */}
             {isOfficer && myBoardSlot && (
-              <div className="p-4 rounded-2xl bg-gradient-to-r from-[#081736] via-[#0b1120] to-[#0f1f44] border border-[#d4af37]/40 flex flex-wrap items-center justify-between gap-3">
+              <div className="p-4 rounded-2xl bg-gradient-to-r from-[#172554] via-[#121F46] to-[#172554] border border-[#d4af37]/40 flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
                     Painel de Controle da Mesa Diretora
@@ -985,7 +985,7 @@ export function PartyView({
 
           {/* Histórico / Diário Oficial do Partido */}
           {(myRec.history || []).length > 0 && (
-            <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-3 text-xs">
+            <div className="rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-3 text-xs">
               <div className="flex items-center gap-2">
                 <History className="w-4 h-4 text-[#d4af37]" />
                 <h3 className="font-display text-base font-bold text-white">
@@ -996,7 +996,7 @@ export function PartyView({
                 {(myRec.history || []).slice(0, 15).map((entry) => (
                   <div
                     key={entry.id}
-                    className="p-3 rounded-xl bg-[#081736] border border-white/10 flex flex-wrap items-center justify-between gap-2"
+                    className="p-3 rounded-xl bg-[#172554] border border-white/10 flex flex-wrap items-center justify-between gap-2"
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <span
@@ -1020,7 +1020,7 @@ export function PartyView({
           )}
 
           {/* Card Eleição da Mesa (voto secreto entre os filiados) */}
-          <div className="rounded-2xl border border-[#d4af37]/30 bg-[#0b1120] p-5 space-y-4 text-xs">
+          <div className="rounded-2xl border border-[#d4af37]/30 bg-[#121F46] p-5 space-y-4 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 rounded-xl bg-[#d4af37]/15 border border-[#d4af37]/40 flex items-center justify-center text-[#d4af37]">
@@ -1045,7 +1045,7 @@ export function PartyView({
             </div>
 
             {!openElection ? (
-              <div className="p-4 rounded-xl bg-[#081736] border border-white/10 flex flex-wrap items-center justify-between gap-3">
+              <div className="p-4 rounded-xl bg-[#172554] border border-white/10 flex flex-wrap items-center justify-between gap-3">
                 <div className="space-y-1">
                   <div className="font-bold text-white">Nenhuma votação ativa neste momento</div>
                   <div className="text-[11px] text-slate-400">
@@ -1060,7 +1060,7 @@ export function PartyView({
                       max={1440}
                       value={durationMins}
                       onChange={(e) => setDurationMins(e.target.value)}
-                      className="w-20 px-2.5 py-2 rounded-xl bg-[#0b1120] border border-white/15 font-mono-num text-white"
+                      className="w-20 px-2.5 py-2 rounded-xl bg-[#121F46] border border-white/15 font-mono-num text-white"
                       title="Duração em minutos"
                     />
                     <span className="text-[11px] text-slate-400">min</span>
@@ -1094,7 +1094,7 @@ export function PartyView({
                     return (
                       <div
                         key={role}
-                        className="p-4 rounded-xl bg-[#081736] border border-white/10 space-y-3"
+                        className="p-4 rounded-xl bg-[#172554] border border-white/10 space-y-3"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div>
@@ -1116,7 +1116,7 @@ export function PartyView({
                         </div>
 
                         {cands.length === 0 ? (
-                          <div className="p-3 rounded-lg bg-[#0b1120] border border-white/10 text-[11px] text-slate-400">
+                          <div className="p-3 rounded-lg bg-[#121F46] border border-white/10 text-[11px] text-slate-400">
                             Nenhum candidato inscrito ainda.
                           </div>
                         ) : (
@@ -1132,7 +1132,7 @@ export function PartyView({
                                   className={`w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors ${
                                     selected
                                       ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200 font-bold'
-                                      : 'bg-[#0b1120] border-white/10 text-slate-200 hover:border-[#d4af37]/50'
+                                      : 'bg-[#121F46] border-white/10 text-slate-200 hover:border-[#d4af37]/50'
                                   }`}
                                 >
                                   <span className="truncate">{cand.nome}</span>
@@ -1192,7 +1192,7 @@ export function PartyView({
           )}
 
           {/* Alianças Ativas */}
-          <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-3">
+          <div className="rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-3">
             <div className="flex items-center gap-2">
               <Handshake className="w-4 h-4 text-[#d4af37]" />
               <h3 className="font-display text-lg font-bold text-white">
@@ -1201,7 +1201,7 @@ export function PartyView({
             </div>
 
             {myAlliances.length === 0 ? (
-              <div className="p-4 rounded-xl bg-[#081736]/60 border border-white/10 text-slate-400">
+              <div className="p-4 rounded-xl bg-[#172554]/60 border border-white/10 text-slate-400">
                 Nenhuma coligação política ativa no momento.
               </div>
             ) : (
@@ -1211,7 +1211,7 @@ export function PartyView({
                   return (
                     <div
                       key={code}
-                      className="p-4 rounded-xl bg-[#081736] border border-emerald-400/35 flex items-center justify-between gap-3"
+                      className="p-4 rounded-xl bg-[#172554] border border-emerald-400/35 flex items-center justify-between gap-3"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <span
@@ -1252,7 +1252,7 @@ export function PartyView({
           {(receivedProposals.length > 0 || sentProposals.length > 0) && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {receivedProposals.length > 0 && (
-                <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-3">
+                <div className="rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-3">
                   <h4 className="font-display text-base font-bold text-white">
                     Propostas Recebidas ({receivedProposals.length})
                   </h4>
@@ -1262,7 +1262,7 @@ export function PartyView({
                       return (
                         <div
                           key={code}
-                          className="p-3.5 rounded-xl bg-[#081736] border border-[#d4af37]/30 flex flex-wrap items-center justify-between gap-2"
+                          className="p-3.5 rounded-xl bg-[#172554] border border-[#d4af37]/30 flex flex-wrap items-center justify-between gap-2"
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
                             <span
@@ -1306,7 +1306,7 @@ export function PartyView({
               )}
 
               {sentProposals.length > 0 && (
-                <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-3">
+                <div className="rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-3">
                   <h4 className="font-display text-base font-bold text-white">
                     Propostas Enviadas ({sentProposals.length})
                   </h4>
@@ -1316,7 +1316,7 @@ export function PartyView({
                       return (
                         <div
                           key={code}
-                          className="p-3.5 rounded-xl bg-[#081736] border border-white/10 flex items-center justify-between gap-2"
+                          className="p-3.5 rounded-xl bg-[#172554] border border-white/10 flex items-center justify-between gap-2"
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
                             <span
@@ -1350,12 +1350,12 @@ export function PartyView({
           )}
 
           {/* Lista de Partidos Disponíveis para Coligação */}
-          <div className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] p-5 space-y-3">
+          <div className="rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-3">
             <h3 className="font-display text-lg font-bold text-white">
               Partidos Disponíveis para Coligação ({availableForCoalition.length})
             </h3>
             {availableForCoalition.length === 0 ? (
-              <div className="p-4 rounded-xl bg-[#081736]/60 border border-white/10 text-slate-400">
+              <div className="p-4 rounded-xl bg-[#172554]/60 border border-white/10 text-slate-400">
                 Todos os partidos disponíveis já possuem aliança ou proposta pendente.
               </div>
             ) : (
@@ -1365,7 +1365,7 @@ export function PartyView({
                   return (
                     <div
                       key={p.code}
-                      className="p-4 rounded-xl bg-[#081736] border border-white/10 flex items-center justify-between gap-3"
+                      className="p-4 rounded-xl bg-[#172554] border border-white/10 flex items-center justify-between gap-3"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <span
@@ -1404,7 +1404,7 @@ export function PartyView({
       {/* 4B. ABA ESTRATÉGIA ELEITORAL (DIVISÃO ESTRATÉGICA DE VOTOS & APOIO OFICIAL) */}
       {activeTab === 'estrategia' && (
         <div className="space-y-4">
-          <div className="bg-[#0b1120] border border-[#d4af37]/30 rounded-2xl p-4 sm:p-5 space-y-2">
+          <div className="bg-[#121F46] border border-[#d4af37]/30 rounded-2xl p-4 sm:p-5 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-[#d4af37]/15 border border-[#d4af37]/40 flex items-center justify-center shrink-0">
@@ -1445,7 +1445,7 @@ export function PartyView({
           </div>
 
           {activeElections.length === 0 ? (
-            <div className="bg-[#0b1120] border border-white/10 rounded-2xl p-6 text-center text-xs text-slate-300 space-y-1.5">
+            <div className="bg-[#121F46] border border-white/10 rounded-2xl p-6 text-center text-xs text-slate-300 space-y-1.5">
               <Vote className="w-7 h-7 text-[#d4af37]/60 mx-auto" />
               <p className="font-bold text-white">Nenhuma eleição ativa no momento</p>
               <p>
@@ -1459,7 +1459,7 @@ export function PartyView({
               return (
                 <div
                   key={el.id}
-                  className="bg-[#0b1120] border border-[#d4af37]/30 rounded-2xl p-4 sm:p-5 space-y-4"
+                  className="bg-[#121F46] border border-[#d4af37]/30 rounded-2xl p-4 sm:p-5 space-y-4"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
                     <div>
@@ -1526,7 +1526,7 @@ export function PartyView({
                                   return (
                                     <div
                                       key={cand.userId}
-                                      className="p-2.5 rounded-xl bg-[#0b1120] border border-[#d4af37]/30 flex items-center justify-between gap-2 text-xs"
+                                      className="p-2.5 rounded-xl bg-[#121F46] border border-[#d4af37]/30 flex items-center justify-between gap-2 text-xs"
                                     >
                                       <span className="font-bold text-white truncate">
                                         {cand.politicalName}
@@ -1551,7 +1551,7 @@ export function PartyView({
                                       return (
                                         <div
                                           key={member.userId}
-                                          className="p-2.5 rounded-xl bg-[#0b1120]/80 border border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs"
+                                          className="p-2.5 rounded-xl bg-[#121F46]/80 border border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs"
                                         >
                                           <div className="flex items-center gap-2 min-w-0">
                                             <CitizenAvatar
@@ -1598,7 +1598,7 @@ export function PartyView({
                                   </div>
                                 )
                               ) : (
-                                <div className="p-3 rounded-xl bg-[#0b1120]/70 border border-white/10 text-xs text-slate-200">
+                                <div className="p-3 rounded-xl bg-[#121F46]/70 border border-white/10 text-xs text-slate-200">
                                   {splitsForHouse[me.userId] ? (
                                     <>
                                       A direção do partido designou sua cédula nesta Casa para{' '}
@@ -1617,7 +1617,7 @@ export function PartyView({
 
                           {/* Caso 2: 1 candidato deferido */}
                           {ownCandidates.length === 1 && (
-                            <div className="p-3 rounded-xl bg-[#0b1120]/70 border border-white/10 text-xs text-slate-300">
+                            <div className="p-3 rounded-xl bg-[#121F46]/70 border border-white/10 text-xs text-slate-300">
                               O partido possui apenas <strong>1 candidato deferido</strong> nesta Casa (
                               <strong className="text-white">{ownCandidates[0].politicalName}</strong>). Não é necessária divisão estratégica; ele aparecerá normalmente junto aos demais partidos na cédula.
                             </div>
@@ -1642,7 +1642,7 @@ export function PartyView({
                                     disabled={busy}
                                     value={currentEndorseValue}
                                     onChange={(e) => handleSaveEndorsement(el.id, hId, e.target.value)}
-                                    className="px-3 py-1.5 rounded-lg bg-[#0b1120] border border-[#d4af37]/35 text-xs text-white"
+                                    className="px-3 py-1.5 rounded-lg bg-[#121F46] border border-[#d4af37]/35 text-xs text-white"
                                   >
                                     <option value="">Sem apoio oficial declarado</option>
                                     {UK_PARTIES.filter((p) => p.code !== 'IND' && p.code !== myParty.code).map((p) => (
@@ -1686,7 +1686,7 @@ export function PartyView({
       {/* 5. ABA OUTROS PARTIDOS */}
       {activeTab === 'outros' && (
         <div className="space-y-4">
-          <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto scrollbar-hide p-1.5 rounded-2xl bg-[#0b1120] border border-[#d4af37]/25">
+          <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto scrollbar-hide p-1.5 rounded-2xl bg-[#121F46] border border-[#d4af37]/25">
             {[
               { id: 'todos' as const, label: 'Todos' },
               { id: 'union' as const, label: 'União' },
@@ -1719,7 +1719,7 @@ export function PartyView({
               return (
                 <div
                   key={p.code}
-                  className="rounded-2xl border border-[#d4af37]/25 bg-[#0b1120] overflow-hidden text-xs"
+                  className="rounded-2xl border border-[#d4af37]/25 bg-[#121F46] overflow-hidden text-xs"
                 >
                   <PartyLogoBadge code={p.code} variant="banner" />
                   <div className="px-4 pt-3 pb-4 space-y-2.5">
@@ -1740,19 +1740,19 @@ export function PartyView({
                     </div>
 
                     <div className="grid grid-cols-3 gap-2 pt-2 border-t border-white/10 text-[11px]">
-                      <div className="p-2 rounded-lg bg-[#081736]">
+                      <div className="p-2 rounded-lg bg-[#172554]">
                         <div className="text-slate-400">Presidente</div>
                         <div className="font-bold text-white truncate">
                           {rec?.presidentName || 'Vago'}
                         </div>
                       </div>
-                      <div className="p-2 rounded-lg bg-[#081736]">
+                      <div className="p-2 rounded-lg bg-[#172554]">
                         <div className="text-slate-400">Vice-Pres.</div>
                         <div className="font-bold text-white truncate">
                           {rec?.vicePresidentName || 'Vago'}
                         </div>
                       </div>
-                      <div className="p-2 rounded-lg bg-[#081736]">
+                      <div className="p-2 rounded-lg bg-[#172554]">
                         <div className="text-slate-400">Sec.-Geral</div>
                         <div className="font-bold text-white truncate">
                           {rec?.secretaryGeneralName || 'Vago'}
@@ -1796,11 +1796,11 @@ export function PartyView({
       {/* Modal de Confirmação de Renúncia ao Cargo (sem window.confirm) */}
       {confirmResign && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#0F1A3B]/75 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => !busy && setConfirmResign(null)}
         >
           <div
-            className="max-w-md w-full rounded-3xl bg-[#0b1120] border border-rose-400/45 p-6 space-y-4 text-white text-center shadow-2xl"
+            className="max-w-md w-full rounded-3xl bg-[#121F46] border border-rose-400/45 p-6 space-y-4 text-white text-center shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-400/40 flex items-center justify-center mx-auto text-rose-300">

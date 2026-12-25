@@ -145,7 +145,7 @@ export function ElectionTallyPanel({
   const tvColumns = validCandidates.slice(0, 6);
 
   return (
-    <section className="rounded-3xl bg-[#0b1120] border border-[#d4af37]/35 text-white p-5 sm:p-6 shadow-md space-y-5">
+    <section className="rounded-3xl bg-[#121F46] border border-[#d4af37]/35 text-white p-5 sm:p-6 shadow-md space-y-5">
       {/* Cabeçalho estilo transmissão eleitoral */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#d4af37]/20 pb-3.5">
         <div className="flex items-center gap-3 min-w-0">
@@ -171,13 +171,13 @@ export function ElectionTallyPanel({
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           {isSecretVoting ? (
-            <div className="px-3.5 py-2 rounded-xl bg-black/35 border border-[#d4af37]/35 flex items-center gap-2 text-xs font-bold text-[#f5d77a]">
+            <div className="px-3.5 py-2 rounded-xl bg-[#121F46]/55 border border-[#d4af37]/35 flex items-center gap-2 text-xs font-bold text-[#f5d77a]">
               <Lock className="w-3.5 h-3.5" />
               <span>Apuração Sigilosa</span>
             </div>
           ) : (
             <>
-              <div className="px-3.5 py-1.5 rounded-xl bg-black/35 border border-[#d4af37]/25 text-right">
+              <div className="px-3.5 py-1.5 rounded-xl bg-[#121F46]/55 border border-[#d4af37]/25 text-right">
                 <div className="text-[10px] uppercase tracking-wider text-slate-300">
                   Votos Válidos
                 </div>
@@ -186,7 +186,7 @@ export function ElectionTallyPanel({
                 </div>
               </div>
               {election.status === 'finished' && (
-                <div className="px-3.5 py-1.5 rounded-xl bg-black/35 border border-white/15 text-right">
+                <div className="px-3.5 py-1.5 rounded-xl bg-[#121F46]/55 border border-white/15 text-right">
                   <div className="text-[10px] uppercase tracking-wider text-slate-300">
                     Em Branco
                   </div>
@@ -239,7 +239,7 @@ export function ElectionTallyPanel({
                 <span>{getContestedHouseLabel(hId)}</span>
                 <span
                   className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num ${
-                    active ? 'bg-[#0b1120]/20 text-[#0b1120]' : 'bg-white/10 text-slate-300'
+                    active ? 'bg-[#121F46]/20 text-[#0b1120]' : 'bg-white/10 text-slate-300'
                   }`}
                 >
                   {isSecretVoting ? 'Voto secreto' : hVotes}
@@ -251,7 +251,7 @@ export function ElectionTallyPanel({
       )}
 
       {isSecretVoting ? (
-        <div className="rounded-2xl bg-black/35 border border-[#d4af37]/30 px-5 py-10 text-center space-y-3">
+        <div className="rounded-2xl bg-[#121F46]/55 border border-[#d4af37]/30 px-5 py-10 text-center space-y-3">
           <div className="w-12 h-12 rounded-2xl bg-[#d4af37]/15 border border-[#d4af37]/40 flex items-center justify-center mx-auto">
             <Lock className="w-6 h-6 text-[#f5d77a]" />
           </div>
@@ -269,7 +269,7 @@ export function ElectionTallyPanel({
       ) : (
         <>
           {/* Gráfico de Colunas Animado */}
-          <div className="rounded-2xl bg-black/25 border border-white/10 p-4 sm:p-5">
+          <div className="rounded-2xl bg-[#121F46]/45 border border-white/10 p-4 sm:p-5">
             <div className="flex items-end justify-around gap-2 sm:gap-4 min-h-[240px] pt-4">
               {tvColumns.map((cand, index) => {
                 const cit = citizensById.get(cand.userId);
@@ -326,7 +326,7 @@ export function ElectionTallyPanel({
                           backgroundColor: barColor,
                         }}
                       >
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/25 via-transparent to-white/20 pointer-events-none" />
+                        <div className="absolute inset-0 bg-gradient-to-t from-[#121F46]/45 via-transparent to-white/20 pointer-events-none" />
                       </div>
                     </div>
 
@@ -375,7 +375,7 @@ export function ElectionTallyPanel({
               return (
                 <div
                   key={`${effectiveHouseId}-${cand.userId}`}
-                  className="p-3 rounded-2xl bg-black/25 border border-white/10 space-y-2"
+                  className="p-3 rounded-2xl bg-[#121F46]/45 border border-white/10 space-y-2"
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">

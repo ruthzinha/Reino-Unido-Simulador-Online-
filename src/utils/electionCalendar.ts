@@ -412,23 +412,23 @@ function styleForStatus(status: StageBadgeStatus): { badgeClass: string; dotClas
     case 'ABERTO':
       return {
         badgeClass: 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/50',
-        dotClass: 'bg-emerald-400 ring-4 ring-emerald-400/20 border-[#0b1120]',
+        dotClass: 'bg-emerald-400 ring-4 ring-emerald-400/20 border-[#172554]',
       };
     case 'EM JULGAMENTO':
       return {
         badgeClass: 'bg-[#d4af37]/20 text-[#f5d77a] border border-[#d4af37]/60',
-        dotClass: 'bg-[#d4af37] ring-4 ring-[#d4af37]/25 border-[#0b1120]',
+        dotClass: 'bg-[#d4af37] ring-4 ring-[#d4af37]/25 border-[#172554]',
       };
     case 'FECHADA':
       return {
         badgeClass: 'bg-slate-700/60 text-slate-300 border border-slate-500/40',
-        dotClass: 'bg-slate-500 border-[#0b1120]',
+        dotClass: 'bg-slate-500 border-[#172554]',
       };
     case 'AGUARDANDO':
     default:
       return {
         badgeClass: 'bg-sky-500/15 text-sky-300 border border-sky-400/40',
-        dotClass: 'bg-[#0b1120] border-[#d4af37]/70',
+        dotClass: 'bg-[#121F46] border-[#d4af37]/70',
       };
   }
 }

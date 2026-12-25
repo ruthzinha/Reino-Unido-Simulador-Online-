@@ -1300,7 +1300,7 @@ export function MoreView({
       {/* HUB DIRECTORY (6 Governa Blocks) */}
       {sub === 'hub' && (
         <div className="space-y-6">
-          <div className="rounded-3xl bg-gradient-to-r from-[#07142E] via-[#0B2358] to-[#560B1E] text-white p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 shadow-sm border border-amber-300/20">
+          <div className="rounded-3xl bg-gradient-to-r from-[#121F46] via-[#172554] to-[#560B1E] text-white p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 shadow-sm border border-amber-300/20">
             <div className="flex items-center gap-4">
               <CitizenAvatar
                 avatarUrl={me.avatarUrl}
@@ -2101,7 +2101,7 @@ export function MoreView({
                           type="button"
                           disabled={busy || me.balanceGBP < p.priceGBP}
                           onClick={() => handleBuyProperty(p.id)}
-                          className="w-full py-2 rounded-xl bg-[#012169] hover:bg-[#0B2358] text-white text-xs font-bold disabled:opacity-50"
+                          className="w-full py-2 rounded-xl bg-[#012169] hover:bg-[#172554] text-white text-xs font-bold disabled:opacity-50"
                         >
                           {busy
                             ? 'Processando...'
@@ -2240,7 +2240,7 @@ export function MoreView({
         return (
           <div className="space-y-4">
             {/* Banner Institucional do Cartório Público */}
-            <div className="bg-gradient-to-r from-[#0F234A] via-[#012169] to-[#16346B] border border-[#D4AF37]/35 rounded-2xl p-4 sm:p-5 text-white shadow-sm space-y-3">
+            <div className="bg-gradient-to-r from-[#172554] via-[#012169] to-[#16346B] border border-[#D4AF37]/35 rounded-2xl p-4 sm:p-5 text-white shadow-sm space-y-3">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#D4AF37]">
@@ -2262,7 +2262,7 @@ export function MoreView({
                     </span>
                   )}
                   {!notaryAuth.isHead && notaryAuth.isStaff && (
-                    <span className="px-3 py-1.5 rounded-xl bg-[#0B1C3D] border border-[#D4AF37]/40 text-[#D4AF37] font-bold">
+                    <span className="px-3 py-1.5 rounded-xl bg-[#172554] border border-[#D4AF37]/40 text-[#D4AF37] font-bold">
                       Tabelião(ã) Público(a) Nomeado(a)
                     </span>
                   )}
@@ -2275,7 +2275,7 @@ export function MoreView({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs pt-1 border-t border-white/15">
-                <div className="p-2.5 rounded-xl bg-black/25 border border-white/10">
+                <div className="p-2.5 rounded-xl bg-[#121F46]/45 border border-white/10">
                   <span className="text-[10px] uppercase tracking-wider text-blue-200/75 block">Responsável Atual</span>
                   <strong className="text-white">
                     {notaryAuth.hasAppointedStaff
@@ -2283,7 +2283,7 @@ export function MoreView({
                       : 'Administração do Jogo (Assume automaticamente enquanto vago)'}
                   </strong>
                 </div>
-                <div className="p-2.5 rounded-xl bg-black/25 border border-white/10">
+                <div className="p-2.5 rounded-xl bg-[#121F46]/45 border border-white/10">
                   <span className="text-[10px] uppercase tracking-wider text-blue-200/75 block">
                     Tabeliães / Funcionários Nomeados ({notaryAuth.staff.length}/{INSTITUTION_CAPACITIES.notary})
                   </span>
@@ -2312,7 +2312,7 @@ export function MoreView({
             </div>
 
             {/* Sub-abas do Cartório (Monocromático Marinho & Dourado) */}
-            <div className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-[#0D1D3A] border border-[#1E3560] overflow-x-auto no-scrollbar">
+            <div className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-[#172554] border border-[#1E3560] overflow-x-auto no-scrollbar">
               <button
                 type="button"
                 onClick={() => setNotarySubTab('civil')}
@@ -2425,7 +2425,7 @@ export function MoreView({
                         className={`flex flex-col items-center justify-center gap-1.5 px-2 py-2.5 rounded-2xl border text-center transition-all ${
                           active
                             ? 'bg-[#172554] border-[#d4af37] shadow-[0_0_0_1px_rgba(212,175,55,0.45)]'
-                            : 'bg-[#0f172a]/85 border-[#1e3560] hover:border-[#d4af37]/50 hover:bg-[#172554]/70'
+                            : 'bg-[#172554]/85 border-[#1e3560] hover:border-[#d4af37]/50 hover:bg-[#172554]/70'
                         }`}
                       >
                         <div className={`w-8 h-8 rounded-xl flex items-center justify-center ${tile.bgTint}`}>
@@ -3327,7 +3327,7 @@ export function MoreView({
                             </select>
                           </label>
                         )}
-                        <div className="p-3.5 rounded-xl bg-[#071A40]/60 border border-[#D4AF37]/35 space-y-1.5 text-[11px] text-amber-50/90">
+                        <div className="p-3.5 rounded-xl bg-[#121F46]/60 border border-[#D4AF37]/35 space-y-1.5 text-[11px] text-amber-50/90">
                           <div className="font-bold text-[#F2D388]">
                             Cartão Oficial Unificado
                           </div>
@@ -3391,7 +3391,7 @@ export function MoreView({
                                 return (
                                   <div
                                     key={d.id}
-                                    className="p-3.5 rounded-xl bg-gradient-to-br from-[#071A40] via-[#0B2358] to-[#122E6B] border border-[#D4AF37]/45 space-y-2 text-white"
+                                    className="p-3.5 rounded-xl bg-gradient-to-br from-[#121F46] via-[#172554] to-[#122E6B] border border-[#D4AF37]/45 space-y-2 text-white"
                                   >
                                     <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/15">
                                       <div className="flex items-center gap-2 min-w-0">
@@ -3497,7 +3497,7 @@ export function MoreView({
                             </select>
                           </label>
                         )}
-                        <div className="p-3.5 rounded-xl bg-[#071A40]/60 border border-[#D4AF37]/35 space-y-1.5 text-[11px] text-amber-50/90">
+                        <div className="p-3.5 rounded-xl bg-[#121F46]/60 border border-[#D4AF37]/35 space-y-1.5 text-[11px] text-amber-50/90">
                           <div className="font-bold text-[#F2D388]">
                             Passaporte Oficial de Sua Majestade
                           </div>
@@ -3543,7 +3543,7 @@ export function MoreView({
                               return (
                                 <div
                                   key={d.id}
-                                  className="p-3.5 rounded-xl bg-gradient-to-br from-[#071A40] via-[#0B2358] to-[#122E6B] border border-[#D4AF37]/45 space-y-2 text-white"
+                                  className="p-3.5 rounded-xl bg-gradient-to-br from-[#121F46] via-[#172554] to-[#122E6B] border border-[#D4AF37]/45 space-y-2 text-white"
                                 >
                                   <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/15">
                                     <div className="flex items-center gap-2 min-w-0">
@@ -3679,7 +3679,7 @@ export function MoreView({
                     </select>
                   )}
                   {notType === 'identidade_eleitoral' ? (
-                    <div className="p-3.5 rounded-xl bg-[#071A40]/60 border border-[#D4AF37]/35 space-y-1.5 text-[11px] text-amber-50/90">
+                    <div className="p-3.5 rounded-xl bg-[#121F46]/60 border border-[#D4AF37]/35 space-y-1.5 text-[11px] text-amber-50/90">
                       <div className="font-bold text-[#F2D388]">
                         Emissão do Cartão Oficial Unificado
                       </div>
@@ -3872,7 +3872,7 @@ export function MoreView({
                           return (
                             <div
                               key={d.id}
-                              className="p-3.5 rounded-xl bg-gradient-to-br from-[#071A40] via-[#0B2358] to-[#122E6B] border border-[#D4AF37]/45 text-xs space-y-2 text-white"
+                              className="p-3.5 rounded-xl bg-gradient-to-br from-[#121F46] via-[#172554] to-[#122E6B] border border-[#D4AF37]/45 text-xs space-y-2 text-white"
                             >
                               <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/15">
                                 <div className="flex items-center gap-2 min-w-0">
@@ -4280,11 +4280,11 @@ export function MoreView({
             {/* Modal de Confirmação de Divórcio Civil */}
             {confirmDivorceModal && (
               <div
-                className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
+                className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1A3B]/75 backdrop-blur-xs p-4"
                 role="dialog"
                 aria-modal="true"
               >
-                <div className="w-full max-w-md rounded-2xl bg-[#0b1120] border border-[#d4af37]/45 p-5 space-y-4 text-white shadow-2xl">
+                <div className="w-full max-w-md rounded-2xl bg-[#121F46] border border-[#d4af37]/45 p-5 space-y-4 text-white shadow-2xl">
                   <div className="space-y-1.5">
                     <h4 className="font-display text-lg font-bold text-[#F5D77A]">
                       Confirmar Averbação de Divórcio
@@ -4319,11 +4319,11 @@ export function MoreView({
             {/* Modal de Confirmação de Exclusão de Certidão no Cartório */}
             {confirmDeleteNotaryDoc && (
               <div
-                className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
+                className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1A3B]/75 backdrop-blur-xs p-4"
                 role="dialog"
                 aria-modal="true"
               >
-                <div className="w-full max-w-md rounded-2xl bg-[#0b1120] border border-[#d4af37]/45 p-5 space-y-4 text-white shadow-2xl">
+                <div className="w-full max-w-md rounded-2xl bg-[#121F46] border border-[#d4af37]/45 p-5 space-y-4 text-white shadow-2xl">
                   <div className="flex items-start gap-3">
                     <div className="w-10 h-10 rounded-xl bg-rose-500/20 border border-rose-400/40 flex items-center justify-center shrink-0">
                       <Trash2 className="w-5 h-5 text-rose-300" />
@@ -4789,7 +4789,7 @@ export function MoreView({
         return (
           <div className="space-y-5">
             {/* Cabeçalho Rankings Forbes & Popularidade */}
-            <div className="rounded-3xl bg-gradient-to-br from-[#0B1E45] via-[#172554] to-[#0f172a] border border-[#D4AF37]/45 p-5 shadow-lg space-y-4">
+            <div className="rounded-3xl bg-gradient-to-br from-[#172554] via-[#172554] to-[#172554] border border-[#D4AF37]/45 p-5 shadow-lg space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#F3D479] via-[#D4AF37] to-[#9E7614] text-[#071124] flex items-center justify-center shadow-md shrink-0">
@@ -4808,10 +4808,10 @@ export function MoreView({
                   </div>
                 </div>
                 <div className="flex items-center gap-2 text-[11px]">
-                  <span className="px-2.5 py-1 rounded-xl bg-[#0f172a] border border-[#D4AF37]/30 text-amber-200 font-semibold font-mono-num">
+                  <span className="px-2.5 py-1 rounded-xl bg-[#172554] border border-[#D4AF37]/30 text-amber-200 font-semibold font-mono-num">
                     {forbesList.length} cidadão(s)
                   </span>
-                  <span className="px-2.5 py-1 rounded-xl bg-[#0f172a] border border-emerald-400/30 text-emerald-200 font-semibold font-mono-num">
+                  <span className="px-2.5 py-1 rounded-xl bg-[#172554] border border-emerald-400/30 text-emerald-200 font-semibold font-mono-num">
                     {rankedCompanies.length} empresa(s)
                   </span>
                 </div>
@@ -4893,7 +4893,7 @@ export function MoreView({
                     return (
                       <div
                         key={c.userId}
-                        className={`p-3 rounded-xl bg-[#0f172a] border flex items-center justify-between gap-2.5 text-xs ${
+                        className={`p-3 rounded-xl bg-[#172554] border flex items-center justify-between gap-2.5 text-xs ${
                           idx === 0 ? 'border-[#D4AF37]/50' : 'border-blue-400/20'
                         }`}
                       >
@@ -4952,7 +4952,7 @@ export function MoreView({
                   {rankedLeaders.slice(0, 20).map((c, idx) => (
                     <div
                       key={c.userId}
-                      className="p-3 rounded-xl bg-[#0f172a] border border-blue-400/20 flex items-center justify-between gap-2 text-xs"
+                      className="p-3 rounded-xl bg-[#172554] border border-blue-400/20 flex items-center justify-between gap-2 text-xs"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span className="font-mono-num font-bold text-slate-400 w-6 text-center shrink-0">
@@ -5000,7 +5000,7 @@ export function MoreView({
                       return (
                         <div
                           key={c.id}
-                          className="p-3 rounded-xl bg-[#0f172a] border border-blue-400/20 flex items-center justify-between gap-2 text-xs"
+                          className="p-3 rounded-xl bg-[#172554] border border-blue-400/20 flex items-center justify-between gap-2 text-xs"
                         >
                           <div className="min-w-0">
                             <div className="flex items-center gap-2">
@@ -5046,7 +5046,7 @@ export function MoreView({
         return (
           <div className="space-y-4">
             {/* Cartão Superior Compacto (Espelhado no Cartão da Tela Inicial) */}
-            <div className="rounded-3xl bg-gradient-to-br from-[#0B1E45] via-[#132B5E] to-[#3A0E20] border border-[#D4AF37]/35 p-4 sm:p-5 text-white shadow-xl space-y-3">
+            <div className="rounded-3xl bg-gradient-to-br from-[#172554] via-[#132B5E] to-[#3A0E20] border border-[#D4AF37]/35 p-4 sm:p-5 text-white shadow-xl space-y-3">
               {/* Foto à esquerda + Nome, Verificado/Coroa, @usuario, Partido e Região */}
               <div className="flex items-center gap-3 min-w-0">
                 <CitizenAvatar
@@ -5131,7 +5131,7 @@ export function MoreView({
               </div>
 
               {confirmResign && !isRoyalAdmin && resignableOffices.length > 0 && (
-                <div className="p-3 rounded-2xl bg-black/35 border border-amber-400/40 space-y-2 text-xs">
+                <div className="p-3 rounded-2xl bg-[#121F46]/55 border border-amber-400/40 space-y-2 text-xs">
                   <p className="text-[11px] text-amber-100">
                     Confirma sua renúncia de <strong>{resignableOffices.join(', ')}</strong>? O cargo ficará vago imediatamente e uma nota será publicada na Gazeta Oficial do Reino Unido.
                   </p>
@@ -5249,7 +5249,7 @@ export function MoreView({
             {/* Apenas 2 Abas Principais: Documentos / Cartório e Certificados & Diplomas */}
             {profileSubTab !== 'edit' && (
               <div
-                className="flex flex-nowrap items-center gap-1.5 overflow-x-auto scrollbar-hide p-1.5 rounded-2xl bg-[#0b1120] border border-[#d4af37]/25"
+                className="flex flex-nowrap items-center gap-1.5 overflow-x-auto scrollbar-hide p-1.5 rounded-2xl bg-[#121F46] border border-[#d4af37]/25"
                 role="tablist"
                 aria-label="Seções do Perfil"
               >
@@ -5468,7 +5468,7 @@ export function MoreView({
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <label className="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#012169] hover:bg-[#0B2358] text-white text-xs font-bold">
+                    <label className="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#012169] hover:bg-[#172554] text-white text-xs font-bold">
                       <Camera className="w-3.5 h-3.5" />
                       <span>{profAvatarUrl ? 'Mudar Foto de Perfil' : 'Colocar Foto de Perfil'}</span>
                       <input
@@ -5614,7 +5614,7 @@ export function MoreView({
                         className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-colors ${
                           profAvatar === av
                             ? 'border-[#D4AF37] bg-[#D4AF37]/15 text-[#D4AF37]'
-                            : 'border-[#1E3560] bg-[#081530] text-slate-400 hover:text-slate-200'
+                            : 'border-[#1E3560] bg-[#172554] text-slate-400 hover:text-slate-200'
                         }`}
                       >
                         <VectorAvatarIcon

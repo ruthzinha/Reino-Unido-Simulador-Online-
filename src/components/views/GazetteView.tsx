@@ -277,7 +277,7 @@ export function GazetteView({
   return (
     <div className="space-y-5">
       {/* Banner Institucional da Gazeta Oficial */}
-      <section className="relative rounded-3xl overflow-hidden bg-gradient-to-br from-[#081736] via-[#10295B] to-[#3B1022] border border-amber-300/30 text-white shadow-lg">
+      <section className="relative rounded-3xl overflow-hidden bg-gradient-to-br from-[#172554] via-[#10295B] to-[#3B1022] border border-amber-300/30 text-white shadow-lg">
         <img
           src={UK_ASSETS.westminster}
           alt=""
@@ -287,7 +287,7 @@ export function GazetteView({
         />
         <div className="relative p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="flex items-start gap-3.5 min-w-0">
-            <div className="w-12 h-12 rounded-2xl bg-black/35 border border-amber-300/35 flex items-center justify-center shrink-0">
+            <div className="w-12 h-12 rounded-2xl bg-[#121F46]/55 border border-amber-300/35 flex items-center justify-center shrink-0">
               <RoyalCoatOfArmsSvg className="w-9 h-9" />
             </div>
             <div className="min-w-0">
@@ -303,7 +303,7 @@ export function GazetteView({
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0 bg-black/30 border border-white/15 rounded-2xl px-4 py-2.5">
+          <div className="flex items-center gap-3 shrink-0 bg-[#121F46]/50 border border-white/15 rounded-2xl px-4 py-2.5">
             <FileText className="w-5 h-5 text-amber-300 shrink-0" />
             <div>
               <div className="text-[10px] uppercase tracking-wider text-blue-100/75">Publicações</div>
@@ -339,7 +339,7 @@ export function GazetteView({
                     <span>{item.label}</span>
                     <span
                       className={`font-mono-num text-[10px] px-1.5 py-0.5 rounded-md ${
-                        active ? 'bg-slate-950/15 text-slate-950' : 'bg-black/25 text-blue-100/80'
+                        active ? 'bg-[#121F46]/15 text-slate-950' : 'bg-[#121F46]/45 text-blue-100/80'
                       }`}
                     >
                       {filterCounts[item.id]}
@@ -365,7 +365,7 @@ export function GazetteView({
                         onClick={() => setSelectedInstitution(inst.id)}
                         className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border inline-flex items-center gap-1.5 transition-colors ${
                           active
-                            ? 'bg-[#081736] text-amber-300 border-amber-400/70 shadow-xs'
+                            ? 'bg-[#172554] text-amber-300 border-amber-400/70 shadow-xs'
                             : 'bg-[var(--paper-2)] text-[var(--ink-soft)] border-[var(--line)] hover:text-white'
                         }`}
                       >
@@ -377,7 +377,7 @@ export function GazetteView({
                         <span>{inst.shortLabel}</span>
                         <span
                           className={`font-mono-num text-[10px] px-1.5 py-0.5 rounded ${
-                            active ? 'bg-amber-400/20 text-amber-200' : 'bg-black/25 text-blue-100/75'
+                            active ? 'bg-amber-400/20 text-amber-200' : 'bg-[#121F46]/45 text-blue-100/75'
                           }`}
                         >
                           {count}
@@ -442,7 +442,7 @@ export function GazetteView({
                       className="bg-[var(--card)] border border-amber-400/25 rounded-2xl overflow-hidden shadow-xs"
                     >
                       {/* Cabeçalho Oficial */}
-                      <div className="bg-gradient-to-r from-[#081736] to-[#10295B] px-4 sm:px-5 py-3.5 border-b border-amber-400/25 space-y-1">
+                      <div className="bg-gradient-to-r from-[#172554] to-[#10295B] px-4 sm:px-5 py-3.5 border-b border-amber-400/25 space-y-1">
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                           <span className="font-bold uppercase tracking-wider text-amber-300 inline-flex items-center gap-1.5">
                             {instMeta.mode === 'judicial' ? (
@@ -558,7 +558,7 @@ export function GazetteView({
                                       {d.nominalVotes.map((v) => (
                                         <span
                                           key={v.userId}
-                                          className="px-2 py-0.5 rounded bg-black/25 border border-white/10 text-[10px] text-slate-200"
+                                          className="px-2 py-0.5 rounded bg-[#121F46]/45 border border-white/10 text-[10px] text-slate-200"
                                         >
                                           <strong className="text-white">{v.name}:</strong>{' '}
                                           {formatVoteChoiceLabel(v.choice, d.mode)}

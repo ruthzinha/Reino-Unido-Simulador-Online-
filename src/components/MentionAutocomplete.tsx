@@ -19,13 +19,13 @@ export function MentionAutocomplete({
 
   return (
     <div
-      className={`absolute left-0 right-0 z-40 rounded-xl bg-[#0B172B] border border-[#D4AF37]/45 shadow-2xl overflow-hidden max-h-60 overflow-y-auto ${
+      className={`absolute left-0 right-0 z-40 rounded-xl bg-[#172554] border border-[#D4AF37]/45 shadow-2xl overflow-hidden max-h-60 overflow-y-auto ${
         position === 'above' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
       }`}
       role="listbox"
       aria-label="Sugestões de menção"
     >
-      <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[#F5D77A] bg-[#071124]/80 border-b border-white/10">
+      <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[#F5D77A] bg-[#121F46]/80 border-b border-white/10">
         Marcar cidadão (@)
       </div>
       {candidates.map((cit) => {

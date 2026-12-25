@@ -140,7 +140,7 @@ export function InstitutionBanner({
           <CrownSvg className="w-12 h-12 opacity-40" />
         </div>
       )}
-      <div className="absolute inset-0 bg-gradient-to-t from-[#091224]/95 via-[#0f172a]/55 to-transparent" />
+      <div className="absolute inset-0 bg-gradient-to-t from-[#121F46]/95 via-[#172554]/55 to-transparent" />
       <div className="relative z-10 p-4 sm:p-5 flex flex-wrap sm:flex-nowrap items-end justify-between gap-3 sm:gap-4">
         <div className="min-w-0 flex-1 space-y-0.5">
           {topLabel && (
@@ -216,7 +216,7 @@ export function CitizenAvatar({
         alt={name || 'Foto de perfil'}
         referrerPolicy="no-referrer"
         onError={() => setImgErr(true)}
-        className={`${sizeClass} ${roundedClass} object-cover shrink-0 border-2 shadow-xs bg-[#071124]`}
+        className={`${sizeClass} ${roundedClass} object-cover shrink-0 border-2 shadow-xs bg-[#121F46]`}
         style={{ borderColor: partyColor }}
       />
     );
@@ -224,7 +224,7 @@ export function CitizenAvatar({
 
   return (
     <div
-      className={`${sizeClass} ${roundedClass} ${textClass} flex items-center justify-center shrink-0 border-2 bg-gradient-to-br from-[#0F244D] to-[#081530] text-[#D4AF37] select-none shadow-xs`}
+      className={`${sizeClass} ${roundedClass} ${textClass} flex items-center justify-center shrink-0 border-2 bg-gradient-to-br from-[#172554] to-[#172554] text-[#D4AF37] select-none shadow-xs`}
       style={{ borderColor: partyColor }}
     >
       <VectorAvatarIcon code={avatar} className="w-[52%] h-[52%] text-[#D4AF37]" />

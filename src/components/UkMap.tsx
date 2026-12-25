@@ -750,9 +750,9 @@ export function UkMap({
   const nationClipId = `ukNationMaskClip_${selectedNation}`;
 
   return (
-    <div className="bg-[#0b1120] border border-[#d4af37]/35 rounded-3xl overflow-hidden shadow-xl text-white">
+    <div className="bg-[#121F46] border border-[#d4af37]/35 rounded-3xl overflow-hidden shadow-xl text-white">
       {/* Cabeçalho do Mapa */}
-      <div className="p-4 sm:p-5 bg-gradient-to-r from-[#0b1120] via-[#111c36] to-[#0b1120] border-b border-[#d4af37]/30 flex flex-wrap items-center justify-between gap-3">
+      <div className="p-4 sm:p-5 bg-gradient-to-r from-[#121F46] via-[#111c36] to-[#121F46] border-b border-[#d4af37]/30 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <UnionJackSvg className="w-7 h-4.5" />
           <div className="min-w-0">
@@ -767,7 +767,7 @@ export function UkMap({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 bg-black/35 p-1 rounded-xl border border-[#d4af37]/25 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 bg-[#121F46]/55 p-1 rounded-xl border border-[#d4af37]/25 shrink-0">
           <button
             type="button"
             onClick={() => setMapScope('uk')}
@@ -797,7 +797,7 @@ export function UkMap({
 
       <div className="grid grid-cols-1 lg:grid-cols-12">
         {/* Esquerda: Mapa Cartográfico Real (d3-geo + topojson-client + world-atlas 50m) */}
-        <div className="lg:col-span-7 p-4 sm:p-5 bg-[#0b1120] relative flex flex-col justify-between min-h-[420px]">
+        <div className="lg:col-span-7 p-4 sm:p-5 bg-[#121F46] relative flex flex-col justify-between min-h-[420px]">
           <div className="flex flex-wrap items-center justify-between gap-2 z-10 mb-2">
             <div className="flex flex-wrap gap-1.5">
               {UK_NATIONS.map((n) => {
@@ -1169,7 +1169,7 @@ export function UkMap({
         </div>
 
         {/* Direita: Painel da Nação e Apuração */}
-        <div className="lg:col-span-5 p-5 space-y-4 bg-[#0f172a] border-t lg:border-t-0 lg:border-l border-[#d4af37]/20">
+        <div className="lg:col-span-5 p-5 space-y-4 bg-[#172554] border-t lg:border-t-0 lg:border-l border-[#d4af37]/20">
           <div className="flex items-start justify-between gap-3">
             <div>
               <div className="flex items-center gap-2">
@@ -1211,7 +1211,7 @@ export function UkMap({
 
           {/* Apuração Regional */}
           {election && (
-            <div className="p-3.5 rounded-2xl bg-[#0b1120] border border-[#d4af37]/25 space-y-2.5">
+            <div className="p-3.5 rounded-2xl bg-[#121F46] border border-[#d4af37]/25 space-y-2.5">
               <div className="flex items-center justify-between text-xs font-bold">
                 <span className="flex items-center gap-1.5 text-[#f5d77a]">
                   <BarChart3 className="w-3.5 h-3.5" />
@@ -1282,7 +1282,7 @@ export function UkMap({
 
           {/* Indicadores da Nação */}
           <div className="grid grid-cols-2 gap-2.5">
-            <div className="p-3 rounded-xl bg-[#0b1120] border border-white/10">
+            <div className="p-3 rounded-xl bg-[#121F46] border border-white/10">
               <div className="text-[11px] text-slate-400">Liderança Executiva</div>
               <div className="text-xs font-bold mt-0.5 truncate text-white">
                 {selectedNation === 'england'
@@ -1290,20 +1290,20 @@ export function UkMap({
                   : natState?.firstMinisterName || 'Vago (Eleição Regional)'}
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-[#0b1120] border border-white/10">
+            <div className="p-3 rounded-xl bg-[#121F46] border border-white/10">
               <div className="text-[11px] text-slate-400">Tesouro &amp; Alíquota</div>
               <div className="text-xs font-bold font-mono-num mt-0.5 text-white">
                 {formatGBP(natState?.treasuryBalance || 0)} · {natState?.taxRate ?? 20}%
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-[#0b1120] border border-white/10">
+            <div className="p-3 rounded-xl bg-[#121F46] border border-white/10">
               <div className="text-[11px] text-slate-400">Cidadãos na Região</div>
               <div className="text-xs font-bold font-mono-num mt-0.5 flex items-center gap-1 text-white">
                 <Users className="w-3.5 h-3.5 text-[#d4af37]" />
                 <span>{nationCitizens.length} jogador(es)</span>
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-[#0b1120] border border-white/10">
+            <div className="p-3 rounded-xl bg-[#121F46] border border-white/10">
               <div className="text-[11px] text-slate-400">
                 {selectedNation === 'england' ? 'Sede da União' : 'Bancada Regional'}
               </div>
@@ -1341,7 +1341,7 @@ export function UkMap({
                     className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
                       isSel
                         ? 'bg-[#d4af37] text-[#0b1120] border-[#f5d77a]'
-                        : 'bg-[#0b1120] text-slate-200 border-[#d4af37]/30 hover:bg-white/5'
+                        : 'bg-[#121F46] text-slate-200 border-[#d4af37]/30 hover:bg-white/5'
                     }`}
                   >
                     {dist.isCapital && (
@@ -1355,7 +1355,7 @@ export function UkMap({
           </div>
 
           {/* Jogadores ativos na circunscrição */}
-          <div className="p-3.5 rounded-2xl bg-[#0b1120] border border-white/10 space-y-2">
+          <div className="p-3.5 rounded-2xl bg-[#121F46] border border-white/10 space-y-2">
             <div className="text-xs font-bold text-white">
               Ativos em {activeDistrictObj.displayName} ({districtCitizens.length})
             </div>

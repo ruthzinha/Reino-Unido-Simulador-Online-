@@ -433,7 +433,7 @@ export function ProfileDocumentsSection({
             className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors border ${
               activeTab === 'docs'
                 ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-xs'
-                : 'bg-black/25 text-blue-100/85 border-white/15 hover:bg-white/10 hover:text-white'
+                : 'bg-[#121F46]/45 text-blue-100/85 border-white/15 hover:bg-white/10 hover:text-white'
             }`}
           >
             <FileCheck2 className="w-3.5 h-3.5" />
@@ -449,7 +449,7 @@ export function ProfileDocumentsSection({
             className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors border ${
               activeTab === 'diplomas'
                 ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-xs'
-                : 'bg-black/25 text-blue-100/85 border-white/15 hover:bg-white/10 hover:text-white'
+                : 'bg-[#121F46]/45 text-blue-100/85 border-white/15 hover:bg-white/10 hover:text-white'
             }`}
           >
             <GraduationCap className="w-3.5 h-3.5" />
@@ -473,7 +473,7 @@ export function ProfileDocumentsSection({
           </div>
 
           {!identityDoc && (
-            <div className="px-4 py-3 rounded-2xl bg-[#071A40]/55 border border-[#D4AF37]/30 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+            <div className="px-4 py-3 rounded-2xl bg-[#121F46]/55 border border-[#D4AF37]/30 flex flex-wrap items-center justify-between gap-2.5 text-xs">
               <div className="flex items-center gap-2 min-w-0 text-amber-100/90">
                 <ShieldCheck className="w-4 h-4 text-[#F2D388] shrink-0" />
                 <span className="font-semibold">
@@ -493,7 +493,7 @@ export function ProfileDocumentsSection({
           )}
 
           {linkedNotaryDocs.length === 0 ? (
-            <div className="p-5 rounded-2xl bg-black/25 border border-amber-300/20 text-xs text-blue-100/85 space-y-1.5">
+            <div className="p-5 rounded-2xl bg-[#121F46]/45 border border-amber-300/20 text-xs text-blue-100/85 space-y-1.5">
               <div className="font-display font-bold text-sm text-amber-200">
                 Nenhum documento emitido no Cartório Real
               </div>
@@ -528,7 +528,7 @@ export function ProfileDocumentsSection({
                         openNotaryDocumentModal(doc);
                       }
                     }}
-                    className="group cursor-pointer rounded-2xl bg-gradient-to-br from-[#0F1E3A] to-[#0B152A] hover:from-[#172B52] hover:to-[#0F1E3A] border border-[#D4AF37]/30 hover:border-[#D4AF37]/75 p-3.5 flex items-center gap-3 transition-all shadow-xs"
+                    className="group cursor-pointer rounded-2xl bg-gradient-to-br from-[#172554] to-[#121F46] hover:from-[#172B52] hover:to-[#172554] border border-[#D4AF37]/30 hover:border-[#D4AF37]/75 p-3.5 flex items-center gap-3 transition-all shadow-xs"
                   >
                     <div className="w-10 h-10 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#F2D388] flex items-center justify-center shrink-0">
                       <Icon className="w-5 h-5" />
@@ -575,7 +575,7 @@ export function ProfileDocumentsSection({
             </h4>
 
             {!citizen.approvedBar && legacyCourses.length === 0 ? (
-              <div className="p-4 rounded-2xl bg-black/20 border border-white/10 text-xs text-blue-100/75">
+              <div className="p-4 rounded-2xl bg-[#121F46]/40 border border-white/10 text-xs text-blue-100/75">
                 Nenhum certificado profissional ou acadêmico registrado.
               </div>
             ) : (
@@ -623,7 +623,7 @@ export function ProfileDocumentsSection({
                         signer: 'Conselho Geral da Ordem dos Advogados · Reino Unido',
                       })
                     }
-                    className="group text-left rounded-2xl bg-gradient-to-br from-[#0F234A] to-[#0B152A] hover:from-[#173063] hover:to-[#0F234A] border border-emerald-400/35 hover:border-emerald-300/70 p-3.5 flex items-center gap-3 transition-all"
+                    className="group text-left rounded-2xl bg-gradient-to-br from-[#172554] to-[#121F46] hover:from-[#173063] hover:to-[#172554] border border-emerald-400/35 hover:border-emerald-300/70 p-3.5 flex items-center gap-3 transition-all"
                   >
                     <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shrink-0">
                       <Scale className="w-5 h-5" />
@@ -670,7 +670,7 @@ export function ProfileDocumentsSection({
                           )}, devidamente averbada nos assentos educacionais do Reino Unido.`,
                         })
                       }
-                      className="group text-left rounded-2xl bg-gradient-to-br from-[#0F1E3A] to-[#0B152A] hover:from-[#172B52] hover:to-[#0F1E3A] border border-[#D4AF37]/30 hover:border-[#D4AF37]/75 p-3.5 flex items-center gap-3 transition-all"
+                      className="group text-left rounded-2xl bg-gradient-to-br from-[#172554] to-[#121F46] hover:from-[#172B52] hover:to-[#172554] border border-[#D4AF37]/30 hover:border-[#D4AF37]/75 p-3.5 flex items-center gap-3 transition-all"
                     >
                       <div className="w-10 h-10 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#F2D388] flex items-center justify-center shrink-0">
                         <Award className="w-5 h-5" />
@@ -698,7 +698,7 @@ export function ProfileDocumentsSection({
             </h4>
 
             {diplomas.length === 0 ? (
-              <div className="p-4 rounded-2xl bg-black/20 border border-white/10 text-xs text-blue-100/75">
+              <div className="p-4 rounded-2xl bg-[#121F46]/40 border border-white/10 text-xs text-blue-100/75">
                 Nenhum diploma universitário oficial emitido até o momento.
               </div>
             ) : (
@@ -708,7 +708,7 @@ export function ProfileDocumentsSection({
                     key={dip.id}
                     type="button"
                     onClick={() => setDiplomaModal(dip)}
-                    className="group text-left rounded-2xl bg-gradient-to-br from-[#0F1E3A] to-[#0B152A] hover:from-[#172B52] hover:to-[#0F1E3A] border border-[#D4AF37]/30 hover:border-[#D4AF37]/75 p-3.5 flex items-center gap-3 transition-all"
+                    className="group text-left rounded-2xl bg-gradient-to-br from-[#172554] to-[#121F46] hover:from-[#172B52] hover:to-[#172554] border border-[#D4AF37]/30 hover:border-[#D4AF37]/75 p-3.5 flex items-center gap-3 transition-all"
                   >
                     <div className="w-10 h-10 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#F2D388] flex items-center justify-center shrink-0">
                       <GraduationCap className="w-5 h-5" />
@@ -808,11 +808,11 @@ export function ProfileDocumentsSection({
       {/* Modal de Confirmação de Exclusão de Certidão */}
       {confirmDeleteDoc && onDeleteCertificate && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1A3B]/75 backdrop-blur-xs p-4"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-md rounded-2xl bg-[#0b1120] border border-[#d4af37]/45 p-5 space-y-4 text-white shadow-2xl">
+          <div className="w-full max-w-md rounded-2xl bg-[#121F46] border border-[#d4af37]/45 p-5 space-y-4 text-white shadow-2xl">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-rose-500/20 border border-rose-400/40 flex items-center justify-center shrink-0">
                 <Trash2 className="w-5 h-5 text-rose-300" />

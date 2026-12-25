@@ -119,7 +119,7 @@ export function PartyChatPanel({
 
   if (!isMember) {
     return (
-      <div className="rounded-2xl border border-rose-400/35 bg-[#0b1120] p-6 text-center space-y-2 text-xs">
+      <div className="rounded-2xl border border-rose-400/35 bg-[#121F46] p-6 text-center space-y-2 text-xs">
         <Lock className="w-7 h-7 text-rose-300 mx-auto" />
         <h3 className="font-display text-lg font-bold text-white">
           Acesso Restrito aos Filiados
@@ -158,9 +158,9 @@ export function PartyChatPanel({
   const maxDays = Math.round(PARTY_CHAT_TTL_MS / (24 * 60 * 60 * 1000));
 
   return (
-    <div className="rounded-2xl border border-[#d4af37]/35 bg-[#0b1120] overflow-hidden shadow-lg flex flex-col">
+    <div className="rounded-2xl border border-[#d4af37]/35 bg-[#121F46] overflow-hidden shadow-lg flex flex-col">
       {/* Cabeçalho Institucional da Sede */}
-      <div className="px-5 py-4 bg-gradient-to-r from-[#081736] via-[#0b1120] to-[#0f1f44] border-b border-[#d4af37]/25 flex flex-wrap items-center justify-between gap-3">
+      <div className="px-5 py-4 bg-gradient-to-r from-[#172554] via-[#121F46] to-[#172554] border-b border-[#d4af37]/25 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-10 h-10 rounded-xl bg-[#d4af37]/15 border border-[#d4af37]/40 flex items-center justify-center text-[#d4af37] shrink-0">
             <MessageSquareLock className="w-5 h-5" />
@@ -182,7 +182,7 @@ export function PartyChatPanel({
       </div>
 
       {/* Aviso de sigilo e links */}
-      <div className="px-5 py-2.5 bg-[#081736]/80 border-b border-white/10 text-[11px] text-slate-300 flex flex-wrap items-center justify-between gap-2">
+      <div className="px-5 py-2.5 bg-[#172554]/80 border-b border-white/10 text-[11px] text-slate-300 flex flex-wrap items-center justify-between gap-2">
         <span>
           Mensagens visíveis apenas para filiados oficiais. Links (<span className="text-[#f5d77a]">https://</span>) são destacados automaticamente.
         </span>
@@ -194,7 +194,7 @@ export function PartyChatPanel({
       </div>
 
       {/* Área de mensagens */}
-      <div className="p-4 sm:p-5 space-y-3 max-h-[440px] min-h-[260px] overflow-y-auto bg-[#070e1d]">
+      <div className="p-4 sm:p-5 space-y-3 max-h-[440px] min-h-[260px] overflow-y-auto bg-[#121F46]">
         {errorMsg ? (
           <div className="p-4 rounded-xl bg-rose-500/15 border border-rose-400/35 text-xs text-rose-100 flex items-start gap-2.5">
             <ShieldAlert className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" />
@@ -227,8 +227,8 @@ export function PartyChatPanel({
                 key={msg.id}
                 className={`p-3.5 rounded-2xl border space-y-2 text-xs ${
                   isMine
-                    ? 'bg-[#0f1f44]/90 border-[#d4af37]/35 ml-0 sm:ml-10'
-                    : 'bg-[#0b1120] border-white/10 mr-0 sm:mr-10'
+                    ? 'bg-[#172554]/90 border-[#d4af37]/35 ml-0 sm:ml-10'
+                    : 'bg-[#121F46] border-white/10 mr-0 sm:mr-10'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2.5">
@@ -313,7 +313,7 @@ export function PartyChatPanel({
       {/* Caixa de envio */}
       <form
         onSubmit={handleSend}
-        className="p-3.5 sm:p-4 bg-[#081736] border-t border-[#d4af37]/25 flex flex-col sm:flex-row items-stretch sm:items-end gap-2.5"
+        className="p-3.5 sm:p-4 bg-[#172554] border-t border-[#d4af37]/25 flex flex-col sm:flex-row items-stretch sm:items-end gap-2.5"
       >
         <textarea
           rows={2}
@@ -327,7 +327,7 @@ export function PartyChatPanel({
             }
           }}
           placeholder={`Escreva para a sede do ${party.shortName} (links https:// viram clicáveis)...`}
-          className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#0b1120] border border-white/15 focus:border-[#d4af37]/60 focus:outline-none text-xs text-white placeholder:text-slate-500 resize-none"
+          className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#121F46] border border-white/15 focus:border-[#d4af37]/60 focus:outline-none text-xs text-white placeholder:text-slate-500 resize-none"
         />
         <div className="flex items-center justify-between sm:justify-end gap-2">
           <span className="text-[10px] font-mono-num text-slate-400 sm:hidden">

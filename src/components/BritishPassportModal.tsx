@@ -92,18 +92,18 @@ export function BritishPassportModal({
 
   return (
     <div
-      className="fixed inset-0 z-[75] flex items-center justify-center bg-black/85 backdrop-blur-sm p-2.5 sm:p-5 overflow-y-auto"
+      className="fixed inset-0 z-[75] flex items-center justify-center bg-[#0F1A3B]/85 backdrop-blur-sm p-2.5 sm:p-5 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label="Documento Oficial • Passaporte Britânico"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-[540px] my-auto rounded-2xl overflow-hidden border border-[#d4af37]/55 bg-[#091426] shadow-[0_24px_70px_rgba(0,0,0,0.75)]"
+        className="relative w-full max-w-[540px] my-auto rounded-2xl overflow-hidden border border-[#d4af37]/55 bg-[#172554] shadow-[0_24px_70px_rgba(16,27,61,0.75)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Cabeçalho do Modal */}
-        <div className="flex items-center justify-between gap-2 px-4 py-3 bg-[#0B172B] border-b border-[#d4af37]/40">
+        <div className="flex items-center justify-between gap-2 px-4 py-3 bg-[#172554] border-b border-[#d4af37]/40">
           <div className="flex items-center gap-2 min-w-0">
             <Crown className="w-4 h-4 text-[#E6C466] fill-[#E6C466]/30 shrink-0" />
             <span className="text-xs sm:text-sm font-bold tracking-[0.12em] uppercase text-[#F5E6B8] truncate">
@@ -121,7 +121,7 @@ export function BritishPassportModal({
         </div>
 
         {/* Corpo com capa azul-marinho + página de dados biométricos */}
-        <div className="p-3 sm:p-4 space-y-3 bg-[#0A1628]">
+        <div className="p-3 sm:p-4 space-y-3 bg-[#121F46]">
           {/* BLOCO SUPERIOR: CAPA AZUL-MARINHO */}
           <div
             className="relative rounded-xl p-2 border border-[#223A58]/70 shadow-inner"

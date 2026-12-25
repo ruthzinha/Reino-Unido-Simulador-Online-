@@ -179,7 +179,7 @@ function InternalElectionBallotCard({
   }
 
   return (
-    <div className="bg-slate-950/95 border border-amber-400/35 rounded-2xl p-4 sm:p-5 space-y-4 shadow-lg text-slate-100">
+    <div className="bg-[#121F46]/95 border border-amber-400/35 rounded-2xl p-4 sm:p-5 space-y-4 shadow-lg text-slate-100">
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-3.5">
         <div className="space-y-1">
@@ -239,7 +239,7 @@ function InternalElectionBallotCard({
 
       {/* Eligibility notice */}
       {!isEligible && election.phase !== 'finished' && (
-        <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 text-xs text-slate-300 flex items-center gap-2">
+        <div className="p-3 rounded-xl bg-[#172554]/90 border border-slate-800 text-xs text-slate-300 flex items-center gap-2">
           <Lock className="w-4 h-4 text-amber-300 shrink-0" />
           <span>
             <strong>Acompanhamento Público:</strong> {meta?.voterRequirementLabel}. Você pode acompanhar
@@ -252,7 +252,7 @@ function InternalElectionBallotCard({
       {canRegister && (
         <form
           onSubmit={handleRegister}
-          className="p-3.5 rounded-xl bg-slate-900/80 border border-sky-500/30 space-y-2.5"
+          className="p-3.5 rounded-xl bg-[#172554]/80 border border-sky-500/30 space-y-2.5"
         >
           <div className="flex items-center gap-2 text-xs font-bold text-sky-300">
             <UserPlus className="w-4 h-4" />
@@ -262,7 +262,7 @@ function InternalElectionBallotCard({
             <select
               value={selectedRole}
               onChange={(e) => setSelectedRole(e.target.value as InternalElectionTargetRole)}
-              className="sm:col-span-5 px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
+              className="sm:col-span-5 px-3 py-2 rounded-xl bg-[#121F46] border border-slate-700 text-xs text-white"
             >
               {election.roles.map((r) => (
                 <option key={r} value={r}>
@@ -276,7 +276,7 @@ function InternalElectionBallotCard({
               onChange={(e) => setManifesto(e.target.value)}
               placeholder="Proposta ou compromisso de mandato (opcional)..."
               maxLength={240}
-              className="sm:col-span-5 px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500"
+              className="sm:col-span-5 px-3 py-2 rounded-xl bg-[#121F46] border border-slate-700 text-xs text-white placeholder-slate-500"
             />
             <button
               type="submit"
@@ -303,7 +303,7 @@ function InternalElectionBallotCard({
           return (
             <div
               key={role}
-              className="p-3.5 rounded-xl bg-slate-900/70 border border-slate-800 space-y-3"
+              className="p-3.5 rounded-xl bg-[#172554]/70 border border-slate-800 space-y-3"
             >
               <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
                 <div>
@@ -352,7 +352,7 @@ function InternalElectionBallotCard({
                     return (
                       <div
                         key={cand.id}
-                        className="p-3 rounded-xl bg-slate-950/90 border border-slate-800 space-y-2"
+                        className="p-3 rounded-xl bg-[#121F46]/90 border border-slate-800 space-y-2"
                       >
                         <div className="flex items-center justify-between gap-2.5">
                           <div className="flex items-center gap-2.5 min-w-0">
@@ -406,7 +406,7 @@ function InternalElectionBallotCard({
                           <p className="text-[11px] text-slate-300 italic">“{cand.manifesto}”</p>
                         )}
 
-                        <div className="w-full h-1.5 rounded-full bg-slate-900 overflow-hidden">
+                        <div className="w-full h-1.5 rounded-full bg-[#172554] overflow-hidden">
                           <div
                             className="h-full bg-amber-400 transition-all duration-300"
                             style={{ width: `${pct}%` }}
@@ -500,7 +500,7 @@ export function InstitutionInternalElectionBanner({
         return (
           <div
             key={el.id}
-            className="rounded-2xl border border-amber-400/55 bg-gradient-to-r from-amber-500/20 via-slate-900 to-sky-500/15 p-4 shadow-md"
+            className="rounded-2xl border border-amber-400/55 bg-gradient-to-r from-amber-500/20 via-[#172554] to-sky-500/15 p-4 shadow-md"
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
@@ -563,7 +563,7 @@ export function InstitutionInternalElectionBanner({
 
       {/* Chair / Monarch / Admin bar to open an internal election when vacant */}
       {manageableKeys.length > 0 && (
-        <div className="rounded-2xl border border-slate-800 bg-slate-950/75 p-3.5 space-y-3">
+        <div className="rounded-2xl border border-slate-800 bg-[#121F46]/75 p-3.5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs text-slate-300">
               <ShieldCheck className="w-4 h-4 text-amber-300 shrink-0" />
@@ -589,7 +589,7 @@ export function InstitutionInternalElectionBanner({
               <select
                 value={openKey}
                 onChange={(e) => setOpenKey(e.target.value as InternalElectionInstitutionKey)}
-                className="sm:col-span-5 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+                className="sm:col-span-5 px-3 py-2 rounded-xl bg-[#172554] border border-slate-700 text-xs text-white"
               >
                 {manageableKeys.map((k) => (
                   <option key={k} value={k}>
@@ -600,7 +600,7 @@ export function InstitutionInternalElectionBanner({
               <select
                 value={openMode}
                 onChange={(e) => setOpenMode(e.target.value as 'candidacy' | 'simultaneous')}
-                className="sm:col-span-4 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+                className="sm:col-span-4 px-3 py-2 rounded-xl bg-[#172554] border border-slate-700 text-xs text-white"
               >
                 <option value="simultaneous">Candidatura + Votação Simultâneas</option>
                 <option value="candidacy">Etapas (Candidatura primeiro)</option>
@@ -617,7 +617,7 @@ export function InstitutionInternalElectionBanner({
                 value={openNotes}
                 onChange={(e) => setOpenNotes(e.target.value)}
                 placeholder="Observação do edital (opcional)..."
-                className="sm:col-span-12 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white placeholder-slate-500"
+                className="sm:col-span-12 px-3 py-2 rounded-xl bg-[#172554] border border-slate-700 text-xs text-white placeholder-slate-500"
               />
             </form>
           )}
@@ -712,7 +712,7 @@ export function InternalElectionsHub({
   return (
     <div className="space-y-5">
       {/* Intro banner */}
-      <div className="rounded-2xl border border-amber-400/35 bg-gradient-to-r from-[#0B1C3D] to-[#13294B] p-5 flex flex-wrap items-center justify-between gap-4">
+      <div className="rounded-2xl border border-amber-400/35 bg-gradient-to-r from-[#172554] to-[#13294B] p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-amber-300 text-xs font-bold uppercase tracking-wider">
             <Sparkles className="w-4 h-4" />
@@ -728,11 +728,11 @@ export function InternalElectionsHub({
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <div className="px-3.5 py-2 rounded-xl bg-slate-950/70 border border-slate-800 text-center">
+          <div className="px-3.5 py-2 rounded-xl bg-[#121F46]/70 border border-slate-800 text-center">
             <div className="text-lg font-bold font-mono-num text-amber-300">{activeList.length}</div>
             <div className="text-[10px] text-slate-400 uppercase font-semibold">Abertas</div>
           </div>
-          <div className="px-3.5 py-2 rounded-xl bg-slate-950/70 border border-slate-800 text-center">
+          <div className="px-3.5 py-2 rounded-xl bg-[#121F46]/70 border border-slate-800 text-center">
             <div className="text-lg font-bold font-mono-num text-emerald-300">{finishedList.length}</div>
             <div className="text-[10px] text-slate-400 uppercase font-semibold">Encerradas</div>
           </div>
@@ -814,8 +814,8 @@ export function InternalElectionsHub({
                     onClick={() => setSelectedId(el.id)}
                     className={`w-full text-left p-3.5 rounded-2xl border transition-all space-y-1.5 ${
                       isSelected
-                        ? 'border-amber-400 bg-slate-900 shadow-md'
-                        : 'border-[var(--line)] bg-[var(--card)] hover:bg-slate-900/70'
+                        ? 'border-amber-400 bg-[#172554] shadow-md'
+                        : 'border-[var(--line)] bg-[var(--card)] hover:bg-[#172554]/70'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">

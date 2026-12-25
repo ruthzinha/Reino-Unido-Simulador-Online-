@@ -239,7 +239,7 @@ export function InstitutionLogo({
 
   return (
     <div
-      className={`${sizeClass} ${roundedClass} ${borderClass} bg-gradient-to-br from-[#13295b] to-[#08132d] ${
+      className={`${sizeClass} ${roundedClass} ${borderClass} bg-gradient-to-br from-[#13295b] to-[#121F46] ${
         showShadow ? 'shadow-md' : ''
       } flex items-center justify-center shrink-0 text-[#d4af37] font-display font-bold ${textClass}`}
     >

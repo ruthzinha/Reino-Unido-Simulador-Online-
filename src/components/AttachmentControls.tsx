@@ -63,7 +63,7 @@ export function AttachmentPicker({
         </div>
 
         <div className={compact ? 'flex items-center gap-2' : 'sm:col-span-5 flex items-center gap-2'}>
-          <label className="flex-1 cursor-pointer inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#012169] hover:bg-[#0B2358] text-white text-[11px] font-bold">
+          <label className="flex-1 cursor-pointer inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#012169] hover:bg-[#172554] text-white text-[11px] font-bold">
             <Paperclip className="w-3.5 h-3.5" />
             <span>{busyPdf ? 'Lendo PDF...' : pdfDataUrl ? 'Trocar PDF' : 'Anexar PDF (até 400KB)'}</span>
             <input
@@ -164,11 +164,11 @@ export function AttachmentBadges({ docUrl, pdfName, pdfDataUrl }: AttachmentBadg
 
       {viewerOpen && pdfDataUrl && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#0F1A3B]/80 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setViewerOpen(false)}
         >
           <div
-            className="w-full max-w-4xl h-[86vh] rounded-2xl bg-[#081736] border border-amber-300/35 text-white flex flex-col overflow-hidden shadow-2xl"
+            className="w-full max-w-4xl h-[86vh] rounded-2xl bg-[#172554] border border-amber-300/35 text-white flex flex-col overflow-hidden shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-4 py-3 border-b border-[var(--line)] flex items-center justify-between gap-2">
@@ -197,7 +197,7 @@ export function AttachmentBadges({ docUrl, pdfName, pdfDataUrl }: AttachmentBadg
                 </button>
               </div>
             </div>
-            <div className="flex-1 bg-slate-900">
+            <div className="flex-1 bg-[#172554]">
               <iframe
                 title={pdfName || 'Visualizador de PDF'}
                 src={pdfDataUrl}

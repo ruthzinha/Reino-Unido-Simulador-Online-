@@ -385,7 +385,7 @@ export function RoyalRevenuePanel({
           </div>
 
           {/* Gestão: Chanceler do Erário */}
-          <div className="rounded-xl bg-[#0f172a] border border-amber-400/35 px-3.5 py-2.5 flex items-center gap-3 shrink-0">
+          <div className="rounded-xl bg-[#172554] border border-amber-400/35 px-3.5 py-2.5 flex items-center gap-3 shrink-0">
             {treasuryEntry?.userId ? (
               <div className="p-0.5 rounded-xl bg-gradient-to-br from-[#f3d479] via-[#d4af37] to-[#8a6a12] shrink-0">
                 <CitizenAvatar
@@ -427,7 +427,7 @@ export function RoyalRevenuePanel({
 
         {/* 3 Indicadores Lado a Lado (compactos em 3 colunas inclusive no mobile) */}
         <div className="grid grid-cols-3 gap-2 sm:gap-3">
-          <div className="rounded-xl bg-[#0f172a] border border-sky-400/30 p-2.5 sm:p-3.5 flex items-center justify-between gap-1.5 min-w-0">
+          <div className="rounded-xl bg-[#172554] border border-sky-400/30 p-2.5 sm:p-3.5 flex items-center justify-between gap-1.5 min-w-0">
             <div className="min-w-0">
               <div className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-sky-300 leading-tight">
                 Tributos Ativos
@@ -441,7 +441,7 @@ export function RoyalRevenuePanel({
             </div>
           </div>
 
-          <div className="rounded-xl bg-[#0f172a] border border-emerald-400/30 p-2.5 sm:p-3.5 flex items-center justify-between gap-1.5 min-w-0">
+          <div className="rounded-xl bg-[#172554] border border-emerald-400/30 p-2.5 sm:p-3.5 flex items-center justify-between gap-1.5 min-w-0">
             <div className="min-w-0">
               <div className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-emerald-300 leading-tight">
                 Arrecadado (£)
@@ -455,7 +455,7 @@ export function RoyalRevenuePanel({
             </div>
           </div>
 
-          <div className="rounded-xl bg-[#0f172a] border border-amber-400/30 p-2.5 sm:p-3.5 flex items-center justify-between gap-1.5 min-w-0">
+          <div className="rounded-xl bg-[#172554] border border-amber-400/30 p-2.5 sm:p-3.5 flex items-center justify-between gap-1.5 min-w-0">
             <div className="min-w-0">
               <div className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-amber-300 leading-tight">
                 Guias em Aberto
@@ -693,7 +693,7 @@ export function RoyalRevenuePanel({
               {UK_NATIONS.map((n) => (
                 <span
                   key={n.id}
-                  className="px-2 py-0.5 rounded-md bg-[#0f172a] border border-blue-400/20 text-[10px] text-slate-300 font-mono-num"
+                  className="px-2 py-0.5 rounded-md bg-[#172554] border border-blue-400/20 text-[10px] text-slate-300 font-mono-num"
                 >
                   {n.name}: {metrics.byNation[n.id]}
                 </span>
@@ -735,7 +735,7 @@ export function RoyalRevenuePanel({
             {NOTARY_FEE_LABELS.map((item) => (
               <div
                 key={item.key}
-                className="px-2 py-1.5 rounded-lg bg-[#0f172a] border border-blue-400/20 flex items-center justify-between gap-1"
+                className="px-2 py-1.5 rounded-lg bg-[#172554] border border-blue-400/20 flex items-center justify-between gap-1"
               >
                 <span className="text-slate-300 font-sans truncate">{item.label}</span>
                 <strong className="text-amber-300 shrink-0">{formatGBP(notaryFees[item.key])}</strong>
@@ -785,7 +785,7 @@ export function RoyalRevenuePanel({
             </div>
           </div>
           {!canEditRates && (
-            <span className="px-2.5 py-1 rounded-lg bg-[#0f172a] border border-amber-400/30 text-[11px] text-amber-200 inline-flex items-center gap-1.5">
+            <span className="px-2.5 py-1 rounded-lg bg-[#172554] border border-amber-400/30 text-[11px] text-amber-200 inline-flex items-center gap-1.5">
               <Lock className="w-3.5 h-3.5 text-amber-400" />
               Somente Leitura
             </span>
@@ -806,7 +806,7 @@ export function RoyalRevenuePanel({
               ].map((field) => (
                 <div
                   key={field.label}
-                  className="rounded-xl bg-[#0f172a] border border-blue-400/20 p-3 space-y-2"
+                  className="rounded-xl bg-[#172554] border border-blue-400/20 p-3 space-y-2"
                 >
                   <label className="text-[11px] font-semibold text-slate-300 block">
                     {field.label}
@@ -849,7 +849,7 @@ export function RoyalRevenuePanel({
                 value={reasonNote}
                 onChange={(e) => setReasonNote(e.target.value)}
                 placeholder="Justificativa fiscal (ex.: equilíbrio das contas públicas, estímulo às empresas...)"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#0f172a] border border-blue-400/25 text-xs text-white placeholder:text-slate-400 outline-none focus:border-amber-400/70"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#172554] border border-blue-400/25 text-xs text-white placeholder:text-slate-400 outline-none focus:border-amber-400/70"
               />
               <div className="flex flex-wrap gap-2">
                 <button
@@ -883,7 +883,7 @@ export function RoyalRevenuePanel({
             </div>
           </>
         ) : (
-          <div className="rounded-xl bg-[#0f172a] border border-amber-400/25 p-4 flex items-start gap-3">
+          <div className="rounded-xl bg-[#172554] border border-amber-400/25 p-4 flex items-start gap-3">
             <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center shrink-0 mt-0.5">
               <ShieldCheck className="w-4.5 h-4.5 text-amber-400" />
             </div>
@@ -913,7 +913,7 @@ export function RoyalRevenuePanel({
         </div>
 
         {metrics.taxInflows.length === 0 ? (
-          <div className="p-4 rounded-xl bg-[#0f172a] border border-blue-400/20 text-xs text-slate-300">
+          <div className="p-4 rounded-xl bg-[#172554] border border-blue-400/20 text-xs text-slate-300">
             Nenhuma arrecadação registrada ainda. Emolumentos do Cartório, taxas de incorporação de empresas e retenções da folha aparecerão aqui automaticamente.
           </div>
         ) : (
