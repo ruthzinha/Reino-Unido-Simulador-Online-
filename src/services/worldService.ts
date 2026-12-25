@@ -174,6 +174,7 @@ import {
   fsReviewMinuta,
   fsReviewRegionalMinuta,
   fsRevokeExecutiveDecree,
+  fsNotarySignDoc,
   fsRoyalApproveCitizen,
   fsRoyalSignNotaryDoc,
   fsRoyalUpdateCitizen,
@@ -1668,6 +1669,11 @@ export function royalApproveCitizen(
 export function royalSignNotaryDoc(docId: string, token?: string | null): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsRoyalSignNotaryDoc(docId);
   return apiRequest<GameSnapshot>('/api/royal/sign-notary-doc', 'POST', token, { docId });
+}
+
+export function notarySignDoc(docId: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsNotarySignDoc(docId);
+  return apiRequest<GameSnapshot>('/api/notary/sign-doc', 'POST', token, { docId });
 }
 
 export function royalPurgeAutoDocuments(token?: string | null): Promise<GameSnapshot> {

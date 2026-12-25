@@ -1553,6 +1553,9 @@ export interface NotaryDocument {
   royalSignedBy?: string;
   royalSignedAt?: number;
   royalSealCode?: string;
+  notarySignatureStatus?: 'pending' | 'signed';
+  notarySignedBy?: string;
+  notarySignedAt?: number;
   docUrl?: string;
   pdfName?: string;
   pdfDataUrl?: string;

@@ -63,6 +63,36 @@ export function formatMonarchRoyalSignature(rawName?: string | null): string {
   return `${firstToken.charAt(0).toUpperCase()}${firstToken.slice(1).toLowerCase()} R.`;
 }
 
+/**
+ * Formata a assinatura cursiva régia da Monarca exclusivamente como "[Primeiro Nome] R"
+ * (ex.: "Elizabeth R", "Charles R", "Victoria R"), omitindo sobrenomes, numerais romanos e títulos.
+ */
+export function formatMonarchInitialR(rawName?: string | null): string {
+  const fallback = 'Regina R';
+  if (!rawName || !rawName.trim()) return fallback;
+
+  let cleaned = rawName.trim();
+  cleaned = cleaned
+    .replace(
+      /^(sua\s+majestade|s\.?\s*m\.?|h\.?\s*m\.?|rainha|rei|queen|king|príncipe|principe|princesa|prince|princess)\s+/gi,
+      ''
+    )
+    .trim();
+
+  const alreadyRoyal = cleaned.match(/^([A-Za-zÀ-ÖØ-öø-ÿ]+)\s+R\.?$/i);
+  if (alreadyRoyal) {
+    const first = alreadyRoyal[1];
+    return `${first.charAt(0).toUpperCase()}${first.slice(1).toLowerCase()} R`;
+  }
+
+  const tokens = cleaned
+    .split(/[\s,]+/)
+    .filter((t) => Boolean(t) && !/^(i|ii|iii|iv|v|vi|vii|viii|ix|x|regina|rex|r\.?)$/i.test(t));
+  const firstToken = tokens[0] || '';
+  if (!firstToken) return fallback;
+  return `${firstToken.charAt(0).toUpperCase()}${firstToken.slice(1).toLowerCase()} R`;
+}
+
 function sanitizeMrzToken(raw: string): string {
   return (raw || '')
     .normalize('NFD')

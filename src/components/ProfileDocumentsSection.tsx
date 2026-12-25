@@ -28,21 +28,18 @@ import type {
   UniversityDiploma,
   WorldState,
 } from '../types/game';
-import { signBarLicense } from '../services/worldService';
+import { notarySignDoc, royalSignNotaryDoc, signBarLicense } from '../services/worldService';
 import { getCitizenBarStatus } from '../utils/barAssociation';
 import { BarLicenseCard } from './BarLicenseCard';
+import { BirthCertificateModal } from './BirthCertificateModal';
 import {
   applyGenderInflectionToDocumentText,
   getGenderLabel,
   getGenderShortCode,
   getGenderedCitizenNoun,
   inflectGender,
-  normalizeGender,
 } from '../utils/gender';
-import {
-  buildIntelligentBirthCertificateCopy,
-  formatParentRoleLabel,
-} from '../utils/birthCertificate';
+import { getNotaryAuthority } from '../utils/birthCertificate';
 import {
   ExpandedDiplomaModal,
   ExpandedUkIdentityCardModal,
@@ -189,9 +186,21 @@ export function ProfileDocumentsSection({
   const [certModal, setCertModal] = useState<CertModalPayload | null>(null);
   const [expandedIdDoc, setExpandedIdDoc] = useState<NotaryDocument | null>(null);
   const [expandedPassportDoc, setExpandedPassportDoc] = useState<NotaryDocument | null>(null);
+  const [expandedBirthDoc, setExpandedBirthDoc] = useState<NotaryDocument | null>(null);
   const [diplomaModal, setDiplomaModal] = useState<UniversityDiploma | null>(null);
   const [confirmDeleteDoc, setConfirmDeleteDoc] = useState<NotaryDocument | null>(null);
   const [signingBarLicense, setSigningBarLicense] = useState(false);
+  const [signingBirthDocId, setSigningBirthDocId] = useState<string | null>(null);
+  const [royalSigningBirthDocId, setRoyalSigningBirthDocId] = useState<string | null>(null);
+
+  const viewerCitizen = useMemo(
+    () => (viewerUserId ? citizens.find((c) => c.userId === viewerUserId) || null : null),
+    [viewerUserId, citizens]
+  );
+  const viewerNotaryAuth = useMemo(
+    () => (world && viewerCitizen ? getNotaryAuthority(world, viewerCitizen) : null),
+    [world, viewerCitizen]
+  );
 
   const canSignBarCard = Boolean(
     world?.barPresidentId && viewerUserId && world.barPresidentId === viewerUserId && !citizen.barLicenseSignedBy
@@ -207,6 +216,36 @@ export function ProfileDocumentsSection({
       onNotify?.(err instanceof Error ? err.message : 'Erro ao assinar carteira profissional.');
     } finally {
       setSigningBarLicense(false);
+    }
+  }
+
+  async function handleNotarySignBirthDoc(docId: string) {
+    setSigningBirthDocId(docId);
+    try {
+      const next = await notarySignDoc(docId, sessionToken);
+      onSnapshot?.(next);
+      const updated = (next.notaryDocs || []).find((d) => d.id === docId);
+      if (updated) setExpandedBirthDoc(updated);
+      onNotify?.('Certidão de Nascimento conferida e assinada pelo Responsável pelo Cartório!');
+    } catch (err) {
+      onNotify?.(err instanceof Error ? err.message : 'Erro ao assinar certidão no Cartório.');
+    } finally {
+      setSigningBirthDocId(null);
+    }
+  }
+
+  async function handleRoyalSignBirthDoc(docId: string) {
+    setRoyalSigningBirthDocId(docId);
+    try {
+      const next = await royalSignNotaryDoc(docId, sessionToken);
+      onSnapshot?.(next);
+      const updated = (next.notaryDocs || []).find((d) => d.id === docId);
+      if (updated) setExpandedBirthDoc(updated);
+      onNotify?.('Certidão de Nascimento assinada e chancelada pela Monarca!');
+    } catch (err) {
+      onNotify?.(err instanceof Error ? err.message : 'Erro ao chancelar certidão.');
+    } finally {
+      setRoyalSigningBirthDocId(null);
     }
   }
 
@@ -274,9 +313,12 @@ export function ProfileDocumentsSection({
       setExpandedPassportDoc(doc);
       return;
     }
-    let resolvedBody = doc.body;
-    let resolvedParties = doc.parties;
-    let birthRows: CertificateMetadataItem[] | null = null;
+    if (doc.type === 'nascimento') {
+      setExpandedBirthDoc(doc);
+      return;
+    }
+    const resolvedBody = doc.body;
+    const resolvedParties = doc.parties;
     const docHolder =
       citizens.find(
         (c) => c.userId === (doc.holderUserId || doc.involvedUserIds?.[0] || citizen.userId)
@@ -290,126 +332,15 @@ export function ProfileDocumentsSection({
       second: '2-digit',
     });
 
-    if (doc.type === 'nascimento' && doc.birthDetails) {
-      const targetChild = citizens.find((c) => c.userId === doc.birthDetails!.childUserId);
-      const ficChild = !targetChild
-        ? fictionalPeople.find((f) => f.id === doc.birthDetails!.childUserId)
-        : undefined;
-      const liveParents = doc.birthDetails.parents.map((p) => {
-        const liveP = citizens.find((c) => c.userId === p.userId);
-        const ficP = !liveP ? fictionalPeople.find((f) => f.id === p.userId) : undefined;
-        return {
-          ...p,
-          name: liveP?.politicalName || ficP?.name || p.name,
-          gender: normalizeGender(liveP?.gender || ficP?.gender || p.gender),
-          familySurname: liveP?.familySurname || ficP?.familySurname || p.familySurname,
-        };
-      });
-      const childName = targetChild?.politicalName || ficChild?.name || doc.birthDetails.childName;
-      const childSurname =
-        targetChild?.familySurname || ficChild?.familySurname || doc.birthDetails.inheritedSurname;
-      const childFullName = `${childName}${childSurname ? ` ${childSurname}` : ''}`;
-      const childGender = targetChild?.gender || ficChild?.gender || doc.birthDetails.childGender;
-      const childNation = getNation(targetChild?.nation || 'england');
-      const childPlace =
-        targetChild?.constituency || (targetChild ? childNation.capital : 'Londres');
-
-      const dynamicCopy = buildIntelligentBirthCertificateCopy({
-        childName,
-        childGender,
-        childSurname,
-        childUserId: targetChild?.userId || doc.birthDetails.childUserId,
-        childCreatedAt: targetChild?.createdAt || ficChild?.createdAt || doc.createdAt,
-        birthDay: doc.birthDetails.birthDay,
-        birthMonth: doc.birthDetails.birthMonth,
-        birthDayMonth: doc.birthDetails.birthDayMonth,
-        childUkIdNumber: targetChild?.ukIdNumber,
-        nationId: targetChild?.nation || 'england',
-        constituency: childPlace,
-        parents: liveParents,
-        inheritedSurname: childSurname,
-      });
-
-      resolvedParties = dynamicCopy.parties;
-      resolvedBody =
-        'Certificamos que o presente documento é uma cópia fiel e autêntica do assento oficial de nascimento lavrado nos livros de Registro Civil do Cartório Público do Reino Unido, devidamente averbado nos arquivos da Coroa e validado para todos os efeitos civis e legais no território do Reino Unido da Grã-Bretanha e Irlanda do Norte.';
-
-      const fatherEntries = liveParents.filter((p) => p.gender === 'masculino');
-      const motherEntries = liveParents.filter((p) => p.gender === 'feminino');
-      const neutralEntries = liveParents.filter(
-        (p) => p.gender !== 'masculino' && p.gender !== 'feminino'
-      );
-      const formatP = (p: (typeof liveParents)[number]) =>
-        `${p.name}${p.familySurname ? ` ${p.familySurname}` : ''} (${formatParentRoleLabel(
-          p.gender,
-          p.relationType
-        )})`;
-
-      const parentRows: CertificateMetadataItem[] = [];
-      if (fatherEntries.length > 0 || motherEntries.length > 0) {
-        if (fatherEntries.length > 0 && motherEntries.length > 0) {
-          parentRows.push({ label: 'Pai (Filiação)', value: fatherEntries.map(formatP).join(' / ') });
-          parentRows.push({ label: 'Mãe (Filiação)', value: motherEntries.map(formatP).join(' / ') });
-        } else if (fatherEntries.length > 0) {
-          parentRows.push({
-            label: fatherEntries.length > 1 ? 'Pais (Filiação)' : 'Pai (Filiação)',
-            value: fatherEntries.map(formatP).join(' e '),
-            fullWidth: true,
-          });
-        } else {
-          parentRows.push({
-            label: motherEntries.length > 1 ? 'Mães (Filiação)' : 'Mãe (Filiação)',
-            value: motherEntries.map(formatP).join(' e '),
-            fullWidth: true,
-          });
-        }
-      }
-      if (neutralEntries.length > 0) {
-        parentRows.push({
-          label: 'Responsável (Filiação)',
-          value: neutralEntries.map(formatP).join(' e '),
-          fullWidth: true,
-        });
-      }
-      if (parentRows.length === 0) {
-        parentRows.push({
-          label: 'Filiação',
-          value: 'Registro Civil Originário da Coroa Britânica',
-          fullWidth: true,
-        });
-      }
-
-      birthRows = [
-        {
-          label: 'Data e Local de Nascimento',
-          value: `${dynamicCopy.birthDayMonthLabel} · ${childPlace}, ${childNation.name}`,
-          fullWidth: true,
-        },
-        { label: 'Nome Completo', value: childFullName },
-        { label: 'Sexo', value: `${getGenderLabel(childGender)} (${getGenderShortCode(childGender)})` },
-        ...parentRows,
-        { label: 'Registrador / Cartório', value: `Cartório Real · ${doc.authorName}`, fullWidth: true },
-        { label: 'Data de Emissão', value: emissionText },
-        {
-          label: 'Chancela Real',
-          value:
-            doc.signatureStatus === 'signed'
-              ? doc.royalSealCode || 'Assinado por Sua Majestade'
-              : 'Aguardando Assinatura Real',
-        },
-      ];
-    }
-
     setCertModal({
       variant: 'civil',
-      title: doc.type === 'nascimento' ? 'CERTIDÃO DE NASCIMENTO' : doc.title,
+      title: doc.title,
       subtitle: `Chancelaria da Coroa · ${NOTARY_TYPE_LABEL[doc.type] || 'Cartório Real'}`,
       protocol: doc.protocol,
       crownNumber: doc.crownNumber,
       issuedAt: doc.createdAt,
       parties: resolvedParties,
       body:
-        doc.type === 'nascimento' ||
         doc.type === 'casamento' ||
         doc.type === 'divorcio' ||
         doc.type === 'irmandade' ||
@@ -424,7 +355,7 @@ export function ProfileDocumentsSection({
       docUrl: doc.docUrl,
       pdfName: doc.pdfName,
       pdfDataUrl: doc.pdfDataUrl,
-      metadata: birthRows || [
+      metadata: [
         { label: 'Classificação Oficial', value: NOTARY_TYPE_LABEL[doc.type] || doc.type },
         { label: 'Nº Registro Oficial', value: doc.crownNumber || `CHC-${doc.protocol}` },
         { label: 'Titular / Partes', value: resolvedParties, fullWidth: true },
@@ -575,6 +506,9 @@ export function ProfileDocumentsSection({
                       </div>
                       <div className="text-[10.5px] font-mono-num text-[#D4AF37]/90 truncate mt-0.5">
                         {regCode}
+                        {doc.type === 'nascimento' && doc.notarySignatureStatus === 'pending'
+                          ? ' · Aguardando Cartório'
+                          : ''}
                       </div>
                     </div>
                     {allowDelete && (
@@ -800,6 +734,26 @@ export function ProfileDocumentsSection({
         doc={expandedPassportDoc}
         notaryDocs={notaryDocs}
         monarchName={monarchName}
+      />
+
+      {/* Modal Oficial da Certidão de Nascimento (novo e retroativo) */}
+      <BirthCertificateModal
+        open={Boolean(expandedBirthDoc)}
+        onClose={() => setExpandedBirthDoc(null)}
+        doc={expandedBirthDoc}
+        citizens={citizens}
+        fictionalPeople={fictionalPeople}
+        notaryDocs={notaryDocs}
+        world={world}
+        monarchName={monarchName || world?.monarchName}
+        canNotarySign={Boolean(viewerNotaryAuth?.canManage && onSnapshot)}
+        onNotarySign={onSnapshot ? handleNotarySignBirthDoc : undefined}
+        notarySigning={Boolean(expandedBirthDoc && signingBirthDocId === expandedBirthDoc.id)}
+        canRoyalSign={Boolean(viewerCitizen?.isRoyalty && onSnapshot)}
+        onRoyalSign={onSnapshot ? handleRoyalSignBirthDoc : undefined}
+        royalSigning={Boolean(
+          expandedBirthDoc && royalSigningBirthDocId === expandedBirthDoc.id
+        )}
       />
 
       {/* Modal de Confirmação de Exclusão de Certidão */}

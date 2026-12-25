@@ -1,4 +1,8 @@
-import { formatMonarchRoyalSignature, resolveOfficialCitizenName } from '../utils/passport';
+import {
+  formatMonarchInitialR,
+  formatMonarchRoyalSignature,
+  resolveOfficialCitizenName,
+} from '../utils/passport';
 import { findMentionedCitizens, normalizeCitizenHandle } from '../utils/mentions';
 import {
   DEVICE_ALREADY_REGISTERED_MESSAGE,
@@ -10471,11 +10475,14 @@ export async function fsRegisterBirthCertificate(payload: {
 
   const p1Surname = (payload.parent1NewSurname || '').trim().slice(0, 40) || parent1.familySurname || '';
   const p2Surname = parent2 ? ((payload.parent2NewSurname || '').trim().slice(0, 40) || parent2.familySurname || '') : '';
+  const combinedParentsSurname =
+    p1Surname && p2Surname && p1Surname.toLowerCase() !== p2Surname.toLowerCase()
+      ? `${p1Surname} ${p2Surname}`.slice(0, 40)
+      : p1Surname || p2Surname;
   const inheritedSurname =
     (payload.inheritedSurname || '').trim().slice(0, 40) ||
+    combinedParentsSurname ||
     child.familySurname ||
-    p1Surname ||
-    p2Surname ||
     '';
 
   const now = Date.now();
@@ -10626,6 +10633,8 @@ export async function fsRegisterBirthCertificate(payload: {
   const involvedUserIds = Array.from(
     new Set([child.userId, parent1.userId, ...(parent2 ? [parent2.userId] : []), me.userId])
   );
+  const officerCleanName =
+    resolveOfficialCitizenName(me, docsList).fullDisplay || me.politicalName;
   const newDoc: NotaryDocument = {
     id: genId('not'),
     protocol: `RU-NASC-${String(docsList.length + 1).padStart(4, '0')}`,
@@ -10638,6 +10647,15 @@ export async function fsRegisterBirthCertificate(payload: {
     involvedUserIds,
     feePaidGBP: chargeRes.feePaid,
     signatureStatus: 'pending_royal',
+    ...(auth.canManage
+      ? {
+          notarySignatureStatus: 'signed' as const,
+          notarySignedBy: officerCleanName,
+          notarySignedAt: now,
+        }
+      : {
+          notarySignatureStatus: 'pending' as const,
+        }),
     birthDetails: {
       childUserId: child.userId,
       childName: child.politicalName,
@@ -10650,10 +10668,10 @@ export async function fsRegisterBirthCertificate(payload: {
     },
     authorId: me.userId,
     authorName: auth.isAdminFallback
-      ? `${me.politicalName} (Administração · Cartório)`
+      ? `${officerCleanName} (Administração · Cartório)`
       : auth.isStaff
-      ? `${me.politicalName} (Tabelião Público)`
-      : me.politicalName,
+      ? `${officerCleanName} (Tabelião Público)`
+      : officerCleanName,
     createdAt: now,
   };
   const nextNotaryDocs = [newDoc, ...docsList];
@@ -12328,6 +12346,8 @@ export async function fsRoyalSignNotaryDoc(docId: string): Promise<GameSnapshot>
     const resolvedRoyalSigner =
       d.type === 'passaporte'
         ? formatMonarchRoyalSignature(signerLabel)
+        : d.type === 'nascimento'
+        ? formatMonarchInitialR(signerLabel)
         : signerLabel;
     const updatedDoc: NotaryDocument = {
       ...d,
@@ -12380,6 +12400,70 @@ export async function fsRoyalSignNotaryDoc(docId: string): Promise<GameSnapshot>
     }
   }
 
+  const nextMe = nextCitizens.find((c) => c.userId === me.userId) || me;
+  return buildUpdatedSnapshot({
+    currentUser: nextMe,
+    citizens: nextCitizens,
+    notaryDocs: nextDocs,
+  });
+}
+
+export async function fsNotarySignDoc(docId: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const auth = getNotaryAuthority(snap.world, me);
+  if (!auth.canManage) {
+    throw new Error(
+      'Somente o(a) Responsável pelo Cartório, Tabelião(ã) nomeado(a) ou Administrador(a) pode assinar e liberar registros civis.'
+    );
+  }
+  const docsList = await getExtrasArray<NotaryDocument>('notaryDocs');
+  const now = Date.now();
+  const signerName =
+    resolveOfficialCitizenName(me, docsList).fullDisplay || me.politicalName || 'Oficial do Cartório';
+  const signAll = docId === '__ALL__';
+  const targetFound = signAll
+    ? docsList.some((d) => d.type === 'nascimento' && d.notarySignatureStatus === 'pending')
+    : docsList.some((d) => d.id === docId);
+
+  if (!targetFound) {
+    throw new Error(
+      signAll
+        ? 'Não há certidões pendentes de assinatura do Responsável pelo Cartório.'
+        : 'Certidão do Cartório não encontrada.'
+    );
+  }
+
+  const signedDocs: NotaryDocument[] = [];
+  const nextDocs = docsList.map((d) => {
+    const shouldSign = signAll
+      ? d.type === 'nascimento' && d.notarySignatureStatus === 'pending'
+      : d.id === docId;
+    if (!shouldSign) return d;
+    const updatedDoc: NotaryDocument = {
+      ...d,
+      notarySignatureStatus: 'signed',
+      notarySignedBy: signerName,
+      notarySignedAt: now,
+    };
+    signedDocs.push(updatedDoc);
+    return updatedDoc;
+  });
+
+  await setExtrasArray('notaryDocs', nextDocs);
+
+  for (const sDoc of signedDocs) {
+    const holderUid = sDoc.holderUserId || sDoc.involvedUserIds?.[0] || sDoc.authorId;
+    if (holderUid && holderUid !== me.userId) {
+      await pushNotificationDoc(
+        holderUid,
+        'Certidão Assinada pelo Cartório',
+        `Sua certidão "${sDoc.title}" (${sDoc.crownNumber || sDoc.protocol}) foi conferida e assinada por ${signerName} (Responsável pelo Cartório).`,
+        'profile'
+      ).catch(() => {});
+    }
+  }
+
+  const nextCitizens = snap.citizens || [];
   const nextMe = nextCitizens.find((c) => c.userId === me.userId) || me;
   return buildUpdatedSnapshot({
     currentUser: nextMe,

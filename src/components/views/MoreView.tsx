@@ -87,6 +87,7 @@ import {
   managePropertyRental,
   managePropertySale,
   moveIntoProperty,
+  notarySignDoc,
   placeLotteryBet,
   proposeMarriage,
   registerBirthCertificate,
@@ -105,6 +106,7 @@ import {
 } from '../../services/worldService';
 import {
   BIRTH_MONTH_OPTIONS,
+  buildBirthCertificateViewData,
   buildIntelligentBirthCertificateCopy,
   formatParentRoleLabel,
   getNotaryAuthority,
@@ -147,6 +149,7 @@ import {
   VectorAvatarIcon,
 } from '../UkSymbols';
 import { BritishPassportModal } from '../BritishPassportModal';
+import { BirthCertificateModal } from '../BirthCertificateModal';
 import { getPassportNumber } from '../../utils/passport';
 import { BankingView } from './BankingView';
 import { StockExchangeView } from './StockExchangeView';
@@ -336,7 +339,10 @@ export function MoreView({
   const [confirmDeleteNotaryDoc, setConfirmDeleteNotaryDoc] = useState<NotaryDocument | null>(null);
   const [deletingNotaryDocId, setDeletingNotaryDocId] = useState<string | null>(null);
   const [expandedNotaryIdDoc, setExpandedNotaryIdDoc] = useState<NotaryDocument | null>(null);
+  const [expandedBirthCertDoc, setExpandedBirthCertDoc] = useState<NotaryDocument | null>(null);
   const [signingPassportId, setSigningPassportId] = useState<string | null>(null);
+  const [signingBirthNotaryId, setSigningBirthNotaryId] = useState<string | null>(null);
+  const [royalSigningBirthId, setRoyalSigningBirthId] = useState<string | null>(null);
 
   async function handleRoyalSignPassport(docId: string) {
     setSigningPassportId(docId);
@@ -352,6 +358,46 @@ export function MoreView({
       onNotify(err instanceof Error ? err.message : 'Erro ao chancelar passaporte.');
     } finally {
       setSigningPassportId(null);
+    }
+  }
+
+  async function handleNotarySignBirthCert(docId: string) {
+    setSigningBirthNotaryId(docId);
+    try {
+      const next = await notarySignDoc(docId, sessionToken);
+      onSnapshot(next);
+      if (docId !== '__ALL__') {
+        const updated = (next.notaryDocs || []).find((d) => d.id === docId);
+        if (updated && expandedBirthCertDoc?.id === docId) {
+          setExpandedBirthCertDoc(updated);
+        }
+      }
+      onNotify(
+        docId === '__ALL__'
+          ? 'Todas as certidões pendentes receberam assinatura do Responsável pelo Cartório!'
+          : 'Certidão de Nascimento assinada e liberada pelo Responsável pelo Cartório!'
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao assinar certidão pelo Cartório.');
+    } finally {
+      setSigningBirthNotaryId(null);
+    }
+  }
+
+  async function handleRoyalSignBirthCert(docId: string) {
+    setRoyalSigningBirthId(docId);
+    try {
+      const next = await royalSignNotaryDoc(docId, sessionToken);
+      onSnapshot(next);
+      const updated = (next.notaryDocs || []).find((d) => d.id === docId);
+      if (updated && expandedBirthCertDoc?.id === docId) {
+        setExpandedBirthCertDoc(updated);
+      }
+      onNotify('Certidão de Nascimento assinada e chancelada pela Monarca!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao chancelar certidão.');
+    } finally {
+      setRoyalSigningBirthId(null);
     }
   }
   const [notType, setNotType] = useState<NotaryDocument['type']>('identidade_eleitoral');
@@ -875,7 +921,11 @@ export function MoreView({
       setBirthInheritedSurname('');
       setBirthParent1NewSurname('');
       setBirthParent2NewSurname('');
-      onNotify('Certidão de Nascimento emitida e vinculada ao perfil dos envolvidos!');
+      onNotify(
+        notaryAuth.canManage
+          ? 'Certidão de Nascimento emitida, assinada pelo Cartório e vinculada ao perfil dos envolvidos!'
+          : 'Solicitação de Certidão de Nascimento protocolada! Aguardando assinatura e liberação do Responsável pelo Cartório.'
+      );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao registrar Certidão de Nascimento.');
     } finally {
@@ -2443,8 +2493,90 @@ export function MoreView({
                   })}
                 </div>
 
-                {notaryService === 'nascimento' && (
+                {notaryService === 'nascimento' && (() => {
+                  const pendingBirthReleaseDocs = visibleNotaryDocs.filter(
+                    (d) => d.type === 'nascimento' && d.notarySignatureStatus === 'pending'
+                  );
+                  return (
                   <div className="space-y-5">
+                {pendingBirthReleaseDocs.length > 0 && (
+                  <div className="bg-[#121F46] border border-[#D4AF37]/50 rounded-2xl p-4 sm:p-5 space-y-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/15 pb-2.5">
+                      <div>
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-[#F2D388]">
+                          Solicitações Pendentes de Liberação · Registro Civil
+                        </div>
+                        <h3 className="font-display text-base font-bold text-white">
+                          Aguardando Assinatura do Responsável pelo Cartório ({pendingBirthReleaseDocs.length})
+                        </h3>
+                      </div>
+                      {notaryAuth.canManage && pendingBirthReleaseDocs.length > 1 && (
+                        <button
+                          type="button"
+                          disabled={Boolean(signingBirthNotaryId)}
+                          onClick={() => handleNotarySignBirthCert('__ALL__')}
+                          className="px-3 py-1.5 rounded-xl bg-[#D4AF37] hover:bg-[#E8C966] disabled:opacity-50 text-[#071124] text-xs font-bold"
+                        >
+                          {signingBirthNotaryId === '__ALL__'
+                            ? 'Assinando todas...'
+                            : `Assinar & Liberar Todas (${pendingBirthReleaseDocs.length})`}
+                        </button>
+                      )}
+                    </div>
+                    <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                      {pendingBirthReleaseDocs.map((pDoc) => {
+                        const bv = buildBirthCertificateViewData({
+                          doc: pDoc,
+                          citizens,
+                          fictionalPeople: fictionalPeopleList,
+                          notaryDocs,
+                          world,
+                          monarchName: world.monarchName,
+                        });
+                        return (
+                          <div
+                            key={pDoc.id}
+                            className="p-3 rounded-xl bg-[#172554] border border-white/15 flex flex-wrap items-center justify-between gap-2.5"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="font-bold text-white truncate">
+                                {bv.childFullNameUpper}
+                              </div>
+                              <div className="text-[11px] text-blue-100/80 truncate">
+                                Solicitado por {pDoc.authorName} · {bv.birthInWords} ·{' '}
+                                <span className="text-amber-300 font-semibold">
+                                  [AGUARDANDO ASSINATURA DO RESPONSÁVEL PELO CARTÓRIO]
+                                </span>
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setExpandedBirthCertDoc(pDoc)}
+                                className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-semibold"
+                              >
+                                Visualizar
+                              </button>
+                              {notaryAuth.canManage && (
+                                <button
+                                  type="button"
+                                  disabled={signingBirthNotaryId === pDoc.id}
+                                  onClick={() => handleNotarySignBirthCert(pDoc.id)}
+                                  className="px-3 py-1.5 rounded-lg bg-[#D4AF37] hover:bg-[#E8C966] disabled:opacity-50 text-[#071124] text-[11px] font-bold"
+                                >
+                                  {signingBirthNotaryId === pDoc.id
+                                    ? 'Assinando...'
+                                    : 'Assinar & Liberar Certidão'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {/* Sistema Inteligente de Certidão de Nascimento e Filiação */}
                 <form
                   onSubmit={handleRegisterBirthCertificate}
@@ -2730,7 +2862,9 @@ export function MoreView({
                     disabled={busy || !canSubmitBirthCert}
                     className="w-full py-2.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold disabled:opacity-50"
                   >
-                    Emitir Certidão de Nascimento & Registrar Filiação ({formatGBP(notaryFees.birthCertGBP)})
+                    {notaryAuth.canManage
+                      ? `Emitir & Assinar Certidão de Nascimento (${formatGBP(notaryFees.birthCertGBP)})`
+                      : `Solicitar Certidão de Nascimento (${formatGBP(notaryFees.birthCertGBP)})`}
                   </button>
                 </form>
 
@@ -2851,7 +2985,8 @@ export function MoreView({
                   </div>
                 </div>
                 </div>
-                )}
+                  );
+                })()}
 
                 {notaryService === 'casamento_divorcio' && (() => {
                   const divorceDocs = notaryDocs
@@ -3916,6 +4051,139 @@ export function MoreView({
                             </div>
                           );
                         }
+                        if (d.type === 'nascimento') {
+                          const bv = buildBirthCertificateViewData({
+                            doc: d,
+                            citizens,
+                            fictionalPeople: fictionalPeopleList,
+                            notaryDocs,
+                            world,
+                            monarchName: world.monarchName,
+                          });
+                          return (
+                            <div
+                              key={d.id}
+                              className="rounded-xl p-[6px] shadow-md"
+                              style={{
+                                background:
+                                  'repeating-linear-gradient(45deg, rgba(155, 35, 53, 0.9) 0px, rgba(155, 35, 53, 0.9) 2px, #EDF4FB 2px, #EDF4FB 6px, rgba(20, 47, 99, 0.92) 6px, rgba(20, 47, 99, 0.92) 8px, #EDF4FB 8px, #EDF4FB 12px)',
+                              }}
+                            >
+                              <div className="relative bg-[#F0F6FC] border-[1.5px] border-[#142F63] p-4 text-[#0E234B] text-xs space-y-2.5 overflow-hidden">
+                                <div className="pointer-events-none absolute inset-1.5 border border-[#183461]/30" />
+                                <div className="relative z-10 flex items-center justify-between gap-2 pb-2 border-b border-[#183461]/25">
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <RoyalCoatOfArmsSvg className="w-7 h-7 shrink-0" />
+                                    <div className="min-w-0">
+                                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#142F63] font-mono-num">
+                                        Registro Civil · {bv.declaracaoNumero} · {bv.sexoUpper}
+                                      </div>
+                                      <div className="text-[10.5px] text-[#2B4878] truncate">
+                                        Matrícula: <span className="font-mono-num font-semibold">{bv.matriculaFormatted}</span>
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <span
+                                    className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase shrink-0 border ${
+                                      bv.notaryPending
+                                        ? 'bg-rose-700/10 border-rose-700/35 text-[#8C1D2D]'
+                                        : 'bg-sky-700/12 border-[#142F63]/35 text-[#142F63]'
+                                    }`}
+                                  >
+                                    {bv.notaryPending ? 'Aguardando Cartório' : 'Registrado e Conferido'}
+                                  </span>
+                                </div>
+
+                                <div
+                                  className="relative z-10 text-sm font-bold text-[#0B1E42]"
+                                  style={{ fontFamily: "'Fraunces', Georgia, serif" }}
+                                >
+                                  CERTIDÃO DE NASCIMENTO · {bv.childFullNameUpper}
+                                </div>
+
+                                <div className="relative z-10 text-[11px] text-[#17325C] space-y-0.5">
+                                  <div>
+                                    Nascimento: <strong>{bv.birthInWords}</strong> ({bv.birthDay2}/{bv.birthMonth2}) · Naturalidade:{' '}
+                                    <strong>{bv.naturalidade}</strong>
+                                  </div>
+                                  {bv.filiationParents.length > 0 && (
+                                    <div>
+                                      Filiação:{' '}
+                                      <strong>
+                                        {bv.filiationParents.map((p) => `${p.label}: ${p.fullName}`).join(' | ')}
+                                      </strong>
+                                    </div>
+                                  )}
+                                  <div>
+                                    Cartório:{' '}
+                                    {bv.notaryPending ? (
+                                      <strong className="text-[#9B2335]">
+                                        [AGUARDANDO ASSINATURA DO RESPONSÁVEL PELO CARTÓRIO]
+                                      </strong>
+                                    ) : (
+                                      <strong>{bv.notarySignerDisplay}</strong>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#183461]/25">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => setExpandedBirthCertDoc(d)}
+                                      className="px-3 py-1.5 rounded-lg bg-[#142F63] hover:bg-[#1D4085] text-white text-[10.5px] font-bold"
+                                    >
+                                      Visualizar Certidão de Nascimento
+                                    </button>
+                                    {bv.notaryPending && notaryAuth.canManage && (
+                                      <button
+                                        type="button"
+                                        disabled={signingBirthNotaryId === d.id}
+                                        onClick={() => handleNotarySignBirthCert(d.id)}
+                                        className="px-2.5 py-1.5 rounded-lg bg-[#D4AF37] hover:bg-[#E8C966] disabled:opacity-50 text-[#071124] text-[10.5px] font-bold"
+                                      >
+                                        {signingBirthNotaryId === d.id
+                                          ? 'Assinando...'
+                                          : 'Assinar pelo Cartório'}
+                                      </button>
+                                    )}
+                                    {(notaryAuth.canManage ||
+                                      d.holderUserId === me.userId ||
+                                      d.authorId === me.userId ||
+                                      (d.involvedUserIds || []).includes(me.userId) ||
+                                      Boolean(
+                                        d.birthDetails &&
+                                          (d.birthDetails.childUserId === me.userId ||
+                                            d.birthDetails.parents.some((p) => p.userId === me.userId))
+                                      )) && (
+                                      <button
+                                        type="button"
+                                        disabled={deletingNotaryDocId === d.id}
+                                        onClick={() => setConfirmDeleteNotaryDoc(d)}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-700/12 hover:bg-rose-700/22 border border-rose-700/35 text-rose-900 text-[10px] font-bold disabled:opacity-50"
+                                      >
+                                        <Trash2 className="w-3 h-3" />
+                                        <span>{deletingNotaryDocId === d.id ? 'Excluindo...' : 'Excluir Certidão'}</span>
+                                      </button>
+                                    )}
+                                  </div>
+                                  <span
+                                    className={`text-[11px] font-bold ${
+                                      bv.monarchSigned ? 'text-[#0E234B]' : 'text-[#9B2335]'
+                                    }`}
+                                    style={
+                                      bv.monarchSigned
+                                        ? { fontFamily: "'Dancing Script', Georgia, cursive", fontSize: '15px' }
+                                        : undefined
+                                    }
+                                  >
+                                    {bv.monarchSigned ? bv.monarchSignatureText : 'Aguardando Assinatura Real'}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        }
                         return (
                           <div
                             key={d.id}
@@ -3978,7 +4246,7 @@ export function MoreView({
                                     type="button"
                                     onClick={() => {
                                       setCertPreview({
-                                        title: d.type === 'nascimento' ? 'CERTIDÃO DE NASCIMENTO' : d.title,
+                                        title: d.title,
                                         subtitle: `Chancelaria da Coroa · Cartório Real (${d.type.toUpperCase()})`,
                                         protocol: d.protocol,
                                         crownNumber: d.crownNumber,
@@ -4005,16 +4273,11 @@ export function MoreView({
                                   >
                                     Visualizar Pergaminho Oficial
                                   </button>
-                                  {(d.type === 'nascimento' || d.type === 'irmandade') &&
+                                  {d.type === 'irmandade' &&
                                     (notaryAuth.canManage ||
                                       d.holderUserId === me.userId ||
                                       d.authorId === me.userId ||
-                                      (d.involvedUserIds || []).includes(me.userId) ||
-                                      Boolean(
-                                        d.birthDetails &&
-                                          (d.birthDetails.childUserId === me.userId ||
-                                            d.birthDetails.parents.some((p) => p.userId === me.userId))
-                                      )) && (
+                                      (d.involvedUserIds || []).includes(me.userId)) && (
                                       <button
                                         type="button"
                                         disabled={deletingNotaryDocId === d.id}
@@ -4275,6 +4538,27 @@ export function MoreView({
               canSign={isRoyalAdmin || Boolean(me.isRoyalty)}
               signing={Boolean(expandedNotaryIdDoc && signingPassportId === expandedNotaryIdDoc.id)}
               onSign={handleRoyalSignPassport}
+            />
+
+            <BirthCertificateModal
+              open={Boolean(expandedBirthCertDoc)}
+              onClose={() => setExpandedBirthCertDoc(null)}
+              doc={expandedBirthCertDoc}
+              citizens={citizens}
+              fictionalPeople={fictionalPeopleList}
+              notaryDocs={notaryDocs}
+              world={world}
+              monarchName={world.monarchName}
+              canNotarySign={notaryAuth.canManage}
+              onNotarySign={handleNotarySignBirthCert}
+              notarySigning={Boolean(
+                expandedBirthCertDoc && signingBirthNotaryId === expandedBirthCertDoc.id
+              )}
+              canRoyalSign={isRoyalAdmin || Boolean(me.isRoyalty)}
+              onRoyalSign={handleRoyalSignBirthCert}
+              royalSigning={Boolean(
+                expandedBirthCertDoc && royalSigningBirthId === expandedBirthCertDoc.id
+              )}
             />
 
             {/* Modal de Confirmação de Divórcio Civil */}
@@ -5309,6 +5593,10 @@ export function MoreView({
                       setSub('notary');
                     }
                   }}
+                  viewerUserId={liveMe.userId}
+                  sessionToken={sessionToken}
+                  onSnapshot={onSnapshot}
+                  onNotify={onNotify}
                 />
               </div>
             )}

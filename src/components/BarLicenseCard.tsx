@@ -124,49 +124,6 @@ function BarScalesCrownEmblem({ className = 'w-10 h-10' }: { className?: string 
 }
 
 /**
- * Ícone vetorial limpo e simétrico da Coroa Britânica com Balança para marca d'água central.
- */
-function BarCenterWatermarkSvg({ className = 'w-28 h-28' }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 120 120"
-      className={className}
-      fill="none"
-      aria-hidden="true"
-    >
-      {/* Coroa Britânica simétrica */}
-      <path
-        d="M41 33L37 20L49 26L60 13L71 26L83 20L79 33H41Z"
-        stroke="#FFFFFF"
-        strokeWidth="2.4"
-        strokeLinejoin="round"
-      />
-      <circle cx="60" cy="10.5" r="2.2" fill="#FFFFFF" />
-      <circle cx="36.2" cy="18.5" r="1.8" fill="#FFFFFF" />
-      <circle cx="83.8" cy="18.5" r="1.8" fill="#FFFFFF" />
-      <rect x="40.5" y="34" width="39" height="4" rx="2" fill="#FFFFFF" />
-
-      {/* Haste central e travessão da Balança */}
-      <path d="M60 40V96" stroke="#FFFFFF" strokeWidth="3.2" strokeLinecap="round" />
-      <path d="M22 49C36 45 48 44 60 44C72 44 84 45 98 49" stroke="#FFFFFF" strokeWidth="2.8" strokeLinecap="round" />
-      <circle cx="60" cy="44" r="3.4" fill="#FFFFFF" />
-
-      {/* Prato esquerdo */}
-      <path d="M27 48.5L17 73M27 48.5L37 73" stroke="#FFFFFF" strokeWidth="1.9" strokeLinecap="round" />
-      <path d="M15.5 73C17.5 80 22 83 27 83C32 83 36.5 80 38.5 73H15.5Z" stroke="#FFFFFF" strokeWidth="2.1" fill="#FFFFFF" fillOpacity="0.32" />
-
-      {/* Prato direito */}
-      <path d="M93 48.5L83 73M93 48.5L103 73" stroke="#FFFFFF" strokeWidth="1.9" strokeLinecap="round" />
-      <path d="M81.5 73C83.5 80 88 83 93 83C98 83 102.5 80 104.5 73H81.5Z" stroke="#FFFFFF" strokeWidth="2.1" fill="#FFFFFF" fillOpacity="0.32" />
-
-      {/* Base simétrica */}
-      <path d="M40 101H80C79 97.5 74.5 95.5 69 95.5H51C45.5 95.5 41 97.5 40 101Z" fill="#FFFFFF" />
-      <rect x="35" y="102.5" width="50" height="4.5" rx="2.2" fill="#FFFFFF" />
-    </svg>
-  );
-}
-
-/**
  * Selo circular dourado em relevo abaixo da foto retrato.
  */
 function BarGoldEmbossedSealSvg({ className = 'w-10 h-10' }: { className?: string }) {
@@ -435,15 +392,16 @@ export function BarLicenseCardFace({
         border: '1.5px solid #C9A227',
       }}
     >
-      {/* Marca d'água central limpa e simétrica: Coroa Britânica + Balança */}
-      <div
+      {/* Marca d'água central oficial do Brasão Real do Reino Unido */}
+      <img
+        src="/assets/royal-coat-of-arms-watermark.svg"
+        alt=""
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 flex items-center justify-center"
-      >
-        <BarCenterWatermarkSvg
-          className={enlarged ? 'w-40 h-40 sm:w-44 sm:h-44 opacity-10' : 'w-28 h-28 sm:w-32 sm:h-32 opacity-10'}
-        />
-      </div>
+        draggable={false}
+        className={`pointer-events-none select-none absolute inset-0 m-auto object-contain brightness-200 grayscale opacity-15 ${
+          enlarged ? 'w-36 h-36 sm:w-52 sm:h-52' : 'w-36 h-36'
+        }`}
+      />
 
       {/* Borda interna fina dourada */}
       <div
