@@ -26,7 +26,10 @@ import type {
   UniversityDiploma,
 } from '../types/game';
 import {
+  applyGenderInflectionToDocumentText,
   getGenderLabel,
+  getGenderShortCode,
+  getGenderedCitizenNoun,
   inflectGender,
   normalizeGender,
 } from '../utils/gender';
@@ -346,7 +349,7 @@ export function ProfileDocumentsSection({
           fullWidth: true,
         },
         { label: 'Nome Completo', value: childFullName },
-        { label: 'Sexo', value: getGenderLabel(childGender) },
+        { label: 'Sexo', value: `${getGenderLabel(childGender)} (${getGenderShortCode(childGender)})` },
         ...parentRows,
         { label: 'Registrador / Cartório', value: `Cartório Real · ${doc.authorName}`, fullWidth: true },
         { label: 'Data de Emissão', value: emissionText },
@@ -368,7 +371,15 @@ export function ProfileDocumentsSection({
       crownNumber: doc.crownNumber,
       issuedAt: doc.createdAt,
       parties: resolvedParties,
-      body: resolvedBody,
+      body:
+        doc.type === 'nascimento' ||
+        doc.type === 'casamento' ||
+        doc.type === 'divorcio' ||
+        doc.type === 'irmandade' ||
+        doc.type === 'filiacao'
+          ? resolvedBody
+          : applyGenderInflectionToDocumentText(resolvedBody, docHolder.gender),
+      citizenIdentity: docHolder,
       signatureStatus: doc.signatureStatus || 'pending_royal',
       royalSignedBy: doc.royalSignedBy,
       royalSignedAt: doc.royalSignedAt,
@@ -380,6 +391,10 @@ export function ProfileDocumentsSection({
         { label: 'Classificação Oficial', value: NOTARY_TYPE_LABEL[doc.type] || doc.type },
         { label: 'Nº Registro Oficial', value: doc.crownNumber || `CHC-${doc.protocol}` },
         { label: 'Titular / Partes', value: resolvedParties, fullWidth: true },
+        {
+          label: 'Sexo / Qualificação',
+          value: `${getGenderedCitizenNoun(docHolder.gender)} · ${getGenderLabel(docHolder.gender)} (${getGenderShortCode(docHolder.gender)})`,
+        },
         { label: 'Data de Emissão', value: emissionText },
         {
           label: 'Circunscrição',
@@ -573,12 +588,29 @@ export function ProfileDocumentsSection({
                         issuedAt: citizen.updatedAt || regTimestamp,
                         parties: fullName,
                         metadata: [
-                          { label: 'Advogado(a) Habilitado(a)', value: fullName },
-                          { label: 'Gênero', value: genderLabel },
+                          {
+                            label: inflectGender(
+                              citizen.gender,
+                              'Advogado Habilitado',
+                              'Advogada Habilitada',
+                              'Advogado(a) Habilitado(a)'
+                            ),
+                            value: fullName,
+                          },
+                          {
+                            label: 'Sexo',
+                            value: `${genderLabel} (${getGenderShortCode(citizen.gender)})`,
+                          },
                           { label: 'Registro Civil', value: idNumber },
                           { label: 'Jurisdição', value: 'Suprema Corte & Cortes do Reino Unido' },
                         ],
-                        body: `Certificamos que ${fullName} obteve aprovação oficial no Exame da Ordem dos Advogados do Reino Unido, estando plenamente habilitad${inflectGender(
+                        citizenIdentity: citizen,
+                        body: `Certificamos que ${fullName} (${getGenderedCitizenNoun(citizen.gender).toLowerCase()} britânic${inflectGender(
+                          citizen.gender,
+                          'o',
+                          'a',
+                          'o(a)'
+                        )}) obteve aprovação oficial no Exame da Ordem dos Advogados do Reino Unido, estando plenamente habilitad${inflectGender(
                           citizen.gender,
                           'o',
                           'a',
@@ -623,7 +655,15 @@ export function ProfileDocumentsSection({
                           graduateName: fullName,
                           rectorName: defaultUni?.presidentName || 'Reitoria Acadêmica',
                           parties: fullName,
-                          body: `Certificamos a conclusão do programa acadêmico "${courseTitle}" por ${fullName}, devidamente averbada nos assentos educacionais do Reino Unido.`,
+                          citizenIdentity: citizen,
+                          body: `Certificamos a conclusão do programa acadêmico "${courseTitle}" por ${fullName}, ${getGenderedCitizenNoun(
+                            citizen.gender
+                          ).toLowerCase()} britânic${inflectGender(
+                            citizen.gender,
+                            'o',
+                            'a',
+                            'o(a)'
+                          )}, devidamente averbada nos assentos educacionais do Reino Unido.`,
                         })
                       }
                       className="group text-left rounded-2xl bg-gradient-to-br from-[#0F1E3A] to-[#0B152A] hover:from-[#172B52] hover:to-[#0F1E3A] border border-[#D4AF37]/30 hover:border-[#D4AF37]/75 p-3.5 flex items-center gap-3 transition-all"

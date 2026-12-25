@@ -392,16 +392,25 @@ export function RoyalBritishSealSvg({ className = 'w-20 h-20' }: { className?: s
 export function RoyalCoatOfArmsSvg({
   className = 'w-12 h-12',
   style,
+  variant = 'color',
 }: {
   className?: string;
   style?: React.CSSProperties;
+  variant?: 'color' | 'gold' | 'watermark';
 }) {
   const [imgErr, setImgErr] = useState(false);
+
+  const src =
+    variant === 'gold'
+      ? '/assets/royal-coat-of-arms-gold.svg'
+      : variant === 'watermark'
+      ? '/assets/royal-coat-of-arms-watermark.svg'
+      : '/assets/royal-coat-of-arms-uk.svg';
 
   if (!imgErr) {
     return (
       <img
-        src="/assets/royal-coat-of-arms-uk.svg"
+        src={src}
         alt="Brasão Real do Reino Unido (Royal Coat of Arms)"
         className={`${className} object-contain select-none pointer-events-none`}
         style={style}

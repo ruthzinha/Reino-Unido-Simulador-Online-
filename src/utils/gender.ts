@@ -253,3 +253,57 @@ export function formatUkIdNumber(userId: string, createdAt?: number): string {
   const code = String(hash % 1_000_000).padStart(6, '0');
   return `RU-${year}-${code}`;
 }
+
+export function getGenderShortCode(gender?: string | null): 'M' | 'F' | 'X' {
+  const g = normalizeGender(gender);
+  if (g === 'feminino') return 'F';
+  if (g === 'nao_binario') return 'X';
+  return 'M';
+}
+
+function matchCase(source: string, target: string): string {
+  if (!source) return target;
+  if (source === source.toUpperCase() && source !== source.toLowerCase()) {
+    return target.toUpperCase();
+  }
+  if (source[0] === source[0].toUpperCase() && source[0] !== source[0].toLowerCase()) {
+    return target.charAt(0).toUpperCase() + target.slice(1);
+  }
+  return target;
+}
+
+/**
+ * Atualiza dinamicamente termos de gênero em textos de documentos/certidões
+ * para refletir sempre o gênero atual do perfil do cidadão titular.
+ */
+export function applyGenderInflectionToDocumentText(
+  text: string,
+  gender?: string | null
+): string {
+  if (!text) return text;
+  const g = normalizeGender(gender);
+
+  const pairs: Array<[RegExp, string, string, string]> = [
+    [/\bcidad[aã]o\s+brit[aâ]nico\b|\bcidad[aã]\s+brit[aâ]nica\b|\bcidad[aã]e\s+brit[aâ]nique\b/gi, 'cidadão britânico', 'cidadã britânica', 'cidadãe britânique'],
+    [/\bcidad[aã]o\(ã\)|\bcidad[aã]o\b|\bcidad[aã]\b/gi, 'cidadão', 'cidadã', 'cidadã(o)'],
+    [/\bfilho\(a\)|\bfilho\b|\bfilha\b/gi, 'filho', 'filha', 'filhe'],
+    [/\bnascido\(a\)|\bnascido\b|\bnascida\b/gi, 'nascido', 'nascida', 'nascide'],
+    [/\bregistrado\(a\)|\bregistrado\b|\bregistrada\b/gi, 'registrado', 'registrada', 'registrade'],
+    [/\bhabilitado\(a\)|\bhabilitado\b|\bhabilitada\b/gi, 'habilitado', 'habilitada', 'habilitade'],
+    [/\bportador\(a\)|\bportador\b|\bportadora\b/gi, 'portador', 'portadora', 'portadore'],
+    [/\badvogado\(a\)|\badvogado\b|\badvogada\b/gi, 'advogado', 'advogada', 'advogade'],
+    [/\bgraduando\(a\)|\bgraduando\b|\bgraduanda\b/gi, 'graduando', 'graduanda', 'graduande'],
+    [/\bdiplomado\(a\)|\bdiplomado\b|\bdiplomada\b/gi, 'diplomado', 'diplomada', 'diplomade'],
+    [/\bcasado\(a\)|\bcasado\b|\bcasada\b/gi, 'casado', 'casada', 'casade'],
+    [/\bdivorciado\(a\)|\bdivorciado\b|\bdivorciada\b/gi, 'divorciado', 'divorciada', 'divorciade'],
+    [/\birm[aã]o\(ã\)|\birm[aã]o\b|\birm[aã]\b/gi, 'irmão', 'irmã', 'irmã(o)'],
+  ];
+
+  let result = text;
+  for (const [regex, masc, fem, nb] of pairs) {
+    const replacement = g === 'feminino' ? fem : g === 'nao_binario' ? nb : masc;
+    result = result.replace(regex, (m) => matchCase(m, replacement));
+  }
+  return result;
+}
+

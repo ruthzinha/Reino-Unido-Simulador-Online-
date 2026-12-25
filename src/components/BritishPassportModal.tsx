@@ -82,6 +82,16 @@ export function BritishPassportModal({
     .join('')
     .toUpperCase();
 
+  // Escala automática da assinatura do titular para exibir o nome completo sem corte (...)
+  const holderSigSizeClass =
+    fullName.length > 28
+      ? 'text-[10.5px] sm:text-[12px]'
+      : fullName.length > 22
+      ? 'text-[12px] sm:text-[13.5px]'
+      : fullName.length > 16
+      ? 'text-[13.5px] sm:text-[15px]'
+      : 'text-base sm:text-[17px]';
+
   return (
     <div
       className="fixed inset-0 z-[75] flex items-center justify-center bg-black/85 backdrop-blur-sm p-2.5 sm:p-5 overflow-y-auto"
@@ -129,8 +139,8 @@ export function BritishPassportModal({
                 className="text-base sm:text-xl font-bold uppercase tracking-[0.14em]"
                 style={{
                   fontFamily: "'Fraunces', Georgia, serif",
-                  color: '#E5C66D',
-                  textShadow: '0 1px 0 rgba(0,0,0,0.65), 0 0 12px rgba(212,175,55,0.28)',
+                  color: '#C8A962',
+                  textShadow: '0 1px 1px rgba(0,0,0,0.65)',
                 }}
               >
                 PASSAPORTE BRITÂNICO
@@ -138,10 +148,10 @@ export function BritishPassportModal({
 
               <div className="my-0.5 flex items-center justify-center">
                 <RoyalCoatOfArmsSvg
+                  variant="gold"
                   className="w-28 h-28 sm:w-36 sm:h-36"
                   style={{
-                    filter:
-                      'sepia(1) saturate(2.8) hue-rotate(8deg) brightness(0.96) contrast(1.08) drop-shadow(0 2px 3px rgba(0,0,0,0.75))',
+                    filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.6))',
                   }}
                 />
               </div>
@@ -151,8 +161,8 @@ export function BritishPassportModal({
                   className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.16em] leading-snug max-w-[290px]"
                   style={{
                     fontFamily: "'Fraunces', Georgia, serif",
-                    color: '#DFC068',
-                    textShadow: '0 1px 2px rgba(0,0,0,0.7)',
+                    color: '#C8A962',
+                    textShadow: '0 1px 1px rgba(0,0,0,0.7)',
                   }}
                 >
                   REINO UNIDO DA GRÃ-BRETANHA
@@ -173,31 +183,46 @@ export function BritishPassportModal({
                 'radial-gradient(circle at 20% 20%, rgba(255,255,255,0.65), transparent 55%), repeating-linear-gradient(125deg, rgba(22,55,95,0.035) 0px, rgba(22,55,95,0.035) 1px, transparent 1px, transparent 9px), repeating-linear-gradient(-125deg, rgba(22,55,95,0.025) 0px, rgba(22,55,95,0.025) 1px, transparent 1px, transparent 11px)',
             }}
           >
-            {/* Marca d'água sutil do Brasão Real à direita */}
-            <div className="pointer-events-none absolute right-2 top-8 bottom-12 flex items-center justify-end opacity-[0.09]">
-              <RoyalCoatOfArmsSvg className="w-48 h-48 sm:w-56 sm:h-56 grayscale" />
+            {/* Marca d'água / carimbo de segurança do Brasão Real à direita (azul-acinzentado #7C96A8) */}
+            <div
+              className="pointer-events-none absolute -right-4 sm:right-0 top-[56%] -translate-y-1/2 flex items-center justify-end"
+              style={{ opacity: 0.32 }}
+              aria-hidden="true"
+            >
+              <RoyalCoatOfArmsSvg
+                variant="watermark"
+                className="w-44 h-44 sm:w-52 sm:h-52"
+              />
             </div>
 
-            {/* Topo da Página de Dados */}
-            <div className="relative z-10 grid grid-cols-12 gap-x-2 gap-y-1 items-start px-3.5 sm:px-4 pt-3 pb-2 border-b border-[#0E1E33]/12">
-              <div className="col-span-5 sm:col-span-4 flex items-center">
-                <span className="text-base sm:text-lg font-extrabold tracking-[0.08em] text-[#0D213B] leading-none">
+            {/* Topo da Página de Dados em uma única linha horizontal */}
+            <div className="relative z-10 flex flex-nowrap items-start justify-between gap-2 px-3 sm:px-4 pt-3 pb-2 border-b border-[#0E1E33]/12">
+              <div className="flex items-center shrink-0">
+                <span className="text-[13px] sm:text-[17px] font-extrabold tracking-[0.06em] text-[#0D213B] leading-none whitespace-nowrap">
                   PASSAPORTE
                 </span>
               </div>
-              <div className="col-span-2 sm:col-span-2 leading-tight">
-                <div className="text-[8.5px] font-semibold text-[#475E75]">Tipo:</div>
-                <div className="text-[11px] font-bold text-[#0D213B]">P</div>
+              <div className="leading-tight shrink-0">
+                <div className="text-[7.5px] sm:text-[8.5px] font-semibold text-[#475E75] whitespace-nowrap">
+                  Tipo:
+                </div>
+                <div className="text-[10px] sm:text-[11px] font-bold text-[#0D213B] whitespace-nowrap">
+                  P
+                </div>
               </div>
-              <div className="col-span-5 sm:col-span-3 leading-tight">
-                <div className="text-[8.5px] font-semibold text-[#475E75]">País:</div>
-                <div className="text-[11px] font-bold text-[#0D213B] whitespace-nowrap">
+              <div className="leading-tight shrink-0">
+                <div className="text-[7.5px] sm:text-[8.5px] font-semibold text-[#475E75] whitespace-nowrap">
+                  País:
+                </div>
+                <div className="text-[10px] sm:text-[11px] font-bold text-[#0D213B] whitespace-nowrap">
                   {countryCode}
                 </div>
               </div>
-              <div className="col-span-12 sm:col-span-3 leading-tight">
-                <div className="text-[8.5px] font-semibold text-[#475E75]">Nº Passaporte:</div>
-                <div className="text-[10.5px] font-bold font-mono-num text-[#0D213B] truncate">
+              <div className="leading-tight text-right shrink-0">
+                <div className="text-[7.5px] sm:text-[8.5px] font-semibold text-[#475E75] whitespace-nowrap">
+                  Nº Passaporte:
+                </div>
+                <div className="text-[9px] sm:text-[10.5px] font-bold font-mono-num text-[#0D213B] whitespace-nowrap">
                   {passportNumber}
                 </div>
               </div>
@@ -215,21 +240,27 @@ export function BritishPassportModal({
                       className="w-full aspect-[3/4] object-cover object-top rounded-[2px] bg-slate-200"
                     />
                   ) : (
-                    <div className="w-full aspect-[3/4] rounded-[2px] bg-gradient-to-br from-[#1B3152] to-[#0D1B2A] flex items-center justify-center text-[#E5C66D] font-display text-2xl font-bold">
+                    <div className="w-full aspect-[3/4] rounded-[2px] bg-gradient-to-br from-[#1B3152] to-[#0D1B2A] flex items-center justify-center text-[#C8A962] font-display text-2xl font-bold">
                       {fallbackInitials || 'UK'}
                     </div>
                   )}
 
-                  {/* Selo holográfico circular sobreposto no canto inferior direito */}
+                  {/* Selo holográfico circular sutil e translúcido (anel duplo fino azul/prata) */}
                   <div
-                    className="pointer-events-none absolute -right-2 -bottom-2 w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center border border-[#C5A059]/75 shadow-sm"
+                    className="pointer-events-none absolute right-1 bottom-1 w-9 h-9 sm:w-10 sm:h-10 rounded-full border border-[#7C96A8] flex items-center justify-center"
                     style={{
+                      opacity: 0.45,
                       background:
-                        'conic-gradient(from 40deg, rgba(168,218,220,0.65), rgba(229,198,109,0.55), rgba(186,164,230,0.55), rgba(168,218,220,0.65))',
-                      backdropFilter: 'blur(0.5px)',
+                        'radial-gradient(circle at 35% 35%, rgba(186,210,228,0.22), rgba(124,150,168,0.12) 60%, transparent 100%)',
                     }}
+                    aria-hidden="true"
                   >
-                    <RoyalCoatOfArmsSvg className="w-6 h-6 opacity-75" />
+                    <div className="w-[30px] h-[30px] sm:w-[34px] sm:h-[34px] rounded-full border border-[#CBD5E1]/90 flex items-center justify-center">
+                      <RoyalCoatOfArmsSvg
+                        variant="watermark"
+                        className="w-5 h-5 sm:w-6 sm:h-6 opacity-85"
+                      />
+                    </div>
                   </div>
                 </div>
               </div>
@@ -303,46 +334,50 @@ export function BritishPassportModal({
                   </div>
                 </div>
 
-                {/* Assinatura da Monarca e Assinatura do Titular */}
-                <div className="col-span-2 grid grid-cols-2 gap-2 pt-1.5 mt-0.5 border-t border-[#0D213B]/15 items-end">
-                  <div className="min-w-0">
-                    <div className="text-[8px] font-semibold text-[#475E75] mb-0.5">
+                {/* Assinatura da Monarca e Assinatura do Titular — alinhadas na horizontal sem cortar o nome */}
+                <div className="col-span-2 grid grid-cols-2 gap-3 pt-1.5 mt-0.5 border-t border-[#0D213B]/15 items-end">
+                  <div className="min-w-0 flex flex-col justify-end">
+                    <div className="text-[8px] font-semibold text-[#475E75] mb-1 whitespace-nowrap">
                       Assinatura da Monarca
                     </div>
-                    {isSigned ? (
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span
-                          className="text-lg sm:text-xl font-bold text-[#0F213B] leading-none whitespace-nowrap truncate"
-                          style={{ fontFamily: "'Dancing Script', cursive" }}
-                        >
-                          {monarchSignatureText}
-                        </span>
-                        <span
-                          className="w-7 h-7 sm:w-8 sm:h-8 rounded-full border border-[#C5A059] bg-[#FBF4DF]/85 flex flex-col items-center justify-center shrink-0 shadow-2xs"
-                          title={doc?.royalSealCode || 'Selo Dourado da Coroa'}
-                        >
-                          <Crown className="w-3 h-3 text-[#B68D2D] fill-[#C5A059]/30" />
-                          <span className="text-[5px] font-extrabold uppercase tracking-tight text-[#8A6820] leading-none">
-                            COROA
+                    <div className="h-6 flex items-center gap-1.5">
+                      {isSigned ? (
+                        <>
+                          <span
+                            className="text-[17px] sm:text-[19px] font-bold text-[#0F213B] leading-none whitespace-nowrap"
+                            style={{ fontFamily: "'Dancing Script', cursive" }}
+                          >
+                            {monarchSignatureText}
                           </span>
+                          <span
+                            className="w-6 h-6 rounded-full border border-[#C8A962] bg-[#FBF4DF]/80 flex flex-col items-center justify-center shrink-0"
+                            title={doc?.royalSealCode || 'Selo Dourado da Coroa'}
+                          >
+                            <Crown className="w-2.5 h-2.5 text-[#A98A42] fill-[#C8A962]/30" />
+                            <span className="text-[4px] font-extrabold uppercase tracking-tight text-[#8A6D2D] leading-none">
+                              COROA
+                            </span>
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-[9px] italic text-amber-800/90 font-semibold leading-none whitespace-nowrap">
+                          Aguardando chancela
                         </span>
-                      </div>
-                    ) : (
-                      <div className="text-[9.5px] italic text-amber-800/90 font-semibold leading-tight py-1">
-                        Aguardando chancela
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </div>
 
-                  <div className="min-w-0">
-                    <div className="text-[8px] font-semibold text-[#475E75] mb-0.5">
+                  <div className="min-w-0 flex flex-col justify-end">
+                    <div className="text-[8px] font-semibold text-[#475E75] mb-1 whitespace-nowrap">
                       Assinatura do Titular
                     </div>
-                    <div
-                      className="text-base sm:text-lg font-bold text-[#0F213B] leading-none truncate pb-0.5"
-                      style={{ fontFamily: "'Dancing Script', cursive" }}
-                    >
-                      {fullName}
+                    <div className="h-6 flex items-center overflow-visible">
+                      <span
+                        className={`${holderSigSizeClass} font-bold text-[#0F213B] leading-none whitespace-nowrap`}
+                        style={{ fontFamily: "'Dancing Script', cursive" }}
+                      >
+                        {fullName}
+                      </span>
                     </div>
                   </div>
                 </div>

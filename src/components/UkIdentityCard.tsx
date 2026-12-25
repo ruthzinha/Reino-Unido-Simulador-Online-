@@ -18,7 +18,9 @@ import type {
   UniversityDiploma,
 } from '../types/game';
 import {
+  applyGenderInflectionToDocumentText,
   getGenderLabel,
+  getGenderShortCode,
   getGenderedCitizenNoun,
   getGenderedMaritalStatus,
   getGenderedOfficeString,
@@ -317,9 +319,11 @@ export function UkIdentityCard({
               </div>
               <div className="min-w-0">
                 <div className="text-[8.5px] uppercase tracking-wider text-blue-200/70">
-                  Gênero / Sex
+                  Gênero / Sexo
                 </div>
-                <div className="font-semibold text-white truncate">{getGenderLabel(citizen.gender)}</div>
+                <div className="font-semibold text-white truncate">
+                  {getGenderLabel(citizen.gender)} ({getGenderShortCode(citizen.gender)})
+                </div>
               </div>
               <div className="col-span-2 sm:col-span-1 min-w-0">
                 <div className="text-[8.5px] uppercase tracking-wider text-blue-200/70">
@@ -404,7 +408,7 @@ export function UkIdentityCard({
           {`IDGBR${surnameToken}<<${givenToken}<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<`.slice(0, 44)}
         </div>
         <div className="truncate text-[#F5D77A]/80">
-          {`${idCodeToken}<7GBR${nationTag}<<CROWN<CHANCERY<<<<<<<<<<<<<<<<<<`.slice(0, 44)}
+          {`${idCodeToken}<7GBR${nationTag}${getGenderShortCode(citizen.gender)}<CROWN<CHANCERY<<<<<<<<<<<<<<<<<<`.slice(0, 44)}
         </div>
       </div>
     </div>
@@ -761,6 +765,14 @@ export function OfficialCertificateModal({
                       <strong className="text-[#112240]">Curso / Formação:</strong>{' '}
                       <span>{resolvedCourse}</span>
                     </div>
+                    {citizenIdentity && (
+                      <div>
+                        <strong className="text-[#112240]">Titular / Sexo:</strong>{' '}
+                        <span>
+                          {getGenderedCitizenNoun(citizenIdentity.gender)} · {getGenderLabel(citizenIdentity.gender)} ({getGenderShortCode(citizenIdentity.gender)})
+                        </span>
+                      </div>
+                    )}
                     <div>
                       <strong className="text-[#112240]">Instituição de Ensino:</strong>{' '}
                       <span>{resolvedUniName}</span>
@@ -803,7 +815,7 @@ export function OfficialCertificateModal({
                         </span>
                       </div>
                       <div className="text-[10px] text-[#374151]">
-                        {resolvedRector} · Reitor(a) da Universidade
+                        {resolvedRector} · Reitoria da Universidade
                       </div>
                       <div className="pt-1">
                         <AcademicGoldRibbon text="REGISTRO EDUCACIONAL VALIDADO" />
@@ -921,7 +933,7 @@ export function OfficialCertificateModal({
                 </div>
 
                 {/* Optional Photo Identity strictly for personal travel passport */}
-                {citizenIdentity && party && (!isCivil || /passaporte/i.test(cleanTitle)) && (
+                {citizenIdentity && party && /passaporte/i.test(cleanTitle) && (
                   <div className="flex flex-col items-center gap-1.5 py-1">
                     <CitizenAvatar
                       avatarUrl={citizenIdentity.avatarUrl}
@@ -992,7 +1004,9 @@ export function OfficialCertificateModal({
                   className="text-xs sm:text-[13px] leading-relaxed text-[#111827] max-w-xl mx-auto whitespace-pre-line px-1"
                   style={{ fontFamily: "'Source Serif 4', Georgia, serif" }}
                 >
-                  {body}
+                  {!isCivil && citizenIdentity
+                    ? applyGenderInflectionToDocumentText(body, citizenIdentity.gender)
+                    : body}
                 </p>
 
                 {/* External / PDF Attachments */}
@@ -1366,6 +1380,14 @@ export function ExpandedDiplomaModal({
                     <span>{diploma.courseTitle}</span>
                   </div>
                   <div>
+                    <strong className="text-[#112240]">
+                      {inflectGender(citizen.gender, 'Graduando / Sexo:', 'Graduanda / Sexo:', 'Graduande / Sexo:')}
+                    </strong>{' '}
+                    <span>
+                      {getGenderedCitizenNoun(citizen.gender)} · {getGenderLabel(citizen.gender)} ({getGenderShortCode(citizen.gender)})
+                    </span>
+                  </div>
+                  <div>
                     <strong className="text-[#112240]">Instituição de Ensino:</strong>{' '}
                     <span>{diploma.universityName}</span>
                   </div>
@@ -1407,7 +1429,7 @@ export function ExpandedDiplomaModal({
                       </span>
                     </div>
                     <div className="text-[10px] text-[#374151]">
-                      {resolvedRector} · Reitor(a) da Universidade
+                      {resolvedRector} · Reitoria da Universidade
                     </div>
                     <div className="pt-1">
                       <AcademicGoldRibbon text="REGISTRO EDUCACIONAL VALIDADO" />
