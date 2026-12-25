@@ -51,6 +51,9 @@ import type {
   BankLoanRequest,
   BankSavingsAccount,
   BankTransaction,
+  BarEthicsCase,
+  BarEthicsPenalty,
+  BarInstitutionalNote,
   Bill,
   BillAmendment,
   BillNominalVote,
@@ -77,6 +80,8 @@ import type {
   ElectionContestedHouseId,
   ElectionOffice,
   ElectionWinner,
+  ElectoralComplaint,
+  ElectoralViolationType,
   ElectronicSignature,
   ExecutiveDecree,
   FictionalPerson,
@@ -151,6 +156,10 @@ import {
   buildIntelligentBirthCertificateCopy,
   getNotaryAuthority,
 } from '../utils/birthCertificate';
+import {
+  getBarRegCode,
+  isActiveBarLawyer,
+} from '../utils/barAssociation';
 import {
   INTERNAL_ELECTION_CATALOG,
   canManageInternalElection,
@@ -265,7 +274,11 @@ function assertNotImprisoned(me: Citizen): void {
 }
 
 function isSupremeJudge(world: WorldState, uid: string): boolean {
-  return world.supremeCourtPresidentId === uid || (world.supremeCourt || []).some((j) => j.userId === uid);
+  return (
+    world.supremeCourtPresidentId === uid ||
+    world.supremeCourtVicePresidentId === uid ||
+    (world.supremeCourt || []).some((j) => j.userId === uid)
+  );
 }
 
 function isCpsMember(world: WorldState, uid: string): boolean {
@@ -273,7 +286,11 @@ function isCpsMember(world: WorldState, uid: string): boolean {
 }
 
 function isScotlandYardMember(world: WorldState, uid: string): boolean {
-  return (world.scotlandYard || []).some((s) => s.userId === uid);
+  return (
+    world.scotlandYardPresidentId === uid ||
+    world.scotlandYardVicePresidentId === uid ||
+    (world.scotlandYard || []).some((s) => s.userId === uid)
+  );
 }
 
 function isAuditOfficeMember(world: WorldState, uid: string): boolean {
@@ -303,7 +320,7 @@ function isLordsMember(world: WorldState, me: Citizen): boolean {
 function getHouseMeta(world: WorldState, house: LegislativeHouseId) {
   if (house === 'commons') {
     return {
-      label: 'Casa dos Comuns',
+      label: 'Câmara dos Comuns',
       seats: world.commonsSeats || [],
       presidingIds: [world.speakerCommonsUserId, world.pmUserId].filter(Boolean) as string[],
     };
@@ -952,12 +969,12 @@ function clearUserOfficesFromWorld(w: WorldState, uid: string): { world: WorldSt
   if (next.speakerCommonsUserId === uid) {
     next.speakerCommonsUserId = null;
     next.speakerCommonsName = null;
-    vacatedLabels.push('Presidência da Casa dos Comuns');
+    vacatedLabels.push('Presidência da Câmara dos Comuns');
   }
   if (next.viceSpeakerCommonsUserId === uid) {
     next.viceSpeakerCommonsUserId = null;
     next.viceSpeakerCommonsName = null;
-    vacatedLabels.push('Vice-Presidência da Casa dos Comuns');
+    vacatedLabels.push('Vice-Presidência da Câmara dos Comuns');
   }
   if (next.lordSpeakerUserId === uid) {
     next.lordSpeakerUserId = null;
@@ -1051,7 +1068,7 @@ function clearUserOfficesFromWorld(w: WorldState, uid: string): { world: WorldSt
     if (had) vacatedLabels.push(label);
     return arr.filter((s) => s.userId !== uid);
   };
-  next.commonsSeats = filterSeat(next.commonsSeats || [], 'Casa dos Comuns');
+  next.commonsSeats = filterSeat(next.commonsSeats || [], 'Câmara dos Comuns');
   next.lordsSeats = filterSeat(next.lordsSeats || [], 'Casa dos Lordes');
   next.supremeCourt = filterSeat(next.supremeCourt || [], 'Suprema Corte');
   next.cps = filterSeat(next.cps || [], 'Promotoria da Coroa');
@@ -1280,7 +1297,7 @@ export async function fsProposeBill(payload: {
   if (me.isRoyalty) throw new Error('A Coroa não apresenta projetos de lei — apenas sanciona ou veta.');
   if (snap.world.parliamentDissolved) throw new Error('Parlamento dissolvido pela Coroa.');
   if (payload.nationScope === 'england' && payload.chamber === 'devolved') {
-    throw new Error('A Inglaterra não possui Parlamento Regional próprio; legisle via Casa dos Comuns em Westminster.');
+    throw new Error('A Inglaterra não possui Parlamento Regional próprio; legisle via Câmara dos Comuns em Westminster.');
   }
   if (payload.nationScope !== 'uk' && payload.nationScope !== me.nation) {
     throw new Error('Você só pode protocolar projetos regionais da região onde reside atualmente.');
@@ -1532,7 +1549,7 @@ export async function fsUpdateBillStatus(billId: string, status: Bill['status'])
 }
 
 const CONTESTED_HOUSE_LABELS_PT: Record<ElectionContestedHouseId, string> = {
-  commons: 'Casa dos Comuns (7 cadeiras)',
+  commons: 'Câmara dos Comuns (7 cadeiras)',
   lords: 'Casa dos Lordes (7 cadeiras)',
   england: 'Assembleia da Inglaterra (7 cadeiras)',
   scotland: 'Parlamento da Escócia (7 cadeiras)',
@@ -1604,6 +1621,11 @@ export async function fsCreateElection(payload: {
 }): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
   assertCanManageElections(snap.world, me);
+  if (payload.office === 'pm_commons') {
+    throw new Error(
+      'A eleição direta para Primeiro-Ministro foi abolida. Apenas pleitos parlamentares (Câmara dos Comuns, Casa dos Lordes e Assembleias Regionais) podem ser convocados.'
+    );
+  }
   const { firestoreMod, db } = getActiveBundleOrThrow();
   const id = genId('elec');
   const rawHouses = Array.isArray(payload.contestedHouses)
@@ -1882,6 +1904,18 @@ export async function fsRegisterAsCandidate(
   assertNotImprisoned(me);
   if (isMonarchCitizen(me)) {
     throw new Error('O Monarca permanece suprapartidário e não concorre a cargos eletivos.');
+  }
+  const nowMs = Date.now();
+  const activeIneligible = (snap.world.electoralComplaints || []).find(
+    (c) =>
+      c.status === 'ineligible' &&
+      c.targetUserId === me.userId &&
+      (!c.ineligibleUntilAt || c.ineligibleUntilAt > nowMs)
+  );
+  if (activeIneligible) {
+    throw new Error(
+      `Você está temporariamente inelegível por decisão da Comissão Eleitoral (${activeIneligible.number}).`
+    );
   }
   const elec = snap.elections?.find((e) => e.id === electionId);
   if (!elec) throw new Error('Eleição não encontrada.');
@@ -2528,7 +2562,7 @@ export async function fsAdvanceElectionPhase(
           userId: top.userId,
           nome: top.politicalName,
           party: top.party,
-          reason: `Liderança vitoriosa na eleição para a Casa dos Comuns aguardando convite oficial da Monarca para formar governo.`,
+          reason: `Liderança vitoriosa na eleição para a Câmara dos Comuns aguardando convite oficial da Monarca para formar governo.`,
           majoritySeats: top.votesCount || 0,
           totalSeats: COMMONS_SEATS_CAPACITY,
           invitedByCrown: false,
@@ -2578,7 +2612,7 @@ export async function fsAdvanceElectionPhase(
             userId: pmUid,
             nome: pmName,
             party: topParty,
-            reason: `Maioria absoluta de ${getParty(topParty).name} (${topSeats}/${totalSeats} assentos na Casa dos Comuns).`,
+            reason: `Maioria absoluta de ${getParty(topParty).name} (${topSeats}/${totalSeats} assentos na Câmara dos Comuns).`,
             majoritySeats: topSeats,
             totalSeats,
             invitedByCrown: false,
@@ -2595,7 +2629,7 @@ export async function fsAdvanceElectionPhase(
           await pushNotificationDoc(
             pmUid,
             'Maioria Parlamentar Conquistada',
-            `Seu partido obteve maioria na Casa dos Comuns. Aguarde o convite real da Monarca para assumir como Primeiro-Ministro(a) do Reino Unido.`,
+            `Seu partido obteve maioria na Câmara dos Comuns. Aguarde o convite real da Monarca para assumir como Primeiro-Ministro(a) do Reino Unido.`,
             'powers'
           ).catch(() => {});
         } else if (topParty) {
@@ -2886,9 +2920,9 @@ export async function fsCreateAgoraPost(
     isOfficialInstitutionPost = true;
   } else if (postAsType === 'speaker_commons') {
     if (w.speakerCommonsUserId !== me.userId && w.viceSpeakerCommonsUserId !== me.userId) {
-      throw new Error('Apenas a Presidência ou Vice-Presidência da Casa dos Comuns publica por este perfil.');
+      throw new Error('Apenas a Presidência ou Vice-Presidência da Câmara dos Comuns publica por este perfil.');
     }
-    postAsLabel = 'Casa dos Comuns · Parlamento do Reino Unido';
+    postAsLabel = 'Câmara dos Comuns · Parlamento do Reino Unido';
     postAsBadge = 'Poder Legislativo';
     isOfficialInstitutionPost = true;
   } else if (postAsType === 'speaker_lords') {
@@ -3234,18 +3268,18 @@ export async function fsClaimHouseSpeaker(
   let world = { ...snap.world };
   if (house === 'commons') {
     if (!isCommonsMember(world, me.userId)) {
-      throw new Error('Apenas Deputados eleitos da Casa dos Comuns podem ocupar a Mesa Diretora dos Comuns.');
+      throw new Error('Apenas Deputados eleitos da Câmara dos Comuns podem ocupar a Mesa Diretora dos Comuns.');
     }
     if (role === 'vice') {
       if (world.viceSpeakerCommonsUserId && world.viceSpeakerCommonsUserId !== me.userId) {
-        throw new Error('A Vice-Presidência da Casa dos Comuns já está ocupada.');
+        throw new Error('A Vice-Presidência da Câmara dos Comuns já está ocupada.');
       }
       world.viceSpeakerCommonsUserId = me.userId;
       world.viceSpeakerCommonsName = me.politicalName;
       world = withRecordedMandate(world, 'viceSpeakerCommons', me.userId, me.politicalName, 'leadershipBoardDays');
     } else {
       if (world.speakerCommonsUserId && world.speakerCommonsUserId !== me.userId) {
-        throw new Error('A Presidência da Casa dos Comuns já está ocupada.');
+        throw new Error('A Presidência da Câmara dos Comuns já está ocupada.');
       }
       world.speakerCommonsUserId = me.userId;
       world.speakerCommonsName = me.politicalName;
@@ -4105,8 +4139,9 @@ export async function fsFileCourtCase(payload: {
     !isProsecutorOrPolice(snap.world, me.userId)) {
     throw new Error('Denúncias e inquéritos criminais são atribuição da Promotoria ou Polícia Metropolitana.');
   }
-  if (payload.type === 'habeas_corpus' && !me.approvedBar) {
-    throw new Error('Apenas advogados habilitados na Ordem dos Advogados podem impetrar Habeas Corpus.');
+  const hasActiveBar = isActiveBarLawyer(me, snap.world);
+  if (payload.type === 'habeas_corpus' && !hasActiveBar) {
+    throw new Error('Apenas advogados com Carteira da Ordem ativa podem impetrar Habeas Corpus.');
   }
   const targetCit = payload.targetUserId ? snap.citizens?.find((c) => c.userId === payload.targetUserId) : undefined;
   const rawList = await getExtrasArray<CourtCase>('courtCases');
@@ -4121,8 +4156,8 @@ export async function fsFileCourtCase(payload: {
     plaintiffName: me.politicalName,
     defendantName: payload.defendantName.trim().slice(0, 80) || targetCit?.politicalName || 'Governo do Reino Unido',
     targetUserId: payload.targetUserId,
-    lawyerId: me.approvedBar ? me.userId : undefined,
-    lawyerName: me.approvedBar ? me.politicalName : undefined,
+    lawyerId: hasActiveBar ? me.userId : undefined,
+    lawyerName: hasActiveBar ? me.politicalName : undefined,
     isHabeasCorpus: payload.type === 'habeas_corpus',
     summary: payload.summary.trim().slice(0, 600),
     ...att,
@@ -4136,8 +4171,10 @@ export async function fsFileCourtCase(payload: {
 }
 
 export async function fsRepresentCourtCase(caseId: string, side: 'plaintiff' | 'defense', brief?: string): Promise<GameSnapshot> {
-  const { me } = requireSnapshotAndMe();
-  if (!me.approvedBar) throw new Error('Apenas advogados aprovados na Ordem dos Advogados podem atuar nos autos.');
+  const { snap, me } = requireSnapshotAndMe();
+  if (!isActiveBarLawyer(me, snap.world)) {
+    throw new Error('Apenas advogados com Carteira da Ordem ativa e regular podem peticionar ou atuar nos tribunais.');
+  }
   const rawList = await getExtrasArray<CourtCase>('courtCases');
   const list = rawList.filter((c) => !isLegacyRemovedCourtCase(c));
   const next = list.map((c) => {
@@ -4411,6 +4448,9 @@ export async function fsDeleteInstantKey(keyId: string): Promise<GameSnapshot> {
 
 export async function fsRequestIncorporationCertificate(sector: CompanySector): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
+  if (sector === 'law_firm' && !isActiveBarLawyer(me, snap.world) && !me.isRoyalty) {
+    throw new Error('Apenas advogados com Carteira da Ordem ativa podem solicitar registro de Escritório ou Associação de Advocacia.');
+  }
   const taxCfg = getTaxRates(snap.world.taxRates);
   const fee = Math.max(0, Number(taxCfg.incorporationFeeGBP) || 150);
   if (me.balanceGBP < fee) throw new Error(`Saldo insuficiente para emitir Certificado de Incorporação na Companies House (${formatGBP(fee)}).`);
@@ -4556,8 +4596,8 @@ export async function fsCreateCompany(
   if (!cert) throw new Error('Certificado Oficial de Registro Empresarial (Junta Comercial do Reino Unido) aprovado não encontrado ou inválido.');
 
   const sector = cert.sector;
-  if (sector === 'law_firm' && !me.approvedBar && !me.isRoyalty) {
-    throw new Error('Apenas advogados habilitados na Ordem dos Advogados podem abrir Escritório de Advocacia.');
+  if (sector === 'law_firm' && !isActiveBarLawyer(me, snap.world) && !me.isRoyalty) {
+    throw new Error('Apenas advogados com Carteira da Ordem ativa podem fundar Escritório / Associação de Advocacia.');
   }
 
   // Regra obrigatória: toda empresa recém-fundada nasce como Capital Fechado ('ltda'),
@@ -4574,8 +4614,12 @@ export async function fsCreateCompany(
       const pct = Math.max(0, Math.min(100, Math.round(Number(p.percentage) * 100) / 100));
       if (pct <= 0) continue;
       const prev = dedup.get(p.userId);
+      const partnerCit = snap.citizens?.find((c) => c.userId === p.userId);
+      if (sector === 'law_firm' && partnerCit && !partnerCit.isRoyalty && !isActiveBarLawyer(partnerCit, snap.world)) {
+        throw new Error(`Todos os sócios de Associação / Escritório de Advocacia precisam ter Carteira da Ordem ativa (${partnerCit.politicalName} não possui registro ativo).`);
+      }
       const citName =
-        snap.citizens?.find((c) => c.userId === p.userId)?.politicalName ||
+        partnerCit?.politicalName ||
         p.name ||
         (p.userId === me.userId ? me.politicalName : 'Sócio');
       dedup.set(p.userId, {
@@ -8459,7 +8503,7 @@ export async function fsCoalitionRespond(proposalId: string, accept: boolean): P
       userId: nomUid,
       nome: nomName,
       party: hp.leadingParty,
-      reason: `Coalizão majoritária formada na Casa dos Comuns (${nextCoalitionParties.join(' + ')}).`,
+      reason: `Coalizão majoritária formada na Câmara dos Comuns (${nextCoalitionParties.join(' + ')}).`,
       majoritySeats: hp.leadingSeats,
       totalSeats: hp.totalSeats,
       invitedByCrown: false,
@@ -9145,7 +9189,7 @@ export async function fsVoteBudget(budgetId: string, approve: boolean): Promise<
   assertNotImprisoned(me);
   if (me.isRoyalty) throw new Error('A Família Real não vota no Orçamento.');
   if ((snap.world.commonsSeats || []).length > 0 && !isCommonsMember(snap.world, me.userId)) {
-    throw new Error('Apenas Deputados da Casa dos Comuns votam o Orçamento do Governo.');
+    throw new Error('Apenas Deputados da Câmara dos Comuns votam o Orçamento do Governo.');
   }
   const quorum = Math.max(1, Math.floor(((snap.world.commonsSeats || []).length || 1) / 2) + 1);
   const budgets = (snap.world.budgets || []).map((b) => {
@@ -9172,7 +9216,7 @@ export async function fsPayBudgetPayroll(budgetId: string): Promise<GameSnapshot
   const w = snap.world;
   const budget = (w.budgets || []).find((b) => b.id === budgetId);
   if (!budget || budget.status !== 'approved') {
-    throw new Error('O Orçamento precisa estar aprovado pela Casa dos Comuns antes do pagamento.');
+    throw new Error('O Orçamento precisa estar aprovado pela Câmara dos Comuns antes do pagamento.');
   }
   if (budget.payrollPaidAt) {
     throw new Error('A folha salarial e os repasses deste Orçamento já foram pagos.');
@@ -9192,7 +9236,7 @@ export async function fsPayBudgetPayroll(budgetId: string): Promise<GameSnapshot
   addPay(w.supremeCourtPresidentId, salMap.supremeCourt || 0, 'Presidência da Suprema Corte');
   addPay(w.centralBankGovernorId, salMap.centralBank || 0, 'Presidência do Banco Central');
   for (const m of Object.values(w.cabinet || {})) addPay(m.userId, salMap.ministers || 0, 'Secretaria de Estado');
-  for (const s of w.commonsSeats || []) addPay(s.userId, salMap.commons || 0, 'Casa dos Comuns');
+  for (const s of w.commonsSeats || []) addPay(s.userId, salMap.commons || 0, 'Câmara dos Comuns');
   for (const s of w.lordsSeats || []) addPay(s.userId, salMap.lords || 0, 'Casa dos Lordes');
   for (const s of w.supremeCourt || []) {
     if (s.userId !== w.supremeCourtPresidentId) addPay(s.userId, salMap.supremeCourt || 0, 'Suprema Corte');
@@ -11291,6 +11335,253 @@ export async function fsDecideCpsComplaint(
   });
 }
 
+const ELECTORAL_VIOLATION_LABELS_PT: Record<ElectoralViolationType, string> = {
+  boca_de_urna: 'Boca de Urna',
+  propaganda_irregular: 'Propaganda Irregular',
+  compra_votos_abuso: 'Compra de Votos / Abuso de Poder',
+  desinformacao_eleitoral: 'Desinformação Eleitoral',
+};
+
+export async function fsSubmitElectoralComplaint(payload: {
+  violationType: ElectoralViolationType;
+  electionId?: string;
+  targetUserId?: string;
+  targetName: string;
+  summary: string;
+  docUrl?: string;
+  pdfName?: string;
+  pdfDataUrl?: string;
+}): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  if (me.isRoyalty || isMonarchCitizen(me)) {
+    throw new Error('A Família Real permanece neutra e não protocola denúncias eleitorais.');
+  }
+  const summary = payload.summary.trim().slice(0, 700);
+  const targetCit = payload.targetUserId
+    ? snap.citizens?.find((c) => c.userId === payload.targetUserId)
+    : undefined;
+  const targetName =
+    payload.targetName.trim().slice(0, 80) ||
+    targetCit?.politicalName ||
+    'Candidato(a) / Partido';
+  if (summary.length < 5) {
+    throw new Error('Descreva a infração eleitoral com pelo menos 5 caracteres.');
+  }
+  const violationLabel =
+    ELECTORAL_VIOLATION_LABELS_PT[payload.violationType] || 'Infração Eleitoral';
+  const linkedElec = payload.electionId
+    ? snap.elections?.find((e) => e.id === payload.electionId)
+    : undefined;
+  const list = snap.world.electoralComplaints || [];
+  const att = cleanAttachmentInput(payload);
+  const now = Date.now();
+  const complaint: ElectoralComplaint = {
+    id: genId('ecmp'),
+    number: `CE-${String(list.length + 1).padStart(3, '0')}/2026`,
+    violationType: payload.violationType,
+    violationLabel,
+    ...(linkedElec ? { electionId: linkedElec.id, electionTitle: linkedElec.title } : {}),
+    targetUserId: payload.targetUserId || undefined,
+    targetName,
+    summary,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    authorParty: me.party,
+    status: 'pending',
+    ...att,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const electoralComplaints = [complaint, ...list];
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    { electoralComplaints, updatedAt: firestoreMod.serverTimestamp() },
+    { merge: true }
+  );
+  return buildUpdatedSnapshot({ world: { ...snap.world, electoralComplaints } });
+}
+
+export async function fsJudgeElectoralComplaint(
+  complaintId: string,
+  decision: 'archived' | 'warning' | 'revoked' | 'ineligible',
+  note: string,
+  options?: { sendCopyToCps?: boolean; ineligibleDays?: number }
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertCanManageElections(snap.world, me);
+  const list = snap.world.electoralComplaints || [];
+  const target = list.find((c) => c.id === complaintId);
+  if (!target) throw new Error('Denúncia eleitoral não encontrada.');
+
+  const cleanNote = note.trim().slice(0, 500);
+  if (cleanNote.length < 3) {
+    throw new Error('Informe a fundamentação oficial da Comissão Eleitoral.');
+  }
+
+  const now = Date.now();
+  const days =
+    decision === 'ineligible'
+      ? Math.max(1, Math.min(90, Math.round(Number(options?.ineligibleDays || 7))))
+      : undefined;
+  const ineligibleUntilAt = days ? now + days * 86_400_000 : undefined;
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  let nextElections = [...(snap.elections || [])];
+
+  // Se houver cassação ou inelegibilidade, cassa candidaturas abertas do denunciado
+  if ((decision === 'revoked' || decision === 'ineligible') && target.targetUserId) {
+    const updatedElections: Election[] = [];
+    for (const el of nextElections) {
+      if (el.status === 'finished') {
+        updatedElections.push(el);
+        continue;
+      }
+      const hasMatch = (el.candidates || []).some(
+        (c) => c.userId === target.targetUserId && c.status !== 'revoked'
+      );
+      if (!hasMatch) {
+        updatedElections.push(el);
+        continue;
+      }
+      const nextCands: ElectionCandidate[] = [];
+      for (const c of el.candidates || []) {
+        if (c.userId === target.targetUserId && c.status !== 'revoked') {
+          const targetHouse = c.houseId || inferPrimaryHouseForElection(el);
+          const resolved = await resolveCandidateDocRef(
+            firestoreMod,
+            db,
+            el.id,
+            targetHouse,
+            c.userId
+          );
+          const candRef = resolved
+            ? resolved.ref
+            : firestoreMod.doc(db, 'candidatos', c.id || `${el.id}__${targetHouse}__${c.userId}`);
+          const reason = `Cassação pela Comissão Eleitoral (${target.number}): ${cleanNote}`.slice(0, 400);
+          await firestoreMod
+            .setDoc(
+              candRef,
+              {
+                status: 'revoked',
+                judgmentReason: reason,
+                judgedBy: me.politicalName,
+                judgedAt: now,
+                electionId: el.id,
+                houseId: targetHouse,
+                userId: c.userId,
+              },
+              { merge: true }
+            )
+            .catch(() => {});
+          nextCands.push({
+            ...c,
+            status: 'revoked',
+            judgmentReason: reason,
+            judgedBy: me.politicalName,
+            judgedAt: now,
+          });
+        } else {
+          nextCands.push(c);
+        }
+      }
+      updatedElections.push({ ...el, candidates: nextCands, updatedAt: now });
+    }
+    nextElections = updatedElections;
+  }
+
+  let nextCpsList = [...(snap.world.cpsComplaints || [])];
+  let cpsComplaintId = target.cpsComplaintId;
+  const sendCopyToCps = Boolean(options?.sendCopyToCps);
+  if (sendCopyToCps && !cpsComplaintId) {
+    const newCps: CpsComplaint = {
+      id: genId('cps'),
+      number: `DEN-${String(nextCpsList.length + 1).padStart(3, '0')}/2026`,
+      title: `[Crime Eleitoral · ${target.number}] ${target.violationLabel}`,
+      targetUserId: target.targetUserId,
+      targetName: target.targetName,
+      summary: `${target.summary} · Encaminhamento da Comissão Eleitoral: ${cleanNote}`.slice(0, 600),
+      status: 'pending',
+      authorId: me.userId,
+      authorName: `Comissão Eleitoral (${me.politicalName})`,
+      ...(target.docUrl ? { docUrl: target.docUrl } : {}),
+      ...(target.pdfDataUrl ? { pdfDataUrl: target.pdfDataUrl, pdfName: target.pdfName } : {}),
+      createdAt: now,
+      updatedAt: now,
+    };
+    cpsComplaintId = newCps.id;
+    nextCpsList = [newCps, ...nextCpsList];
+  }
+
+  const electoralComplaints: ElectoralComplaint[] = list.map((c) =>
+    c.id === complaintId
+      ? {
+          ...c,
+          status: decision,
+          decisionNote: cleanNote,
+          decidedByName: me.politicalName,
+          decidedAt: now,
+          forwardedToCps: Boolean(c.forwardedToCps || sendCopyToCps),
+          ...(cpsComplaintId ? { cpsComplaintId } : {}),
+          ...(days ? { ineligibleDays: days, ineligibleUntilAt } : {}),
+          updatedAt: now,
+        }
+      : c
+  );
+
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    {
+      electoralComplaints,
+      cpsComplaints: nextCpsList,
+      updatedAt: firestoreMod.serverTimestamp(),
+    },
+    { merge: true }
+  );
+
+  const sanctionLabel =
+    decision === 'archived'
+      ? 'Arquivada (Improcedente)'
+      : decision === 'warning'
+      ? 'Advertência Oficial Aplicada'
+      : decision === 'revoked'
+      ? 'Cassação de Candidatura/Mandato'
+      : `Inelegibilidade Temporária (${days} dia(s))`;
+
+  const gazetteEntry: GazetteEntry = {
+    id: genId('gaz'),
+    type: 'electoral_commission',
+    title: `Julgamento Eleitoral ${target.number}: ${sanctionLabel}`,
+    body: `Infração: ${target.violationLabel} · Representado(a): ${target.targetName}. Decisão da Comissão Eleitoral: ${sanctionLabel}. Fundamentação: ${cleanNote}${
+      sendCopyToCps ? ' (Cópia encaminhada à Promotoria da Coroa para apuração criminal.)' : ''
+    }`,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: now,
+  };
+  await pushGazetteDoc(gazetteEntry);
+
+  if (target.targetUserId) {
+    await pushNotificationDoc(
+      target.targetUserId,
+      `Decisão da Comissão Eleitoral (${target.number})`,
+      `${sanctionLabel} — ${cleanNote}`,
+      'powers'
+    ).catch(() => {});
+  }
+
+  return buildUpdatedSnapshot({
+    world: {
+      ...snap.world,
+      electoralComplaints,
+      cpsComplaints: nextCpsList,
+    },
+    elections: nextElections,
+    gazette: [gazetteEntry, ...(snap.gazette || [])],
+  });
+}
+
 // Metropolitan Police (Polícia Metropolitana)
 export async function fsOpenPoliceInquiry(payload: {
   title: string;
@@ -11414,8 +11705,8 @@ export async function fsCreateAuditReport(payload: {
   pdfDataUrl?: string;
 }): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
-  if (me.isRoyalty || !isAuditOfficeMember(snap.world, me.userId)) {
-    throw new Error('Apenas Auditores do Tribunal de Contas Nacional emitem relatórios de auditoria.');
+  if (!me.isRoyalty && !isAuditOfficeMember(snap.world, me.userId)) {
+    throw new Error('Apenas Auditores do Tribunal de Contas Nacional ou a Administradora emitem relatórios de auditoria.');
   }
   const summary = payload.summary.trim().slice(0, 600);
   if (summary.length < 5) throw new Error('Informe os achados técnicos da auditoria.');
@@ -11465,8 +11756,8 @@ export async function fsReviewBudgetByAudit(
   opts?: { docUrl?: string; pdfName?: string; pdfDataUrl?: string }
 ): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
-  if (me.isRoyalty || !isAuditOfficeMember(snap.world, me.userId)) {
-    throw new Error('Apenas Auditores do Tribunal de Contas Nacional emitem parecer sobre o Orçamento.');
+  if (!me.isRoyalty && !isAuditOfficeMember(snap.world, me.userId)) {
+    throw new Error('Apenas Auditores do Tribunal de Contas Nacional ou a Administradora emitem parecer sobre o Orçamento.');
   }
   const cleanSummary = summary.trim().slice(0, 600);
   if (cleanSummary.length < 5) throw new Error('Informe o parecer técnico sobre o Orçamento.');
@@ -11501,6 +11792,13 @@ export async function fsReviewBudgetByAudit(
   };
   const auditReports = [report, ...(snap.world.auditReports || [])];
 
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    { budgets, auditReports, updatedAt: firestoreMod.serverTimestamp() },
+    { merge: true }
+  );
+
   const vLabel = verdict === 'favorable' ? 'Parecer Favorável' : verdict === 'reservations' ? 'Favorável com Ressalvas' : 'Parecer Contrário';
   await pushGazetteDoc({
     id: genId('gaz'),
@@ -11513,6 +11811,126 @@ export async function fsReviewBudgetByAudit(
     createdAt: now,
   });
   return buildUpdatedSnapshot({ world: { ...snap.world, budgets, auditReports } });
+}
+
+export async function fsReportAuditIrregularity(payload: {
+  title: string;
+  targetName: string;
+  targetUserId?: string;
+  amountGBP?: number;
+  summary: string;
+  docUrl?: string;
+  pdfName?: string;
+  pdfDataUrl?: string;
+}): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  if (!me.isRoyalty && !isAuditOfficeMember(snap.world, me.userId)) {
+    throw new Error('Apenas membros ativos do Tribunal de Contas Nacional ou a Administradora podem representar irregularidades.');
+  }
+  const cleanTitle = payload.title.trim().slice(0, 120);
+  const cleanTarget = payload.targetName.trim().slice(0, 100) || 'Órgão / Agente Público';
+  const cleanSummary = payload.summary.trim().slice(0, 600);
+  if (cleanTitle.length < 3 || cleanSummary.length < 5) {
+    throw new Error('Informe o título e a descrição técnica da irregularidade.');
+  }
+
+  const now = Date.now();
+  const att = cleanAttachmentInput(payload);
+  const existingReports = snap.world.auditReports || [];
+  const report: AuditReport = {
+    id: genId('aud'),
+    number: `TCN-${String(existingReports.length + 1).padStart(3, '0')}/2026`,
+    targetType: 'treasury',
+    targetLabel: `Representação Fiscal: ${cleanTitle} (${cleanTarget})`,
+    verdict: 'irregular',
+    summary: cleanSummary,
+    amountAuditedGBP: typeof payload.amountGBP === 'number' && payload.amountGBP > 0 ? Math.round(payload.amountGBP) : undefined,
+    auditorId: me.userId,
+    auditorName: me.politicalName,
+    ...att,
+    createdAt: now,
+  };
+  const auditReports = [report, ...existingReports];
+
+  const existingCps = snap.world.cpsComplaints || [];
+  const cpsEntry: CpsComplaint = {
+    id: genId('cps'),
+    number: `CPS-${String(existingCps.length + 1).padStart(3, '0')}/2026`,
+    title: `Representação TCN · ${cleanTitle}`,
+    targetUserId: payload.targetUserId || undefined,
+    targetName: cleanTarget,
+    summary: `[Representação do Tribunal de Contas Nacional · ${report.number}] ${cleanSummary}`,
+    status: 'pending',
+    authorId: me.userId,
+    authorName: `${me.politicalName} (Tribunal de Contas Nacional)`,
+    ...att,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const cpsComplaints = [cpsEntry, ...existingCps];
+
+  const rawCases = await getExtrasArray<CourtCase>('courtCases');
+  const cleanCases = rawCases.filter((c) => !isLegacyRemovedCourtCase(c));
+  const courtCase: CourtCase = {
+    id: genId('case'),
+    number: `SC-${String(cleanCases.length + 1).padStart(3, '0')}`,
+    title: `Representação Fiscal TCN · ${cleanTitle}`,
+    type: 'crown_petition',
+    plaintiffId: me.userId,
+    plaintiffName: `Tribunal de Contas Nacional (${me.politicalName})`,
+    defendantName: cleanTarget,
+    targetUserId: payload.targetUserId || undefined,
+    isHabeasCorpus: false,
+    summary: `[${report.number}] ${cleanSummary}`,
+    ...att,
+    status: 'filed',
+    createdAt: now,
+    updatedAt: now,
+  };
+  const nextCases = [courtCase, ...cleanCases];
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    {
+      auditReports,
+      cpsComplaints,
+      updatedAt: firestoreMod.serverTimestamp(),
+    },
+    { merge: true }
+  );
+  await setExtrasArray('courtCases', nextCases);
+
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: 'supreme_court',
+    title: `Representação do Tribunal de Contas · ${report.number}`,
+    body: `${me.politicalName} encaminhou representação por irregularidade fiscal/improbidade contra ${cleanTarget} à Promotoria da Coroa e à Suprema Corte: ${cleanSummary}`,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    ...att,
+    createdAt: now,
+  });
+
+  const recipients = new Set<string>([
+    ...(snap.world.cps || []).map((s) => s.userId),
+    ...(snap.world.supremeCourt || []).map((s) => s.userId),
+  ]);
+  for (const uid of recipients) {
+    if (uid && uid !== me.userId) {
+      await pushNotificationDoc(
+        uid,
+        `Representação TCN · ${report.number}`,
+        `O Tribunal de Contas encaminhou relatório de irregularidade contra ${cleanTarget}.`,
+        'powers'
+      );
+    }
+  }
+
+  return buildUpdatedSnapshot({
+    world: { ...snap.world, auditReports, cpsComplaints },
+    courtCases: nextCases,
+  });
 }
 
 export async function fsCreateOpenContract(payload: {
@@ -13177,7 +13595,7 @@ export async function fsCrownInvitePrimeMinister(targetUserId?: string): Promise
     }
   }
   if (!candidate) {
-    throw new Error('Selecione o(a) líder da maioria ou coalizão na Casa dos Comuns para enviar o Convite Real.');
+    throw new Error('Selecione o(a) líder da maioria ou coalizão na Câmara dos Comuns para enviar o Convite Real.');
   }
 
   const now = Date.now();
@@ -13465,8 +13883,8 @@ export async function fsClaimOrAssignOrganLeadership(
     if (!targetCit) throw new Error('Cidadão inválido.');
 
     if (organ === 'barAssociation') {
-      if (!targetCit.approvedBar) {
-        throw new Error(`Somente advogados habilitados na Ordem podem ocupar a ${role === 'president' ? 'Presidência' : 'Vice-Presidência'} da Ordem dos Advogados.`);
+      if (!isActiveBarLawyer(targetCit, snap.world)) {
+        throw new Error(`Somente advogados com Carteira da Ordem ativa podem ocupar a ${role === 'president' ? 'Presidência' : 'Vice-Presidência'} da Ordem dos Advogados.`);
       }
     } else {
       const members = (snap.world[organ] || []) as SeatHolder[];
@@ -13776,6 +14194,17 @@ export async function fsCloseInternalElection(electionId: string): Promise<GameS
       nextWorld.supremeCourtVicePresidentName = winners.vice.politicalName;
       nextWorld = withRecordedMandate(nextWorld, 'supremeCourtVicePresident', winners.vice.userId, winners.vice.politicalName, 'leadershipBoardDays', now);
     }
+  } else if (key === 'bar_association_leadership') {
+    if (winners.president) {
+      nextWorld.barPresidentId = winners.president.userId;
+      nextWorld.barPresidentName = winners.president.politicalName;
+      nextWorld = withRecordedMandate(nextWorld, 'barPresident', winners.president.userId, winners.president.politicalName, 'leadershipBoardDays', now);
+    }
+    if (winners.vice) {
+      nextWorld.barVicePresidentId = winners.vice.userId;
+      nextWorld.barVicePresidentName = winners.vice.politicalName;
+      nextWorld = withRecordedMandate(nextWorld, 'barVicePresident', winners.vice.userId, winners.vice.politicalName, 'leadershipBoardDays', now);
+    }
   } else if (key === 'union_pm') {
     if (winners.pm) {
       nextWorld.pmUserId = winners.pm.userId;
@@ -13784,7 +14213,7 @@ export async function fsCloseInternalElection(electionId: string): Promise<GameS
         userId: winners.pm.userId,
         nome: winners.pm.politicalName,
         party: winners.pm.party,
-        reason: 'Eleição Interna Parlamentar na Casa dos Comuns',
+        reason: 'Eleição Interna Parlamentar na Câmara dos Comuns',
         majoritySeats: winners.pm.votesCount || 1,
         totalSeats: Math.max((snap.world.commonsSeats || []).length, 1),
         invitedByCrown: false,
@@ -13885,7 +14314,7 @@ export async function fsCloseInternalElection(electionId: string): Promise<GameS
     id: genId('gaz'),
     type: meta.nationId
       ? 'regional_gazette'
-      : key === 'supreme_court_leadership'
+      : key === 'supreme_court_leadership' || key === 'bar_association_leadership'
       ? 'supreme_court'
       : key === 'union_pm'
       ? 'downing_street'
@@ -14279,6 +14708,9 @@ export async function fsManageCompanyEmployee(
     if (!payload.userId) throw new Error('Selecione o cidadão a contratar.');
     const cit = (snap.citizens || []).find((x) => x.userId === payload.userId);
     if (!cit) throw new Error('Cidadão não encontrado.');
+    if (comp.sector === 'law_firm' && !cit.isRoyalty && !isActiveBarLawyer(cit, snap.world)) {
+      throw new Error('Apenas advogados com Carteira da Ordem ativa podem ingressar em Escritórios / Associações de Advocacia.');
+    }
     const salary = Math.max(10, Math.round(Number(payload.salaryGBP) || 100));
     const role = (payload.role || 'Analista').trim().slice(0, 60) || 'Analista';
     const existingIdx = emps.findIndex((e) => e.userId === cit.userId);
@@ -14711,6 +15143,9 @@ export async function fsCompanyAddPartner(
 
   const targetCit = (snap.citizens || []).find((c) => c.userId === payload.userId);
   if (!targetCit) throw new Error('Cidadão não encontrado.');
+  if (comp.sector === 'law_firm' && !targetCit.isRoyalty && !isActiveBarLawyer(targetCit, snap.world)) {
+    throw new Error('Apenas advogados com Carteira da Ordem ativa podem ingressar como sócios de Escritório / Associação de Advocacia.');
+  }
 
   const currentPartners: CompanyPartner[] =
     Array.isArray(comp.partners) && comp.partners.length > 0
@@ -15490,6 +15925,53 @@ export async function fsAutoReleaseExpiredStatuses(cit: Citizen): Promise<Citize
   };
 }
 
+function resolvePrisonAuthorityOrgan(world: WorldState, me: Citizen): string {
+  if (isScotlandYardMember(world, me.userId) && !me.isRoyalty) return 'Polícia Metropolitana';
+  if (isSupremeJudge(world, me.userId) && !me.isRoyalty) return 'Suprema Corte';
+  if (me.isRoyalty) return 'Administração / Coroa';
+  return 'Autoridade Competente';
+}
+
+async function ensurePrisonRosterIdsSynced(world: WorldState): Promise<void> {
+  try {
+    const { firestoreMod, db } = getActiveBundleOrThrow();
+    const cargosRef = firestoreMod.doc(db, 'cargos', 'westminster');
+    const cargosSnap = await firestoreMod.getDoc(cargosRef);
+    const data = cargosSnap.exists() ? cargosSnap.data() : {};
+    const hasSyIds = Array.isArray(data.scotlandYardIds);
+    const hasScIds = Array.isArray(data.supremeCourtIds);
+    if (!hasSyIds || !hasScIds) {
+      await firestoreMod.setDoc(
+        cargosRef,
+        {
+          scotlandYardIds: Array.from(
+            new Set(
+              [
+                world.scotlandYardPresidentId,
+                world.scotlandYardVicePresidentId,
+                ...(world.scotlandYard || []).map((m) => m.userId),
+              ].filter((id): id is string => Boolean(id && id.trim()))
+            )
+          ),
+          supremeCourtIds: Array.from(
+            new Set(
+              [
+                world.supremeCourtPresidentId,
+                world.supremeCourtVicePresidentId,
+                ...(world.supremeCourt || []).map((m) => m.userId),
+              ].filter((id): id is string => Boolean(id && id.trim()))
+            )
+          ),
+          updatedAt: firestoreMod.serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
+  } catch {
+    // ignore non-fatal pre-sync
+  }
+}
+
 export async function fsImprisonCitizen(
   targetUserId: string,
   motivoPrisao: string,
@@ -15500,11 +15982,12 @@ export async function fsImprisonCitizen(
   const canImprison =
     me.isRoyalty || isScotlandYardMember(snap.world, me.userId) || isSupremeJudge(snap.world, me.userId);
   if (!canImprison) {
-    throw new Error('Apenas a Polícia Metropolitana, a Suprema Corte ou a Administradora podem ordenar prisões.');
+    throw new Error('Apenas membros ativos da Polícia Metropolitana, da Suprema Corte ou Administrador(a) podem expedir ordem de prisão.');
   }
 
   const target = (snap.citizens || []).find((c) => c.userId === targetUserId);
   if (!target) throw new Error('Jogador não encontrado.');
+  if (target.userId === me.userId) throw new Error('Você não pode expedir ordem de prisão contra si mesmo(a).');
   if (target.isRoyalty) throw new Error('A Família Real / Administradora não pode ser presa.');
 
   const cleanReason = motivoPrisao.trim().slice(0, 300);
@@ -15515,7 +15998,10 @@ export async function fsImprisonCitizen(
   const durationMs = durationUnit === 'days' ? amount * 86_400_000 : amount * 3_600_000;
   const presoAte = Date.now() + durationMs;
   const unitLabel = durationUnit === 'days' ? `${amount} dia(s)` : `${amount} hora(s)`;
+  const authorityOrgan = resolvePrisonAuthorityOrgan(snap.world, me);
+  const orderedByLabel = `${me.politicalName} · ${authorityOrgan}`;
 
+  await ensurePrisonRosterIdsSynced(snap.world);
   const { firestoreMod, db } = getActiveBundleOrThrow();
   await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', target.userId), {
     preso: true,
@@ -15523,7 +16009,7 @@ export async function fsImprisonCitizen(
     motivoPrisao: cleanReason,
     prisonReason: cleanReason,
     presoAte,
-    prisonOrderedBy: me.politicalName,
+    prisonOrderedBy: orderedByLabel,
     updatedAt: firestoreMod.serverTimestamp(),
   });
 
@@ -15531,7 +16017,7 @@ export async function fsImprisonCitizen(
     id: genId('gaz'),
     type: 'supreme_court',
     title: `Prisão na Penitenciária de Sua Majestade: ${target.politicalName}`,
-    body: `Ordem executada por ${me.politicalName}. Motivo: ${cleanReason}. Prazo: ${unitLabel} (soltura prevista em ${formatDateTimePtBR(presoAte)}).`,
+    body: `Ordem executada por ${orderedByLabel}. Motivo: ${cleanReason}. Prazo: ${unitLabel} (soltura prevista em ${formatDateTimePtBR(presoAte)}).`,
     authorId: me.userId,
     authorName: me.politicalName,
     createdAt: Date.now(),
@@ -15547,7 +16033,7 @@ export async function fsImprisonCitizen(
           motivoPrisao: cleanReason,
           prisonReason: cleanReason,
           presoAte,
-          prisonOrderedBy: me.politicalName,
+          prisonOrderedBy: orderedByLabel,
         }
       : c
   );
@@ -15558,17 +16044,24 @@ export async function fsImprisonCitizen(
   });
 }
 
-export async function fsReleaseCitizen(targetUserId: string): Promise<GameSnapshot> {
+export async function fsReleaseCitizen(targetUserId: string, releaseReason?: string): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
   const canRelease =
     me.isRoyalty || isScotlandYardMember(snap.world, me.userId) || isSupremeJudge(snap.world, me.userId);
   if (!canRelease) {
-    throw new Error('Apenas a Polícia Metropolitana, a Suprema Corte ou a Administradora podem conceder soltura.');
+    throw new Error('Apenas membros ativos da Polícia Metropolitana, da Suprema Corte ou Administrador(a) podem expedir alvará de soltura.');
   }
 
   const target = (snap.citizens || []).find((c) => c.userId === targetUserId);
   if (!target) throw new Error('Jogador não encontrado.');
+  if (!isCitizenCurrentlyImprisoned(target)) {
+    throw new Error('Este jogador não está detido na Penitenciária no momento.');
+  }
 
+  const authorityOrgan = resolvePrisonAuthorityOrgan(snap.world, me);
+  const cleanNote = (releaseReason || '').trim().slice(0, 240);
+
+  await ensurePrisonRosterIdsSynced(snap.world);
   const { firestoreMod, db } = getActiveBundleOrThrow();
   await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', target.userId), {
     preso: false,
@@ -15585,7 +16078,7 @@ export async function fsReleaseCitizen(targetUserId: string): Promise<GameSnapsh
     id: genId('gaz'),
     type: 'supreme_court',
     title: `Alvará de Soltura: ${target.politicalName}`,
-    body: `Soltura da Penitenciária de Sua Majestade determinada por ${me.politicalName}. Todos os direitos políticos e civis foram restabelecidos.`,
+    body: `Soltura da Penitenciária de Sua Majestade determinada por ${me.politicalName} (${authorityOrgan})${cleanNote ? ` — Justificativa: ${cleanNote}` : ''}. Todos os direitos políticos e civis foram restabelecidos.`,
     authorId: me.userId,
     authorName: me.politicalName,
     createdAt: Date.now(),
@@ -16096,7 +16589,151 @@ export async function fsUpdateRegionalTaxRates(
   return buildUpdatedSnapshot({ world: nextWorld });
 }
 
+export async function fsJudgeBarEthics(payload: {
+  targetUserId: string;
+  infractionTitle: string;
+  summary: string;
+  penalty: BarEthicsPenalty;
+  suspendedDays?: number;
+  decisionNote: string;
+}): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const isBarPresident = snap.world.barPresidentId === me.userId;
+  if (!isBarPresident && !me.isRoyalty) {
+    throw new Error('Apenas a Presidência da Ordem dos Advogados ou a Administradora podem julgar processos no Tribunal de Ética.');
+  }
+  const targetCit = (snap.citizens || []).find(
+    (c) => c.userId === payload.targetUserId && !c.isRoyalty && Boolean(c.approvedBar)
+  );
+  if (!targetCit) {
+    throw new Error('Selecione um(a) advogado(a) inscrito(a) no Quadro Oficial da Ordem.');
+  }
+  const infractionTitle = payload.infractionTitle.trim().slice(0, 120);
+  const summary = payload.summary.trim().slice(0, 600);
+  const decisionNote = payload.decisionNote.trim().slice(0, 600);
+  if (infractionTitle.length < 3 || decisionNote.length < 3) {
+    throw new Error('Informe a infração ética e a fundamentação da decisão.');
+  }
 
+  const now = Date.now();
+  const days =
+    payload.penalty === 'suspended'
+      ? Math.max(1, Math.min(365, Math.round(Number(payload.suspendedDays) || 7)))
+      : undefined;
+  const suspendedUntilAt = days ? now + days * 24 * 60 * 60 * 1000 : null;
+  const existing = snap.world.barEthicsCases || [];
+  const item: BarEthicsCase = {
+    id: genId('ethics'),
+    number: `TED-${String(existing.length + 1).padStart(3, '0')}/2026`,
+    targetUserId: targetCit.userId,
+    targetName: targetCit.politicalName,
+    targetRegCode: getBarRegCode(targetCit),
+    infractionTitle,
+    summary: summary || infractionTitle,
+    penalty: payload.penalty,
+    ...(days ? { suspendedDays: days } : {}),
+    suspendedUntilAt,
+    decisionNote,
+    decidedById: me.userId,
+    decidedByName: me.politicalName,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const barEthicsCases = [item, ...existing];
 
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    {
+      barEthicsCases,
+      updatedAtMs: now,
+      updatedAt: firestoreMod.serverTimestamp(),
+    },
+    { merge: true }
+  );
 
+  const penaltyLabel =
+    payload.penalty === 'warning'
+      ? 'Advertência Ética'
+      : payload.penalty === 'suspended'
+      ? `Suspensão Temporária (${days} dia(s))`
+      : payload.penalty === 'revoked'
+      ? 'Cassação da Carteira da Ordem'
+      : 'Reabilitação / Absolvição';
 
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: 'supreme_court',
+    title: `Tribunal de Ética da Ordem · ${item.number} (${penaltyLabel})`,
+    body: `Advogado(a): ${targetCit.politicalName} (${item.targetRegCode}) · Infração: ${infractionTitle} · Decisão (${me.politicalName}): ${decisionNote}`,
+    authorId: me.userId,
+    authorName: `Ordem dos Advogados · ${me.politicalName}`,
+    createdAt: now,
+  });
+
+  await pushNotificationDoc(
+    targetCit.userId,
+    `Tribunal de Ética da Ordem · ${penaltyLabel}`,
+    `Processo ${item.number}: ${infractionTitle}. Decisão: ${decisionNote}`,
+    'powers'
+  );
+
+  return buildUpdatedSnapshot({ world: { ...snap.world, barEthicsCases } });
+}
+
+export async function fsPublishBarNote(payload: {
+  title: string;
+  body: string;
+  docUrl?: string;
+  pdfName?: string;
+  pdfDataUrl?: string;
+}): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  if (snap.world.barPresidentId !== me.userId) {
+    throw new Error('Somente a Presidência da Ordem dos Advogados pode publicar Notas Institucionais.');
+  }
+  const cleanTitle = payload.title.trim().slice(0, 140);
+  const cleanBody = payload.body.trim().slice(0, 2000);
+  if (cleanTitle.length < 3 || cleanBody.length < 5) {
+    throw new Error('Informe o título e o texto oficial da Nota Institucional.');
+  }
+
+  const now = Date.now();
+  const att = cleanAttachmentInput(payload);
+  const existing = snap.world.barNotes || [];
+  const note: BarInstitutionalNote = {
+    id: genId('barnote'),
+    number: `OAB-UK-${String(existing.length + 1).padStart(3, '0')}/2026`,
+    title: cleanTitle,
+    body: cleanBody,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    ...att,
+    createdAt: now,
+  };
+  const barNotes = [note, ...existing];
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    {
+      barNotes,
+      updatedAtMs: now,
+      updatedAt: firestoreMod.serverTimestamp(),
+    },
+    { merge: true }
+  );
+
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: 'supreme_court',
+    title: `Nota Institucional da Ordem dos Advogados · ${cleanTitle}`,
+    body: `${note.number} — ${cleanBody}`,
+    authorId: me.userId,
+    authorName: `Presidência da Ordem · ${me.politicalName}`,
+    ...att,
+    createdAt: now,
+  });
+
+  return buildUpdatedSnapshot({ world: { ...snap.world, barNotes } });
+}

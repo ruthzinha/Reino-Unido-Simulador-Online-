@@ -358,7 +358,7 @@ export function RoyalRevenuePanel({
       );
       onSnapshot(next);
       setReasonNote('');
-      onNotify('Projeto de Lei Tributária encaminhado à Casa dos Comuns!');
+      onNotify('Projeto de Lei Tributária encaminhado à Câmara dos Comuns!');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao enviar projeto de lei.');
     } finally {
@@ -779,7 +779,7 @@ export function RoyalRevenuePanel({
               </h4>
               <p className="text-[11px] text-slate-300">
                 {canEditRates
-                  ? 'Aumente ou reduza impostos e encaminhe ao Tesouro, Minuta Oficial ou Casa dos Comuns.'
+                  ? 'Aumente ou reduza impostos e encaminhe ao Tesouro, Minuta Oficial ou Câmara dos Comuns.'
                   : 'Área restrita à gestão fazendária oficial de Sua Majestade.'}
               </p>
             </div>
@@ -877,7 +877,7 @@ export function RoyalRevenuePanel({
                   className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
                 >
                   <Landmark className="w-3.5 h-3.5" />
-                  <span>Propor à Casa dos Comuns</span>
+                  <span>Propor à Câmara dos Comuns</span>
                 </button>
               </div>
             </div>

@@ -63,13 +63,13 @@ const GUIDE_SECTIONS: GuideSection[] = [
     id: 'elections',
     shortTitle: 'Eleições & Governo',
     title: 'Regras Eleitorais & Formação de Governo',
-    subtitle: 'Maioria na Casa dos Comuns, Convite Real para 10 Downing Street e coalizões',
+    subtitle: 'Maioria na Câmara dos Comuns, Convite Real para 10 Downing Street e coalizões',
     icon: Vote,
     accent: 'from-[#9E0B24] to-[#5B0615]',
     items: [
       {
         heading: 'Maioria Parlamentar & 10 Downing Street',
-        body: 'Na União, o líder da maioria absoluta ou da coalizão majoritária na Casa dos Comuns é indicado para formar o Governo. Em seguida, recebe o Convite Real formal da Monarca para assumir o cargo de Primeiro-Ministro em 10 Downing Street.',
+        body: 'Na União, o líder da maioria absoluta ou da coalizão majoritária na Câmara dos Comuns é indicado para formar o Governo. Em seguida, recebe o Convite Real formal da Monarca para assumir o cargo de Primeiro-Ministro em 10 Downing Street.',
       },
       {
         heading: 'Prazo de 48h para Negociação de Coalizão',
@@ -85,7 +85,7 @@ const GUIDE_SECTIONS: GuideSection[] = [
       },
     ],
     curiosity:
-      'Mesmo na vida real britânica, o Primeiro-Ministro não é escolhido diretamente na cédula pelos eleitores — ele emerge da maioria parlamentar formada na Casa dos Comuns.',
+      'Mesmo na vida real britânica, o Primeiro-Ministro não é escolhido diretamente na cédula pelos eleitores — ele emerge da maioria parlamentar formada na Câmara dos Comuns.',
   },
   {
     id: 'powers',
@@ -100,7 +100,7 @@ const GUIDE_SECTIONS: GuideSection[] = [
         body: 'Chefiado pelo Primeiro-Ministro e seu Vice, nomeia as 5 Secretarias de Estado (Tesouro, Interior, Justiça, Educação e Negócios), expede decretos, conduz licitações e elabora o Orçamento Nacional.',
       },
       {
-        heading: 'Casa dos Comuns (Casa Baixa · 7 Cadeiras)',
+        heading: 'Câmara dos Comuns (Casa Baixa · 7 Cadeiras)',
         body: 'Casa eleita pelo povo, conduzida exclusivamente por sua Presidência e Vice-Presidência. Debate e vota projetos de lei, analisa o Orçamento, abre Comissões Parlamentares de Inquérito (CPIs) e debate em plenário ao vivo.',
       },
       {
@@ -129,7 +129,7 @@ const GUIDE_SECTIONS: GuideSection[] = [
     items: [
       {
         heading: '1. Protocolo & Votação nos Comuns',
-        body: 'Qualquer parlamentar (ou o Governo) protocola um Projeto de Lei na aba Pauta & Leis da Casa dos Comuns (ou no Parlamento Regional competente). O texto é debatido em plenário e votado nominalmente.',
+        body: 'Qualquer parlamentar (ou o Governo) protocola um Projeto de Lei na aba Pauta & Leis da Câmara dos Comuns (ou no Parlamento Regional competente). O texto é debatido em plenário e votado nominalmente.',
       },
       {
         heading: '2. Revisão na Casa dos Lordes',

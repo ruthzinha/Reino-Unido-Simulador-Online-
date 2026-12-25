@@ -19,8 +19,8 @@ export interface ContestedHouseOption {
 export const CONTESTED_HOUSE_OPTIONS: ContestedHouseOption[] = [
   {
     id: 'commons',
-    label: `Casa dos Comuns (${COMMONS_SEATS_CAPACITY} cadeiras)`,
-    shortLabel: 'Casa dos Comuns',
+    label: `Câmara dos Comuns (${COMMONS_SEATS_CAPACITY} cadeiras)`,
+    shortLabel: 'Câmara dos Comuns',
     office: 'commons_mps',
     nationScope: 'uk',
     group: 'union',
@@ -130,7 +130,7 @@ export function getHouseIdFromOffice(office?: ElectionOffice): ElectionContested
 
 export function normalizeLegacyCommonsLabel(raw: string): string {
   return (raw || '')
-    .replace(/C[âa]mara dos Comuns/gi, 'Casa dos Comuns')
+    .replace(/Casa dos Comuns/gi, 'Câmara dos Comuns')
     .replace(/C[âa]mara dos Lordes/gi, 'Casa dos Lordes');
 }
 
@@ -255,11 +255,11 @@ export function getElectionHouseTags(el: Election): string[] {
 export function getOfficialOfficeLabelPt(office: ElectionOffice): string {
   switch (office) {
     case 'commons_mps':
-      return `Casa dos Comuns (${COMMONS_SEATS_CAPACITY} cadeiras)`;
+      return `Câmara dos Comuns (${COMMONS_SEATS_CAPACITY} cadeiras)`;
     case 'lords_peers':
       return `Casa dos Lordes (${LORDS_SEATS_CAPACITY} cadeiras)`;
     case 'pm_commons':
-      return 'Chefia de Governo (Casa dos Comuns)';
+      return 'Câmara dos Comuns (Legado)';
     case 'fm_england':
       return 'Assembleia da Inglaterra';
     case 'fm_scotland':

@@ -153,7 +153,7 @@ export function HomeView({
   }
 
   const PLENARY_CATALOG: { id: PlenaryInstitutionId; name: string; navSub: string }[] = [
-    { id: 'commons', name: 'Casa dos Comuns', navSub: 'commons' },
+    { id: 'commons', name: 'Câmara dos Comuns', navSub: 'commons' },
     { id: 'lords', name: 'Casa dos Lordes', navSub: 'lords' },
     { id: 'scotland', name: 'Parlamento da Escócia (Holyrood)', navSub: 'devolved:scotland' },
     { id: 'wales', name: 'Parlamento de Gales (Senedd)', navSub: 'devolved:wales' },

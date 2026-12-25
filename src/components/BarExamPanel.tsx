@@ -3,9 +3,11 @@ import {
   Award,
   CheckCircle2,
   Clock,
+  Lock,
   Plus,
   ScrollText,
   Trash2,
+  X,
   XCircle,
 } from 'lucide-react';
 import type { BarExam, BarExamQuestion, Citizen, GameSnapshot, WorldState } from '../types/game';
@@ -14,6 +16,7 @@ import {
   createBarExam,
   submitBarExamAttempt,
 } from '../services/worldService';
+import { getCitizenBarStatus } from '../utils/barAssociation';
 import { BarLicenseCard } from './BarLicenseCard';
 
 interface BarExamPanelProps {
@@ -24,6 +27,7 @@ interface BarExamPanelProps {
   sessionToken: string | null;
   onSnapshot: (snap: GameSnapshot) => void;
   onNotify: (msg: string) => void;
+  hideBuilderButton?: boolean;
 }
 
 interface DraftQuestion {
@@ -50,9 +54,11 @@ export function BarExamPanel({
   sessionToken,
   onSnapshot,
   onNotify,
+  hideBuilderButton = false,
 }: BarExamPanelProps) {
   const isBarPresident = world.barPresidentId === me.userId;
   const canManageExams = isBarPresident || isRoyalAdmin;
+  const myBarStatus = getCitizenBarStatus(me, world);
 
   const openExam = useMemo(
     () =>
@@ -226,7 +232,7 @@ export function BarExamPanel({
               Exame da Ordem &amp; Registro Profissional
             </h3>
           </div>
-          {canManageExams && (
+          {canManageExams && !hideBuilderButton && (
             <button
               type="button"
               onClick={() => setShowBuilder((v) => !v)}
@@ -411,9 +417,21 @@ export function BarExamPanel({
         {/* Candidate Flow */}
         {me.approvedBar ? (
           <div className="space-y-3">
-            <BarLicenseCard citizen={me} roleTitle={roleTitle} />
-            <p className="text-xs text-emerald-100/90 leading-relaxed">
-              Seu registro na Ordem dos Advogados do Reino Unido está ativo e averbado na Gazeta Oficial.
+            <BarLicenseCard citizen={me} roleTitle={roleTitle} barStatus={myBarStatus} />
+            <p
+              className={`text-xs leading-relaxed ${
+                myBarStatus.status === 'active'
+                  ? 'text-emerald-100/90'
+                  : myBarStatus.status === 'suspended'
+                  ? 'text-amber-200'
+                  : 'text-rose-200'
+              }`}
+            >
+              {myBarStatus.status === 'active'
+                ? 'Seu registro na Ordem dos Advogados do Reino Unido está ativo e averbado na Gazeta Oficial.'
+                : myBarStatus.status === 'suspended'
+                ? `Sua Carteira da Ordem encontra-se temporariamente suspensa pelo Tribunal de Ética.${myBarStatus.reason ? ` Motivo: ${myBarStatus.reason}` : ''}`
+                : `Sua Carteira da Ordem foi cassada pelo Tribunal de Ética.${myBarStatus.reason ? ` Motivo: ${myBarStatus.reason}` : ''}`}
             </p>
           </div>
         ) : !openExam ? (
@@ -538,6 +556,279 @@ export function BarExamPanel({
               ))}
             </div>
           </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface BarExamBuilderModalProps {
+  open: boolean;
+  canManageExams: boolean;
+  sessionToken: string | null;
+  onClose: () => void;
+  onSnapshot: (snap: GameSnapshot) => void;
+  onNotify: (msg: string) => void;
+}
+
+export function BarExamBuilderModal({
+  open,
+  canManageExams,
+  sessionToken,
+  onClose,
+  onSnapshot,
+  onNotify,
+}: BarExamBuilderModalProps) {
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [minScorePct, setMinScorePct] = useState('70');
+  const [deadlineLocal, setDeadlineLocal] = useState('');
+  const [questions, setQuestions] = useState<DraftQuestion[]>([makeEmptyQuestion(0)]);
+  const [busy, setBusy] = useState(false);
+
+  if (!open) return null;
+
+  function updateQuestion(idx: number, patch: Partial<DraftQuestion>) {
+    setQuestions((prev) => prev.map((q, i) => (i === idx ? { ...q, ...patch } : q)));
+  }
+
+  function updateOption(qIdx: number, oIdx: number, value: string) {
+    setQuestions((prev) =>
+      prev.map((q, i) => {
+        if (i !== qIdx) return q;
+        const nextOpts = [...q.options];
+        nextOpts[oIdx] = value;
+        return { ...q, options: nextOpts };
+      })
+    );
+  }
+
+  function addOption(qIdx: number) {
+    setQuestions((prev) =>
+      prev.map((q, i) => (i === qIdx && q.options.length < 6 ? { ...q, options: [...q.options, ''] } : q))
+    );
+  }
+
+  function removeOption(qIdx: number, oIdx: number) {
+    setQuestions((prev) =>
+      prev.map((q, i) => {
+        if (i !== qIdx || q.options.length <= 2) return q;
+        const nextOpts = q.options.filter((_, idx) => idx !== oIdx);
+        const nextCorrect = Math.min(q.correctIndex, nextOpts.length - 1);
+        return { ...q, options: nextOpts, correctIndex: nextCorrect };
+      })
+    );
+  }
+
+  async function handlePublish(e: React.FormEvent) {
+    e.preventDefault();
+    if (!title.trim()) {
+      onNotify('Informe o título oficial do Exame da Ordem.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const payloadQuestions: BarExamQuestion[] = questions.map((q) => ({
+        id: q.id,
+        prompt: q.prompt,
+        options: q.options.filter((o) => o.trim().length > 0),
+        correctIndex: q.correctIndex,
+      }));
+      const deadlineAt = deadlineLocal ? new Date(deadlineLocal).getTime() : null;
+      const next = await createBarExam(
+        {
+          title: title.trim(),
+          description: description.trim(),
+          minScorePct: Number(minScorePct) || 70,
+          deadlineAt: deadlineAt && Number.isFinite(deadlineAt) ? deadlineAt : null,
+          questions: payloadQuestions,
+        },
+        sessionToken
+      );
+      onSnapshot(next);
+      setTitle('');
+      setDescription('');
+      setMinScorePct('70');
+      setDeadlineLocal('');
+      setQuestions([makeEmptyQuestion(0)]);
+      onClose();
+      onNotify('Exame da Ordem publicado e divulgado na Gazeta Oficial!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao publicar Exame da Ordem.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-[#0b1530] border border-[#d4af37]/50 shadow-2xl p-5 space-y-4 text-xs text-white"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-3">
+          <div className="flex items-center gap-2">
+            <Award className="w-5 h-5 text-[#D4AF37]" />
+            <h3 className="font-display text-base sm:text-lg font-bold text-[#F5D77A]">
+              Convocar Exame da Ordem
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-slate-300"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {!canManageExams ? (
+          <div className="p-4 rounded-xl bg-[#071124] border border-white/10 text-slate-300 flex items-center gap-2">
+            <Lock className="w-4 h-4 text-[#D4AF37] shrink-0" />
+            <span>Exclusivo para a Presidência da Ordem dos Advogados ou a Administradora.</span>
+          </div>
+        ) : (
+          <form onSubmit={handlePublish} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="sm:col-span-2 space-y-1">
+                <span className="text-slate-300 font-semibold">Título do Exame</span>
+                <input
+                  type="text"
+                  required
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="Ex.: XLII Exame Unificado da Ordem dos Advogados"
+                  className="w-full px-3 py-2 rounded-xl bg-[#071124] border border-white/15 text-white"
+                />
+              </label>
+              <label className="sm:col-span-2 space-y-1">
+                <span className="text-slate-300 font-semibold">Instruções / Edital (opcional)</span>
+                <textarea
+                  rows={2}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Orientações aos candidatos..."
+                  className="w-full px-3 py-2 rounded-xl bg-[#071124] border border-white/15 text-white"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-300 font-semibold">Nota Mínima (%)</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  required
+                  value={minScorePct}
+                  onChange={(e) => setMinScorePct(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-[#071124] border border-white/15 text-white font-mono-num"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-slate-300 font-semibold">Prazo de Encerramento (opcional)</span>
+                <input
+                  type="datetime-local"
+                  value={deadlineLocal}
+                  onChange={(e) => setDeadlineLocal(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-[#071124] border border-white/15 text-white"
+                />
+              </label>
+            </div>
+
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-white">Questões ({questions.length})</span>
+                <button
+                  type="button"
+                  onClick={() => setQuestions((prev) => [...prev, makeEmptyQuestion(prev.length)])}
+                  className="px-3 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[#F5D77A] font-bold flex items-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Adicionar Questão
+                </button>
+              </div>
+
+              {questions.map((q, qIdx) => (
+                <div key={q.id} className="p-3.5 rounded-xl bg-[#071124] border border-white/10 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-[#F5D77A]">Questão {qIdx + 1}</span>
+                    {questions.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setQuestions((prev) => prev.filter((_, i) => i !== qIdx))}
+                        className="text-rose-300 hover:text-rose-200 flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> Remover
+                      </button>
+                    )}
+                  </div>
+                  <textarea
+                    rows={2}
+                    required
+                    value={q.prompt}
+                    onChange={(e) => updateQuestion(qIdx, { prompt: e.target.value })}
+                    placeholder="Enunciado completo da questão..."
+                    className="w-full px-3 py-2 rounded-lg bg-[#0D1D3A] border border-white/15 text-white"
+                  />
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] text-slate-400">
+                      Alternativas (marque o botão da resposta correta):
+                    </div>
+                    {q.options.map((opt, oIdx) => (
+                      <div key={oIdx} className="flex items-center gap-2">
+                        <input
+                          type="radio"
+                          name={`modal_correct_${q.id}`}
+                          checked={q.correctIndex === oIdx}
+                          onChange={() => updateQuestion(qIdx, { correctIndex: oIdx })}
+                          title="Marcar como resposta correta"
+                        />
+                        <span className="font-mono-num text-[#F5D77A] w-4">
+                          {String.fromCharCode(65 + oIdx)})
+                        </span>
+                        <input
+                          type="text"
+                          required
+                          value={opt}
+                          onChange={(e) => updateOption(qIdx, oIdx, e.target.value)}
+                          placeholder={`Alternativa ${String.fromCharCode(65 + oIdx)}`}
+                          className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#0D1D3A] border border-white/15 text-white"
+                        />
+                        {q.options.length > 2 && (
+                          <button
+                            type="button"
+                            onClick={() => removeOption(qIdx, oIdx)}
+                            className="text-slate-400 hover:text-rose-300 px-1"
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                    {q.options.length < 6 && (
+                      <button
+                        type="button"
+                        onClick={() => addOption(qIdx)}
+                        className="text-[11px] text-sky-300 hover:underline pt-1"
+                      >
+                        + Adicionar alternativa
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#E8C966] text-[#071124] font-bold disabled:opacity-50"
+            >
+              Publicar Exame da Ordem Oficial
+            </button>
+          </form>
         )}
       </div>
     </div>

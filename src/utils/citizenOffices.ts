@@ -159,10 +159,10 @@ export function getCitizenOffices(citizen: Citizen, world: WorldState): string[]
     offices.push(getGenderedDeputyPM(g));
   }
   if (world.speakerCommonsUserId === citizen.userId) {
-    offices.push('Presidente da Casa dos Comuns');
+    offices.push('Presidente da Câmara dos Comuns');
   }
   if (world.viceSpeakerCommonsUserId === citizen.userId) {
-    offices.push('Vice-Presidente da Casa dos Comuns');
+    offices.push('Vice-Presidente da Câmara dos Comuns');
   }
   if (world.lordSpeakerUserId === citizen.userId) {
     offices.push(inflectGender(g, 'Lorde Presidente (Lord Speaker)', 'Lady Presidente (Lord Speaker)', 'Lorde Presidente (Lord Speaker)'));
@@ -415,10 +415,10 @@ export function getResignableOffices(
     offices.push(getGenderedDeputyPM(g));
   }
   if (world.speakerCommonsUserId === uid) {
-    offices.push('Presidente da Casa dos Comuns');
+    offices.push('Presidente da Câmara dos Comuns');
   }
   if (world.viceSpeakerCommonsUserId === uid) {
-    offices.push('Vice-Presidente da Casa dos Comuns');
+    offices.push('Vice-Presidente da Câmara dos Comuns');
   }
   if (world.lordSpeakerUserId === uid) {
     offices.push(inflectGender(g, 'Lorde Presidente (Lord Speaker)', 'Lady Presidente (Lord Speaker)', 'Lorde Presidente (Lord Speaker)'));

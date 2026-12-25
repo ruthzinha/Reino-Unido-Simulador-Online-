@@ -54,6 +54,7 @@ import { UK_MINISTRIES, REGIONAL_MINISTRIES, getNation, type DevolvedNationId } 
 import { getActiveBundleOrThrow } from '../services/firestoreSync';
 import { fsFinalizePlenaryDeliberation, fsPublishPlenaryMinutes } from '../services/firestoreActions';
 import { getCitizenOffices } from '../utils/citizenOffices';
+import { isActiveBarLawyer } from '../utils/barAssociation';
 import { isCitizenCurrentlyImprisoned } from '../utils/moderation';
 import {
   computeDeliberationOutcome,
@@ -318,7 +319,7 @@ function resolvePlenaryRoleBadge(
         badgeClass: 'bg-indigo-500/25 text-indigo-200 border-indigo-400/50',
       };
     }
-    if (cit.approvedBar) {
+    if (isActiveBarLawyer(cit, world)) {
       return {
         label: 'Advogado',
         badgeClass: 'bg-cyan-500/20 text-cyan-200 border-cyan-400/45',

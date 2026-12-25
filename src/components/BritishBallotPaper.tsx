@@ -633,7 +633,7 @@ export function BritishBallotPaper({
             </p>
           </div>
 
-          {/* Seções ordenadas: Casa dos Comuns -> Casa dos Lordes -> Parlamento Regional do eleitor */}
+          {/* Seções ordenadas: Câmara dos Comuns -> Casa dos Lordes -> Parlamento Regional do eleitor */}
           <div className="relative z-10 px-4 py-5 sm:px-7 sm:py-6 space-y-7">
             {eligibleHouses.map((houseId) => {
               const houseAlreadyVoted = alreadyVotedSet.has(houseId);

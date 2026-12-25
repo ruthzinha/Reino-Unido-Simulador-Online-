@@ -510,6 +510,7 @@ export interface WorldState {
   minutas?: MinisterialMinuta[];
   centralBankMinutes?: CentralBankMinute[];
   cpsComplaints?: CpsComplaint[];
+  electoralComplaints?: ElectoralComplaint[];
   policeInquiries?: PoliceInquiry[];
   mandateDurationDays?: number;
   mandateStartedDay?: number;
@@ -519,6 +520,8 @@ export interface WorldState {
   mandateAudits?: MandateAuditRecord[];
   openContracts?: OpenContract[];
   auditReports?: AuditReport[];
+  barEthicsCases?: BarEthicsCase[];
+  barNotes?: BarInstitutionalNote[];
   parties?: Record<string, PartyRecord>;
   hungParliament?: HungParliamentState | null;
   christmasMode: boolean;
@@ -728,6 +731,47 @@ export interface CpsComplaint {
   updatedAt: number;
 }
 
+export type ElectoralViolationType =
+  | 'boca_de_urna'
+  | 'propaganda_irregular'
+  | 'compra_votos_abuso'
+  | 'desinformacao_eleitoral';
+
+export type ElectoralComplaintStatus =
+  | 'pending'
+  | 'archived'
+  | 'warning'
+  | 'revoked'
+  | 'ineligible';
+
+export interface ElectoralComplaint {
+  id: string;
+  number: string;
+  violationType: ElectoralViolationType;
+  violationLabel: string;
+  electionId?: string;
+  electionTitle?: string;
+  targetUserId?: string;
+  targetName: string;
+  summary: string;
+  authorId: string;
+  authorName: string;
+  authorParty?: string;
+  status: ElectoralComplaintStatus;
+  decisionNote?: string;
+  decidedByName?: string;
+  decidedAt?: number;
+  forwardedToCps?: boolean;
+  cpsComplaintId?: string;
+  ineligibleDays?: number;
+  ineligibleUntilAt?: number;
+  docUrl?: string;
+  pdfName?: string;
+  pdfDataUrl?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface PoliceInquiryFinding {
   id: string;
   authorName: string;
@@ -769,6 +813,39 @@ export interface AuditReport {
   amountAuditedGBP?: number;
   auditorId: string;
   auditorName: string;
+  docUrl?: string;
+  pdfName?: string;
+  pdfDataUrl?: string;
+  createdAt: number;
+}
+
+export type BarEthicsPenalty = 'acquitted' | 'warning' | 'suspended' | 'revoked';
+
+export interface BarEthicsCase {
+  id: string;
+  number: string;
+  targetUserId: string;
+  targetName: string;
+  targetRegCode?: string;
+  infractionTitle: string;
+  summary: string;
+  penalty: BarEthicsPenalty;
+  suspendedDays?: number;
+  suspendedUntilAt?: number | null;
+  decisionNote: string;
+  decidedById: string;
+  decidedByName: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface BarInstitutionalNote {
+  id: string;
+  number: string;
+  title: string;
+  body: string;
+  authorId: string;
+  authorName: string;
   docUrl?: string;
   pdfName?: string;
   pdfDataUrl?: string;
@@ -1771,6 +1848,7 @@ export type InternalElectionInstitutionKey =
   | 'union_pm'
   | 'lords_leadership'
   | 'supreme_court_leadership'
+  | 'bar_association_leadership'
   | 'scotland_leadership'
   | 'scotland_fm'
   | 'wales_leadership'

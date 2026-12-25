@@ -1,7 +1,8 @@
 import React from 'react';
-import { CheckCircle2, Scale, ShieldCheck } from 'lucide-react';
+import { Ban, CheckCircle2, Clock, Scale, ShieldCheck } from 'lucide-react';
 import { getNation, getParty } from '../data/ukData';
 import type { Citizen } from '../types/game';
+import type { CitizenBarStatus } from '../utils/barAssociation';
 import { inflectGender } from '../utils/gender';
 import { CitizenAvatar } from './UkSymbols';
 
@@ -9,6 +10,7 @@ interface BarLicenseCardProps {
   citizen: Citizen;
   roleTitle?: string;
   compact?: boolean;
+  barStatus?: CitizenBarStatus;
 }
 
 /**
@@ -19,8 +21,9 @@ export function BarLicenseCard({
   citizen,
   roleTitle = 'Advogado(a) Habilitado(a)',
   compact = false,
+  barStatus,
 }: BarLicenseCardProps) {
-  const regCode = `ORDEM-UK-${citizen.ukIdNumber || citizen.userId.slice(0, 6).toUpperCase()}`;
+  const regCode = barStatus?.regCode || `ORDEM-UK-${citizen.ukIdNumber || citizen.userId.slice(0, 6).toUpperCase()}`;
   const party = getParty(citizen.party);
   const nation = getNation(citizen.nation);
   const issueTimestamp = citizen.updatedAt || citizen.createdAt;
@@ -32,6 +35,32 @@ export function BarLicenseCard({
       ? inflectGender(citizen.gender, 'Advogado Habilitado', 'Advogada Habilitada', 'Profissional Habilitado')
       : roleTitle;
 
+  const statusKind = barStatus?.status === 'suspended' || barStatus?.status === 'revoked' ? barStatus.status : 'active';
+  const statusPill =
+    statusKind === 'revoked'
+      ? {
+          label: 'Cassado',
+          cls: 'bg-rose-500/20 border-rose-400/45 text-rose-300',
+          Icon: Ban,
+          footer: 'Cassado pelo Tribunal de Ética',
+        }
+      : statusKind === 'suspended'
+      ? {
+          label: 'Suspenso',
+          cls: 'bg-amber-500/20 border-amber-400/45 text-amber-300',
+          Icon: Clock,
+          footer: barStatus?.suspendedUntilAt
+            ? `Suspenso até ${new Date(barStatus.suspendedUntilAt).toLocaleDateString('pt-BR')}`
+            : 'Suspenso pelo Tribunal de Ética',
+        }
+      : {
+          label: 'Ativo / Habilitado',
+          cls: 'bg-emerald-500/20 border-emerald-400/45 text-emerald-300',
+          Icon: compact ? CheckCircle2 : ShieldCheck,
+          footer: 'Regular · Habilitado',
+        };
+  const StatusIcon = statusPill.Icon;
+
   if (compact) {
     return (
       <div className="rounded-2xl overflow-hidden border border-[#D4AF37]/45 bg-gradient-to-br from-[#0A1A36] via-[#0F254B] to-[#08152C] shadow-sm">
@@ -42,9 +71,11 @@ export function BarLicenseCard({
               Ordem dos Advogados do Reino Unido
             </span>
           </div>
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-bold shrink-0 whitespace-nowrap">
-            <CheckCircle2 className="w-3 h-3" />
-            Ativo / Habilitado
+          <span
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold shrink-0 whitespace-nowrap ${statusPill.cls}`}
+          >
+            <StatusIcon className="w-3 h-3" />
+            {statusPill.label}
           </span>
         </div>
 
@@ -71,6 +102,12 @@ export function BarLicenseCard({
               <span aria-hidden="true">·</span>
               <span>Emissão: {issueDate}</span>
             </div>
+            {statusKind !== 'active' && (
+              <div className="text-[10px] text-amber-200/90 pt-0.5">
+                {statusPill.footer}
+                {barStatus?.reason ? ` · ${barStatus.reason}` : ''}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -97,9 +134,11 @@ export function BarLicenseCard({
           </div>
         </div>
 
-        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-emerald-300 text-[10px] font-bold shrink-0 whitespace-nowrap">
-          <ShieldCheck className="w-3.5 h-3.5" />
-          Ativo / Habilitado
+        <span
+          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[10px] font-bold shrink-0 whitespace-nowrap ${statusPill.cls}`}
+        >
+          <StatusIcon className="w-3.5 h-3.5" />
+          {statusPill.label}
         </span>
       </div>
 
@@ -153,9 +192,21 @@ export function BarLicenseCard({
 
       {/* Rodapé Institucional */}
       <div className="px-4 py-2 bg-[#061024]/90 border-t border-[#D4AF37]/25 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-300">
-        <span>Válida perante a Suprema Corte e demais Cortes do Reino Unido</span>
-        <span className="font-mono-num text-[#F5D77A]/90 font-semibold">
-          Situação: Regular · Habilitado
+        <span>
+          {statusKind === 'active'
+            ? 'Válida perante a Suprema Corte e demais Cortes do Reino Unido'
+            : 'Exercício advocatício bloqueado enquanto durar a sanção disciplinar'}
+        </span>
+        <span
+          className={`font-mono-num font-semibold ${
+            statusKind === 'revoked'
+              ? 'text-rose-300'
+              : statusKind === 'suspended'
+              ? 'text-amber-300'
+              : 'text-[#F5D77A]/90'
+          }`}
+        >
+          Situação: {statusPill.footer}
         </span>
       </div>
     </div>

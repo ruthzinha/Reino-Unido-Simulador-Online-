@@ -788,7 +788,7 @@ export function RoyalAdminView({
   const billStatusLabel = (status: Bill['status']) => {
     switch (status) {
       case 'commons_debate':
-        return 'Casa dos Comuns';
+        return 'Câmara dos Comuns';
       case 'lords_review':
         return 'Revisão nos Lordes';
       case 'awaiting_royal_assent':
@@ -1128,7 +1128,7 @@ export function RoyalAdminView({
               Regras Multijogador do Reino Unido (Administração Balanceada)
             </div>
             <p className="text-[var(--ink-soft)] leading-relaxed">
-              Neste simulador multijogador, cada instituição depende dos jogadores: os eleitores elegem o <strong>Primeiro-Ministro</strong>, os <strong>{COMMONS_SEATS_CAPACITY} Deputados da Casa dos Comuns</strong> e os <strong>{LORDS_SEATS_CAPACITY} Pares da Casa dos Lordes</strong>; o PM nomeia os Ministros e indica Juízes para Sabatina nos Lordes; o Comitê Monetário define a taxa de juros. A Coroa conduz o calendário, honrarias, dissolução/convocação, moderação e a <strong>Sanção Real final</strong>.
+              Neste simulador multijogador, cada instituição depende dos jogadores: os eleitores elegem os <strong>{COMMONS_SEATS_CAPACITY} Deputados da Câmara dos Comuns</strong>, os <strong>{LORDS_SEATS_CAPACITY} Pares da Casa dos Lordes</strong> e os Parlamentos Regionais; a maioria parlamentar indica o Primeiro-Ministro, que nomeia os Ministros e indica Juízes para Sabatina nos Lordes; o Comitê Monetário define a taxa de juros. A Coroa conduz o calendário, honrarias, dissolução/convocação, moderação e a <strong>Sanção Real final</strong>.
             </p>
             <div className="flex flex-wrap gap-3 pt-1 font-mono-num">
               <span>Comuns: <strong>{world.commonsSeats?.length || 0}/{COMMONS_SEATS_CAPACITY}</strong></span>

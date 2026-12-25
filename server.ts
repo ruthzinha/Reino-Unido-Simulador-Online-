@@ -42,7 +42,7 @@ const DEVOLVED_CAP = 7;
 
 const ORGAN_CAPS: Record<string, number> = {
   supremeCourt: 5,
-  cps: 4,
+  cps: 3,
   scotlandYard: 4,
   auditOffice: 3,
   electoralCommission: 3,
@@ -275,7 +275,10 @@ interface StoredCitizen {
     createdAt: number;
   }[];
   imprisoned?: boolean;
+  preso?: boolean;
+  motivoPrisao?: string;
   prisonReason?: string;
+  presoAte?: number;
   prisonUntilDay?: number;
   prisonOrderedBy?: string;
   lordsMandateCycle?: number;
@@ -363,10 +366,10 @@ interface StoredElectionCandidate {
 interface StoredElection {
   id: string;
   title: string;
-  office: 'pm_commons' | 'commons_mps' | 'lords_peers' | 'fm_scotland' | 'fm_wales' | 'fm_ni' | 'mayor_london';
+  office: 'commons_mps' | 'lords_peers' | 'fm_england' | 'fm_scotland' | 'fm_wales' | 'fm_ni' | 'mayor_london';
   seatsCount: number;
   nationScope: 'uk' | NationId;
-  contestedHouses?: ('commons' | 'lords' | 'scotland' | 'wales' | 'northern_ireland')[];
+  contestedHouses?: ('commons' | 'lords' | 'england' | 'scotland' | 'wales' | 'northern_ireland')[];
   status: 'candidacy' | 'campaign' | 'voting' | 'finished';
   candidacyStart?: string;
   candidacyEnd?: string;
@@ -880,8 +883,15 @@ interface StoredWorld {
   lordSpeakerName: string;
   supremeCourtPresidentId: string;
   supremeCourtPresidentName: string;
+  supremeCourtVicePresidentId?: string | null;
+  scotlandYardPresidentId?: string | null;
+  scotlandYardVicePresidentId?: string | null;
   centralBankGovernorId?: string;
   centralBankGovernorName?: string;
+  barPresidentId?: string;
+  barPresidentName?: string;
+  barVicePresidentId?: string;
+  barVicePresidentName?: string;
   cabinet: Record<string, { userId: string; nome: string; party: string; appointedDay: number }>;
   commonsSeats: SeatHolder[];
   lordsSeats: SeatHolder[];
@@ -905,8 +915,11 @@ interface StoredWorld {
   minutas?: StoredMinisterialMinuta[];
   centralBankMinutes?: any[];
   cpsComplaints?: any[];
+  electoralComplaints?: any[];
   policeInquiries?: any[];
   auditReports?: any[];
+  barEthicsCases?: any[];
+  barNotes?: any[];
   parties?: Record<string, StoredPartyRecord>;
   hungParliament?: StoredHungParliament | null;
   christmasMode: boolean;
@@ -1297,8 +1310,11 @@ function createInitialDb(): GameDatabase {
       minutas: [],
       centralBankMinutes: [],
       cpsComplaints: [],
+      electoralComplaints: [],
       policeInquiries: [],
       auditReports: [],
+      barEthicsCases: [],
+      barNotes: [],
       parties: {
         LAB: { code: 'LAB', alliances: [] },
         CON: { code: 'CON', alliances: [] },
@@ -1318,34 +1334,7 @@ function createInitialDb(): GameDatabase {
     bills: [],
     billVotes: {},
     cpis: [],
-    elections: [
-      {
-        id: 'elec_starter_commons',
-        title: 'Eleição Geral da Câmara dos Comuns',
-        office: 'commons_mps',
-        seatsCount: COMMONS_CAP,
-        nationScope: 'uk',
-        status: 'candidacy',
-        createdBy: 'system',
-        candidates: [],
-        ballots: {},
-        createdAt: now,
-        updatedAt: now,
-      },
-      {
-        id: 'elec_starter_pm',
-        title: 'Eleição para Primeiro-Ministro',
-        office: 'pm_commons',
-        seatsCount: 1,
-        nationScope: 'uk',
-        status: 'candidacy',
-        createdBy: 'system',
-        candidates: [],
-        ballots: {},
-        createdAt: now,
-        updatedAt: now,
-      },
-    ],
+    elections: [],
     gazette: [
       {
         id: 'gaz_starter_001',
@@ -1567,8 +1556,11 @@ function hydrateDb(parsed: Partial<GameDatabase>): GameDatabase {
       minutas: Array.isArray(w.minutas) ? w.minutas : [],
       centralBankMinutes: Array.isArray(w.centralBankMinutes) ? w.centralBankMinutes : [],
       cpsComplaints: Array.isArray(w.cpsComplaints) ? w.cpsComplaints : [],
+      electoralComplaints: Array.isArray(w.electoralComplaints) ? w.electoralComplaints : [],
       policeInquiries: Array.isArray(w.policeInquiries) ? w.policeInquiries : [],
       auditReports: Array.isArray(w.auditReports) ? w.auditReports : [],
+      barEthicsCases: Array.isArray(w.barEthicsCases) ? w.barEthicsCases : [],
+      barNotes: Array.isArray(w.barNotes) ? w.barNotes : [],
       parties: { ...base.world.parties, ...(w.parties || {}) },
       hungParliament: w.hungParliament ?? null,
     },
@@ -1596,7 +1588,11 @@ function hydrateDb(parsed: Partial<GameDatabase>): GameDatabase {
           familyLinks: Array.isArray(c.familyLinks) ? c.familyLinks : [],
           marriageProposals: Array.isArray(c.marriageProposals) ? c.marriageProposals : [],
           siblingRequests: Array.isArray(c.siblingRequests) ? c.siblingRequests : [],
-          imprisoned: Boolean(c.imprisoned),
+          imprisoned: Boolean(c.imprisoned || c.preso),
+          preso: Boolean(c.preso ?? c.imprisoned),
+          motivoPrisao: c.motivoPrisao || c.prisonReason || '',
+          prisonReason: c.prisonReason || c.motivoPrisao || '',
+          presoAte: typeof c.presoAte === 'number' ? c.presoAte : undefined,
         },
       ])
     ),
@@ -1939,14 +1935,41 @@ function isLordsMember(uid: string): boolean {
 }
 
 function isSupremeJudge(uid: string): boolean {
-  return dbState.world.supremeCourt.some((s) => s.userId === uid) || dbState.world.supremeCourtPresidentId === uid;
+  return (
+    dbState.world.supremeCourt.some((s) => s.userId === uid) ||
+    dbState.world.supremeCourtPresidentId === uid ||
+    dbState.world.supremeCourtVicePresidentId === uid
+  );
+}
+
+function isScotlandYardMember(uid: string): boolean {
+  return (
+    dbState.world.scotlandYard.some((s) => s.userId === uid) ||
+    dbState.world.scotlandYardPresidentId === uid ||
+    dbState.world.scotlandYardVicePresidentId === uid
+  );
+}
+
+function canManagePrisonServer(me: StoredCitizen): boolean {
+  return Boolean(me.isRoyalty) || isScotlandYardMember(me.userId) || isSupremeJudge(me.userId);
+}
+
+function isActiveBarLawyerServer(cit: StoredCitizen | undefined | null): boolean {
+  if (!cit || cit.isRoyalty || !cit.approvedBar) return false;
+  const cases = (dbState.world.barEthicsCases || [])
+    .filter((c) => c.targetUserId === cit.userId)
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const latest = cases[0];
+  if (!latest) return true;
+  if (latest.penalty === 'revoked') return false;
+  if (latest.penalty === 'suspended' && (!latest.suspendedUntilAt || Date.now() < latest.suspendedUntilAt)) {
+    return false;
+  }
+  return true;
 }
 
 function isProsecutorOrPolice(uid: string): boolean {
-  return (
-    dbState.world.cps.some((s) => s.userId === uid) ||
-    dbState.world.scotlandYard.some((s) => s.userId === uid)
-  );
+  return dbState.world.cps.some((s) => s.userId === uid) || isScotlandYardMember(uid);
 }
 
 function isElectoralCommissioner(uid: string): boolean {
@@ -2106,15 +2129,22 @@ function canPartyRunInScopeServer(partyCode: string | undefined, nationScope: 'u
 }
 
 function requireNotImprisoned(me: StoredCitizen, res: Response): boolean {
-  if (me.imprisoned) {
-    if (me.prisonUntilDay && dbState.world.day > me.prisonUntilDay) {
+  if (me.isRoyalty) return true;
+  if (me.imprisoned || me.preso) {
+    const expiredByClock = typeof me.presoAte === 'number' && me.presoAte > 0 && Date.now() >= me.presoAte;
+    const expiredByDay = Boolean(me.prisonUntilDay && dbState.world.day > me.prisonUntilDay);
+    if (expiredByClock || expiredByDay) {
       me.imprisoned = false;
+      me.preso = false;
+      me.motivoPrisao = '';
       me.prisonReason = '';
+      me.presoAte = undefined;
       me.prisonUntilDay = undefined;
+      me.prisonOrderedBy = '';
       return true;
     }
     res.status(403).json({
-      error: `Você está cumprindo pena no Sistema Penitenciário (${me.prisonReason || 'ordem judicial'}) e não pode votar ou publicar até ser solto(a) ou obter Habeas Corpus.`,
+      error: `Você está cumprindo pena na Penitenciária de Sua Majestade (${me.motivoPrisao || me.prisonReason || 'ordem judicial'}) e não pode votar ou publicar até ser solto(a) ou obter Habeas Corpus.`,
     });
     return false;
   }
@@ -3589,8 +3619,8 @@ async function startServer() {
       res.status(403).json({ error: 'Denúncias e inquéritos criminais são atribuição da Promotoria ou Polícia Metropolitana.' });
       return;
     }
-    if (type === 'habeas_corpus' && !me.approvedBar) {
-      res.status(403).json({ error: 'Apenas advogados habilitados na Ordem dos Advogados podem impetrar Habeas Corpus.' });
+    if (type === 'habeas_corpus' && !isActiveBarLawyerServer(me)) {
+      res.status(403).json({ error: 'Apenas advogados com Carteira da Ordem ativa podem impetrar Habeas Corpus.' });
       return;
     }
     const targetUserId = cleanStr(req.body?.targetUserId, 64) || undefined;
@@ -3613,8 +3643,8 @@ async function startServer() {
       plaintiffName: me.politicalName,
       defendantName,
       targetUserId,
-      lawyerId: me.approvedBar ? me.userId : undefined,
-      lawyerName: me.approvedBar ? me.politicalName : undefined,
+      lawyerId: isActiveBarLawyerServer(me) ? me.userId : undefined,
+      lawyerName: isActiveBarLawyerServer(me) ? me.politicalName : undefined,
       isHabeasCorpus: type === 'habeas_corpus',
       summary,
       ...att,
@@ -3629,8 +3659,8 @@ async function startServer() {
   app.post('/api/court-cases/:caseId/represent', (req: Request, res: Response) => {
     const me = requireAuth(req, res);
     if (!me) return;
-    if (!me.approvedBar) {
-      res.status(403).json({ error: 'Apenas advogados aprovados na Ordem dos Advogados podem atuar nos autos.' });
+    if (!isActiveBarLawyerServer(me)) {
+      res.status(403).json({ error: 'Apenas advogados com Carteira da Ordem ativa podem atuar nos autos.' });
       return;
     }
     const c = dbState.courtCases.find((x) => x.id === req.params.caseId);
@@ -3748,7 +3778,11 @@ async function startServer() {
       res.status(400).json({ error: 'Título inválido.' });
       return;
     }
-    const office = ['pm_commons', 'commons_mps', 'lords_peers', 'fm_scotland', 'fm_wales', 'fm_ni', 'mayor_london'].includes(req.body?.office)
+    if (req.body?.office === 'pm_commons') {
+      res.status(400).json({ error: 'Eleição direta para Primeiro-Ministro foi abolida. Apenas pleitos parlamentares são permitidos.' });
+      return;
+    }
+    const office = ['commons_mps', 'lords_peers', 'fm_england', 'fm_scotland', 'fm_wales', 'fm_ni', 'mayor_london'].includes(req.body?.office)
       ? req.body.office
       : 'commons_mps';
     const seatsCount =
@@ -3756,20 +3790,21 @@ async function startServer() {
         ? COMMONS_CAP
         : office === 'lords_peers'
         ? LORDS_CAP
-        : office === 'fm_scotland' || office === 'fm_wales' || office === 'fm_ni'
+        : office === 'fm_england' || office === 'fm_scotland' || office === 'fm_wales' || office === 'fm_ni'
         ? DEVOLVED_CAP
         : 1;
     const nationScope = VALID_NATIONS.has(req.body?.nationScope) ? req.body.nationScope : 'uk';
-    const validHouses = new Set(['commons', 'lords', 'scotland', 'wales', 'northern_ireland']);
+    const validHouses = new Set(['commons', 'lords', 'england', 'scotland', 'wales', 'northern_ireland']);
     const houseLabels: Record<string, string> = {
       commons: 'Câmara dos Comuns (7 cadeiras)',
       lords: 'Casa dos Lordes (7 cadeiras)',
+      england: 'Assembleia da Inglaterra (7 cadeiras)',
       scotland: 'Parlamento Escocês',
       wales: 'Parlamento Galês',
       northern_ireland: 'Assembleia da Irlanda do Norte',
     };
     const contestedHouses = Array.isArray(req.body?.contestedHouses)
-      ? (req.body.contestedHouses as string[]).filter((h) => validHouses.has(h)) as ('commons' | 'lords' | 'scotland' | 'wales' | 'northern_ireland')[]
+      ? (req.body.contestedHouses as string[]).filter((h) => validHouses.has(h)) as ('commons' | 'lords' | 'england' | 'scotland' | 'wales' | 'northern_ireland')[]
       : [];
     const now = Date.now();
     const el: StoredElection = {
@@ -4038,13 +4073,7 @@ async function startServer() {
         votesCount: e.votesCount,
       }));
 
-      if (el.office === 'pm_commons') {
-        dbState.world.pmUserId = winner.userId;
-        dbState.world.pmName = winner.politicalName;
-        dbState.world.parliamentDissolved = false;
-        const c = dbState.citizens[winner.userId];
-        if (c) c.roleBadge = 'Primeiro-Ministro (10 Downing St)';
-      } else if (el.office === 'commons_mps') {
+      if (el.office === 'commons_mps') {
         dbState.world.commonsSeats = elected.map((e) => ({
           userId: e.userId,
           nome: e.politicalName,
@@ -4975,6 +5004,155 @@ async function startServer() {
     res.json(buildUserSnapshot(me));
   });
 
+  // Electoral Commission: Electoral Crime Complaints
+  app.post('/api/electoral/complaints', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    if (me.isRoyalty) {
+      res.status(403).json({ error: 'A Família Real permanece neutra e não protocola denúncias eleitorais.' });
+      return;
+    }
+    const violationLabels: Record<string, string> = {
+      boca_de_urna: 'Boca de Urna',
+      propaganda_irregular: 'Propaganda Irregular',
+      compra_votos_abuso: 'Compra de Votos / Abuso de Poder',
+      desinformacao_eleitoral: 'Desinformação Eleitoral',
+    };
+    const violationType = Object.keys(violationLabels).includes(req.body?.violationType)
+      ? req.body.violationType
+      : 'propaganda_irregular';
+    const summary = cleanStr(req.body?.summary, 700);
+    if (summary.length < 5) {
+      res.status(400).json({ error: 'Descreva a infração eleitoral com pelo menos 5 caracteres.' });
+      return;
+    }
+    const targetUserId = cleanStr(req.body?.targetUserId, 64) || undefined;
+    const targetCit = targetUserId ? dbState.citizens[targetUserId] : undefined;
+    const targetName = cleanStr(req.body?.targetName, 80) || targetCit?.politicalName || 'Candidato(a) / Partido';
+    const electionId = cleanStr(req.body?.electionId, 64) || undefined;
+    const linkedElec = electionId ? dbState.elections.find((e) => e.id === electionId) : undefined;
+    const list = dbState.world.electoralComplaints || [];
+    const att = cleanAttachmentInputServer(req.body || {});
+    const now = Date.now();
+    dbState.world.electoralComplaints = [
+      {
+        id: newId('ecmp'),
+        number: `CE-${String(list.length + 1).padStart(3, '0')}/2026`,
+        violationType,
+        violationLabel: violationLabels[violationType],
+        ...(linkedElec ? { electionId: linkedElec.id, electionTitle: linkedElec.title } : {}),
+        targetUserId,
+        targetName,
+        summary,
+        authorId: me.userId,
+        authorName: me.politicalName,
+        authorParty: me.party,
+        status: 'pending',
+        ...att,
+        createdAt: now,
+        updatedAt: now,
+      },
+      ...list,
+    ];
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
+  app.post('/api/electoral/complaints/:complaintId/judge', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    if (!canManageElectionsServer(me)) {
+      res.status(403).json({ error: 'Apenas membros da Comissão Eleitoral julgam crimes eleitorais.' });
+      return;
+    }
+    const list = dbState.world.electoralComplaints || [];
+    const target = list.find((c: any) => c.id === req.params.complaintId);
+    if (!target) {
+      res.status(404).json({ error: 'Denúncia eleitoral não encontrada.' });
+      return;
+    }
+    const decision = ['archived', 'warning', 'revoked', 'ineligible'].includes(req.body?.decision)
+      ? (req.body.decision as 'archived' | 'warning' | 'revoked' | 'ineligible')
+      : null;
+    if (!decision) {
+      res.status(400).json({ error: 'Decisão inválida.' });
+      return;
+    }
+    const cleanNote = cleanStr(req.body?.note, 500);
+    if (cleanNote.length < 3) {
+      res.status(400).json({ error: 'Informe a fundamentação oficial da Comissão Eleitoral.' });
+      return;
+    }
+    const now = Date.now();
+    const days = decision === 'ineligible' ? Math.max(1, Math.min(90, Math.round(Number(req.body?.ineligibleDays || 7)))) : undefined;
+    if ((decision === 'revoked' || decision === 'ineligible') && target.targetUserId) {
+      for (const el of dbState.elections) {
+        if (el.status === 'finished') continue;
+        for (const c of el.candidates) {
+          if (c.userId === target.targetUserId && c.status !== 'revoked') {
+            c.status = 'revoked';
+            c.judgmentReason = `Cassação pela Comissão Eleitoral (${target.number}): ${cleanNote}`.slice(0, 400);
+            c.judgedBy = me.politicalName;
+            c.judgedAt = now;
+          }
+        }
+      }
+    }
+    const sendCopyToCps = Boolean(req.body?.sendCopyToCps);
+    if (sendCopyToCps && !target.cpsComplaintId) {
+      const cpsList = dbState.world.cpsComplaints || [];
+      const newCpsId = newId('cps');
+      target.cpsComplaintId = newCpsId;
+      dbState.world.cpsComplaints = [
+        {
+          id: newCpsId,
+          number: `DEN-${String(cpsList.length + 1).padStart(3, '0')}/2026`,
+          title: `[Crime Eleitoral · ${target.number}] ${target.violationLabel}`,
+          targetUserId: target.targetUserId,
+          targetName: target.targetName,
+          summary: `${target.summary} · Encaminhamento da Comissão Eleitoral: ${cleanNote}`.slice(0, 600),
+          status: 'pending',
+          authorId: me.userId,
+          authorName: `Comissão Eleitoral (${me.politicalName})`,
+          ...(target.docUrl ? { docUrl: target.docUrl } : {}),
+          ...(target.pdfDataUrl ? { pdfDataUrl: target.pdfDataUrl, pdfName: target.pdfName } : {}),
+          createdAt: now,
+          updatedAt: now,
+        },
+        ...cpsList,
+      ];
+    }
+    target.status = decision;
+    target.decisionNote = cleanNote;
+    target.decidedByName = me.politicalName;
+    target.decidedAt = now;
+    target.forwardedToCps = Boolean(target.forwardedToCps || sendCopyToCps);
+    if (days) {
+      target.ineligibleDays = days;
+      target.ineligibleUntilAt = now + days * 86400000;
+    }
+    target.updatedAt = now;
+    const sanctionLabel =
+      decision === 'archived'
+        ? 'Arquivada (Improcedente)'
+        : decision === 'warning'
+        ? 'Advertência Oficial Aplicada'
+        : decision === 'revoked'
+        ? 'Cassação de Candidatura/Mandato'
+        : `Inelegibilidade Temporária (${days} dia(s))`;
+    dbState.gazette.unshift({
+      id: newId('gaz'),
+      type: 'electoral_commission',
+      title: `Julgamento Eleitoral ${target.number}: ${sanctionLabel}`,
+      body: `Infração: ${target.violationLabel} · Representado(a): ${target.targetName}. Decisão: ${sanctionLabel}. Fundamentação: ${cleanNote}`,
+      authorId: me.userId,
+      authorName: me.politicalName,
+      createdAt: now,
+    });
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
   // Metropolitan Police (Polícia Metropolitana)
   app.post('/api/police/inquiries', (req: Request, res: Response) => {
     const me = requireAuth(req, res);
@@ -5067,12 +5245,143 @@ async function startServer() {
     res.json(buildUserSnapshot(me));
   });
 
+  app.post('/api/prison/imprison', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    if (!canManagePrisonServer(me)) {
+      res.status(403).json({
+        error: 'Apenas membros ativos da Polícia Metropolitana, da Suprema Corte ou Administrador(a) podem expedir ordem de prisão.',
+      });
+      return;
+    }
+    const targetUserId = cleanStr(req.body?.targetUserId, 128);
+    const target = dbState.citizens[targetUserId];
+    if (!target) {
+      res.status(404).json({ error: 'Jogador não encontrado.' });
+      return;
+    }
+    if (target.userId === me.userId) {
+      res.status(400).json({ error: 'Você não pode expedir ordem de prisão contra si mesmo(a).' });
+      return;
+    }
+    if (target.isRoyalty) {
+      res.status(403).json({ error: 'A Família Real / Administradora não pode ser presa.' });
+      return;
+    }
+    const cleanReason = cleanStr(req.body?.reason, 300);
+    if (cleanReason.length < 3) {
+      res.status(400).json({ error: 'Informe o motivo da prisão (mínimo 3 caracteres).' });
+      return;
+    }
+    const durationUnit = req.body?.durationUnit === 'days' ? 'days' : 'hours';
+    const amount = Math.max(
+      1,
+      Math.min(durationUnit === 'days' ? 365 : 8760, Math.floor(Number(req.body?.durationAmount) || 1))
+    );
+    const durationMs = durationUnit === 'days' ? amount * 86_400_000 : amount * 3_600_000;
+    const presoAte = Date.now() + durationMs;
+    const unitLabel = durationUnit === 'days' ? `${amount} dia(s)` : `${amount} hora(s)`;
+    const organLabel =
+      isScotlandYardMember(me.userId) && !me.isRoyalty
+        ? 'Polícia Metropolitana'
+        : isSupremeJudge(me.userId) && !me.isRoyalty
+        ? 'Suprema Corte'
+        : 'Administração / Coroa';
+    const orderedByLabel = `${me.politicalName} · ${organLabel}`;
+
+    target.preso = true;
+    target.imprisoned = true;
+    target.motivoPrisao = cleanReason;
+    target.prisonReason = cleanReason;
+    target.presoAte = presoAte;
+    target.prisonOrderedBy = orderedByLabel;
+    target.updatedAt = Date.now();
+
+    dbState.gazette.unshift({
+      id: newId('gaz'),
+      type: 'supreme_court',
+      title: `Prisão na Penitenciária de Sua Majestade: ${target.politicalName}`,
+      body: `Ordem executada por ${orderedByLabel}. Motivo: ${cleanReason}. Prazo: ${unitLabel}.`,
+      authorId: me.userId,
+      authorName: me.politicalName,
+      createdAt: Date.now(),
+    });
+    pushNotification(
+      target.userId,
+      'Ordem de Prisão Cumprida',
+      `Você foi detido(a) na Penitenciária de Sua Majestade por ${orderedByLabel}. Motivo: ${cleanReason}.`,
+      'powers'
+    );
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
+  app.post('/api/prison/release', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    if (!canManagePrisonServer(me)) {
+      res.status(403).json({
+        error: 'Apenas membros ativos da Polícia Metropolitana, da Suprema Corte ou Administrador(a) podem expedir alvará de soltura.',
+      });
+      return;
+    }
+    const targetUserId = cleanStr(req.body?.targetUserId, 128);
+    const target = dbState.citizens[targetUserId];
+    if (!target) {
+      res.status(404).json({ error: 'Jogador não encontrado.' });
+      return;
+    }
+    const currentlyImprisoned =
+      !target.isRoyalty &&
+      Boolean(target.preso || target.imprisoned) &&
+      !(typeof target.presoAte === 'number' && target.presoAte > 0 && Date.now() >= target.presoAte);
+    if (!currentlyImprisoned) {
+      res.status(400).json({ error: 'Este jogador não está detido na Penitenciária no momento.' });
+      return;
+    }
+
+    const releaseReason = cleanStr(req.body?.releaseReason, 240);
+    const organLabel =
+      isScotlandYardMember(me.userId) && !me.isRoyalty
+        ? 'Polícia Metropolitana'
+        : isSupremeJudge(me.userId) && !me.isRoyalty
+        ? 'Suprema Corte'
+        : 'Administração / Coroa';
+
+    target.preso = false;
+    target.imprisoned = false;
+    target.motivoPrisao = '';
+    target.prisonReason = '';
+    target.presoAte = undefined;
+    target.prisonUntilDay = undefined;
+    target.prisonOrderedBy = '';
+    target.updatedAt = Date.now();
+
+    dbState.gazette.unshift({
+      id: newId('gaz'),
+      type: 'supreme_court',
+      title: `Alvará de Soltura: ${target.politicalName}`,
+      body: `Soltura da Penitenciária de Sua Majestade determinada por ${me.politicalName} (${organLabel})${releaseReason ? ` — Justificativa: ${releaseReason}` : ''}. Todos os direitos políticos e civis foram restabelecidos.`,
+      authorId: me.userId,
+      authorName: me.politicalName,
+      createdAt: Date.now(),
+    });
+    pushNotification(
+      target.userId,
+      'Alvará de Soltura Expedido',
+      `Sua soltura da Penitenciária de Sua Majestade foi determinada por ${me.politicalName} (${organLabel}).`,
+      'powers'
+    );
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
   // National Audit Office (Tribunal de Contas Nacional + Parecer Orçamentário)
   app.post('/api/audit/reports', (req: Request, res: Response) => {
     const me = requireAuth(req, res);
     if (!me) return;
-    if (me.isRoyalty || !dbState.world.auditOffice.some((s) => s.userId === me.userId)) {
-      res.status(403).json({ error: 'Apenas Auditores do Tribunal de Contas Nacional emitem relatórios.' });
+    if (!me.isRoyalty && !dbState.world.auditOffice.some((s) => s.userId === me.userId)) {
+      res.status(403).json({ error: 'Apenas Auditores do Tribunal de Contas Nacional ou a Administradora emitem relatórios.' });
       return;
     }
     const targetType = ['ministry', 'treasury', 'tender'].includes(req.body?.targetType) ? req.body.targetType : 'ministry';
@@ -5120,8 +5429,8 @@ async function startServer() {
   app.post('/api/audit/budget-review', (req: Request, res: Response) => {
     const me = requireAuth(req, res);
     if (!me) return;
-    if (me.isRoyalty || !dbState.world.auditOffice.some((s) => s.userId === me.userId)) {
-      res.status(403).json({ error: 'Apenas Auditores do Tribunal de Contas Nacional emitem parecer sobre o Orçamento.' });
+    if (!me.isRoyalty && !dbState.world.auditOffice.some((s) => s.userId === me.userId)) {
+      res.status(403).json({ error: 'Apenas Auditores do Tribunal de Contas Nacional ou a Administradora emitem parecer sobre o Orçamento.' });
       return;
     }
     const budgetId = cleanStr(req.body?.budgetId, 64);
@@ -5166,6 +5475,187 @@ async function startServer() {
       body: `${budget.title} — Auditor(a) ${me.politicalName}: ${summary}`,
       authorId: me.userId,
       authorName: me.politicalName,
+      ...att,
+      createdAt: now,
+    });
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
+  app.post('/api/audit/represent-irregularity', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    if (!me.isRoyalty && !dbState.world.auditOffice.some((s) => s.userId === me.userId)) {
+      res.status(403).json({ error: 'Apenas membros ativos do Tribunal de Contas Nacional ou a Administradora podem representar irregularidades.' });
+      return;
+    }
+    const title = cleanStr(req.body?.title, 120);
+    const targetName = cleanStr(req.body?.targetName, 100) || 'Órgão / Agente Público';
+    const targetUserId = cleanStr(req.body?.targetUserId, 64) || undefined;
+    const summary = cleanStr(req.body?.summary, 600);
+    if (title.length < 3 || summary.length < 5) {
+      res.status(400).json({ error: 'Informe o título e a descrição técnica da irregularidade.' });
+      return;
+    }
+    const now = Date.now();
+    const att = cleanAttachmentInputServer(req.body || {});
+    const list = dbState.world.auditReports || [];
+    const amount = Number(req.body?.amountGBP);
+    const report = {
+      id: newId('aud'),
+      number: `TCN-${String(list.length + 1).padStart(3, '0')}/2026`,
+      targetType: 'treasury',
+      targetLabel: `Representação Fiscal: ${title} (${targetName})`,
+      verdict: 'irregular',
+      summary,
+      amountAuditedGBP: Number.isFinite(amount) && amount > 0 ? Math.round(amount) : undefined,
+      auditorId: me.userId,
+      auditorName: me.politicalName,
+      ...att,
+      createdAt: now,
+    };
+    dbState.world.auditReports = [report, ...list];
+    const cpsList = dbState.world.cpsComplaints || [];
+    dbState.world.cpsComplaints = [
+      {
+        id: newId('cps'),
+        number: `CPS-${String(cpsList.length + 1).padStart(3, '0')}/2026`,
+        title: `Representação TCN · ${title}`,
+        targetUserId,
+        targetName,
+        summary: `[Representação do Tribunal de Contas Nacional · ${report.number}] ${summary}`,
+        status: 'pending',
+        authorId: me.userId,
+        authorName: `${me.politicalName} (Tribunal de Contas Nacional)`,
+        ...att,
+        createdAt: now,
+        updatedAt: now,
+      },
+      ...cpsList,
+    ];
+    dbState.courtCases.unshift({
+      id: newId('case'),
+      number: `SC-${String(dbState.courtCases.length + 1).padStart(3, '0')}/2026`,
+      title: `Representação Fiscal TCN · ${title}`,
+      type: 'crown_petition',
+      plaintiffId: me.userId,
+      plaintiffName: `Tribunal de Contas Nacional (${me.politicalName})`,
+      defendantName: targetName,
+      targetUserId,
+      isHabeasCorpus: false,
+      summary: `[${report.number}] ${summary}`,
+      ...att,
+      status: 'filed',
+      createdAt: now,
+      updatedAt: now,
+    });
+    dbState.gazette.unshift({
+      id: newId('gaz'),
+      type: 'supreme_court',
+      title: `Representação do Tribunal de Contas · ${report.number}`,
+      body: `${me.politicalName} encaminhou representação por irregularidade fiscal/improbidade contra ${targetName} à Promotoria da Coroa e à Suprema Corte: ${summary}`,
+      authorId: me.userId,
+      authorName: me.politicalName,
+      ...att,
+      createdAt: now,
+    });
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
+  app.post('/api/bar/ethics', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    if (!me.isRoyalty && dbState.world.barPresidentId !== me.userId) {
+      res.status(403).json({ error: 'Apenas a Presidência da Ordem dos Advogados ou a Administradora podem julgar no Tribunal de Ética.' });
+      return;
+    }
+    const targetUserId = cleanStr(req.body?.targetUserId, 64);
+    const targetCit = dbState.citizens[targetUserId];
+    if (!targetCit || targetCit.isRoyalty || !targetCit.approvedBar) {
+      res.status(400).json({ error: 'Selecione um(a) advogado(a) inscrito(a) no Quadro Oficial da Ordem.' });
+      return;
+    }
+    const infractionTitle = cleanStr(req.body?.infractionTitle, 120);
+    const summary = cleanStr(req.body?.summary, 600);
+    const decisionNote = cleanStr(req.body?.decisionNote, 600);
+    const penalty = ['warning', 'suspended', 'revoked', 'rehabilitated'].includes(req.body?.penalty)
+      ? req.body.penalty
+      : 'warning';
+    if (infractionTitle.length < 3 || decisionNote.length < 3) {
+      res.status(400).json({ error: 'Informe a infração ética e a fundamentação da decisão.' });
+      return;
+    }
+    const now = Date.now();
+    const days = penalty === 'suspended' ? Math.max(1, Math.min(365, Math.round(Number(req.body?.suspendedDays) || 7))) : undefined;
+    const suspendedUntilAt = days ? now + days * 24 * 60 * 60 * 1000 : null;
+    const list = dbState.world.barEthicsCases || [];
+    const targetRegCode = `ORDEM-UK-${targetCit.ukIdNumber || targetCit.userId.slice(0, 6).toUpperCase()}`;
+    const item = {
+      id: newId('ethics'),
+      number: `TED-${String(list.length + 1).padStart(3, '0')}/2026`,
+      targetUserId: targetCit.userId,
+      targetName: targetCit.politicalName,
+      targetRegCode,
+      infractionTitle,
+      summary: summary || infractionTitle,
+      penalty,
+      ...(days ? { suspendedDays: days } : {}),
+      suspendedUntilAt,
+      decisionNote,
+      decidedById: me.userId,
+      decidedByName: me.politicalName,
+      createdAt: now,
+      updatedAt: now,
+    };
+    dbState.world.barEthicsCases = [item, ...list];
+    dbState.gazette.unshift({
+      id: newId('gaz'),
+      type: 'supreme_court',
+      title: `Tribunal de Ética da Ordem · ${item.number}`,
+      body: `Advogado(a): ${targetCit.politicalName} (${targetRegCode}) · Infração: ${infractionTitle} · Decisão: ${decisionNote}`,
+      authorId: me.userId,
+      authorName: `Ordem dos Advogados · ${me.politicalName}`,
+      createdAt: now,
+    });
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
+  app.post('/api/bar/notes', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    if (dbState.world.barPresidentId !== me.userId) {
+      res.status(403).json({ error: 'Somente a Presidência da Ordem dos Advogados pode publicar Notas Institucionais.' });
+      return;
+    }
+    const title = cleanStr(req.body?.title, 140);
+    const body = cleanStr(req.body?.body, 2000);
+    if (title.length < 3 || body.length < 5) {
+      res.status(400).json({ error: 'Informe o título e o texto oficial da Nota Institucional.' });
+      return;
+    }
+    const now = Date.now();
+    const att = cleanAttachmentInputServer(req.body || {});
+    const list = dbState.world.barNotes || [];
+    const note = {
+      id: newId('barnote'),
+      number: `OAB-UK-${String(list.length + 1).padStart(3, '0')}/2026`,
+      title,
+      body,
+      authorId: me.userId,
+      authorName: me.politicalName,
+      ...att,
+      createdAt: now,
+    };
+    dbState.world.barNotes = [note, ...list];
+    dbState.gazette.unshift({
+      id: newId('gaz'),
+      type: 'supreme_court',
+      title: `Nota Institucional da Ordem dos Advogados · ${title}`,
+      body: `${note.number} — ${body}`,
+      authorId: me.userId,
+      authorName: `Presidência da Ordem · ${me.politicalName}`,
       ...att,
       createdAt: now,
     });
@@ -5819,6 +6309,10 @@ async function startServer() {
     if (!me) return;
     const validSectors: CompanySector[] = ['real_estate', 'bank', 'law_firm', 'polling', 'media', 'education', 'finance', 'brokerage', 'tech'];
     const sector: CompanySector = validSectors.includes(req.body?.sector) ? req.body.sector : 'real_estate';
+    if (sector === 'law_firm' && !me.isRoyalty && !isActiveBarLawyerServer(me)) {
+      res.status(403).json({ error: 'Apenas profissionais com Carteira da Ordem ativa podem solicitar CRN para Escritório de Advocacia.' });
+      return;
+    }
     const fee = 150;
     if (me.balanceGBP < fee) {
       res.status(400).json({ error: `Saldo insuficiente para emitir Certificado de Incorporação (£${fee}).` });
@@ -5915,8 +6409,8 @@ async function startServer() {
       return;
     }
     const sector: CompanySector = cert.sector;
-    if (sector === 'law_firm' && !me.approvedBar) {
-      res.status(403).json({ error: 'Apenas advogados habilitados na Ordem dos Advogados podem abrir Escritório de Advocacia.' });
+    if (sector === 'law_firm' && !isActiveBarLawyerServer(me)) {
+      res.status(403).json({ error: 'Apenas advogados com Carteira da Ordem ativa podem abrir Escritório de Advocacia.' });
       return;
     }
     const fee = dbState.world.companyFoundationFeeGBP ?? 500;
@@ -6163,6 +6657,10 @@ async function startServer() {
       const target = dbState.citizens[cleanStr(req.body?.userId, 64)];
       if (!target || target.isRoyalty) {
         res.status(400).json({ error: 'Cidadão inválido.' });
+        return;
+      }
+      if (comp.sector === 'law_firm' && !isActiveBarLawyerServer(target)) {
+        res.status(403).json({ error: 'Escritórios de Advocacia só podem contratar advogados com Carteira da Ordem ativa.' });
         return;
       }
       const role = cleanStr(req.body?.role, 50) || 'Analista';

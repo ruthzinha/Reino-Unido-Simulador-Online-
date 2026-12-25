@@ -13,6 +13,7 @@ import type {
   WorldState,
 } from '../types/game';
 import { getNotaryAuthority } from '../utils/birthCertificate';
+import { isActiveBarLawyer } from '../utils/barAssociation';
 
 interface NotaryCrnPanelProps {
   world: WorldState;
@@ -67,9 +68,15 @@ export function NotaryCrnPanel({
   const isPM = world.pmUserId === me.userId;
   const canApproveCrn =
     notaryAuth.isStaff || isTradeMinister || isPM || isRoyalAdmin || Boolean(me.isRoyalty);
+  const hasActiveBarLicense = isActiveBarLawyer(me, world);
+  const lawFirmBlocked = certSector === 'law_firm' && !hasActiveBarLicense && !isRoyalAdmin;
 
   async function handleRequestCrn(e: React.FormEvent) {
     e.preventDefault();
+    if (lawFirmBlocked) {
+      onNotify('Apenas advogados com Carteira da Ordem ativa podem solicitar CRN para Escritório de Advocacia.');
+      return;
+    }
     setBusy(true);
     try {
       const next = await requestIncorporationCertificate(certSector, sessionToken);
@@ -135,9 +142,14 @@ export function NotaryCrnPanel({
               ))}
             </select>
           </div>
+          {lawFirmBlocked && (
+            <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-400/40 text-rose-200 text-[11px] leading-relaxed">
+              <strong>Restrição da Ordem dos Advogados:</strong> somente profissionais com <strong>Carteira da Ordem ativa</strong> (aprovados no Exame da Ordem e sem suspensão ou cassação) podem fundar Escritório de Advocacia.
+            </div>
+          )}
           <button
             type="submit"
-            disabled={busy}
+            disabled={busy || lawFirmBlocked}
             className="w-full py-2.5 rounded-xl bg-[#d4af37] hover:bg-[#f5d77a] text-[#0f172a] font-bold disabled:opacity-50 transition-colors"
           >
             Solicitar Certificado CRN (£150)

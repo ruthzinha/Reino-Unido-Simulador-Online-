@@ -26,7 +26,7 @@ export const BALLOT_HOUSE_ORDER: ElectionContestedHouseId[] = [
 
 /**
  * Returns the houses that must appear on the voter's Unified British Ballot Paper,
- * strictly ordered: Casa dos Comuns -> Casa dos Lordes -> Regional Assembly/Parliament
+ * strictly ordered: Câmara dos Comuns -> Casa dos Lordes -> Regional Assembly/Parliament
  * matching the voter's Civil Registry nation (if active in this election).
  */
 export function getEligibleBallotHousesForVoter(
@@ -134,7 +134,7 @@ export function getPartyEndorsementForHouse(
 export function getBallotHouseTitle(houseId: ElectionContestedHouseId): string {
   switch (houseId) {
     case 'commons':
-      return 'Casa dos Comuns';
+      return 'Câmara dos Comuns';
     case 'lords':
       return 'Casa dos Lordes';
     case 'england':

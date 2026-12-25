@@ -66,7 +66,7 @@ function getOfficialLegislatureLabelPt(nationId: NationId): string {
       return 'Assembleia da Irlanda do Norte';
     case 'england':
     default:
-      return 'Casa dos Comuns · Governo da União';
+      return 'Câmara dos Comuns · Governo da União';
   }
 }
 
@@ -1194,7 +1194,7 @@ export function UkMap({
               </h4>
               <div className="text-xs text-[#d4af37]">
                 {selectedNation === 'england'
-                  ? 'Casa dos Comuns · Governo da União'
+                  ? 'Câmara dos Comuns · Governo da União'
                   : nationObj.name}
               </div>
             </div>

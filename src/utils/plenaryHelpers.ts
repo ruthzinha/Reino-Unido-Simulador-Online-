@@ -24,7 +24,7 @@ export interface PlenaryInstitutionMeta {
 export const PLENARY_INSTITUTIONS: PlenaryInstitutionMeta[] = [
   {
     id: 'commons',
-    label: 'Casa dos Comuns',
+    label: 'Câmara dos Comuns',
     shortLabel: 'Comuns',
     category: 'legislative_union',
     mode: 'legislative',

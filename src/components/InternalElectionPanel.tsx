@@ -722,7 +722,7 @@ export function InternalElectionsHub({
             Mesa Diretora, Primeiro-Ministro & Presidência Judiciária
           </h3>
           <p className="text-xs text-slate-300 max-w-2xl">
-            Disputas internas exclusivas para membros da Casa dos Comuns, Casa dos Lordes,
+            Disputas internas exclusivas para membros da Câmara dos Comuns, Casa dos Lordes,
             Suprema Corte e Assembleias Regionais (Escócia, País de Gales e Irlanda do Norte). Ao
             encerrar, a posse dos vencedores é automática.
           </p>

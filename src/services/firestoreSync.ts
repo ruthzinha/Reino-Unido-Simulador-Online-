@@ -9,11 +9,14 @@ import type {
   AgoraPost,
   AppNotification,
   ApprovalRating,
+  AuditReport,
   BankAccount,
   BankInstantKey,
   BankSavingsAccount,
   BankTransaction,
+  BarEthicsCase,
   BarExam,
+  BarInstitutionalNote,
   Bill,
   ChatMessage,
   ChristmasClaim,
@@ -22,8 +25,10 @@ import type {
   CourtCase,
   Election,
   ElectionCandidate,
+  ElectoralComplaint,
   GameSnapshot,
   GazetteEntry,
+  GovernmentBudget,
   IncorporationCertificate,
   InternalElection,
   LegislativeSession,
@@ -58,6 +63,43 @@ let windsorCashMigrationInFlight = false;
 let windsorCashMigrationDone = false;
 let notifCleanupLastAttemptAt = 0;
 let courtCaseCleanupLastAttemptAt = 0;
+let legacyElectionCleanupLastAttemptAt = 0;
+let legacyAuditCleanupLastAttemptAt = 0;
+
+// Corte fixo para expurgo definitivo dos pleitos encerrados de teste e pleitos legados para PM direto
+const LEGACY_FINISHED_ELECTIONS_CUTOFF_MS = Date.UTC(2026, 11, 24, 23, 56, 0);
+// Corte fixo para expurgo do registro de teste "Orçamento do Mandato — Ciclo 1" e relatórios legados do Tribunal de Contas
+const LEGACY_AUDIT_CUTOFF_MS = Date.UTC(2026, 11, 25, 0, 1, 0);
+
+function isLegacyPurgedTestElection(el: Election): boolean {
+  if (!el) return false;
+  if (el.id === 'elec_starter_pm' || el.office === 'pm_commons') return true;
+  if (/primeiro[\s-]*ministro/i.test(el.title || '')) return true;
+  if (el.status === 'finished') {
+    const ts = Math.max(el.updatedAt || 0, el.createdAt || 0);
+    if (ts === 0 || ts <= LEGACY_FINISHED_ELECTIONS_CUTOFF_MS) return true;
+  }
+  return false;
+}
+
+function isLegacyPurgedBudget(b: GovernmentBudget): boolean {
+  if (!b) return false;
+  if (b.id === 'budget_cycle_1') return true;
+  if (/Or[cç]amento do Mandato\s*[—·-]\s*Ciclo\s*1\b/i.test(b.title || '')) return true;
+  if (b.cycle === 1) {
+    const ts = Math.max(b.updatedAt || 0, b.createdAt || 0);
+    if (ts === 0 || ts <= LEGACY_AUDIT_CUTOFF_MS) return true;
+  }
+  return false;
+}
+
+function isLegacyPurgedAuditReport(r: AuditReport): boolean {
+  if (!r) return false;
+  if (/Or[cç]amento do Mandato\s*[—·-]\s*Ciclo\s*1\b/i.test(r.targetLabel || '')) return true;
+  const ts = r.createdAt || 0;
+  if (ts === 0 || ts <= LEGACY_AUDIT_CUTOFF_MS) return true;
+  return false;
+}
 
 function hasRealAwardedConcession(companyId: string, worldTenders: WorldState['tenders']): boolean {
   return (worldTenders || []).some((t) => t.status === 'awarded' && t.winnerCompanyId === companyId);
@@ -210,6 +252,51 @@ function persistLegacyCourtCasesCleanupIfNeeded(cleanedCases: CourtCase[]): void
     .catch(() => {
       // ignore transient error
     });
+}
+
+function persistLegacyElectionsCleanupIfNeeded(
+  purgedIds: string[],
+  candidateDocsToDelete: string[],
+  isAdminUser: boolean
+): void {
+  if (!isAdminUser || purgedIds.length === 0) return;
+  const now = Date.now();
+  if (now - legacyElectionCleanupLastAttemptAt < 15000) return;
+  const bundle = getFirebaseBundle();
+  if (!bundle?.auth?.currentUser) return;
+  legacyElectionCleanupLastAttemptAt = now;
+  const { firestoreMod, db } = bundle;
+  for (const elId of purgedIds) {
+    firestoreMod.deleteDoc(firestoreMod.doc(db, 'eleicoes', elId)).catch(() => {});
+  }
+  for (const candId of candidateDocsToDelete) {
+    firestoreMod.deleteDoc(firestoreMod.doc(db, 'candidatos', candId)).catch(() => {});
+  }
+}
+
+function persistLegacyAuditCleanupIfNeeded(
+  cleanedBudgets: GovernmentBudget[],
+  cleanedReports: AuditReport[],
+  isAdminUser: boolean
+): void {
+  if (!isAdminUser) return;
+  const now = Date.now();
+  if (now - legacyAuditCleanupLastAttemptAt < 15000) return;
+  const bundle = getFirebaseBundle();
+  if (!bundle?.auth?.currentUser) return;
+  legacyAuditCleanupLastAttemptAt = now;
+  const { firestoreMod, db } = bundle;
+  firestoreMod
+    .setDoc(
+      firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+      {
+        budgets: cleanedBudgets,
+        auditReports: cleanedReports,
+        updatedAt: firestoreMod.serverTimestamp(),
+      },
+      { merge: true }
+    )
+    .catch(() => {});
 }
 
 export const PLAYER_UID_STORAGE_KEY = 'reino_unido_firestore_uid';
@@ -556,7 +643,7 @@ export function defaultWorldState(): WorldState {
     day: 1,
     cycle: 1,
     monarchName: 'Casa Real do Reino Unido',
-    crownSpeech: 'Meu Governo priorizará a estabilidade da Libra Esterlina, o equilíbrio orçamentário e a plena participação dos eleitores na Casa dos Comuns, na Casa dos Lordes e nas Regiões.',
+    crownSpeech: 'Meu Governo priorizará a estabilidade da Libra Esterlina, o equilíbrio orçamentário e a plena participação dos eleitores na Câmara dos Comuns, na Casa dos Lordes e nas Regiões.',
     treasuryBalance: 500_000_000,
     bankRate: 4.75,
     gdpGrowth: 1.8,
@@ -687,8 +774,11 @@ export function defaultWorldState(): WorldState {
     minutas: [],
     centralBankMinutes: [],
     cpsComplaints: [],
+    electoralComplaints: [],
     policeInquiries: [],
     auditReports: [],
+    barEthicsCases: [],
+    barNotes: [],
     parties: {
       LAB: { code: 'LAB', alliances: [] },
       CON: { code: 'CON', alliances: [] },
@@ -787,8 +877,26 @@ function splitWorldAndCargos(world: WorldState, adminMeta?: { adminClaimed: bool
     lordsSeats: world.lordsSeats || [],
     devolvedSeats: world.devolvedSeats || { england: [], scotland: [], wales: [], northern_ireland: [] },
     supremeCourt: world.supremeCourt || [],
+    supremeCourtIds: Array.from(
+      new Set(
+        [
+          world.supremeCourtPresidentId,
+          world.supremeCourtVicePresidentId,
+          ...(world.supremeCourt || []).map((m) => m.userId),
+        ].filter((id): id is string => Boolean(id && id.trim()))
+      )
+    ),
     cps: world.cps || [],
     scotlandYard: world.scotlandYard || [],
+    scotlandYardIds: Array.from(
+      new Set(
+        [
+          world.scotlandYardPresidentId,
+          world.scotlandYardVicePresidentId,
+          ...(world.scotlandYard || []).map((m) => m.userId),
+        ].filter((id): id is string => Boolean(id && id.trim()))
+      )
+    ),
     auditOffice: world.auditOffice || [],
     electoralCommission: world.electoralCommission || [],
     electoralCommissionIds: Array.from(
@@ -835,8 +943,11 @@ function splitWorldAndCargos(world: WorldState, adminMeta?: { adminClaimed: bool
     minutas: world.minutas || [],
     centralBankMinutes: world.centralBankMinutes || [],
     cpsComplaints: world.cpsComplaints || [],
+    electoralComplaints: world.electoralComplaints || [],
     policeInquiries: world.policeInquiries || [],
     auditReports: world.auditReports || [],
+    barEthicsCases: world.barEthicsCases || [],
+    barNotes: world.barNotes || [],
     parties: world.parties || defaultWorldState().parties,
     hungParliament: world.hungParliament ?? null,
     christmasMode: world.christmasMode !== undefined ? Boolean(world.christmasMode) : true,
@@ -1047,14 +1158,23 @@ function assembleSnapshotFromSlices(
     decrees: Array.isArray(m.decrees) ? (m.decrees as WorldState['decrees']) : [],
     tenders: Array.isArray(m.tenders) ? (m.tenders as WorldState['tenders']) : [],
     marketFacts: Array.isArray(m.marketFacts) ? (m.marketFacts as WorldState['marketFacts']) : [],
-    budgets: Array.isArray(m.budgets) ? (m.budgets as WorldState['budgets']) : [],
+    budgets: (Array.isArray(m.budgets) ? (m.budgets as GovernmentBudget[]) : []).filter(
+      (b) => !isLegacyPurgedBudget(b)
+    ),
     legislativeSessions: Array.isArray(m.legislativeSessions) ? (m.legislativeSessions as LegislativeSession[]) : [],
     sessionMinutes: Array.isArray(m.sessionMinutes) ? (m.sessionMinutes as SessionMinutes[]) : [],
     minutas: Array.isArray(m.minutas) ? (m.minutas as MinisterialMinuta[]) : [],
     centralBankMinutes: Array.isArray(m.centralBankMinutes) ? (m.centralBankMinutes as WorldState['centralBankMinutes']) : [],
     cpsComplaints: Array.isArray(m.cpsComplaints) ? (m.cpsComplaints as WorldState['cpsComplaints']) : [],
+    electoralComplaints: Array.isArray(m.electoralComplaints)
+      ? (m.electoralComplaints as ElectoralComplaint[])
+      : [],
     policeInquiries: Array.isArray(m.policeInquiries) ? (m.policeInquiries as WorldState['policeInquiries']) : [],
-    auditReports: Array.isArray(m.auditReports) ? (m.auditReports as WorldState['auditReports']) : [],
+    auditReports: (Array.isArray(m.auditReports) ? (m.auditReports as AuditReport[]) : []).filter(
+      (r) => !isLegacyPurgedAuditReport(r)
+    ),
+    barEthicsCases: Array.isArray(m.barEthicsCases) ? (m.barEthicsCases as BarEthicsCase[]) : [],
+    barNotes: Array.isArray(m.barNotes) ? (m.barNotes as BarInstitutionalNote[]) : [],
     parties: (m.parties as WorldState['parties']) || baseWorld.parties,
     hungParliament: (m.hungParliament as WorldState['hungParliament']) ?? null,
     christmasMode: m.christmasMode !== undefined ? Boolean(m.christmasMode) : baseWorld.christmasMode,
@@ -1144,6 +1264,19 @@ function assembleSnapshotFromSlices(
     Boolean(m.adminClaimed) ||
     citizens.some((c) => c.isRoyalty || (c.email && c.email.trim().toLowerCase() === adminEmailNorm));
 
+  const rawBudgetsList = Array.isArray(m.budgets) ? (m.budgets as GovernmentBudget[]) : [];
+  const rawAuditList = Array.isArray(m.auditReports) ? (m.auditReports as AuditReport[]) : [];
+  if (
+    currentUser?.isRoyalty &&
+    (rawBudgetsList.length !== world.budgets?.length || rawAuditList.length !== world.auditReports?.length)
+  ) {
+    persistLegacyAuditCleanupIfNeeded(
+      world.budgets || [],
+      world.auditReports || [],
+      true
+    );
+  }
+
   const billVotersMap = new Map<string, Set<string>>();
   const electionVotersMap = new Map<string, Set<string>>();
   const electionVotedHousesMap = new Map<string, Set<string>>();
@@ -1208,7 +1341,12 @@ function assembleSnapshotFromSlices(
     return 'commons';
   };
 
-  const elections: Election[] = Array.from(slices.eleicoes.values())
+  const allParsedElections = Array.from(slices.eleicoes.values());
+  const purgedLegacyElecIds = allParsedElections
+    .filter((el) => isLegacyPurgedTestElection(el))
+    .map((el) => el.id);
+  const elections: Election[] = allParsedElections
+    .filter((el) => !isLegacyPurgedTestElection(el))
     .map((el) => {
       const round = el.round || 1;
       const roundKey = `${el.id}__r${round}`;
@@ -1245,6 +1383,7 @@ function assembleSnapshotFromSlices(
 
       return {
         ...el,
+        title: (el.title || '').replace(/Casa dos Comuns/gi, 'Câmara dos Comuns'),
         round,
         candidates: mergedCands,
         votesByNation: mergedVotesByNation,
@@ -1253,6 +1392,18 @@ function assembleSnapshotFromSlices(
       };
     })
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+  if (purgedLegacyElecIds.length > 0) {
+    const purgedSet = new Set(purgedLegacyElecIds);
+    const purgedCandIds = Array.from(slices.candidatos.entries())
+      .filter(([, cand]) => purgedSet.has(cand.electionId))
+      .map(([cid]) => cid);
+    persistLegacyElectionsCleanupIfNeeded(
+      purgedLegacyElecIds,
+      purgedCandIds,
+      Boolean(currentUser?.isRoyalty)
+    );
+  }
 
   const gazette: GazetteEntry[] = Array.from(slices.noticias.values())
     .map((g) => ({
@@ -1488,6 +1639,7 @@ export async function fetchFirestoreSnapshotOnce(
       const rawOffice = String(raw.office || '');
       const rawSeats = Number(raw.seatsCount || 1);
       const rawTitle = String(raw.title || '')
+        .replace(/Casa dos Comuns/gi, 'Câmara dos Comuns')
         .replace(/Câmara dos Lordes\s*\(\s*Casa Alta\s*\)/gi, 'Casa dos Lordes')
         .replace(/Casa dos Lordes\s*\(\s*Casa Alta\s*\)/gi, 'Casa dos Lordes')
         .replace(/Câmara dos Lordes/gi, 'Casa dos Lordes')

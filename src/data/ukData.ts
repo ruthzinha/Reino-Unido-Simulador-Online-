@@ -9,7 +9,7 @@ export const INSTITUTION_CAPACITIES = {
   lords: LORDS_SEATS_CAPACITY,
   devolved: DEVOLVED_SEATS_CAPACITY,
   supremeCourt: 5,
-  cps: 4,
+  cps: 3,
   scotlandYard: 4,
   auditOffice: 3,
   electoralCommission: 3,
@@ -84,7 +84,7 @@ export function canPartyRunInScope(
   _partyCode: string | undefined,
   _nationScope: 'uk' | NationId
 ): { ok: boolean; reason?: string } {
-  // Partidos Regionais podem disputar eleições da União (Casa dos Comuns e Casa dos Lordes)
+  // Partidos Regionais podem disputar eleições da União (Câmara dos Comuns e Casa dos Lordes)
   // e Partidos da União (Nacionais) podem disputar eleições regionais (Escócia, Gales, Irlanda do Norte e Inglaterra).
   // A elegibilidade regional é controlada pela residência + Registro Civil do candidato/eleitor.
   return { ok: true };
@@ -617,9 +617,9 @@ export function formatRealAccessShortDate(date: Date = new Date()): string {
 }
 
 export const UK_TRIVIA = [
-  'Na Casa dos Comuns são debatidas e votadas as propostas de lei; em seguida, a Casa dos Lordes revisa cada matéria antes da Sanção Real.',
+  'Na Câmara dos Comuns são debatidas e votadas as propostas de lei; em seguida, a Casa dos Lordes revisa cada matéria antes da Sanção Real.',
   'O Discurso do Trono abre oficialmente a sessão do Parlamento em Westminster, definindo as prioridades legislativas do Governo.',
-  'O Primeiro-Ministro governa a partir de Downing Street e só se mantém com maioria na Casa dos Comuns.',
+  'O Primeiro-Ministro governa a partir de Downing Street e só se mantém com maioria na Câmara dos Comuns.',
   'O titular do Tesouro de Sua Majestade elabora o Orçamento e aciona o pagamento manual da folha e repasses às estatais.',
   'Escócia, País de Gales e Irlanda do Norte possuem parlamentos próprios em Edimburgo, Cardiff e Belfast com autonomia regional.',
   'Cada Poder do Reino Unido publica seus atos, convocações e atas oficiais na Gazeta Oficial do Reino Unido.',
@@ -948,7 +948,7 @@ export const OXFORD_COURSES: {
 export const BAR_EXAM_QUESTIONS = [
   {
     q: 'Qual instituição britânica concede a Sanção Real para que um projeto aprovado pelo Parlamento se torne lei?',
-    options: ['A Casa dos Comuns', 'A Coroa / Família Real', 'O Banco Central do Reino Unido'],
+    options: ['A Câmara dos Comuns', 'A Coroa / Família Real', 'O Banco Central do Reino Unido'],
     answerIndex: 1,
   },
   {
@@ -958,7 +958,7 @@ export const BAR_EXAM_QUESTIONS = [
   },
   {
     q: 'Qual tribunal é a mais alta instância judicial do Reino Unido?',
-    options: ['Comissão Eleitoral', 'Suprema Corte do Reino Unido', 'Casa dos Comuns'],
+    options: ['Comissão Eleitoral', 'Suprema Corte do Reino Unido', 'Câmara dos Comuns'],
     answerIndex: 1,
   },
 ];

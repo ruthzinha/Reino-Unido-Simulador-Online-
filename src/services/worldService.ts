@@ -3,6 +3,7 @@ import type { GenderType } from '../utils/gender';
 import type {
   AgoraPost,
   BankInstantKeyType,
+  BarEthicsPenalty,
   Bill,
   BudgetAuditOpinion,
   CompanyLegalType,
@@ -101,6 +102,7 @@ import {
   fsFileCourtCase,
   fsFinalizeUniversityCourse,
   fsGradeCourseStudent,
+  fsImprisonCitizen,
   fsJoinOrReportRegionalCommittee,
   fsJudgeElectionCandidate,
   fsLeaveRentedProperty,
@@ -153,6 +155,7 @@ import {
   fsDeleteNotaryCertificate,
   fsRegisterBirthCertificate,
   fsRegisterCitizen,
+  fsReleaseCitizen,
   fsRentListedProperty,
   fsRepostAgoraPost,
   fsRepresentCourtCase,
@@ -177,6 +180,8 @@ import {
   fsSetPrimaryBankAccount,
   fsSubmitApprovalRating,
   fsSubmitCpsComplaint,
+  fsSubmitElectoralComplaint,
+  fsJudgeElectoralComplaint,
   fsSubmitTenderProposal,
   fsSummonRegionalSecretary,
   fsSupportCPI,
@@ -229,6 +234,9 @@ import {
   fsCreateBarExam,
   fsCloseBarExam,
   fsSubmitBarExamAttempt,
+  fsReportAuditIrregularity,
+  fsJudgeBarEthics,
+  fsPublishBarNote,
 } from './firestoreActions';
 import {
   fetchFirestoreSnapshotOnce,
@@ -797,6 +805,38 @@ export function decideCpsComplaint(
   return apiRequest<GameSnapshot>(`/api/cps/complaints/${complaintId}/decide`, 'POST', token, { action, note });
 }
 
+export function submitElectoralComplaint(
+  payload: {
+    violationType: 'boca_de_urna' | 'propaganda_irregular' | 'compra_votos_abuso' | 'desinformacao_eleitoral';
+    electionId?: string;
+    targetUserId?: string;
+    targetName: string;
+    summary: string;
+    docUrl?: string;
+    pdfName?: string;
+    pdfDataUrl?: string;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsSubmitElectoralComplaint(payload);
+  return apiRequest<GameSnapshot>('/api/electoral/complaints', 'POST', token, payload);
+}
+
+export function judgeElectoralComplaint(
+  complaintId: string,
+  decision: 'archived' | 'warning' | 'revoked' | 'ineligible',
+  note: string,
+  options?: { sendCopyToCps?: boolean; ineligibleDays?: number },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsJudgeElectoralComplaint(complaintId, decision, note, options);
+  return apiRequest<GameSnapshot>(`/api/electoral/complaints/${complaintId}/judge`, 'POST', token, {
+    decision,
+    note,
+    ...(options || {}),
+  });
+}
+
 export function openPoliceInquiry(
   payload: {
     title: string;
@@ -860,6 +900,23 @@ export function reviewBudgetByAudit(
     summary,
     ...(opts || {}),
   });
+}
+
+export function reportAuditIrregularity(
+  payload: {
+    title: string;
+    targetName: string;
+    targetUserId?: string;
+    amountGBP?: number;
+    summary: string;
+    docUrl?: string;
+    pdfName?: string;
+    pdfDataUrl?: string;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsReportAuditIrregularity(payload);
+  return apiRequest<GameSnapshot>('/api/audit/represent-irregularity', 'POST', token, payload);
 }
 
 export function createAgoraPost(
@@ -2344,6 +2401,35 @@ export function submitBarExamAttempt(
   return apiRequest('/api/bar-exams/submit', 'POST', token, { examId, answers });
 }
 
+export function judgeBarEthics(
+  payload: {
+    targetUserId: string;
+    infractionTitle: string;
+    summary: string;
+    penalty: BarEthicsPenalty;
+    suspendedDays?: number;
+    decisionNote: string;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsJudgeBarEthics(payload);
+  return apiRequest<GameSnapshot>('/api/bar/ethics', 'POST', token, payload);
+}
+
+export function publishBarNote(
+  payload: {
+    title: string;
+    body: string;
+    docUrl?: string;
+    pdfName?: string;
+    pdfDataUrl?: string;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsPublishBarNote(payload);
+  return apiRequest<GameSnapshot>('/api/bar/notes', 'POST', token, payload);
+}
+
 export function updateTaxRates(
   patch: Partial<TaxRatesConfig> & { companyFoundationFeeGBP?: number },
   token?: string | null
@@ -2364,4 +2450,36 @@ export function updateRegionalTaxRates(
 ): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsUpdateRegionalTaxRates(nationId, patch);
   return apiRequest<GameSnapshot>(`/api/nations/${nationId}/tax-rates`, 'POST', token, patch);
+}
+
+export function imprisonCitizen(
+  targetUserId: string,
+  reason: string,
+  durationAmount: number,
+  durationUnit: 'hours' | 'days' = 'hours',
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) {
+    return fsImprisonCitizen(targetUserId, reason, durationAmount, durationUnit);
+  }
+  return apiRequest<GameSnapshot>('/api/prison/imprison', 'POST', token, {
+    targetUserId,
+    reason,
+    durationAmount,
+    durationUnit,
+  });
+}
+
+export function releaseCitizen(
+  targetUserId: string,
+  releaseReason?: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) {
+    return fsReleaseCitizen(targetUserId, releaseReason);
+  }
+  return apiRequest<GameSnapshot>('/api/prison/release', 'POST', token, {
+    targetUserId,
+    releaseReason,
+  });
 }

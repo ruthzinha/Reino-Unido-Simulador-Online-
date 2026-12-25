@@ -1,4 +1,5 @@
 import { isPeerageTitle, type DevolvedNationId } from '../data/ukData';
+import { isActiveBarLawyer } from './barAssociation';
 import type {
   Citizen,
   InternalElection,
@@ -25,14 +26,14 @@ export const INTERNAL_ELECTION_CATALOG: Record<
 > = {
   commons_leadership: {
     key: 'commons_leadership',
-    institutionName: 'Casa dos Comuns',
-    defaultTitle: 'Eleição Interna da Mesa Diretora — Casa dos Comuns',
+    institutionName: 'Câmara dos Comuns',
+    defaultTitle: 'Eleição Interna da Mesa Diretora — Câmara dos Comuns',
     scopeLabel: 'Parlamento da União · Westminster',
-    voterRequirementLabel: 'Votam apenas Deputados da Casa dos Comuns',
+    voterRequirementLabel: 'Votam apenas Deputados da Câmara dos Comuns',
     roles: ['president', 'vice'],
     roleLabels: {
-      president: 'Presidente da Casa dos Comuns',
-      vice: 'Vice-Presidente da Casa dos Comuns',
+      president: 'Presidente da Câmara dos Comuns',
+      vice: 'Vice-Presidente da Câmara dos Comuns',
     },
     powersTab: 'commons',
   },
@@ -40,8 +41,8 @@ export const INTERNAL_ELECTION_CATALOG: Record<
     key: 'union_pm',
     institutionName: 'Executivo Nacional (União)',
     defaultTitle: 'Eleição Parlamentar para Primeiro-Ministro do Reino Unido',
-    scopeLabel: '10 Downing Street · Casa dos Comuns',
-    voterRequirementLabel: 'Votam apenas Deputados da Casa dos Comuns',
+    scopeLabel: '10 Downing Street · Câmara dos Comuns',
+    voterRequirementLabel: 'Votam apenas Deputados da Câmara dos Comuns',
     roles: ['pm'],
     roleLabels: {
       pm: 'Primeiro-Ministro do Reino Unido',
@@ -73,6 +74,19 @@ export const INTERNAL_ELECTION_CATALOG: Record<
       vice: 'Vice-Presidente da Suprema Corte',
     },
     powersTab: 'judiciary',
+  },
+  bar_association_leadership: {
+    key: 'bar_association_leadership',
+    institutionName: 'Ordem dos Advogados do Reino Unido',
+    defaultTitle: 'Eleição Interna da Diretoria — Ordem dos Advogados',
+    scopeLabel: 'Advocacia Britânica · Registro Suprapartidário',
+    voterRequirementLabel: 'Votam apenas Advogados com Carteira da Ordem ativa',
+    roles: ['president', 'vice'],
+    roleLabels: {
+      president: 'Presidente da Ordem dos Advogados',
+      vice: 'Vice-Presidente da Ordem dos Advogados',
+    },
+    powersTab: 'bar_association',
   },
   scotland_leadership: {
     key: 'scotland_leadership',
@@ -202,6 +216,8 @@ export function isEligibleForInternalElection(
         world.supremeCourtPresidentId === uid ||
         world.supremeCourtVicePresidentId === uid
       );
+    case 'bar_association_leadership':
+      return isActiveBarLawyer(citizen, world);
     case 'scotland_leadership':
     case 'scotland_fm':
       return (
@@ -244,6 +260,8 @@ export function canManageInternalElection(
       return world.lordSpeakerUserId === uid;
     case 'supreme_court_leadership':
       return world.supremeCourtPresidentId === uid;
+    case 'bar_association_leadership':
+      return world.barPresidentId === uid;
     case 'scotland_leadership':
     case 'scotland_fm':
       return world.nations?.scotland?.presidingOfficerId === uid;

@@ -61,7 +61,8 @@
     "sessionMinutes": [],
     "minutas": [],
     "parties": {},
-    "updatedAt": 1797075126201
+    "updatedAt": 1797075126201,
+    "electoralComplaints": []
   },
   "citizens": {
     "royal_5a8a94f1611f": {
@@ -90,34 +91,7 @@
   },
   "bills": [],
   "billVotes": {},
-  "elections": [
-    {
-      "id": "elec_starter_commons",
-      "title": "Eleição Geral da Câmara dos Comuns (11 Assentos)",
-      "office": "commons_mps",
-      "seatsCount": 11,
-      "nationScope": "uk",
-      "status": "candidacy",
-      "createdBy": "system",
-      "candidates": [],
-      "ballots": {},
-      "createdAt": 1797074942168,
-      "updatedAt": 1797074942168
-    },
-    {
-      "id": "elec_starter_pm",
-      "title": "Eleição para Primeiro-Ministro (10 Downing Street)",
-      "office": "pm_commons",
-      "seatsCount": 1,
-      "nationScope": "uk",
-      "status": "candidacy",
-      "createdBy": "system",
-      "candidates": [],
-      "ballots": {},
-      "createdAt": 1797074942168,
-      "updatedAt": 1797074942168
-    }
-  ],
+  "elections": [],
   "gazette": [
     {
       "id": "gaz_starter_001",

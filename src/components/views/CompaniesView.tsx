@@ -102,6 +102,7 @@ import {
 } from '../../utils/banking';
 import { resizeImageToDataUrl } from '../../utils/imageUpload';
 import { formatDateTimePtBR } from '../../utils/moderation';
+import { isActiveBarLawyer } from '../../utils/barAssociation';
 import { CitizenAvatar } from '../UkSymbols';
 import { InstitutionLogo } from '../InstitutionLogo';
 
@@ -665,11 +666,16 @@ export function CompaniesView({
 
     const availablePartnerCandidates = citizens.filter((ct) => {
       if (partnersList.some((p) => p.userId === ct.userId)) return false;
+      if (comp.sector === 'law_firm' && !isActiveBarLawyer(ct, world)) return false;
       if (!addPartnerSearch.trim()) return true;
       return ct.politicalName.toLowerCase().includes(addPartnerSearch.trim().toLowerCase());
     });
 
-    const hireCandidates = citizens.filter((ct) => !(comp.employees || []).some((e) => e.userId === ct.userId));
+    const hireCandidates = citizens.filter((ct) => {
+      if ((comp.employees || []).some((e) => e.userId === ct.userId)) return false;
+      if (comp.sector === 'law_firm' && !isActiveBarLawyer(ct, world)) return false;
+      return true;
+    });
 
     const gridBtnCls =
       'flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl bg-[#0f172a] hover:bg-[#17254a] border border-[#d4af37]/30 hover:border-[#d4af37]/70 text-center transition-all group';
@@ -2914,12 +2920,17 @@ export function CompaniesView({
                     <button
                       type="submit"
                       disabled={busy || hireCandidates.length === 0}
-                      className="flex-1 px-3 py-2 rounded-xl bg-[#d4af37] text-[#0a1128] font-bold"
+                      className="flex-1 px-3 py-2 rounded-xl bg-[#d4af37] text-[#0a1128] font-bold disabled:opacity-45"
                     >
                       Contratar
                     </button>
                   </div>
                 </div>
+                {comp.sector === 'law_firm' && (
+                  <p className="text-[11px] text-amber-200/90">
+                    Regra da Ordem dos Advogados: somente profissionais com Carteira da Ordem ativa podem integrar Escritórios de Advocacia.
+                  </p>
+                )}
               </form>
             )}
 
@@ -3704,6 +3715,9 @@ export function CompaniesView({
                     </button>
                   </div>
                   <p className="text-[11px] text-slate-400">
+                    {comp.sector === 'law_firm'
+                      ? 'Somente advogados com Carteira da Ordem ativa podem ser admitidos como sócios em Escritórios de Advocacia. '
+                      : ''}
                     A cota concedida é transferida automaticamente da participação do sócio controlador.
                   </p>
                 </form>
@@ -4089,6 +4103,9 @@ export function CompaniesView({
 
             {/* Quadro Societário Inicial */}
             {(() => {
+              const selectedCert = myApprovedCerts.find((c) => c.id === selectedCertId);
+              const isLawFirmCert = selectedCert?.sector === 'law_firm';
+              const lawFirmFounderBlocked = isLawFirmCert && !isActiveBarLawyer(me, world);
               const fPct = Math.max(0, Math.min(100, Number(founderPct) || 0));
               const totalPct =
                 Math.round((fPct + partnerRows.reduce((s, p) => s + Number(p.percentage || 0), 0)) * 100) / 100;
@@ -4096,121 +4113,134 @@ export function CompaniesView({
               const availableCitizens = citizens.filter((ct) => {
                 if (ct.userId === me.userId) return false;
                 if (partnerRows.some((p) => p.userId === ct.userId)) return false;
+                if (isLawFirmCert && !isActiveBarLawyer(ct, world)) return false;
                 if (!partnerSearch.trim()) return true;
                 return ct.politicalName.toLowerCase().includes(partnerSearch.trim().toLowerCase());
               });
 
               return (
-                <div className="p-3.5 rounded-xl bg-[#0f172a] border border-white/10 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-[#f5d77a]">Quadro Societário Inicial</span>
-                    <span className={`font-mono-num font-bold ${pctValid ? 'text-emerald-300' : 'text-rose-300'}`}>
-                      Total: {totalPct}% / 100%
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#0a1128] border border-white/10">
-                    <span className="text-white font-semibold truncate">{me.politicalName} (Fundador)</span>
-                    <div className="flex items-center gap-1">
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        value={founderPct}
-                        onChange={(e) => setFounderPct(e.target.value)}
-                        className="w-16 px-2 py-1 rounded bg-[#0f172a] border border-white/15 text-right font-mono-num text-white"
-                      />
-                      <span className="text-slate-400">%</span>
+                <>
+                  {lawFirmFounderBlocked && (
+                    <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 text-rose-200 text-xs leading-relaxed">
+                      <strong>Restrição da Ordem dos Advogados:</strong> somente profissionais com <strong>Carteira da Ordem ativa</strong> (sem suspensão ou cassação) podem fundar Escritório de Advocacia.
                     </div>
-                  </div>
-                  {partnerRows.map((p) => (
-                    <div
-                      key={p.userId}
-                      className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#0a1128] border border-white/10"
-                    >
-                      <span className="text-white truncate">{p.name}</span>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono-num text-[#f5d77a]">{p.percentage}%</span>
+                  )}
+                  <div className="p-3.5 rounded-xl bg-[#0f172a] border border-white/10 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-[#f5d77a]">Quadro Societário Inicial</span>
+                      <span className={`font-mono-num font-bold ${pctValid ? 'text-emerald-300' : 'text-rose-300'}`}>
+                        Total: {totalPct}% / 100%
+                      </span>
+                    </div>
+                    {isLawFirmCert && (
+                      <div className="text-[11px] text-amber-200/90">
+                        Escritório de Advocacia: apenas advogados com Carteira da Ordem ativa podem compor o quadro societário.
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#0a1128] border border-white/10">
+                      <span className="text-white font-semibold truncate">{me.politicalName} (Fundador)</span>
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={founderPct}
+                          onChange={(e) => setFounderPct(e.target.value)}
+                          className="w-16 px-2 py-1 rounded bg-[#0f172a] border border-white/15 text-right font-mono-num text-white"
+                        />
+                        <span className="text-slate-400">%</span>
+                      </div>
+                    </div>
+                    {partnerRows.map((p) => (
+                      <div
+                        key={p.userId}
+                        className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#0a1128] border border-white/10"
+                      >
+                        <span className="text-white truncate">{p.name}</span>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono-num text-[#f5d77a]">{p.percentage}%</span>
+                          <button
+                            type="button"
+                            onClick={() => setPartnerRows((prev) => prev.filter((r) => r.userId !== p.userId))}
+                            className="text-rose-400 font-bold"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1">
+                      <input
+                        type="text"
+                        value={partnerSearch}
+                        onChange={(e) => setPartnerSearch(e.target.value)}
+                        placeholder="Filtrar cidadão..."
+                        className="sm:col-span-4 px-2.5 py-1.5 rounded-lg bg-[#0a1128] border border-white/15 text-white"
+                      />
+                      <select
+                        value={partnerPickUid}
+                        onChange={(e) => setPartnerPickUid(e.target.value)}
+                        className="sm:col-span-5 px-2.5 py-1.5 rounded-lg bg-[#0a1128] border border-white/15 text-white"
+                      >
+                        <option value="">Adicionar sócio inicial (opcional)...</option>
+                        {availableCitizens.slice(0, 40).map((ct) => (
+                          <option key={ct.userId} value={ct.userId}>
+                            {ct.politicalName}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="sm:col-span-3 flex gap-1.5">
+                        <input
+                          type="number"
+                          min={1}
+                          max={99}
+                          value={partnerPickPct}
+                          onChange={(e) => setPartnerPickPct(e.target.value)}
+                          className="w-16 px-2 py-1.5 rounded-lg bg-[#0a1128] border border-white/15 font-mono-num text-white"
+                        />
                         <button
                           type="button"
-                          onClick={() => setPartnerRows((prev) => prev.filter((r) => r.userId !== p.userId))}
-                          className="text-rose-400 font-bold"
+                          onClick={() => {
+                            const target = citizens.find((ct) => ct.userId === partnerPickUid);
+                            const pct = Math.max(1, Math.min(99, Math.round((Number(partnerPickPct) || 0) * 100) / 100));
+                            if (!target) return;
+                            setPartnerRows((prev) => [...prev, { userId: target.userId, name: target.politicalName, percentage: pct }]);
+                            setFounderPct((cur) => String(Math.max(0, Math.round(((Number(cur) || 0) - pct) * 100) / 100)));
+                            setPartnerPickUid('');
+                          }}
+                          className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#162d66] border border-[#d4af37]/40 text-[#f5d77a] font-bold"
                         >
-                          ×
+                          + Sócio
                         </button>
                       </div>
                     </div>
-                  ))}
-                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1">
-                    <input
-                      type="text"
-                      value={partnerSearch}
-                      onChange={(e) => setPartnerSearch(e.target.value)}
-                      placeholder="Filtrar cidadão..."
-                      className="sm:col-span-4 px-2.5 py-1.5 rounded-lg bg-[#0a1128] border border-white/15 text-white"
-                    />
-                    <select
-                      value={partnerPickUid}
-                      onChange={(e) => setPartnerPickUid(e.target.value)}
-                      className="sm:col-span-5 px-2.5 py-1.5 rounded-lg bg-[#0a1128] border border-white/15 text-white"
-                    >
-                      <option value="">Adicionar sócio inicial (opcional)...</option>
-                      {availableCitizens.slice(0, 40).map((ct) => (
-                        <option key={ct.userId} value={ct.userId}>
-                          {ct.politicalName}
-                        </option>
-                      ))}
-                    </select>
-                    <div className="sm:col-span-3 flex gap-1.5">
-                      <input
-                        type="number"
-                        min={1}
-                        max={99}
-                        value={partnerPickPct}
-                        onChange={(e) => setPartnerPickPct(e.target.value)}
-                        className="w-16 px-2 py-1.5 rounded-lg bg-[#0a1128] border border-white/15 font-mono-num text-white"
-                      />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-[#0f172a] border border-[#d4af37]/25 text-[11px] text-slate-300">
+                    <span>
+                      Toda empresa recém-fundada inicia em <strong>Capital Fechado</strong>. Para abrir capital (IPO), entre na ficha da empresa.
+                    </span>
+                    {onNavigate && (
                       <button
                         type="button"
-                        onClick={() => {
-                          const target = citizens.find((ct) => ct.userId === partnerPickUid);
-                          const pct = Math.max(1, Math.min(99, Math.round((Number(partnerPickPct) || 0) * 100) / 100));
-                          if (!target) return;
-                          setPartnerRows((prev) => [...prev, { userId: target.userId, name: target.politicalName, percentage: pct }]);
-                          setFounderPct((cur) => String(Math.max(0, Math.round(((Number(cur) || 0) - pct) * 100) / 100)));
-                          setPartnerPickUid('');
-                        }}
-                        className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#162d66] border border-[#d4af37]/40 text-[#f5d77a] font-bold"
+                        onClick={() => onNavigate('powers', 'cartorio:crn')}
+                        className="text-[#f5d77a] hover:underline font-semibold whitespace-nowrap"
                       >
-                        + Sócio
+                        Gerenciar / Solicitar CRN →
                       </button>
-                    </div>
+                    )}
                   </div>
-                </div>
+
+                  <button
+                    type="submit"
+                    disabled={busy || myApprovedCerts.length === 0 || !selectedCertId || lawFirmFounderBlocked}
+                    className="w-full py-3 rounded-xl bg-[#d4af37] hover:bg-[#f5d77a] text-[#0a1128] text-xs font-bold shadow-sm disabled:opacity-45"
+                  >
+                    Fundar Empresa ({formatGBP(foundationFee)})
+                  </button>
+                </>
               );
             })()}
-
-            <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-[#0f172a] border border-[#d4af37]/25 text-[11px] text-slate-300">
-              <span>
-                Toda empresa recém-fundada inicia em <strong>Capital Fechado</strong>. Para abrir capital (IPO), entre na ficha da empresa.
-              </span>
-              {onNavigate && (
-                <button
-                  type="button"
-                  onClick={() => onNavigate('powers', 'cartorio:crn')}
-                  className="text-[#f5d77a] hover:underline font-semibold whitespace-nowrap"
-                >
-                  Gerenciar / Solicitar CRN →
-                </button>
-              )}
-            </div>
-
-            <button
-              type="submit"
-              disabled={busy || myApprovedCerts.length === 0 || !selectedCertId}
-              className="w-full py-3 rounded-xl bg-[#d4af37] hover:bg-[#f5d77a] text-[#0a1128] text-xs font-bold shadow-sm disabled:opacity-45"
-            >
-              Fundar Empresa ({formatGBP(foundationFee)})
-            </button>
           </form>
         </div>
       )}

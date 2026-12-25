@@ -65,6 +65,28 @@ service cloud.firestore {
       return isRoyalAdmin() || isElectoralCommissioner();
     }
 
+    function isPoliceOfficer() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/cargos/westminster) && (
+          get(/databases/$(database)/documents/cargos/westminster).data.get('scotlandYardPresidentId', '') == request.auth.uid ||
+          get(/databases/$(database)/documents/cargos/westminster).data.get('scotlandYardVicePresidentId', '') == request.auth.uid ||
+          request.auth.uid in get(/databases/$(database)/documents/cargos/westminster).data.get('scotlandYardIds', [])
+        );
+    }
+
+    function isSupremeCourtJudgeRule() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/cargos/westminster) && (
+          get(/databases/$(database)/documents/cargos/westminster).data.get('supremeCourtPresidentId', '') == request.auth.uid ||
+          get(/databases/$(database)/documents/cargos/westminster).data.get('supremeCourtVicePresidentId', '') == request.auth.uid ||
+          request.auth.uid in get(/databases/$(database)/documents/cargos/westminster).data.get('supremeCourtIds', [])
+        );
+    }
+
+    function canManagePrison() {
+      return isRoyalAdmin() || isPoliceOfficer() || isSupremeCourtJudgeRule();
+    }
+
     function isPartyMember(partyCode) {
       return isSignedIn() &&
         partyCode != 'IND' &&
@@ -584,7 +606,19 @@ service cloud.firestore {
         isRoyalAdmin() || (
           (!('userId' in existing()) || incoming().userId == existing().userId) &&
           (!('isRoyalty' in existing()) || incoming().isRoyalty == existing().isRoyalty) &&
-          (!('status' in existing()) || incoming().status == existing().status)
+          (!('status' in existing()) || incoming().status == existing().status) &&
+          (
+            !incoming().diff(existing()).affectedKeys().hasAny(['preso', 'imprisoned', 'motivoPrisao', 'prisonReason', 'presoAte', 'prisonUntilDay', 'prisonOrderedBy']) ||
+            canManagePrison() ||
+            (
+              isOwner(userId) &&
+              existing().get('presoAte', 0) is number &&
+              existing().get('presoAte', 0) > 0 &&
+              request.time.toMillis() >= existing().get('presoAte', 0) &&
+              incoming().get('preso', false) == false &&
+              incoming().get('imprisoned', false) == false
+            )
+          )
         )
       );
       allow delete: if isValidId(userId) && (
