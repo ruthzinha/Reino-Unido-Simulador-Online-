@@ -1,3 +1,5 @@
+import { formatMonarchRoyalSignature } from '../utils/passport';
+import { findMentionedCitizens, normalizeCitizenHandle } from '../utils/mentions';
 import {
   COMMONS_SEATS_CAPACITY,
   DEVOLVED_SEATS_CAPACITY,
@@ -3112,6 +3114,18 @@ export async function fsCreateAgoraPost(
     handleFirestoreError(err, OperationType.CREATE, `posts/${id}`);
   }
 
+  // Notificação automática para usuários marcados com @
+  const mentioned = findMentionedCitizens(fullContent, snap.citizens || [], me.userId);
+  const senderHandle = normalizeCitizenHandle(me);
+  for (const target of mentioned) {
+    await pushNotificationDoc(
+      target.userId,
+      'Você foi marcado(a) na Rede Britânia',
+      `@${senderHandle} marcou você em uma publicação.`,
+      'comms'
+    ).catch(() => {});
+  }
+
   return buildUpdatedSnapshot({ posts: [post, ...(snap.posts || [])] });
 }
 
@@ -3163,6 +3177,19 @@ export async function fsCommentAgoraPost(postId: string, text: string): Promise<
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `posts/${postId}`);
   }
+
+  // Notificação automática para usuários marcados com @ no comentário
+  const mentioned = findMentionedCitizens(comment.text, snap.citizens || [], me.userId);
+  const senderHandle = normalizeCitizenHandle(me);
+  for (const target of mentioned) {
+    await pushNotificationDoc(
+      target.userId,
+      'Você foi marcado(a) em um comentário',
+      `@${senderHandle} marcou você em um comentário.`,
+      'comms'
+    ).catch(() => {});
+  }
+
   return buildUpdatedSnapshot({
     posts: (snap.posts || []).map((p) => (p.id === postId ? { ...p, comments: nextComments } : p)),
   });
@@ -12159,11 +12186,15 @@ export async function fsRoyalSignNotaryDoc(docId: string): Promise<GameSnapshot>
     const shouldSign = signAll ? d.signatureStatus !== 'signed' : d.id === docId;
     if (!shouldSign) return d;
     const sealCode = d.royalSealCode || `COROA-${d.protocol.replace(/[^A-Z0-9]/gi, '').slice(-6)}-${String(now).slice(-4)}`;
+    const resolvedRoyalSigner =
+      d.type === 'passaporte'
+        ? formatMonarchRoyalSignature(signerLabel)
+        : signerLabel;
     const updatedDoc: NotaryDocument = {
       ...d,
       crownNumber: d.crownNumber || `HMG-CO-${new Date(d.createdAt || now).getFullYear()}-${d.protocol.replace(/\D/g, '').slice(-5).padStart(5, '0')}`,
       signatureStatus: 'signed',
-      royalSignedBy: signerLabel,
+      royalSignedBy: resolvedRoyalSigner,
       royalSignedAt: now,
       royalSealCode: sealCode,
     };

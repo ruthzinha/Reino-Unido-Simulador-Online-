@@ -1304,7 +1304,13 @@ export function RoyalAdminView({
                       >
                         <FileCheck2 className="w-3.5 h-3.5" />
                         <span>
-                          {signingDocId === doc.id ? 'Assinando...' : 'Assinar & Aplicar Selo Real'}
+                          {signingDocId === doc.id
+                            ? doc.type === 'passaporte'
+                              ? 'Chancelando Passaporte...'
+                              : 'Assinando...'
+                            : doc.type === 'passaporte'
+                            ? 'Assinar e Chancelar Passaporte'
+                            : 'Assinar & Aplicar Selo Real'}
                         </span>
                       </button>
                     </div>

@@ -5877,6 +5877,27 @@ async function startServer() {
       createdAt: Date.now(),
     });
     if (dbState.posts.length > 150) dbState.posts.length = 150;
+    const senderHandle = (me.handle || me.userId.slice(0, 8)).replace(/^@+/, '').toLowerCase();
+    const mentionMatches = new Set<string>();
+    const mentionRegex = /(?:^|[\s([{"',;:!?.])@([a-zA-Z0-9._-]{2,32})/g;
+    let mExec: RegExpExecArray | null;
+    while ((mExec = mentionRegex.exec(content)) !== null) {
+      mentionMatches.add(mExec[1].toLowerCase());
+    }
+    if (mentionMatches.size > 0) {
+      for (const cit of Object.values(dbState.citizens)) {
+        if (!cit || cit.userId === me.userId) continue;
+        const h = (cit.handle || cit.userId.slice(0, 8)).replace(/^@+/, '').toLowerCase();
+        if (mentionMatches.has(h)) {
+          pushNotification(
+            cit.userId,
+            'Você foi marcado(a) na Rede Britânia',
+            `@${senderHandle} marcou você em uma publicação.`,
+            'comms'
+          );
+        }
+      }
+    }
     commitAndBroadcast();
     res.json(buildUserSnapshot(me));
   });
@@ -5937,6 +5958,27 @@ async function startServer() {
         `${me.politicalName} comentou na sua publicação.`,
         'comms'
       );
+    }
+    const senderHandle = (me.handle || me.userId.slice(0, 8)).replace(/^@+/, '').toLowerCase();
+    const mentionMatches = new Set<string>();
+    const mentionRegex = /(?:^|[\s([{"',;:!?.])@([a-zA-Z0-9._-]{2,32})/g;
+    let mExec: RegExpExecArray | null;
+    while ((mExec = mentionRegex.exec(text)) !== null) {
+      mentionMatches.add(mExec[1].toLowerCase());
+    }
+    if (mentionMatches.size > 0) {
+      for (const cit of Object.values(dbState.citizens)) {
+        if (!cit || cit.userId === me.userId) continue;
+        const h = (cit.handle || cit.userId.slice(0, 8)).replace(/^@+/, '').toLowerCase();
+        if (mentionMatches.has(h)) {
+          pushNotification(
+            cit.userId,
+            'Você foi marcado(a) em um comentário',
+            `@${senderHandle} marcou você em um comentário.`,
+            'comms'
+          );
+        }
+      }
     }
     commitAndBroadcast();
     res.json(buildUserSnapshot(me));
@@ -8752,8 +8794,13 @@ async function startServer() {
       d.crownNumber =
         d.crownNumber ||
         `HMG-CO-${new Date(d.createdAt || now).getFullYear()}-${d.protocol.replace(/\D/g, '').slice(-5).padStart(5, '0')}`;
+      const cleanedMonarch = signerLabel
+        .replace(/^(sua\s+majestade|s\.?\s*m\.?|h\.?\s*m\.?|rainha|rei|queen|king|príncipe|principe|princesa|prince|princess)\s+/gi, '')
+        .trim();
+      const firstMonarchToken = cleanedMonarch.split(/[\s,]+/)[0] || 'Regina';
+      const passportRoyalSig = `${firstMonarchToken.charAt(0).toUpperCase()}${firstMonarchToken.slice(1).toLowerCase()} R.`;
       d.signatureStatus = 'signed';
-      d.royalSignedBy = signerLabel;
+      d.royalSignedBy = d.type === 'passaporte' ? passportRoyalSig : signerLabel;
       d.royalSignedAt = now;
       d.royalSealCode =
         d.royalSealCode || `COROA-${d.protocol.replace(/[^A-Z0-9]/gi, '').slice(-6)}-${String(now).slice(-4)}`;

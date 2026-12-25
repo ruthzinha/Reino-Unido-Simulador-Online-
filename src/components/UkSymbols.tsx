@@ -389,7 +389,13 @@ export function RoyalBritishSealSvg({ className = 'w-20 h-20' }: { className?: s
   );
 }
 
-export function RoyalCoatOfArmsSvg({ className = 'w-12 h-12' }: { className?: string }) {
+export function RoyalCoatOfArmsSvg({
+  className = 'w-12 h-12',
+  style,
+}: {
+  className?: string;
+  style?: React.CSSProperties;
+}) {
   const [imgErr, setImgErr] = useState(false);
 
   if (!imgErr) {
@@ -398,6 +404,7 @@ export function RoyalCoatOfArmsSvg({ className = 'w-12 h-12' }: { className?: st
         src="/assets/royal-coat-of-arms-uk.svg"
         alt="Brasão Real do Reino Unido (Royal Coat of Arms)"
         className={`${className} object-contain select-none pointer-events-none`}
+        style={style}
         draggable={false}
         onError={() => setImgErr(true)}
       />
@@ -405,7 +412,7 @@ export function RoyalCoatOfArmsSvg({ className = 'w-12 h-12' }: { className?: st
   }
 
   return (
-    <svg viewBox="0 0 120 110" className={className} fill="none" aria-label="Brasão Real do Reino Unido (Royal Coat of Arms)">
+    <svg viewBox="0 0 120 110" className={className} style={style} fill="none" aria-label="Brasão Real do Reino Unido (Royal Coat of Arms)">
       <path d="M51 11C51 7 55 5 60 5C65 5 69 7 69 11L66 16H54L51 11Z" fill="#E8B84B" stroke="#78350F" strokeWidth="1.2" />
       <circle cx="60" cy="4" r="1.8" fill="#C8102E" />
       <path d="M49 16H71L68 23H52L49 16Z" fill="#CBD5E1" stroke="#475569" strokeWidth="1" />

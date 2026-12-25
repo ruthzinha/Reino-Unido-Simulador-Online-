@@ -56,7 +56,16 @@ import { getGenderedCitizenNoun } from '../../utils/gender';
 import { resizeImageToDataUrl, resizeImageWithMeta } from '../../utils/imageUpload';
 import { isOfficialPostType, resolvePostAuthorVisual } from '../../utils/postAuthorIdentity';
 import { isCitizenCurrentlyImprisoned } from '../../utils/moderation';
+import {
+  applyMentionSelection,
+  filterMentionCandidates,
+  getActiveMentionQuery,
+  normalizeCitizenHandle,
+  type ActiveMentionQuery,
+} from '../../utils/mentions';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
+import { MentionAutocomplete } from '../MentionAutocomplete';
+import { MentionText } from '../MentionText';
 import { CitizenAvatar, CrownSvg, RoyalCoatOfArmsSvg } from '../UkSymbols';
 
 interface CommsViewProps {
@@ -169,6 +178,8 @@ export function CommsView({
   // Post interactions state
   const [openComments, setOpenComments] = useState<Record<string, boolean>>({});
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
+  const [postMention, setPostMention] = useState<ActiveMentionQuery | null>(null);
+  const [commentMention, setCommentMention] = useState<{ postId: string; active: ActiveMentionQuery } | null>(null);
   const [repostTarget, setRepostTarget] = useState<AgoraPost | null>(null);
   const [repostQuote, setRepostQuote] = useState('');
   const [zoomImageUrl, setZoomImageUrl] = useState<string | null>(null);
@@ -593,6 +604,7 @@ export function CommsView({
       );
       onSnapshot(next);
       setPostContent('');
+      setPostMention(null);
       setPostImageUrl('');
       setPostImageDims(null);
       setPostDocUrl('');
@@ -633,6 +645,7 @@ export function CommsView({
       const next = await commentAgoraPost(postId, text, sessionToken);
       onSnapshot(next);
       setCommentDrafts((prev) => ({ ...prev, [postId]: '' }));
+      setCommentMention((prev) => (prev?.postId === postId ? null : prev));
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao comentar.');
     } finally {
@@ -1216,17 +1229,42 @@ export function CommsView({
                   );
                 })()}
 
-                <div className="space-y-1">
+                <div className="space-y-1 relative">
                   <textarea
                     rows={5}
                     maxLength={5000}
                     value={postContent}
-                    onChange={(e) => setPostContent(e.target.value)}
-                    placeholder="Escreva comunicados longos, análises políticas, matérias jornalísticas ou notas oficiais..."
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setPostContent(val);
+                      const caret = e.target.selectionStart ?? val.length;
+                      setPostMention(getActiveMentionQuery(val, caret));
+                    }}
+                    onKeyUp={(e) => {
+                      const target = e.currentTarget;
+                      setPostMention(getActiveMentionQuery(target.value, target.selectionStart ?? target.value.length));
+                    }}
+                    onBlur={() => setPostMention(null)}
+                    placeholder="Escreva comunicados, análises ou marque alguém com @usuario..."
                     className="w-full px-3 py-2.5 rounded-xl border border-[var(--line)] bg-[var(--paper-2)] text-xs text-white leading-relaxed"
                   />
+                  {postMention && (
+                    <MentionAutocomplete
+                      candidates={filterMentionCandidates(citizens, postMention.query)}
+                      position="below"
+                      onSelect={(cit) => {
+                        const { nextText } = applyMentionSelection(
+                          postContent,
+                          postMention,
+                          normalizeCitizenHandle(cit)
+                        );
+                        setPostContent(nextText);
+                        setPostMention(null);
+                      }}
+                    />
+                  )}
                   <div className="flex justify-between text-[10px] text-[var(--ink-soft)] font-mono-num">
-                    <span>Suporte a textos longos</span>
+                    <span>Digite @ para marcar um cidadão</span>
                     <span>{postContent.length.toLocaleString('pt-BR')} / 5.000</span>
                   </div>
                 </div>
@@ -1527,7 +1565,11 @@ export function CommsView({
                         {p.content && (
                           <div className="space-y-1.5">
                             <p className="text-sm leading-relaxed whitespace-pre-wrap text-[var(--ink)]">
-                              {displayContent}
+                              <MentionText
+                                text={displayContent}
+                                citizens={citizens}
+                                onOpenProfile={onOpenProfile}
+                              />
                             </p>
                             {isLongText && (
                               <button
@@ -1546,7 +1588,11 @@ export function CommsView({
                         {p.repostContent && (
                           <div className="p-3 rounded-xl bg-[var(--paper-2)] border border-[var(--line)] text-xs text-blue-100/85">
                             <div className="font-bold text-amber-200 mb-0.5">{p.repostAuthorName}</div>
-                            {p.repostContent}
+                            <MentionText
+                              text={p.repostContent}
+                              citizens={citizens}
+                              onOpenProfile={onOpenProfile}
+                            />
                           </div>
                         )}
 
@@ -1676,29 +1722,71 @@ export function CommsView({
                                         {formatRelativeTime(cm.createdAt)}
                                       </span>
                                     </div>
-                                    <p className="text-[var(--ink)]/95 mt-0.5">{cm.text}</p>
+                                      <p className="text-[var(--ink)]/95 mt-0.5">
+                                        <MentionText
+                                          text={cm.text}
+                                          citizens={citizens}
+                                          onOpenProfile={onOpenProfile}
+                                        />
+                                      </p>
                                   </div>
                                 </div>
                               );
                             })}
 
                             {commentsOpen && (
-                              <div className="flex gap-2">
-                                <input
-                                  type="text"
-                                  maxLength={300}
-                                  value={commentDrafts[p.id] || ''}
-                                  onChange={(e) =>
-                                    setCommentDrafts((prev) => ({ ...prev, [p.id]: e.target.value }))
-                                  }
-                                  placeholder="Comentar na publicação..."
-                                  className="flex-1 px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--paper-2)] text-xs text-white"
-                                />
+                              <div className="relative flex gap-2">
+                                <div className="relative flex-1">
+                                  <input
+                                    type="text"
+                                    maxLength={300}
+                                    value={commentDrafts[p.id] || ''}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setCommentDrafts((prev) => ({ ...prev, [p.id]: val }));
+                                      const caret = e.target.selectionStart ?? val.length;
+                                      const active = getActiveMentionQuery(val, caret);
+                                      setCommentMention(active ? { postId: p.id, active } : null);
+                                    }}
+                                    onKeyUp={(e) => {
+                                      const target = e.currentTarget;
+                                      const active = getActiveMentionQuery(
+                                        target.value,
+                                        target.selectionStart ?? target.value.length
+                                      );
+                                      setCommentMention(active ? { postId: p.id, active } : null);
+                                    }}
+                                    onBlur={() =>
+                                      setCommentMention((prev) => (prev?.postId === p.id ? null : prev))
+                                    }
+                                    placeholder="Comentar na publicação... (use @ para marcar)"
+                                    className="w-full px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--paper-2)] text-xs text-white"
+                                  />
+                                  {commentMention && commentMention.postId === p.id && (
+                                    <MentionAutocomplete
+                                      candidates={filterMentionCandidates(
+                                        citizens,
+                                        commentMention.active.query
+                                      )}
+                                      position="above"
+                                      onSelect={(cit) => {
+                                        const currentVal = commentDrafts[p.id] || '';
+                                        const { nextText } = applyMentionSelection(
+                                          currentVal,
+                                          commentMention.active,
+                                          normalizeCitizenHandle(cit)
+                                        );
+                                        setCommentDrafts((prev) => ({ ...prev, [p.id]: nextText }));
+                                        setCommentMention(null);
+                                      }}
+                                    />
+                                  )}
+                                </div>
                                 <button
                                   type="button"
                                   disabled={busy || !(commentDrafts[p.id] || '').trim()}
                                   onClick={() => handleComment(p.id)}
-                                  className="px-3 py-1.5 rounded-xl bg-amber-400 text-slate-950 text-xs font-bold disabled:opacity-45"
+                                  className="px-3 py-1.5 rounded-xl bg-amber-400 text-slate-950 text-xs font-bold disabled:opacity-45 shrink-0"
                                 >
                                   Comentar
                                 </button>

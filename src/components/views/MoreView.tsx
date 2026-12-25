@@ -97,6 +97,7 @@ import {
   resignOffice,
   respondMarriage,
   respondSibling,
+  royalSignNotaryDoc,
   submitApprovalRating,
   updateMyProfile,
   updateNotaryFees,
@@ -145,6 +146,7 @@ import {
   RoyalCoatOfArmsSvg,
   VectorAvatarIcon,
 } from '../UkSymbols';
+import { BritishPassportModal } from '../BritishPassportModal';
 import { BankingView } from './BankingView';
 import { StockExchangeView } from './StockExchangeView';
 import { CompaniesView } from './CompaniesView';
@@ -333,6 +335,24 @@ export function MoreView({
   const [confirmDeleteNotaryDoc, setConfirmDeleteNotaryDoc] = useState<NotaryDocument | null>(null);
   const [deletingNotaryDocId, setDeletingNotaryDocId] = useState<string | null>(null);
   const [expandedNotaryIdDoc, setExpandedNotaryIdDoc] = useState<NotaryDocument | null>(null);
+  const [signingPassportId, setSigningPassportId] = useState<string | null>(null);
+
+  async function handleRoyalSignPassport(docId: string) {
+    setSigningPassportId(docId);
+    try {
+      const next = await royalSignNotaryDoc(docId, sessionToken);
+      onSnapshot(next);
+      const updated = (next.notaryDocs || []).find((d) => d.id === docId);
+      if (updated && expandedNotaryIdDoc?.id === docId) {
+        setExpandedNotaryIdDoc(updated);
+      }
+      onNotify('Passaporte Britânico assinado e chancelado oficialmente pela Monarca!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao chancelar passaporte.');
+    } finally {
+      setSigningPassportId(null);
+    }
+  }
   const [notType, setNotType] = useState<NotaryDocument['type']>('identidade_eleitoral');
   const [notTitle, setNotTitle] = useState(
     () => `Documento Oficial de Identidade e Registro Eleitoral · ${me.politicalName}`
@@ -3406,7 +3426,7 @@ export function MoreView({
                                       </button>
                                       <span className="font-serif italic text-[11px] text-amber-200/90">
                                         {isRoyalSigned
-                                          ? `${d.royalSignedBy || 'Elizabeth II, Regina'} · Selo Real Validado`
+                                          ? `${d.royalSignedBy || 'Monarca R.'} · Selo Real Validado`
                                           : 'Aguardando Assinatura Real'}
                                       </span>
                                     </div>
@@ -3549,16 +3569,30 @@ export function MoreView({
                                   <div className="text-sm font-bold">{d.title}</div>
                                   <div className="text-blue-100/85">Titular: {d.parties}</div>
                                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/15">
-                                    <button
-                                      type="button"
-                                      onClick={() => setExpandedNotaryIdDoc(d)}
-                                      className="px-3 py-1 rounded-lg bg-[#D4AF37] hover:bg-[#F2D388] text-[#071124] text-[10px] font-bold"
-                                    >
-                                      Visualizar Documento
-                                    </button>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => setExpandedNotaryIdDoc(d)}
+                                        className="px-3 py-1 rounded-lg bg-[#D4AF37] hover:bg-[#F2D388] text-[#071124] text-[10px] font-bold"
+                                      >
+                                        Visualizar Documento
+                                      </button>
+                                      {(isRoyalAdmin || Boolean(me.isRoyalty)) && !isRoyalSigned && (
+                                        <button
+                                          type="button"
+                                          disabled={signingPassportId === d.id}
+                                          onClick={() => handleRoyalSignPassport(d.id)}
+                                          className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold disabled:opacity-50"
+                                        >
+                                          {signingPassportId === d.id
+                                            ? 'Chancelando...'
+                                            : 'Assinar e Chancelar Passaporte'}
+                                        </button>
+                                      )}
+                                    </div>
                                     <span className="font-serif italic text-[11px] text-amber-200/90">
                                       {isRoyalSigned
-                                        ? `${d.royalSignedBy || 'Elizabeth II, Regina'} · Selo Real Validado`
+                                        ? `${d.royalSignedBy || 'Monarca R.'} · Selo Real Validado`
                                         : 'Aguardando Assinatura Real'}
                                     </span>
                                   </div>
@@ -4203,7 +4237,7 @@ export function MoreView({
             />
 
             <ExpandedUkIdentityCardModal
-              open={Boolean(expandedNotaryIdDoc)}
+              open={Boolean(expandedNotaryIdDoc && expandedNotaryIdDoc.type !== 'passaporte')}
               onClose={() => setExpandedNotaryIdDoc(null)}
               citizen={
                 expandedNotaryIdDoc
@@ -4217,6 +4251,28 @@ export function MoreView({
                   : null
               }
               doc={expandedNotaryIdDoc}
+            />
+
+            <BritishPassportModal
+              open={Boolean(expandedNotaryIdDoc && expandedNotaryIdDoc.type === 'passaporte')}
+              onClose={() => setExpandedNotaryIdDoc(null)}
+              citizen={
+                expandedNotaryIdDoc
+                  ? citizens.find(
+                      (c) =>
+                        c.userId ===
+                        (expandedNotaryIdDoc.holderUserId ||
+                          expandedNotaryIdDoc.involvedUserIds?.[0] ||
+                          expandedNotaryIdDoc.authorId)
+                    ) || me
+                  : null
+              }
+              doc={expandedNotaryIdDoc}
+              notaryDocs={notaryDocs}
+              monarchName={world.monarchName}
+              canSign={isRoyalAdmin || Boolean(me.isRoyalty)}
+              signing={Boolean(expandedNotaryIdDoc && signingPassportId === expandedNotaryIdDoc.id)}
+              onSign={handleRoyalSignPassport}
             />
 
             {/* Modal de Confirmação de Divórcio Civil */}
@@ -5232,6 +5288,7 @@ export function MoreView({
                   companies={companies}
                   notaryDocs={notaryDocs}
                   incorporationCertificates={incorporationCerts}
+                  monarchName={world.monarchName}
                   activeTab="docs"
                   onTabChange={(nextTab) => setProfileSubTab(nextTab === 'diplomas' ? 'diplomas' : 'docs')}
                   showTabsBar={false}
@@ -5262,6 +5319,7 @@ export function MoreView({
                   companies={companies}
                   notaryDocs={notaryDocs}
                   incorporationCertificates={incorporationCerts}
+                  monarchName={world.monarchName}
                   activeTab="diplomas"
                   onTabChange={(nextTab) => setProfileSubTab(nextTab === 'docs' ? 'docs' : 'diplomas')}
                   showTabsBar={false}

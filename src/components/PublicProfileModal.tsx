@@ -33,9 +33,10 @@ import { getGenderLabel, getGenderedMaritalStatus } from '../utils/gender';
 import { resizeImageToDataUrl } from '../utils/imageUpload';
 import { formatDateTimePtBR, getPrisonReasonText, isCitizenCurrentlyImprisoned } from '../utils/moderation';
 import { ProfileDocumentsSection } from './ProfileDocumentsSection';
+import { MentionText } from './MentionText';
 import { CitizenAvatar, CrownSvg } from './UkSymbols';
 
-type PublicProfileTab = 'docs' | 'diplomas';
+type PublicProfileTab = 'posts' | 'docs' | 'diplomas';
 
 interface PublicProfileModalProps {
   citizen: Citizen | null;
@@ -74,13 +75,13 @@ export function PublicProfileModal({
   onSnapshot,
   onNotify,
 }: PublicProfileModalProps) {
-  const [sectionTab, setSectionTab] = useState<PublicProfileTab>('docs');
+  const [sectionTab, setSectionTab] = useState<PublicProfileTab>('posts');
   const [uploadingCover, setUploadingCover] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const coverInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    setSectionTab('docs');
+    setSectionTab('posts');
     setNowMs(Date.now());
   }, [citizen?.userId]);
 
@@ -391,13 +392,14 @@ export function PublicProfileModal({
             )}
           </div>
 
-          {/* Apenas 2 Abas Principais do Perfil */}
+          {/* Abas Principais do Perfil: Publicações isolada de Documentos e Diplomas */}
           <div
             className="flex flex-nowrap items-center gap-1.5 overflow-x-auto scrollbar-hide p-1 rounded-2xl bg-[#0D1D3A]/85 border border-white/10"
             role="tablist"
             aria-label="Seções do Perfil Social"
           >
             {[
+              { id: 'posts' as const, label: `Publicações (${userPosts.length})`, icon: MessageSquare },
               { id: 'docs' as const, label: 'Documentos / Cartório', icon: FileCheck2 },
               { id: 'diplomas' as const, label: 'Certificados & Diplomas', icon: GraduationCap },
             ].map((t) => {
@@ -410,7 +412,7 @@ export function PublicProfileModal({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setSectionTab(t.id)}
-                  className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
+                  className={`flex-1 py-2 px-3 rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
                     active
                       ? 'bg-[#D4AF37] text-[#071124] shadow-xs'
                       : 'text-slate-300 hover:text-white hover:bg-white/5'
@@ -423,6 +425,45 @@ export function PublicProfileModal({
             })}
           </div>
 
+          {/* ABA 0: PUBLICAÇÕES (Exclusiva — não vaza para Documentos ou Diplomas) */}
+          {sectionTab === 'posts' && (
+            <div className="space-y-2.5">
+              {userPosts.length === 0 ? (
+                <div className="p-6 rounded-2xl bg-[#0D1D3A]/55 border border-white/10 text-center text-xs text-slate-300">
+                  Nenhuma publicação realizada por este perfil ainda.
+                </div>
+              ) : (
+                userPosts.slice(0, 15).map((post) => (
+                  <article
+                    key={post.id}
+                    className="p-4 rounded-2xl bg-[#0D1D3A]/75 border border-white/10 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                      <span className="font-bold text-[#F5D77A]">
+                        @{citizen.handle || citizen.userId.slice(0, 8)}
+                      </span>
+                      <span>{formatRelativeTime(post.createdAt)}</span>
+                    </div>
+                    <p className="text-xs sm:text-sm text-slate-100 whitespace-pre-line leading-relaxed">
+                      <MentionText text={post.content} citizens={citizens} />
+                    </p>
+                    {post.imageUrl && (
+                      <img
+                        src={post.imageUrl}
+                        alt=""
+                        className="w-full h-auto max-h-[520px] object-contain rounded-xl bg-black/30 border border-white/10"
+                      />
+                    )}
+                    <div className="flex items-center gap-4 text-[11px] text-slate-400 pt-1">
+                      <span>{post.likedBy?.length || 0} curtidas</span>
+                      <span>{post.comments?.length || 0} comentários</span>
+                    </div>
+                  </article>
+                ))
+              )}
+            </div>
+          )}
+
           {/* ABA 1: DOCUMENTOS / CARTÓRIO */}
           {sectionTab === 'docs' && (
             <ProfileDocumentsSection
@@ -432,6 +473,7 @@ export function PublicProfileModal({
               companies={companies}
               notaryDocs={notaryDocs}
               incorporationCertificates={incorporationCertificates}
+              monarchName={world.monarchName}
               activeTab="docs"
               onTabChange={(nextTab) => setSectionTab(nextTab === 'diplomas' ? 'diplomas' : 'docs')}
               showTabsBar={false}
@@ -448,45 +490,12 @@ export function PublicProfileModal({
               companies={companies}
               notaryDocs={notaryDocs}
               incorporationCertificates={incorporationCertificates}
+              monarchName={world.monarchName}
               activeTab="diplomas"
               onTabChange={(nextTab) => setSectionTab(nextTab === 'docs' ? 'docs' : 'diplomas')}
               showTabsBar={false}
               variant="modal"
             />
-          )}
-
-          {userPosts.length > 0 && (
-            <div className="space-y-2.5 pt-2 border-t border-white/10">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-[#F5D77A] flex items-center gap-1.5 px-1">
-                <MessageSquare className="w-3.5 h-3.5" />
-                <span>Publicações Recentes ({userPosts.length})</span>
-              </div>
-              {userPosts.slice(0, 10).map((post) => (
-                <article
-                  key={post.id}
-                  className="p-4 rounded-2xl bg-[#0D1D3A]/75 border border-white/10 space-y-2"
-                >
-                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
-                    <span className="font-bold text-[#F5D77A]">@{citizen.handle || citizen.userId.slice(0, 8)}</span>
-                    <span>{formatRelativeTime(post.createdAt)}</span>
-                  </div>
-                  <p className="text-xs sm:text-sm text-slate-100 whitespace-pre-line leading-relaxed">
-                    {post.content}
-                  </p>
-                  {post.imageUrl && (
-                    <img
-                      src={post.imageUrl}
-                      alt=""
-                      className="w-full h-auto max-h-[520px] object-contain rounded-xl bg-black/30 border border-white/10"
-                    />
-                  )}
-                  <div className="flex items-center gap-4 text-[11px] text-slate-400 pt-1">
-                    <span>{post.likedBy?.length || 0} curtidas</span>
-                    <span>{post.comments?.length || 0} comentários</span>
-                  </div>
-                </article>
-              ))}
-            </div>
           )}
         </div>
       </div>

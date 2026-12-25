@@ -1,15 +1,16 @@
 import React, { useMemo, useState } from 'react';
 import {
   Award,
-  CheckCircle2,
+  Baby,
+  BookOpen,
   FileCheck2,
   FileText,
   GraduationCap,
-  Maximize2,
-  Paperclip,
+  Heart,
   Scale,
   ShieldCheck,
   Trash2,
+  Users,
 } from 'lucide-react';
 import {
   getCitizenUnifiedIdentityDoc,
@@ -34,14 +35,12 @@ import {
   formatParentRoleLabel,
 } from '../utils/birthCertificate';
 import {
-  BritishDiplomaCard,
   ExpandedDiplomaModal,
   ExpandedUkIdentityCardModal,
   OfficialCertificateModal,
-  UkIdentityCard,
   type CertificateMetadataItem,
 } from './UkIdentityCard';
-import { CrimsonWaxSealSvg, RoyalCoatOfArmsSvg } from './UkSymbols';
+import { BritishPassportModal } from './BritishPassportModal';
 
 export type ProfileCredentialsTab = 'docs' | 'diplomas';
 
@@ -52,6 +51,7 @@ interface ProfileDocumentsSectionProps {
   companies?: Company[];
   notaryDocs?: NotaryDocument[];
   incorporationCertificates?: IncorporationCertificate[];
+  monarchName?: string | null;
   activeTab: ProfileCredentialsTab;
   onTabChange: (tab: ProfileCredentialsTab) => void;
   showTabsBar?: boolean;
@@ -101,6 +101,38 @@ const NOTARY_TYPE_LABEL: Record<NotaryDocument['type'], string> = {
   irmandade: 'Certidão de Irmandade Civil',
 };
 
+const NOTARY_SHORT_LABEL: Record<NotaryDocument['type'], string> = {
+  identidade_eleitoral: 'Identidade & Título',
+  passaporte: 'Passaporte Britânico',
+  contrato: 'Contrato Civil',
+  procuracao: 'Procuração Pública',
+  certidao: 'Certidão Oficial',
+  casamento: 'Casamento',
+  divorcio: 'Divórcio',
+  filiacao: 'Filiação',
+  nascimento: 'Certidão de Nascimento',
+  irmandade: 'Certidão de Irmandade',
+};
+
+function getDocShortcutIcon(type: NotaryDocument['type']) {
+  switch (type) {
+    case 'identidade_eleitoral':
+      return ShieldCheck;
+    case 'passaporte':
+      return BookOpen;
+    case 'nascimento':
+      return Baby;
+    case 'casamento':
+    case 'divorcio':
+      return Heart;
+    case 'irmandade':
+    case 'filiacao':
+      return Users;
+    default:
+      return FileText;
+  }
+}
+
 function isDocLinkedToCitizen(doc: NotaryDocument, citizen: Citizen): boolean {
   if (doc.holderUserId && doc.holderUserId === citizen.userId) return true;
   if (doc.involvedUserIds?.includes(citizen.userId)) return true;
@@ -122,6 +154,7 @@ export function ProfileDocumentsSection({
   companies = [],
   notaryDocs = [],
   incorporationCertificates = [],
+  monarchName,
   activeTab,
   onTabChange,
   showTabsBar = true,
@@ -133,6 +166,7 @@ export function ProfileDocumentsSection({
 }: ProfileDocumentsSectionProps) {
   const [certModal, setCertModal] = useState<CertModalPayload | null>(null);
   const [expandedIdDoc, setExpandedIdDoc] = useState<NotaryDocument | null>(null);
+  const [expandedPassportDoc, setExpandedPassportDoc] = useState<NotaryDocument | null>(null);
   const [diplomaModal, setDiplomaModal] = useState<UniversityDiploma | null>(null);
   const [confirmDeleteDoc, setConfirmDeleteDoc] = useState<NotaryDocument | null>(null);
 
@@ -189,19 +223,20 @@ export function ProfileDocumentsSection({
     (citizen.approvedBar ? 1 : 0) +
     legacyCourses.length;
 
-  const twoColGrid = variant === 'page' ? 'grid-cols-1 xl:grid-cols-2' : 'grid-cols-1 sm:grid-cols-2';
-  const parchmentGrid =
-    variant === 'page' ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2';
+  const twoColGrid = 'grid-cols-1 sm:grid-cols-2';
 
   function openNotaryDocumentModal(doc: NotaryDocument) {
     if (doc.type === 'identidade_eleitoral') {
       setExpandedIdDoc(doc);
       return;
     }
+    if (doc.type === 'passaporte') {
+      setExpandedPassportDoc(doc);
+      return;
+    }
     let resolvedBody = doc.body;
     let resolvedParties = doc.parties;
     let birthRows: CertificateMetadataItem[] | null = null;
-    const isPersonalUkDoc = doc.type === 'passaporte';
     const docHolder =
       citizens.find(
         (c) => c.userId === (doc.holderUserId || doc.involvedUserIds?.[0] || citizen.userId)
@@ -334,7 +369,6 @@ export function ProfileDocumentsSection({
       issuedAt: doc.createdAt,
       parties: resolvedParties,
       body: resolvedBody,
-      citizenIdentity: isPersonalUkDoc ? docHolder : undefined,
       signatureStatus: doc.signatureStatus || 'pending_royal',
       royalSignedBy: doc.royalSignedBy,
       royalSignedAt: doc.royalSignedAt,
@@ -409,35 +443,25 @@ export function ProfileDocumentsSection({
         </div>
       )}
 
-      {/* ABA 1: DOCUMENTOS OFICIAIS DO CARTÓRIO REAL */}
+      {/* ABA 1: DOCUMENTOS OFICIAIS DO CARTÓRIO REAL (Grade Compacta 2 Colunas) */}
       {activeTab === 'docs' && (
-        <div className="space-y-5">
-          {identityDoc ? (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  <span>Documento Oficial de Identidade e Registro Eleitoral</span>
-                </h4>
-                <span className="text-[10px] text-blue-200/70">Clique no cartão para ampliar</span>
-              </div>
-              <UkIdentityCard
-                citizen={citizen}
-                crownNumber={identityDoc.crownNumber}
-                signatureStatus={identityDoc.signatureStatus || 'pending_royal'}
-                royalSignedBy={identityDoc.royalSignedBy}
-                royalSealCode={identityDoc.royalSealCode}
-                issuedAt={identityDoc.createdAt}
-                showStatusBadge={false}
-                onClick={() => setExpandedIdDoc(identityDoc)}
-              />
-            </div>
-          ) : (
-            <div className="px-4 py-3 rounded-2xl bg-[#071A40]/55 border border-[#D4AF37]/35 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+              <FileCheck2 className="w-3.5 h-3.5" />
+              <span>Documentos Emitidos ({linkedNotaryDocs.length})</span>
+            </h4>
+            {linkedNotaryDocs.length > 0 && (
+              <span className="text-[10px] text-blue-200/70">Toque para abrir o documento</span>
+            )}
+          </div>
+
+          {!identityDoc && (
+            <div className="px-4 py-3 rounded-2xl bg-[#071A40]/55 border border-[#D4AF37]/30 flex flex-wrap items-center justify-between gap-2.5 text-xs">
               <div className="flex items-center gap-2 min-w-0 text-amber-100/90">
                 <ShieldCheck className="w-4 h-4 text-[#F2D388] shrink-0" />
                 <span className="font-semibold">
-                  Documento Oficial não emitido · Emitir no Cartório Real
+                  Identidade não emitida · Emitir no Cartório Real
                 </span>
               </div>
               {onOpenNotary && (
@@ -446,241 +470,96 @@ export function ProfileDocumentsSection({
                   onClick={onOpenNotary}
                   className="px-3 py-1.5 rounded-xl bg-[#D4AF37] hover:bg-[#F2D388] text-[#071124] text-[11px] font-bold shrink-0 transition-colors"
                 >
-                  Emitir no Cartório Real
+                  Emitir no Cartório
                 </button>
               )}
             </div>
           )}
 
-          <div className="space-y-2.5">
-            <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
-              <FileText className="w-3.5 h-3.5" />
-              <span>Acervo Oficial do Cartório Real ({parchmentNotaryDocs.length})</span>
-            </h4>
-
-            {parchmentNotaryDocs.length === 0 ? (
-              <div className="p-5 rounded-2xl bg-black/25 border border-amber-300/25 text-xs text-blue-100/85 space-y-1.5">
-                <div className="font-display font-bold text-sm text-amber-200">
-                  {identityDoc
-                    ? 'Nenhuma certidão ou ato civil emitido no Cartório Real'
-                    : 'Nenhum documento emitido pelo Cartório Real'}
-                </div>
-                <p className="text-[11px] text-blue-100/75 leading-relaxed">
-                  Certidões de Nascimento, Casamento, Divórcio, Irmandade, Passaporte e demais atos públicos emitidos no Cartório Real aparecerão aqui em formato oficial de pergaminho.
-                </p>
+          {linkedNotaryDocs.length === 0 ? (
+            <div className="p-5 rounded-2xl bg-black/25 border border-amber-300/20 text-xs text-blue-100/85 space-y-1.5">
+              <div className="font-display font-bold text-sm text-amber-200">
+                Nenhum documento emitido no Cartório Real
               </div>
-            ) : (
-              <div className={`grid ${parchmentGrid} gap-3.5`}>
-                {parchmentNotaryDocs.map((doc) => {
-                  const isSigned = doc.signatureStatus === 'signed';
-                  let cardParties = doc.parties;
-                  let cardBody = doc.body;
-                  if (doc.type === 'nascimento' && doc.birthDetails) {
-                    const targetChild = citizens.find((c) => c.userId === doc.birthDetails!.childUserId);
-                    const ficChild = !targetChild
-                      ? fictionalPeople.find((f) => f.id === doc.birthDetails!.childUserId)
-                      : undefined;
-                    const dyn = buildIntelligentBirthCertificateCopy({
-                      childName: targetChild?.politicalName || ficChild?.name || doc.birthDetails.childName,
-                      childGender: targetChild?.gender || ficChild?.gender || doc.birthDetails.childGender,
-                      childSurname:
-                        targetChild?.familySurname ||
-                        ficChild?.familySurname ||
-                        doc.birthDetails.inheritedSurname,
-                      childUserId: targetChild?.userId || doc.birthDetails.childUserId,
-                      childCreatedAt: targetChild?.createdAt || ficChild?.createdAt || doc.createdAt,
-                      birthDay: doc.birthDetails.birthDay,
-                      birthMonth: doc.birthDetails.birthMonth,
-                      birthDayMonth: doc.birthDetails.birthDayMonth,
-                      childUkIdNumber: targetChild?.ukIdNumber,
-                      nationId: targetChild?.nation || 'england',
-                      constituency:
-                        targetChild?.constituency || (targetChild ? undefined : 'Registro Civil Britânico'),
-                      parents: doc.birthDetails.parents.map((p) => {
-                        const liveP = citizens.find((c) => c.userId === p.userId);
-                        const ficP = !liveP ? fictionalPeople.find((f) => f.id === p.userId) : undefined;
-                        return {
-                          ...p,
-                          name: liveP?.politicalName || ficP?.name || p.name,
-                          gender: normalizeGender(liveP?.gender || ficP?.gender || p.gender),
-                          familySurname: liveP?.familySurname || ficP?.familySurname || p.familySurname,
-                        };
-                      }),
-                      inheritedSurname:
-                        targetChild?.familySurname ||
-                        ficChild?.familySurname ||
-                        doc.birthDetails.inheritedSurname,
-                    });
-                    cardParties = dyn.parties;
-                    cardBody = dyn.body;
-                  }
-                  const allowDelete =
-                    Boolean(onDeleteCertificate) &&
-                    (doc.type === 'nascimento' || doc.type === 'irmandade') &&
-                    (canDeleteDoc ? canDeleteDoc(doc) : true);
-                  const isDeletingThis = deletingDocId === doc.id;
-                  return (
-                    <div
-                      key={doc.id}
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => openNotaryDocumentModal(doc)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          openNotaryDocumentModal(doc);
-                        }
-                      }}
-                      className="cursor-pointer rounded-xl p-[6px] shadow-md hover:shadow-xl hover:-translate-y-0.5 transition-all flex flex-col group"
-                      style={{
-                        background:
-                          'repeating-linear-gradient(45deg, #F3DDD9 0px, #F3DDD9 3px, #C87B78 3px, #C87B78 4.5px, #E6B5B0 4.5px, #E6B5B0 7px, #B54C4E 7px, #B54C4E 8px)',
-                      }}
-                    >
-                      <div className="relative flex-1 bg-[#FBF7EC] border-2 border-[#C5A059] px-4 py-4 text-[#111827] flex flex-col justify-between gap-3 overflow-hidden">
-                        {/* Fine crimson inner parchment border */}
-                        <div className="pointer-events-none absolute inset-1.5 border border-[#B54C4E]/30" />
+              <p className="text-[11px] text-blue-100/75 leading-relaxed">
+                Identidade, Passaporte Britânico e certidões civis aparecerão aqui organizados em cartões compactos.
+              </p>
+            </div>
+          ) : (
+            <div className={`grid ${twoColGrid} gap-3`}>
+              {linkedNotaryDocs.map((doc) => {
+                const Icon = getDocShortcutIcon(doc.type);
+                const shortLabel = NOTARY_SHORT_LABEL[doc.type] || doc.title;
+                const regCode = doc.crownNumber || doc.protocol;
+                const allowDelete =
+                  Boolean(onDeleteCertificate) &&
+                  (doc.type === 'nascimento' || doc.type === 'irmandade') &&
+                  (canDeleteDoc ? canDeleteDoc(doc) : true);
+                const isDeletingThis = deletingDocId === doc.id;
 
-                        {/* Subtle watermark */}
-                        <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-[0.055]">
-                          <RoyalCoatOfArmsSvg className="w-36 h-36" />
-                        </div>
-
-                        {/* Top Official Header & Crest */}
-                        <div className="relative z-10 text-center space-y-1.5">
-                          <RoyalCoatOfArmsSvg className="w-11 h-11 mx-auto drop-shadow-xs" />
-                          <div className="text-[8.5px] font-extrabold uppercase tracking-[0.14em] text-[#6F1D1B]">
-                            Chancelaria da Coroa · Reino Unido
-                          </div>
-                          <div className="text-[9px] font-semibold uppercase tracking-wider text-[#4B5563]">
-                            {NOTARY_TYPE_LABEL[doc.type] || doc.type}
-                          </div>
-                          <h5
-                            className="text-base font-bold uppercase tracking-wide text-[#0F172A] leading-snug line-clamp-2 pt-0.5"
-                            style={{ fontFamily: "'Fraunces', Georgia, serif" }}
-                          >
-                            {doc.title}
-                          </h5>
-                          <div className="text-[9.5px] font-mono-num text-[#374151]">
-                            Reg. <strong>{doc.crownNumber || doc.protocol}</strong>
-                          </div>
-
-                          {/* Gold ornamental divider */}
-                          <div className="flex items-center gap-2 pt-1">
-                            <span className="flex-1 h-[2px] border-t border-b border-[#C5A059]/80" />
-                            <span className="w-1.5 h-1.5 rotate-45 bg-[#C5A059]" />
-                            <span className="flex-1 h-[2px] border-t border-b border-[#C5A059]/80" />
-                          </div>
-                        </div>
-
-                        {/* Formal Parchment Body Excerpt */}
-                        <div className="relative z-10 text-center space-y-1.5 px-1">
-                          <div className="text-[11px] font-semibold text-[#6F1D1B] line-clamp-2">
-                            {cardParties}
-                          </div>
-                          <p
-                            className="text-[11px] text-[#1F2937] line-clamp-3 leading-relaxed"
-                            style={{ fontFamily: "'Source Serif 4', Georgia, serif" }}
-                          >
-                            {cardBody}
-                          </p>
-                        </div>
-
-                        {/* Footer: Wax Seal & Signature Status */}
-                        <div className="relative z-10 pt-2 border-t border-[#D8C59B] flex flex-col gap-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <CrimsonWaxSealSvg className="w-8 h-8 shrink-0" />
-                              <div className="min-w-0 text-left">
-                                <div
-                                  className={`text-[9px] font-extrabold uppercase tracking-wider truncate ${
-                                    isSigned ? 'text-emerald-800' : 'text-[#9E2A2B]'
-                                  }`}
-                                >
-                                  {isSigned ? 'Selo Real Validado' : 'Aguardando Selo Real'}
-                                </div>
-                                <div className="text-[9px] text-[#4B5563] font-mono-num">
-                                  {new Date(doc.createdAt).toLocaleDateString('pt-BR')}
-                                </div>
-                              </div>
-                            </div>
-
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#6F1D1B] text-[#FBF7EC] text-[10px] font-bold shrink-0 group-hover:bg-[#8A2522] transition-colors">
-                              {(doc.docUrl || doc.pdfDataUrl) && (
-                                <Paperclip className="w-3 h-3 text-[#F2D388]" />
-                              )}
-                              <Maximize2 className="w-3 h-3" />
-                              <span>Abrir</span>
-                            </span>
-                          </div>
-
-                          {allowDelete && (
-                            <button
-                              type="button"
-                              disabled={isDeletingThis}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setConfirmDeleteDoc(doc);
-                              }}
-                              className="w-full inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md bg-rose-700/10 hover:bg-rose-700/20 border border-rose-700/35 text-rose-800 text-[10px] font-bold transition-colors disabled:opacity-50"
-                              title="Excluir certidão e desvincular parentesco"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                              <span>{isDeletingThis ? 'Excluindo...' : 'Excluir Certidão'}</span>
-                            </button>
-                          )}
-                        </div>
+                return (
+                  <div
+                    key={doc.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => openNotaryDocumentModal(doc)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openNotaryDocumentModal(doc);
+                      }
+                    }}
+                    className="group cursor-pointer rounded-2xl bg-gradient-to-br from-[#0F1E3A] to-[#0B152A] hover:from-[#172B52] hover:to-[#0F1E3A] border border-[#D4AF37]/30 hover:border-[#D4AF37]/75 p-3.5 flex items-center gap-3 transition-all shadow-xs"
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#F2D388] flex items-center justify-center shrink-0">
+                      <Icon className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs sm:text-[13px] font-bold text-white truncate group-hover:text-[#F5D77A] transition-colors">
+                        {shortLabel}
+                      </div>
+                      <div className="text-[10.5px] font-mono-num text-[#D4AF37]/90 truncate mt-0.5">
+                        {regCode}
                       </div>
                     </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+                    {allowDelete && (
+                      <button
+                        type="button"
+                        disabled={isDeletingThis}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setConfirmDeleteDoc(doc);
+                        }}
+                        title="Excluir certidão"
+                        aria-label="Excluir certidão"
+                        className="p-1.5 rounded-lg text-rose-300/80 hover:text-rose-200 hover:bg-rose-500/20 shrink-0 transition-colors disabled:opacity-40"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
-      {/* ABA 2: CERTIFICADOS E DIPLOMAS */}
+      {/* ABA 2: CERTIFICADOS E DIPLOMAS (Separados em 2 grades compactas) */}
       {activeTab === 'diplomas' && (
         <div className="space-y-5">
-          {/* Diplomas Universitários */}
+          {/* Área 1: Certificados Profissionais & Acadêmicos */}
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
-                <GraduationCap className="w-3.5 h-3.5" />
-                <span>Diplomas Universitários ({diplomas.length})</span>
-              </h4>
-              {diplomas.length > 0 && (
-                <span className="text-[10px] text-blue-200/70">Clique no diploma para ampliar</span>
-              )}
-            </div>
+            <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+              <Award className="w-3.5 h-3.5" />
+              <span>Certificados ({(citizen.approvedBar ? 1 : 0) + legacyCourses.length})</span>
+            </h4>
 
-            {diplomas.length === 0 ? (
+            {!citizen.approvedBar && legacyCourses.length === 0 ? (
               <div className="p-4 rounded-2xl bg-black/20 border border-white/10 text-xs text-blue-100/75">
-                Nenhum diploma universitário oficial emitido até o momento.
+                Nenhum certificado profissional ou acadêmico registrado.
               </div>
             ) : (
-              <div className={`grid ${twoColGrid} gap-3`}>
-                {diplomas.map((dip) => (
-                  <BritishDiplomaCard
-                    key={dip.id}
-                    diploma={dip}
-                    citizen={citizen}
-                    onClick={() => setDiplomaModal(dip)}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Habilitação Jurídica & Cursos Concluídos */}
-          {(citizen.approvedBar || legacyCourses.length > 0) && (
-            <div className="space-y-2.5">
-              <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
-                <Award className="w-3.5 h-3.5" />
-                <span>Certificações Profissionais &amp; Acadêmicas</span>
-              </h4>
-
               <div className={`grid ${twoColGrid} gap-3`}>
                 {citizen.approvedBar && (
                   <button
@@ -690,7 +569,7 @@ export function ProfileDocumentsSection({
                         variant: 'bar',
                         title: 'Certificado de Habilitação na Ordem dos Advogados',
                         subtitle: 'Ordem dos Advogados do Reino Unido',
-                        protocol: `OAB-RU-${citizen.userId.slice(0, 6).toUpperCase()}`,
+                        protocol: `ORDEM-UK-${citizen.userId.slice(0, 6).toUpperCase()}`,
                         issuedAt: citizen.updatedAt || regTimestamp,
                         parties: fullName,
                         metadata: [
@@ -708,38 +587,25 @@ export function ProfileDocumentsSection({
                         signer: 'Conselho Geral da Ordem dos Advogados · Reino Unido',
                       })
                     }
-                    className="text-left p-4 rounded-2xl bg-gradient-to-br from-[#0F234A] to-[#1A3566] border border-emerald-400/40 hover:border-emerald-300/75 transition-all space-y-2 group"
+                    className="group text-left rounded-2xl bg-gradient-to-br from-[#0F234A] to-[#0B152A] hover:from-[#173063] hover:to-[#0F234A] border border-emerald-400/35 hover:border-emerald-300/70 p-3.5 flex items-center gap-3 transition-all"
                   >
-                    <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-300">
-                        <Scale className="w-3.5 h-3.5" />
+                    <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shrink-0">
+                      <Scale className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs sm:text-[13px] font-bold text-white truncate group-hover:text-emerald-200 transition-colors">
                         Ordem dos Advogados
-                      </span>
-                      <span className="font-mono-num text-[10px] text-emerald-200/80">
-                        OAB-{citizen.userId.slice(0, 6).toUpperCase()}
-                      </span>
-                    </div>
-                    <div className="font-display text-sm font-bold text-white">
-                      {inflectGender(citizen.gender, 'Advogado Habilitado', 'Advogada Habilitada', 'Advocacia Habilitada')} · Reino Unido
-                    </div>
-                    <div className="text-[11px] text-blue-100/85">
-                      Titular: <strong>{fullName}</strong> ({genderLabel})
-                    </div>
-                    <div className="pt-1 flex items-center justify-between text-[10px] text-emerald-300">
-                      <span className="inline-flex items-center gap-1 font-semibold">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        Ativo na Suprema Corte
-                      </span>
-                      <span className="inline-flex items-center gap-1 text-amber-200/85 group-hover:text-amber-200">
-                        <Maximize2 className="w-3 h-3" />
-                        Ampliar
-                      </span>
+                      </div>
+                      <div className="text-[10.5px] font-mono-num text-emerald-300/90 truncate mt-0.5">
+                        ORDEM-UK-{citizen.userId.slice(0, 6).toUpperCase()}
+                      </div>
                     </div>
                   </button>
                 )}
 
                 {legacyCourses.map((courseTitle) => {
                   const defaultUni = companies.find((c) => c.sector === 'education' && c.isPublicUniversity);
+                  const regCode = `CHC-EDU-${citizen.userId.slice(0, 5).toUpperCase()}`;
                   return (
                     <button
                       key={courseTitle}
@@ -749,7 +615,7 @@ export function ProfileDocumentsSection({
                           variant: 'academic',
                           title: `Certificado Acadêmico: ${courseTitle}`,
                           subtitle: 'Departamento de Educação · Certificado Acadêmico',
-                          protocol: `CHC-EDU-${citizen.userId.slice(0, 5).toUpperCase()}`,
+                          protocol: regCode,
                           issuedAt: citizen.updatedAt || regTimestamp,
                           universityName: defaultUni?.name || 'Universidade do Reino Unido',
                           universityLogoUrl: defaultUni?.logoUrl,
@@ -760,31 +626,62 @@ export function ProfileDocumentsSection({
                           body: `Certificamos a conclusão do programa acadêmico "${courseTitle}" por ${fullName}, devidamente averbada nos assentos educacionais do Reino Unido.`,
                         })
                       }
-                      className="text-left p-4 rounded-2xl bg-black/25 hover:bg-black/35 border border-amber-300/30 hover:border-amber-300/65 transition-all space-y-2 group"
+                      className="group text-left rounded-2xl bg-gradient-to-br from-[#0F1E3A] to-[#0B152A] hover:from-[#172B52] hover:to-[#0F1E3A] border border-[#D4AF37]/30 hover:border-[#D4AF37]/75 p-3.5 flex items-center gap-3 transition-all"
                     >
-                      <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
-                        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                          <Award className="w-3.5 h-3.5" />
-                          Certificado Acadêmico
-                        </span>
+                      <div className="w-10 h-10 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#F2D388] flex items-center justify-center shrink-0">
+                        <Award className="w-5 h-5" />
                       </div>
-                      <div className="font-display text-sm font-bold text-white">{courseTitle}</div>
-                      <div className="text-[11px] text-blue-100/85">
-                        Titular: <strong>{fullName}</strong>
-                      </div>
-                      <div className="pt-1 flex items-center justify-between text-[10px] text-amber-200/80 group-hover:text-amber-200">
-                        <span>Departamento de Educação</span>
-                        <span className="inline-flex items-center gap-1 font-semibold">
-                          <Maximize2 className="w-3 h-3" />
-                          Ampliar
-                        </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs sm:text-[13px] font-bold text-white truncate group-hover:text-[#F5D77A] transition-colors">
+                          {courseTitle}
+                        </div>
+                        <div className="text-[10.5px] font-mono-num text-[#D4AF37]/90 truncate mt-0.5">
+                          {regCode}
+                        </div>
                       </div>
                     </button>
                   );
                 })}
               </div>
-            </div>
-          )}
+            )}
+          </div>
+
+          {/* Área 2: Diplomas Universitários */}
+          <div className="space-y-2.5 pt-2 border-t border-white/10">
+            <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+              <GraduationCap className="w-3.5 h-3.5" />
+              <span>Diplomas Universitários ({diplomas.length})</span>
+            </h4>
+
+            {diplomas.length === 0 ? (
+              <div className="p-4 rounded-2xl bg-black/20 border border-white/10 text-xs text-blue-100/75">
+                Nenhum diploma universitário oficial emitido até o momento.
+              </div>
+            ) : (
+              <div className={`grid ${twoColGrid} gap-3`}>
+                {diplomas.map((dip) => (
+                  <button
+                    key={dip.id}
+                    type="button"
+                    onClick={() => setDiplomaModal(dip)}
+                    className="group text-left rounded-2xl bg-gradient-to-br from-[#0F1E3A] to-[#0B152A] hover:from-[#172B52] hover:to-[#0F1E3A] border border-[#D4AF37]/30 hover:border-[#D4AF37]/75 p-3.5 flex items-center gap-3 transition-all"
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#F2D388] flex items-center justify-center shrink-0">
+                      <GraduationCap className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs sm:text-[13px] font-bold text-white truncate group-hover:text-[#F5D77A] transition-colors">
+                        {dip.courseTitle}
+                      </div>
+                      <div className="text-[10.5px] font-mono-num text-[#D4AF37]/90 truncate mt-0.5">
+                        {dip.verificationCode || dip.id.slice(0, 10).toUpperCase()}
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -831,6 +728,26 @@ export function ProfileDocumentsSection({
         onClose={() => setExpandedIdDoc(null)}
         citizen={citizen}
         doc={expandedIdDoc}
+      />
+
+      {/* Modal Oficial do Passaporte Britânico */}
+      <BritishPassportModal
+        open={Boolean(expandedPassportDoc)}
+        onClose={() => setExpandedPassportDoc(null)}
+        citizen={
+          expandedPassportDoc
+            ? citizens.find(
+                (c) =>
+                  c.userId ===
+                  (expandedPassportDoc.holderUserId ||
+                    expandedPassportDoc.involvedUserIds?.[0] ||
+                    expandedPassportDoc.authorId)
+              ) || citizen
+            : null
+        }
+        doc={expandedPassportDoc}
+        notaryDocs={notaryDocs}
+        monarchName={monarchName}
       />
 
       {/* Modal de Confirmação de Exclusão de Certidão */}
