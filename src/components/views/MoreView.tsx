@@ -5290,6 +5290,8 @@ export function MoreView({
                   companies={companies}
                   notaryDocs={notaryDocs}
                   incorporationCertificates={incorporationCerts}
+                  world={world}
+                  barExams={snapshot?.barExams || []}
                   monarchName={world.monarchName}
                   activeTab="docs"
                   onTabChange={(nextTab) => setProfileSubTab(nextTab === 'diplomas' ? 'diplomas' : 'docs')}
@@ -5321,6 +5323,8 @@ export function MoreView({
                   companies={companies}
                   notaryDocs={notaryDocs}
                   incorporationCertificates={incorporationCerts}
+                  world={world}
+                  barExams={snapshot?.barExams || []}
                   monarchName={world.monarchName}
                   activeTab="diplomas"
                   onTabChange={(nextTab) => setProfileSubTab(nextTab === 'docs' ? 'docs' : 'diplomas')}

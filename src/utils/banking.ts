@@ -50,6 +50,36 @@ export function getInstitutionClientCount(c: Pick<Company, 'totalClientes' | 'cl
   return Array.isArray(c.clients) ? c.clients.length : 0;
 }
 
+/**
+ * Calcula os titulares ativos reais de uma instituição financeira diretamente a partir de `citizens`
+ * garantindo que o contador dos cards resumo (ex.: NS&I e Banco Windsor) bata 100% com a lista nominal.
+ */
+export function getActiveInstitutionHolders(
+  inst: Pick<Company, 'id' | 'isPublicSavingsInstitution' | 'name' | 'sector'>,
+  citizens: Citizen[],
+  companies: Company[]
+): Array<{
+  cit: Citizen;
+  checkingAcc: BankAccount | null;
+  hasSavingsHere: boolean;
+}> {
+  const isNsi = isNsICompany(inst);
+  return citizens
+    .map((cit) => {
+      const checkingAcc = isNsi
+        ? null
+        : getCitizenCommercialAccounts(cit, companies).find((a) => a.bankId === inst.id) || null;
+      const hasSavingsHere = Boolean(cit.savingsAccount?.opened && cit.savingsAccount.bankId === inst.id);
+      if (!checkingAcc && !hasSavingsHere) return null;
+      return { cit, checkingAcc, hasSavingsHere };
+    })
+    .filter(Boolean) as Array<{
+    cit: Citizen;
+    checkingAcc: BankAccount | null;
+    hasSavingsHere: boolean;
+  }>;
+}
+
 export function formatClientCountLabel(count: number): string {
   const safe = Math.max(0, Math.round(count || 0));
   return `${safe} ${safe === 1 ? 'cliente' : 'clientes'}`;

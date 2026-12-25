@@ -1,6 +1,8 @@
 import type { NationId, RegionalMinistryId, UniversityDiscipline } from '../data/ukData';
 import type { GenderType } from '../utils/gender';
 import type {
+  AccountabilityJurisdiction,
+  AccountabilityVerdict,
   AgoraPost,
   BankInstantKeyType,
   BarEthicsPenalty,
@@ -75,6 +77,8 @@ import {
   fsCompleteCourseOrBar,
   fsCreateAgoraPost,
   fsCreateAuditReport,
+  fsSubmitAccountabilityReport,
+  fsJudgeAccountabilityReport,
   fsCreateCompany,
   fsDepositCompanyCash,
   fsDistributeCompanyDividends,
@@ -887,6 +891,34 @@ export function createAuditReport(
 ): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsCreateAuditReport(payload);
   return apiRequest<GameSnapshot>('/api/audit/reports', 'POST', token, payload);
+}
+
+export function submitAccountabilityReport(
+  payload: {
+    jurisdiction: AccountabilityJurisdiction;
+    revenueGBP: number;
+    executedExpensesGBP: number;
+    transfersGBP: number;
+    netBalanceGBP: number;
+    budgetReferenceGBP: number;
+    justification: string;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsSubmitAccountabilityReport(payload);
+  return apiRequest<GameSnapshot>('/api/audit/accountability', 'POST', token, payload);
+}
+
+export function judgeAccountabilityReport(
+  payload: {
+    reportId: string;
+    verdict: Exclude<AccountabilityVerdict, 'pending'>;
+    rulingNote: string;
+  },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsJudgeAccountabilityReport(payload);
+  return apiRequest<GameSnapshot>('/api/audit/accountability/judge', 'POST', token, payload);
 }
 
 export function reviewBudgetByAudit(

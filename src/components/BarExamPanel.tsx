@@ -10,7 +10,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import type { BarExam, BarExamQuestion, Citizen, GameSnapshot, WorldState } from '../types/game';
+import type { BarExam, BarExamQuestion, Citizen, GameSnapshot, NotaryDocument, WorldState } from '../types/game';
 import {
   closeBarExam,
   createBarExam,
@@ -23,6 +23,7 @@ interface BarExamPanelProps {
   world: WorldState;
   me: Citizen;
   barExams: BarExam[];
+  notaryDocs?: NotaryDocument[];
   isRoyalAdmin: boolean;
   sessionToken: string | null;
   onSnapshot: (snap: GameSnapshot) => void;
@@ -50,6 +51,7 @@ export function BarExamPanel({
   world,
   me,
   barExams,
+  notaryDocs = [],
   isRoyalAdmin,
   sessionToken,
   onSnapshot,
@@ -417,7 +419,13 @@ export function BarExamPanel({
         {/* Candidate Flow */}
         {me.approvedBar ? (
           <div className="space-y-3">
-            <BarLicenseCard citizen={me} roleTitle={roleTitle} barStatus={myBarStatus} />
+            <BarLicenseCard
+              citizen={me}
+              roleTitle={roleTitle}
+              barStatus={myBarStatus}
+              barExams={barExams}
+              notaryDocs={notaryDocs}
+            />
             <p
               className={`text-xs leading-relaxed ${
                 myBarStatus.status === 'active'

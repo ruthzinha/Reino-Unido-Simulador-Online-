@@ -1766,6 +1766,7 @@ function ReinoUnidoApp() {
         companies={companies}
         notaryDocs={notaryDocs}
         incorporationCertificates={snapshot?.incorporationCertificates || []}
+        barExams={snapshot?.barExams || []}
         sessionToken={sessionToken}
         onClose={() => setProfileModalCitizen(null)}
         onToggleFollow={handleToggleFollow}

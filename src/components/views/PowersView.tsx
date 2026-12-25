@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ArrowLeft,
   Award,
   BarChart3,
   Briefcase,
@@ -109,8 +110,7 @@ import {
   NSI_OFFICIAL_LOGO_URL,
   NSI_OFFICIAL_NAME,
   formatClientCountLabel,
-  getCitizenCommercialAccounts,
-  getInstitutionClientCount,
+  getActiveInstitutionHolders,
   isCommercialBankCompany,
   isNsICompany,
 } from '../../utils/banking';
@@ -454,7 +454,6 @@ export function PowersView({
   const [sabatinaOrgan, setSabatinaOrgan] = useState<'monetaryCommittee' | 'stateCompanyPresident' | 'nsiDirector'>('monetaryCommittee');
   const [sabatinaCompanyId, setSabatinaCompanyId] = useState('');
   const [sabatinaCandidateUid, setSabatinaCandidateUid] = useState('');
-  const [nsiNomineeUid, setNsiNomineeUid] = useState('');
   const [nsiRateDraft, setNsiRateDraft] = useState('');
 
   // Royal Family title granting & Parliamentary PM invitation state
@@ -475,12 +474,12 @@ export function PowersView({
   const isCommonsMP = (world.commonsSeats || []).some((s) => s.userId === me.userId);
   const isLordsPeer =
     (world.lordsSeats || []).some((s) => s.userId === me.userId) || isPeerageTitle(me.royalTitle);
-  const isCentralBankOfficer =
-    !isRoyalAdmin &&
-    (world.centralBankGovernorId === me.userId ||
-      world.centralBankViceGovernorId === me.userId ||
-      (world.monetaryCommittee || []).some((m) => m.userId === me.userId));
-  const canInspectBankClients = isCentralBankOfficer || isRoyalAdmin;
+  const isActiveCentralBankMember =
+    world.centralBankGovernorId === me.userId ||
+    world.centralBankViceGovernorId === me.userId ||
+    (world.monetaryCommittee || []).some((m) => m.userId === me.userId);
+  const isCentralBankOfficer = isActiveCentralBankMember;
+  const canInspectBankClients = isActiveCentralBankMember;
   const nsiCompany = companies.find((c) => isNsICompany(c)) || null;
   const isNsiDirector = Boolean(nsiCompany && nsiCompany.presidentId === me.userId);
   const canAdjustNsiRate = isPM || isNsiDirector || isRoyalAdmin;
@@ -1198,27 +1197,6 @@ export function PowersView({
       onNotify('Indicação enviada para Sabatina no Parlamento!');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro na indicação.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleNominateNsiDirector(e: React.FormEvent) {
-    e.preventDefault();
-    if (!nsiNomineeUid) return;
-    setBusy(true);
-    try {
-      const next = await nominateSabatina(
-        nsiNomineeUid,
-        'stateCompanyPresident',
-        nsiCompany?.id || NSI_COMPANY_ID,
-        sessionToken
-      );
-      onSnapshot(next);
-      setNsiNomineeUid('');
-      onNotify('Indicação para Diretor-Executivo da NS&I enviada para Sabatina no Parlamento!');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao indicar Diretor-Executivo da NS&I.');
     } finally {
       setBusy(false);
     }
@@ -2216,48 +2194,52 @@ export function PowersView({
       {/* 2. 10 DOWNING STREET (EXECUTIVO) */}
       {sub === 'executive' && (
         <div className="space-y-4">
-          <InstitutionBanner
-            src={UK_ASSETS.downingStreet}
-            alt="10 Downing Street — Gabinete do Primeiro-Ministro"
-            eyebrow="10 Downing Street · Londres"
-            title={`Primeiro-Ministro: ${world.pmName || 'Aguardando Eleição'}`}
-          />
+          {execSub !== 'banco' && (
+            <>
+              <InstitutionBanner
+                src={UK_ASSETS.downingStreet}
+                alt="10 Downing Street — Gabinete do Primeiro-Ministro"
+                eyebrow="10 Downing Street · Londres"
+                title={`Primeiro-Ministro: ${world.pmName || 'Aguardando Eleição'}`}
+              />
 
-          {/* Grade Compacta 4 colunas × 2 linhas de ícones coloridos temáticos */}
-          <div className="grid grid-cols-4 gap-2">
-            {[
-              { id: 'chefia' as const, label: 'Chefia', icon: Building2, iconColor: 'text-sky-400', bgTint: 'bg-sky-500/15' },
-              { id: 'secretarias' as const, label: 'Secretarias', icon: Briefcase, iconColor: 'text-indigo-400', bgTint: 'bg-indigo-500/15' },
-              { id: 'cartorio' as const, label: 'Cartório', icon: ShieldCheck, iconColor: 'text-amber-400', bgTint: 'bg-amber-500/15' },
-              { id: 'decretos' as const, label: 'Decretos', icon: FileCheck2, iconColor: 'text-blue-400', bgTint: 'bg-blue-500/15' },
-              { id: 'orcamento' as const, label: 'Orçamento', icon: Wallet, iconColor: 'text-emerald-400', bgTint: 'bg-emerald-500/15' },
-              { id: 'receita' as const, label: 'Impostos', icon: Receipt, iconColor: 'text-amber-400', bgTint: 'bg-amber-500/15' },
-              { id: 'pib' as const, label: 'PIB & Regiões', icon: BarChart3, iconColor: 'text-cyan-400', bgTint: 'bg-cyan-500/15' },
-              { id: 'banco' as const, label: 'Banco Central', icon: Landmark, iconColor: 'text-teal-400', bgTint: 'bg-teal-500/15' },
-            ].map((tile) => {
-              const Icon = tile.icon;
-              const active = execSub === tile.id;
-              return (
-                <button
-                  key={tile.id}
-                  type="button"
-                  onClick={() => setExecSub(tile.id)}
-                  className={`rounded-xl px-1.5 py-2.5 flex flex-col items-center justify-center gap-1.5 border transition-all text-center ${
-                    active
-                      ? 'bg-[#172554] border-[#d4af37] ring-1 ring-[#d4af37]/45 shadow-md'
-                      : 'bg-[#172554]/80 border-blue-400/20 hover:border-blue-300/45 hover:bg-[#1e3a8a]/55'
-                  }`}
-                >
-                  <div className={`w-8 h-8 rounded-lg ${tile.bgTint} flex items-center justify-center shrink-0`}>
-                    <Icon className={`w-4 h-4 ${tile.iconColor}`} />
-                  </div>
-                  <span className={`text-[10px] sm:text-[11px] font-bold leading-tight ${active ? 'text-[#d4af37]' : 'text-slate-100'}`}>
-                    {tile.label}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+              {/* Grade Compacta 4 colunas × 2 linhas de ícones coloridos temáticos */}
+              <div className="grid grid-cols-4 gap-2">
+                {[
+                  { id: 'chefia' as const, label: 'Chefia', icon: Building2, iconColor: 'text-sky-400', bgTint: 'bg-sky-500/15' },
+                  { id: 'secretarias' as const, label: 'Secretarias', icon: Briefcase, iconColor: 'text-indigo-400', bgTint: 'bg-indigo-500/15' },
+                  { id: 'cartorio' as const, label: 'Cartório', icon: ShieldCheck, iconColor: 'text-amber-400', bgTint: 'bg-amber-500/15' },
+                  { id: 'decretos' as const, label: 'Decretos', icon: FileCheck2, iconColor: 'text-blue-400', bgTint: 'bg-blue-500/15' },
+                  { id: 'orcamento' as const, label: 'Orçamento', icon: Wallet, iconColor: 'text-emerald-400', bgTint: 'bg-emerald-500/15' },
+                  { id: 'receita' as const, label: 'Impostos', icon: Receipt, iconColor: 'text-amber-400', bgTint: 'bg-amber-500/15' },
+                  { id: 'pib' as const, label: 'PIB & Regiões', icon: BarChart3, iconColor: 'text-cyan-400', bgTint: 'bg-cyan-500/15' },
+                  { id: 'banco' as const, label: 'Banco Central', icon: Landmark, iconColor: 'text-teal-400', bgTint: 'bg-teal-500/15' },
+                ].map((tile) => {
+                  const Icon = tile.icon;
+                  const active = execSub === tile.id;
+                  return (
+                    <button
+                      key={tile.id}
+                      type="button"
+                      onClick={() => setExecSub(tile.id)}
+                      className={`rounded-xl px-1.5 py-2.5 flex flex-col items-center justify-center gap-1.5 border transition-all text-center ${
+                        active
+                          ? 'bg-[#172554] border-[#d4af37] ring-1 ring-[#d4af37]/45 shadow-md'
+                          : 'bg-[#172554]/80 border-blue-400/20 hover:border-blue-300/45 hover:bg-[#1e3a8a]/55'
+                      }`}
+                    >
+                      <div className={`w-8 h-8 rounded-lg ${tile.bgTint} flex items-center justify-center shrink-0`}>
+                        <Icon className={`w-4 h-4 ${tile.iconColor}`} />
+                      </div>
+                      <span className={`text-[10px] sm:text-[11px] font-bold leading-tight ${active ? 'text-[#d4af37]' : 'text-slate-100'}`}>
+                        {tile.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
 
           {execSub === 'chefia' && (
             <>
@@ -3396,463 +3378,413 @@ export function PowersView({
             />
           )}
 
-          {/* 2B. BANCO DA INGLATERRA & NS&I (Integrado em 10 Downing Street) */}
+          {/* 2B. BANCO DA INGLATERRA (Página Dedicada & Reorganizada) */}
           {execSub === 'banco' && (
             <div className="space-y-5">
-              <InstitutionBanner
-                src={UK_ASSETS.bankEngland}
-                alt="Banco da Inglaterra"
-                subtitle="Banco Central · Threadneedle Street, Londres"
-                title="Banco da Inglaterra"
-                badge={
-                  <button
-                    type="button"
-                    onClick={() => setExecSub('pib')}
-                    className="px-3 py-1.5 rounded-xl bg-[#172554]/85 hover:bg-[#172554] border border-[#d4af37]/55 text-amber-200 text-[11px] font-bold inline-flex items-center gap-1.5 backdrop-blur-sm transition-colors"
-                  >
-                    <BarChart3 className="w-3.5 h-3.5 text-sky-400" />
-                    <span>Ver PIB &amp; Regiões</span>
-                  </button>
-                }
-              />
+              {/* 1. CABEÇALHO INSTITUCIONAL */}
+              <div className="space-y-3">
+                <button
+                  type="button"
+                  onClick={() => setExecSub('chefia')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#172554] hover:bg-[#1e3a8a]/70 border border-[#d4af37]/45 text-xs font-bold text-[#F5D77A] transition-colors"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Voltar</span>
+                </button>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="p-3.5 rounded-2xl bg-[#172554] border border-amber-400/40 text-xs shadow-sm">
-                  <div className="text-slate-300">Taxa Básica de Juros</div>
-                  <div className="font-display text-lg font-bold text-[#d4af37] font-mono-num">{world.bankRate}%</div>
+                <InstitutionBanner
+                  src={UK_ASSETS.bankEngland}
+                  alt="Banco da Inglaterra"
+                  subtitle="Banco da Inglaterra · Threadneedle Street, Londres"
+                  title="Banco da Inglaterra"
+                />
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="p-3.5 rounded-2xl bg-[#172554] border border-amber-400/40 text-xs shadow-sm">
+                    <div className="text-slate-300">Taxa Básica de Juros</div>
+                    <div className="font-display text-lg sm:text-xl font-bold text-[#d4af37] font-mono-num mt-0.5">
+                      {world.bankRate}%
+                    </div>
+                  </div>
+                  <div className="p-3.5 rounded-2xl bg-[#172554] border border-blue-400/25 text-xs shadow-sm">
+                    <div className="text-slate-300">Inflação Anual</div>
+                    <div className="font-display text-lg sm:text-xl font-bold text-rose-300 font-mono-num mt-0.5">
+                      {world.inflation}%
+                    </div>
+                  </div>
                 </div>
-                <div className="p-3.5 rounded-2xl bg-[#172554] border border-blue-400/25 text-xs shadow-sm">
-                  <div className="text-slate-300">Inflação Anual</div>
-                  <div className="font-display text-lg font-bold text-rose-300 font-mono-num">{world.inflation}%</div>
-                </div>
-                <div className="p-3.5 rounded-2xl bg-[#172554] border border-blue-400/25 text-xs shadow-sm">
-                  <div className="text-slate-300">Desemprego</div>
-                  <div className="font-display text-lg font-bold text-sky-300 font-mono-num">{world.unemployment}%</div>
-                </div>
-                <div className="p-3.5 rounded-2xl bg-[#172554] border border-emerald-400/30 text-xs shadow-sm">
-                  <div className="text-slate-300">Crescimento do PIB</div>
-                  <div className="font-display text-lg font-bold text-emerald-300 font-mono-num">+{world.gdpGrowth}%</div>
-                </div>
+
+                {isActiveCentralBankMember && (
+                  <form
+                    onSubmit={handleUpdateBankRate}
+                    className="p-4 rounded-2xl bg-[#172554] border border-[#d4af37]/40 flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
+                        <Building2 className="w-4 h-4" />
+                        <span>Alterar Taxa Básica de Juros</span>
+                      </div>
+                      <p className="text-[11px] text-slate-300">
+                        Taxa vigente: <strong className="font-mono-num text-amber-200">{world.bankRate}%</strong> · Inflação:{' '}
+                        <strong className="font-mono-num text-rose-300">{world.inflation}%</strong>
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={bankRateDraft}
+                        onChange={(e) => setBankRateDraft(e.target.value)}
+                        placeholder="4,75"
+                        className="w-24 px-3 py-2 rounded-xl border border-white/15 bg-[#121F46] text-xs font-mono-num font-bold text-white"
+                      />
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="py-2 px-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold whitespace-nowrap"
+                      >
+                        Aplicar Taxa (%)
+                      </button>
+                    </div>
+                  </form>
+                )}
               </div>
 
-              {/* Demonstrativo Financeiro & Gráficos (compartilhado com Orçamento & Folha) */}
-              <TreasuryFinancePanel
-                world={world}
-                treasuryTransactions={treasuryTransactions}
-                openContracts={openContracts}
-                nsiCompany={nsiCompany}
-                fallbackBudgetAlloc={{
-                  educationGBP: Math.max(0, parseFlexibleDecimal(eduAlloc) || 0),
-                  justiceSecurityGBP: Math.max(0, parseFlexibleDecimal(justAlloc) || 0),
-                  tradeTechGBP: Math.max(0, parseFlexibleDecimal(tradeAlloc) || 0),
-                  devolvedTransfersGBP: Math.max(0, parseFlexibleDecimal(devolvedAlloc) || 0),
-                  publicDebtServiceGBP: Math.max(0, parseFlexibleDecimal(debtAlloc) || 0),
-                }}
-                fallbackTaxRatePct={parseFlexibleDecimal(budgetTaxRate) || 20}
-                contextLabel="Banco da Inglaterra & Tesouro · Demonstrativo Financeiro"
-              />
+              {/* 2. DIRETORIA & COMITÊ MONETÁRIO */}
+              <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-5">
+                {(() => {
+                  const committee = world.monetaryCommittee || [];
+                  const govCit = world.centralBankGovernorId
+                    ? citizens.find((c) => c.userId === world.centralBankGovernorId)
+                    : undefined;
+                  const viceGovCit = world.centralBankViceGovernorId
+                    ? citizens.find((c) => c.userId === world.centralBankViceGovernorId)
+                    : undefined;
+                  const isCommitteeMember = committee.some((m) => m.userId === me.userId);
+                  const canAssignCb = isRoyalAdmin || world.centralBankGovernorId === me.userId;
 
-          {/* Liderança, Comitê Monetário & Taxa Básica */}
-          <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-5">
-            {(() => {
-              const committee = world.monetaryCommittee || [];
-              const govCit = world.centralBankGovernorId
-                ? citizens.find((c) => c.userId === world.centralBankGovernorId)
-                : undefined;
-              const viceGovCit = world.centralBankViceGovernorId
-                ? citizens.find((c) => c.userId === world.centralBankViceGovernorId)
-                : undefined;
-              const isCommitteeMember = !isRoyalAdmin && committee.some((m) => m.userId === me.userId);
-              const canAssignCb = isRoyalAdmin || world.centralBankGovernorId === me.userId;
-
-              return (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                  <div className="p-3.5 rounded-xl bg-[#172554] border border-[#d4af37]/50 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="relative shrink-0">
-                          {world.centralBankGovernorId && world.centralBankGovernorName ? (
-                            <div className="p-0.5 rounded-xl bg-gradient-to-br from-[#f3d479] via-[#d4af37] to-[#8a6a12] shadow-md">
-                              <CitizenAvatar
-                                avatarUrl={govCit?.avatarUrl}
-                                avatar={govCit?.avatar}
-                                name={world.centralBankGovernorName}
-                                partyColor="#D97706"
-                                sizeClass="w-11 h-11"
-                                textClass="text-base"
-                                roundedClass="rounded-[10px]"
-                              />
-                            </div>
-                          ) : (
-                            <div className="w-12 h-12 rounded-xl border border-dashed border-[#d4af37]/55 bg-[#172554] flex items-center justify-center text-xs font-bold text-[#d4af37] shrink-0">
-                              1º
-                            </div>
-                          )}
-                          {world.centralBankGovernorId && world.centralBankGovernorName && (
-                            <span className="absolute -top-1.5 -left-1.5 px-1.5 py-0.5 rounded-md bg-[#d4af37] text-[#0f172a] text-[10px] font-extrabold shadow-sm font-mono-num">
-                              1º
-                            </span>
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
-                            1º · Governador do Banco da Inglaterra
-                          </div>
-                          <div className="font-bold text-sm text-white leading-snug break-words mt-0.5">
-                            {world.centralBankGovernorName || 'Cargo Vago'}
-                          </div>
-                          <div className="text-[10px] text-slate-400">Suprapartidário</div>
-                        </div>
-                      </div>
-                      {!world.centralBankGovernorId && isCommitteeMember && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => handleCbLeadership('president')}
-                          className="px-2.5 py-1.5 rounded-lg bg-[#d4af37] hover:bg-amber-400 text-[#0f172a] font-bold whitespace-nowrap"
-                        >
-                          Assumir
-                        </button>
-                      )}
-                    </div>
-                    {canAssignCb && committee.length > 0 && (
-                      <div className="flex gap-1.5 pt-1.5 border-t border-white/10">
-                        <select
-                          value={cbLeaderPick.president || ''}
-                          onChange={(e) => setCbLeaderPick((p) => ({ ...p, president: e.target.value }))}
-                          className="flex-1 min-w-0 px-2 py-1 rounded-lg border border-[var(--line)] bg-[var(--paper)] text-[11px]"
-                        >
-                          <option value="">Designar membro...</option>
-                          {committee.map((m) => (
-                            <option key={m.userId} value={m.userId}>
-                              {m.nome}
-                            </option>
-                          ))}
-                        </select>
-                        <button
-                          type="button"
-                          disabled={busy || !cbLeaderPick.president}
-                          onClick={() => handleCbLeadership('president', cbLeaderPick.president)}
-                          className="px-2.5 py-1 rounded-lg bg-[#d4af37] text-[#0f172a] font-bold disabled:opacity-50"
-                        >
-                          Definir
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="p-3.5 rounded-xl bg-[#172554] border border-blue-400/25 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="relative shrink-0">
-                          {world.centralBankViceGovernorId && world.centralBankViceGovernorName ? (
-                            <div className="p-0.5 rounded-xl bg-gradient-to-br from-[#f3d479] via-[#d4af37] to-[#8a6a12] shadow-md">
-                              <CitizenAvatar
-                                avatarUrl={viceGovCit?.avatarUrl}
-                                avatar={viceGovCit?.avatar}
-                                name={world.centralBankViceGovernorName}
-                                partyColor="#0284C7"
-                                sizeClass="w-11 h-11"
-                                textClass="text-base"
-                                roundedClass="rounded-[10px]"
-                              />
-                            </div>
-                          ) : (
-                            <div className="w-12 h-12 rounded-xl border border-dashed border-[#d4af37]/45 bg-[#172554] flex items-center justify-center text-xs font-bold text-[#d4af37] shrink-0">
-                              2º
-                            </div>
-                          )}
-                          {world.centralBankViceGovernorId && world.centralBankViceGovernorName && (
-                            <span className="absolute -top-1.5 -left-1.5 px-1.5 py-0.5 rounded-md bg-[#d4af37] text-[#0f172a] text-[10px] font-extrabold shadow-sm font-mono-num">
-                              2º
-                            </span>
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-sky-300">
-                            2º · Vice-Governador do Banco da Inglaterra
-                          </div>
-                          <div className="font-bold text-sm text-white leading-snug break-words mt-0.5">
-                            {world.centralBankViceGovernorName || 'Cargo Vago'}
-                          </div>
-                          <div className="text-[10px] text-slate-400">Suprapartidário</div>
-                        </div>
-                      </div>
-                      {!world.centralBankViceGovernorId && isCommitteeMember && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => handleCbLeadership('vice')}
-                          className="px-2.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold whitespace-nowrap"
-                        >
-                          Assumir
-                        </button>
-                      )}
-                    </div>
-                    {canAssignCb && committee.length > 0 && (
-                      <div className="flex gap-1.5 pt-1.5 border-t border-white/10">
-                        <select
-                          value={cbLeaderPick.vice || ''}
-                          onChange={(e) => setCbLeaderPick((p) => ({ ...p, vice: e.target.value }))}
-                          className="flex-1 min-w-0 px-2 py-1 rounded-lg border border-[var(--line)] bg-[var(--paper)] text-[11px]"
-                        >
-                          <option value="">Designar membro...</option>
-                          {committee.map((m) => (
-                            <option key={m.userId} value={m.userId}>
-                              {m.nome}
-                            </option>
-                          ))}
-                        </select>
-                        <button
-                          type="button"
-                          disabled={busy || !cbLeaderPick.vice}
-                          onClick={() => handleCbLeadership('vice', cbLeaderPick.vice)}
-                          className="px-2.5 py-1 rounded-lg bg-sky-500 text-slate-950 font-bold disabled:opacity-50"
-                        >
-                          Definir
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })()}
-
-            {/* Membros do Comitê Monetário */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-              {(world.monetaryCommittee || []).length === 0 ? (
-                <div className="md:col-span-3 p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs text-[var(--ink-soft)]">
-                  Comitê Monetário sem membros empossados no momento. Utilize a indicação para Sabatina abaixo (exige cidadão Sem partido).
-                </div>
-              ) : (
-                (world.monetaryCommittee || []).map((m) => {
-                  const memCit = citizens.find((c) => c.userId === m.userId);
                   return (
-                    <div
-                      key={m.userId}
-                      className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex items-center gap-2.5 text-xs"
-                    >
-                      <CitizenAvatar
-                        avatarUrl={memCit?.avatarUrl}
-                        avatar={memCit?.avatar}
-                        name={m.nome}
-                        partyColor="#64748B"
-                        sizeClass="w-9 h-9"
-                        textClass="text-sm"
-                        roundedClass="rounded-lg"
-                      />
-                      <div className="min-w-0">
-                        <div className="text-[10px] text-amber-300 font-semibold leading-snug">
-                          {m.roleTitle || 'Diretor(a) do Comitê Monetário'}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                      <div className="p-3.5 rounded-xl bg-[#172554] border border-[#d4af37]/50 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="relative shrink-0">
+                              {world.centralBankGovernorId && world.centralBankGovernorName ? (
+                                <div className="p-0.5 rounded-xl bg-gradient-to-br from-[#f3d479] via-[#d4af37] to-[#8a6a12] shadow-md">
+                                  <CitizenAvatar
+                                    avatarUrl={govCit?.avatarUrl}
+                                    avatar={govCit?.avatar}
+                                    name={world.centralBankGovernorName}
+                                    partyColor="#D97706"
+                                    sizeClass="w-11 h-11"
+                                    textClass="text-base"
+                                    roundedClass="rounded-[10px]"
+                                  />
+                                </div>
+                              ) : (
+                                <div className="w-12 h-12 rounded-xl border border-dashed border-[#d4af37]/55 bg-[#172554] flex items-center justify-center text-xs font-bold text-[#d4af37] shrink-0">
+                                  1º
+                                </div>
+                              )}
+                              {world.centralBankGovernorId && world.centralBankGovernorName && (
+                                <span className="absolute -top-1.5 -left-1.5 px-1.5 py-0.5 rounded-md bg-[#d4af37] text-[#0f172a] text-[10px] font-extrabold shadow-sm font-mono-num">
+                                  1º
+                                </span>
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
+                                1º · Governador do Banco da Inglaterra
+                              </div>
+                              <div className="font-bold text-sm text-white leading-snug break-words mt-0.5">
+                                {world.centralBankGovernorName || 'Cargo Vago'}
+                              </div>
+                              <div className="text-[10px] text-slate-400">Suprapartidário</div>
+                            </div>
+                          </div>
+                          {!world.centralBankGovernorId && isCommitteeMember && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleCbLeadership('president')}
+                              className="px-2.5 py-1.5 rounded-lg bg-[#d4af37] hover:bg-amber-400 text-[#0f172a] font-bold whitespace-nowrap"
+                            >
+                              Assumir
+                            </button>
+                          )}
                         </div>
-                        <div className="font-bold text-white leading-snug break-words">{m.nome}</div>
-                        <div className="text-[10px] text-[var(--ink-soft)]">Suprapartidário</div>
+                        {canAssignCb && committee.length > 0 && (
+                          <div className="flex gap-1.5 pt-1.5 border-t border-white/10">
+                            <select
+                              value={cbLeaderPick.president || ''}
+                              onChange={(e) => setCbLeaderPick((p) => ({ ...p, president: e.target.value }))}
+                              className="flex-1 min-w-0 px-2 py-1 rounded-lg border border-[var(--line)] bg-[var(--paper)] text-[11px]"
+                            >
+                              <option value="">Designar membro...</option>
+                              {committee.map((m) => (
+                                <option key={m.userId} value={m.userId}>
+                                  {m.nome}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              disabled={busy || !cbLeaderPick.president}
+                              onClick={() => handleCbLeadership('president', cbLeaderPick.president)}
+                              className="px-2.5 py-1 rounded-lg bg-[#d4af37] text-[#0f172a] font-bold disabled:opacity-50"
+                            >
+                              Definir
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="p-3.5 rounded-xl bg-[#172554] border border-blue-400/25 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="relative shrink-0">
+                              {world.centralBankViceGovernorId && world.centralBankViceGovernorName ? (
+                                <div className="p-0.5 rounded-xl bg-gradient-to-br from-[#f3d479] via-[#d4af37] to-[#8a6a12] shadow-md">
+                                  <CitizenAvatar
+                                    avatarUrl={viceGovCit?.avatarUrl}
+                                    avatar={viceGovCit?.avatar}
+                                    name={world.centralBankViceGovernorName}
+                                    partyColor="#0284C7"
+                                    sizeClass="w-11 h-11"
+                                    textClass="text-base"
+                                    roundedClass="rounded-[10px]"
+                                  />
+                                </div>
+                              ) : (
+                                <div className="w-12 h-12 rounded-xl border border-dashed border-[#d4af37]/45 bg-[#172554] flex items-center justify-center text-xs font-bold text-[#d4af37] shrink-0">
+                                  2º
+                                </div>
+                              )}
+                              {world.centralBankViceGovernorId && world.centralBankViceGovernorName && (
+                                <span className="absolute -top-1.5 -left-1.5 px-1.5 py-0.5 rounded-md bg-[#d4af37] text-[#0f172a] text-[10px] font-extrabold shadow-sm font-mono-num">
+                                  2º
+                                </span>
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-[10px] font-bold uppercase tracking-wider text-sky-300">
+                                2º · Vice-Governador do Banco da Inglaterra
+                              </div>
+                              <div className="font-bold text-sm text-white leading-snug break-words mt-0.5">
+                                {world.centralBankViceGovernorName || 'Cargo Vago'}
+                              </div>
+                              <div className="text-[10px] text-slate-400">Suprapartidário</div>
+                            </div>
+                          </div>
+                          {!world.centralBankViceGovernorId && isCommitteeMember && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleCbLeadership('vice')}
+                              className="px-2.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold whitespace-nowrap"
+                            >
+                              Assumir
+                            </button>
+                          )}
+                        </div>
+                        {canAssignCb && committee.length > 0 && (
+                          <div className="flex gap-1.5 pt-1.5 border-t border-white/10">
+                            <select
+                              value={cbLeaderPick.vice || ''}
+                              onChange={(e) => setCbLeaderPick((p) => ({ ...p, vice: e.target.value }))}
+                              className="flex-1 min-w-0 px-2 py-1 rounded-lg border border-[var(--line)] bg-[var(--paper)] text-[11px]"
+                            >
+                              <option value="">Designar membro...</option>
+                              {committee.map((m) => (
+                                <option key={m.userId} value={m.userId}>
+                                  {m.nome}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              disabled={busy || !cbLeaderPick.vice}
+                              onClick={() => handleCbLeadership('vice', cbLeaderPick.vice)}
+                              className="px-2.5 py-1 rounded-lg bg-sky-500 text-slate-950 font-bold disabled:opacity-50"
+                            >
+                              Definir
+                            </button>
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
-                })
-              )}
-            </div>
+                })()}
 
-            {isCentralBankOfficer && (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-1">
-                <form
-                  onSubmit={handleUpdateBankRate}
-                  className="lg:col-span-4 p-4 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-2.5 h-fit"
-                >
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
-                    <Building2 className="w-4 h-4" />
-                    <span>Alterar Taxa Básica de Juros</span>
-                  </div>
-                  <p className="text-[11px] text-[var(--ink-soft)]">
-                    Taxa vigente: <strong className="font-mono-num text-amber-200">{world.bankRate}%</strong> · Inflação:{' '}
-                    <strong className="font-mono-num text-rose-300">{world.inflation}%</strong>
-                  </p>
-                  <div className="flex items-center gap-2">
+                {/* Membros do Comitê Monetário */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                  {(world.monetaryCommittee || []).length === 0 ? (
+                    <div className="md:col-span-3 p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs text-[var(--ink-soft)]">
+                      Comitê Monetário sem membros empossados no momento. Utilize a indicação para Sabatina abaixo (exige cidadão Sem partido).
+                    </div>
+                  ) : (
+                    (world.monetaryCommittee || []).map((m) => {
+                      const memCit = citizens.find((c) => c.userId === m.userId);
+                      return (
+                        <div
+                          key={m.userId}
+                          className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex items-center gap-2.5 text-xs"
+                        >
+                          <CitizenAvatar
+                            avatarUrl={memCit?.avatarUrl}
+                            avatar={memCit?.avatar}
+                            name={m.nome}
+                            partyColor="#64748B"
+                            sizeClass="w-9 h-9"
+                            textClass="text-sm"
+                            roundedClass="rounded-lg"
+                          />
+                          <div className="min-w-0">
+                            <div className="text-[10px] text-amber-300 font-semibold leading-snug">
+                              {m.roleTitle || 'Diretor(a) do Comitê Monetário'}
+                            </div>
+                            <div className="font-bold text-white leading-snug break-words">{m.nome}</div>
+                            <div className="text-[10px] text-[var(--ink-soft)]">Suprapartidário</div>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {isActiveCentralBankMember && (
+                  <form
+                    onSubmit={handlePublishCbMinute}
+                    className="p-4 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-2.5"
+                  >
+                    <div className="text-xs font-bold text-amber-300">
+                      Publicar Ata do Comitê de Política Monetária
+                    </div>
                     <input
                       type="text"
-                      inputMode="decimal"
-                      value={bankRateDraft}
-                      onChange={(e) => setBankRateDraft(e.target.value)}
-                      placeholder="4,75"
-                      className="w-28 px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs font-mono-num font-bold"
+                      required
+                      value={cbMinuteTitle}
+                      onChange={(e) => setCbMinuteTitle(e.target.value)}
+                      placeholder="Título da Ata (ex: Ata da 14ª Reunião do Comitê Monetário)"
+                      className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
+                    />
+                    <textarea
+                      rows={2}
+                      required
+                      value={cbMinuteSummary}
+                      onChange={(e) => setCbMinuteSummary(e.target.value)}
+                      placeholder="Fundamentação técnica sobre juros, liquidez e projeção de inflação..."
+                      className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
+                    />
+                    <AttachmentPicker
+                      compact
+                      docUrl={cbMinuteDocUrl}
+                      pdfName={cbMinutePdfName}
+                      pdfDataUrl={cbMinutePdfDataUrl}
+                      onChangeDocUrl={setCbMinuteDocUrl}
+                      onChangePdf={(n, d) => {
+                        setCbMinutePdfName(n);
+                        setCbMinutePdfDataUrl(d);
+                      }}
+                      onError={onNotify}
                     />
                     <button
                       type="submit"
                       disabled={busy}
-                      className="flex-1 py-2 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold"
+                      className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold"
                     >
-                      Aplicar Taxa (%)
+                      Publicar Ata Oficial do Banco Central
                     </button>
-                  </div>
-                </form>
+                  </form>
+                )}
 
-                <form
-                  onSubmit={handlePublishCbMinute}
-                  className="lg:col-span-8 p-4 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-2.5"
-                >
-                  <div className="text-xs font-bold text-amber-300">
-                    Publicar Ata do Comitê de Política Monetária
+                {/* Atas do Comitê de Política Monetária */}
+                <div className="pt-2 border-t border-[var(--line)] space-y-2">
+                  <div className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                    Atas do Comitê de Política Monetária ({(world.centralBankMinutes || []).length})
                   </div>
-                  <input
-                    type="text"
-                    required
-                    value={cbMinuteTitle}
-                    onChange={(e) => setCbMinuteTitle(e.target.value)}
-                    placeholder="Título da Ata (ex: Ata da 14ª Reunião do Comitê Monetário)"
-                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
-                  />
-                  <textarea
-                    rows={2}
-                    required
-                    value={cbMinuteSummary}
-                    onChange={(e) => setCbMinuteSummary(e.target.value)}
-                    placeholder="Fundamentação técnica sobre juros, liquidez e projeção de inflação..."
-                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
-                  />
-                  <AttachmentPicker
-                    compact
-                    docUrl={cbMinuteDocUrl}
-                    pdfName={cbMinutePdfName}
-                    pdfDataUrl={cbMinutePdfDataUrl}
-                    onChangeDocUrl={setCbMinuteDocUrl}
-                    onChangePdf={(n, d) => {
-                      setCbMinutePdfName(n);
-                      setCbMinutePdfDataUrl(d);
-                    }}
-                    onError={onNotify}
-                  />
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold"
-                  >
-                    Publicar Ata Oficial do Banco Central
-                  </button>
-                </form>
-              </div>
-            )}
-
-            {/* Atas do Banco Central */}
-            <div className="pt-2 border-t border-[var(--line)] space-y-2">
-              <div className="text-xs font-bold uppercase tracking-wider text-amber-300">
-                Atas do Comitê de Política Monetária ({(world.centralBankMinutes || []).length})
-              </div>
-              {(world.centralBankMinutes || []).length === 0 ? (
-                <p className="text-xs text-[var(--ink-soft)]">
-                  Nenhuma ata monetária publicada até o momento.
-                </p>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                  {(world.centralBankMinutes || []).slice(0, 8).map((min) => (
-                    <div
-                      key={min.id}
-                      className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs space-y-1.5"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-bold text-amber-200">{min.title}</span>
-                        <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono-num text-[10px] font-bold">
-                          Juros {min.ratePct}% · IPCA {min.inflationPct}%
-                        </span>
-                      </div>
-                      <p className="text-[var(--ink-soft)]">{min.summary}</p>
-                      <div className="text-[11px] text-[var(--ink-soft)]">
-                        Relatoria: <strong>{min.authorName}</strong> ·{' '}
-                        {new Date(min.createdAt).toLocaleDateString('pt-BR')}
-                      </div>
-                      <AttachmentBadges docUrl={min.docUrl} pdfName={min.pdfName} pdfDataUrl={min.pdfDataUrl} />
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Gestão Centralizada da NS&I (Poupança e Investimentos Nacionais) */}
-          {(() => {
-            const directorCit = nsiCompany?.presidentId
-              ? citizens.find((c) => c.userId === nsiCompany.presidentId)
-              : undefined;
-            const currentNsiRate = nsiCompany?.savingsInterestRatePct ?? 4.25;
-            return (
-              <div className="bg-[#172554] border border-[#d4af37]/50 rounded-2xl p-5 space-y-4 shadow-md">
-                <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-                  <img
-                    src={nsiCompany?.logoUrl || NSI_OFFICIAL_LOGO_URL}
-                    alt={NSI_OFFICIAL_NAME}
-                    className="w-16 h-16 rounded-2xl object-cover border-2 border-[#d4af37]/70 shrink-0 shadow-md"
-                  />
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
-                      Poupança Estatal · Garantia 100% do Tesouro Nacional
-                    </div>
-                    <h3 className="font-display text-base sm:text-lg font-bold text-white leading-snug">
-                      {NSI_OFFICIAL_NAME}
-                    </h3>
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-300">
-                      <span>
-                        Diretor-Executivo: <strong className="text-white">{nsiCompany?.presidentName || 'Cargo Vago'}</strong>
-                      </span>
-                      <span className="font-mono-num">
-                        Rendimento: <strong className="text-emerald-300">{currentNsiRate.toFixed(2)}% a.a.</strong>
-                      </span>
-                      <span className="font-mono-num text-[#d4af37]">
-                        {formatClientCountLabel(nsiCompany ? getInstitutionClientCount(nsiCompany) : 0)}
-                      </span>
-                    </div>
-                  </div>
-                  {directorCit && (
-                    <div className="p-0.5 rounded-xl bg-gradient-to-br from-[#f3d479] via-[#d4af37] to-[#8a6a12] shrink-0 self-start sm:self-center">
-                      <CitizenAvatar
-                        avatarUrl={directorCit.avatarUrl}
-                        avatar={directorCit.avatar}
-                        name={directorCit.politicalName}
-                        sizeClass="w-11 h-11"
-                        textClass="text-sm"
-                        roundedClass="rounded-[10px]"
-                      />
+                  {(world.centralBankMinutes || []).length === 0 ? (
+                    <p className="text-xs text-[var(--ink-soft)]">
+                      Nenhuma ata monetária publicada até o momento.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                      {(world.centralBankMinutes || []).slice(0, 8).map((min) => (
+                        <div
+                          key={min.id}
+                          className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs space-y-1.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-bold text-amber-200">{min.title}</span>
+                            <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono-num text-[10px] font-bold">
+                              Juros {min.ratePct}% · IPCA {min.inflationPct}%
+                            </span>
+                          </div>
+                          <p className="text-[var(--ink-soft)]">{min.summary}</p>
+                          <div className="text-[11px] text-[var(--ink-soft)]">
+                            Relatoria: <strong>{min.authorName}</strong> ·{' '}
+                            {new Date(min.createdAt).toLocaleDateString('pt-BR')}
+                          </div>
+                          <AttachmentBadges docUrl={min.docUrl} pdfName={min.pdfName} pdfDataUrl={min.pdfDataUrl} />
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>
+              </div>
 
-                {(isPM || isRoyalAdmin || canAdjustNsiRate) && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-3 border-t border-white/10">
-                    {(isPM || isRoyalAdmin) && (
-                      <form onSubmit={handleNominateNsiDirector} className="space-y-2">
-                        <label className="block text-[11px] font-bold text-[#d4af37]">
-                          Indicar Diretor-Executivo da NS&I (via Sabatina)
-                        </label>
-                        <div className="flex flex-wrap gap-2">
-                          <select
-                            required
-                            value={nsiNomineeUid}
-                            onChange={(e) => setNsiNomineeUid(e.target.value)}
-                            className="flex-1 min-w-[160px] px-2.5 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                          >
-                            <option value="">Selecionar cidadão...</option>
-                            {nonRoyaltyCitizens.map((c) => (
-                              <option key={c.userId} value={c.userId}>
-                                {c.politicalName} ({getPartyCodeOrLabel(c.party)})
-                              </option>
-                            ))}
-                          </select>
-                          <button
-                            type="submit"
-                            disabled={busy || !nsiNomineeUid}
-                            className="px-3 py-2 rounded-xl bg-[#d4af37] hover:bg-amber-400 disabled:opacity-45 text-[#0f172a] text-xs font-bold whitespace-nowrap"
-                          >
-                            Indicar para Sabatina
-                          </button>
+              {/* 3. POUPANÇA ESTATAL (NS&I) — sem contador de clientes e sem formulário duplicado */}
+              {(() => {
+                const directorCit = nsiCompany?.presidentId
+                  ? citizens.find((c) => c.userId === nsiCompany.presidentId)
+                  : undefined;
+                const currentNsiRate = nsiCompany?.savingsInterestRatePct ?? 4.25;
+                return (
+                  <div className="bg-[#172554] border border-[#d4af37]/50 rounded-2xl p-5 space-y-4 shadow-md">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+                      <img
+                        src={nsiCompany?.logoUrl || NSI_OFFICIAL_LOGO_URL}
+                        alt={NSI_OFFICIAL_NAME}
+                        className="w-16 h-16 rounded-2xl object-cover border-2 border-[#d4af37]/70 shrink-0 shadow-md"
+                      />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
+                          Poupança Estatal · Garantia 100% do Tesouro Nacional
                         </div>
-                      </form>
-                    )}
+                        <h3 className="font-display text-base sm:text-lg font-bold text-white leading-snug">
+                          {NSI_OFFICIAL_NAME}
+                        </h3>
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-300">
+                          <span>
+                            Diretor-Executivo:{' '}
+                            <strong className="text-white">{nsiCompany?.presidentName || 'Cargo Vago'}</strong>
+                          </span>
+                          <span className="font-mono-num">
+                            Rendimento anual:{' '}
+                            <strong className="text-emerald-300">{currentNsiRate.toFixed(2)}% a.a.</strong>
+                          </span>
+                        </div>
+                      </div>
+                      {directorCit && (
+                        <div className="p-0.5 rounded-xl bg-gradient-to-br from-[#f3d479] via-[#d4af37] to-[#8a6a12] shrink-0 self-start sm:self-center">
+                          <CitizenAvatar
+                            avatarUrl={directorCit.avatarUrl}
+                            avatar={directorCit.avatar}
+                            name={directorCit.politicalName}
+                            sizeClass="w-11 h-11"
+                            textClass="text-sm"
+                            roundedClass="rounded-[10px]"
+                          />
+                        </div>
+                      )}
+                    </div>
 
                     {canAdjustNsiRate && (
-                      <form onSubmit={handleSaveNsiRate} className="space-y-2">
+                      <form onSubmit={handleSaveNsiRate} className="space-y-2 pt-3 border-t border-white/10">
                         <label className="block text-[11px] font-bold text-emerald-300">
                           Ajustar Taxa Anual da Poupança Estatal (% a.a.)
                         </label>
-                        <div className="flex flex-wrap gap-2">
+                        <div className="flex flex-wrap gap-2 max-w-md">
                           <input
                             type="number"
                             step="0.05"
@@ -3866,7 +3798,7 @@ export function PowersView({
                           <button
                             type="submit"
                             disabled={busy}
-                            className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white text-xs font-bold whitespace-nowrap"
+                            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white text-xs font-bold whitespace-nowrap"
                           >
                             Salvar Taxa
                           </button>
@@ -3874,335 +3806,321 @@ export function PowersView({
                       </form>
                     )}
                   </div>
-                )}
-              </div>
-            );
-          })()}
+                );
+              })()}
 
-          {/* Painel de Supervisão do Sistema Financeiro & Correntistas */}
-          {(() => {
-            const supervisedInstitutions = [
-              ...(nsiCompany ? [nsiCompany] : []),
-              ...companies.filter((c) => c.authorized && isCommercialBankCompany(c) && !isNsICompany(c)),
-            ];
-            const canSeeAnyHolders = canInspectBankClients || isNsiDirector;
+              {/* 4. SUPERVISÃO BANCÁRIA (EXCLUSIVA PARA MEMBROS ATIVOS DO BANCO CENTRAL) */}
+              {(() => {
+                const supervisedInstitutions = [
+                  ...(nsiCompany ? [nsiCompany] : []),
+                  ...companies.filter((c) => c.authorized && isCommercialBankCompany(c) && !isNsICompany(c)),
+                ];
 
-            return (
-              <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
-                    <Landmark className="w-4 h-4" />
-                    <span>Supervisão do Sistema Financeiro & Correntistas</span>
-                  </div>
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-300">
-                    <Lock className="w-3 h-3 text-[#d4af37]" />
-                    {canSeeAnyHolders ? 'Acesso Restrito Autorizado' : 'Sigilo Bancário Ativo'}
-                  </span>
-                </div>
-
-                {/* Visão Pública: APENAS nome, logotipo, categoria e total de correntistas */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {supervisedInstitutions.map((inst) => {
-                    const isNsi = isNsICompany(inst);
-                    const clientCount = getInstitutionClientCount(inst);
-                    return (
-                      <div
-                        key={inst.id}
-                        className="p-3.5 rounded-xl bg-[#172554] border border-blue-400/25 flex items-center justify-between gap-3 text-xs"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <InstitutionLogo
-                            company={inst}
-                            sizeClass="w-10 h-10"
-                            roundedClass="rounded-xl"
-                            borderClass="border border-[#d4af37]/45"
-                            textClass="text-sm"
-                          />
-                          <div className="min-w-0">
-                            <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
-                              {isNsi ? 'Instituição Estatal' : 'Banco Comercial'}
-                            </div>
-                            <div className="font-bold text-white leading-snug break-words">{inst.name}</div>
-                          </div>
-                        </div>
-                        <div className="text-right font-mono-num shrink-0">
-                          <div className="text-sm font-bold text-emerald-300">
-                            {formatClientCountLabel(clientCount)}
-                          </div>
-                        </div>
+                if (!canInspectBankClients) {
+                  return (
+                    <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 flex items-center gap-3 text-xs">
+                      <div className="w-10 h-10 rounded-xl bg-[#121F46] border border-[#d4af37]/40 flex items-center justify-center shrink-0">
+                        <Lock className="w-4 h-4 text-[#d4af37]" />
                       </div>
-                    );
-                  })}
-                </div>
-
-                {/* Visão Restrita: listagem nominal computada e exibida EXCLUSIVAMENTE para Autoridade Monetária / Direção NS&I / Admin */}
-                {canSeeAnyHolders ? (
-                  <div className="space-y-3 pt-2 border-t border-white/10">
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-amber-200">
-                      Detalhamento Nominal de Correntistas (Sigilo Bancário)
+                      <div className="space-y-0.5">
+                        <div className="font-bold text-[#F5D77A]">
+                          Sigilo Bancário Protegido pela Autoridade Monetária
+                        </div>
+                        <p className="text-slate-300 leading-relaxed">
+                          O quantitativo de correntistas, os nomes dos titulares e os saldos bancários são de acesso exclusivo do Governador, Vice-Governador e membros do Comitê Monetário do Banco da Inglaterra.
+                        </p>
+                      </div>
                     </div>
-                    <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
-                      {supervisedInstitutions
-                        .filter((inst) => canInspectBankClients || (isNsiDirector && isNsICompany(inst)))
-                        .map((inst) => {
-                          const isNsi = isNsICompany(inst);
-                          const holders = citizens
-                            .map((cit) => {
-                              const checkingAcc = isNsi
-                                ? null
-                                : getCitizenCommercialAccounts(cit, companies).find((a) => a.bankId === inst.id) || null;
-                              const hasSavingsHere =
-                                Boolean(cit.savingsAccount?.opened && cit.savingsAccount.bankId === inst.id);
-                              if (!checkingAcc && !hasSavingsHere) return null;
-                              return { cit, checkingAcc, hasSavingsHere };
-                            })
-                            .filter(Boolean) as Array<{
-                            cit: Citizen;
-                            checkingAcc: ReturnType<typeof getCitizenCommercialAccounts>[number] | null;
-                            hasSavingsHere: boolean;
-                          }>;
+                  );
+                }
 
-                          return (
-                            <div
-                              key={`audit_${inst.id}`}
-                              className="p-3 rounded-xl bg-[#172554]/75 border border-[#d4af37]/25 space-y-2 text-xs"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-bold text-white leading-snug break-words">{inst.name}</span>
-                                <span className="font-mono-num text-[10px] text-[#d4af37] shrink-0">
-                                  {holders.length} titular(es) ativo(s)
-                                </span>
+                const institutionsWithHolders = supervisedInstitutions.map((inst) => ({
+                  inst,
+                  isNsi: isNsICompany(inst),
+                  holders: getActiveInstitutionHolders(inst, citizens, companies),
+                }));
+
+                return (
+                  <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
+                        <Landmark className="w-4 h-4" />
+                        <span>Supervisão do Sistema Financeiro &amp; Correntistas</span>
+                      </div>
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        Acesso Exclusivo · Autoridade Monetária
+                      </span>
+                    </div>
+
+                    {/* Cards resumo com contagem 100% sincronizada com titulares reais */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {institutionsWithHolders.map(({ inst, isNsi, holders }) => (
+                        <div
+                          key={inst.id}
+                          className="p-3.5 rounded-xl bg-[#172554] border border-blue-400/25 flex items-center justify-between gap-3 text-xs"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <InstitutionLogo
+                              company={inst}
+                              sizeClass="w-10 h-10"
+                              roundedClass="rounded-xl"
+                              borderClass="border border-[#d4af37]/45"
+                              textClass="text-sm"
+                            />
+                            <div className="min-w-0">
+                              <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37]">
+                                {isNsi ? 'Instituição Estatal' : 'Banco Comercial'}
                               </div>
-                              {holders.length === 0 ? (
-                                <div className="text-[11px] text-slate-400">
-                                  Nenhum cliente com conta ativa nesta instituição.
-                                </div>
-                              ) : (
-                                <div className="space-y-1.5">
-                                  {holders.map(({ cit, checkingAcc, hasSavingsHere }) => (
-                                    <div
-                                      key={`${inst.id}_${cit.userId}`}
-                                      className="p-2 rounded-lg bg-[#1e293b] border border-white/10 flex items-center justify-between gap-2"
-                                    >
-                                      <div className="flex items-center gap-2 min-w-0">
-                                        <CitizenAvatar
-                                          avatarUrl={cit.avatarUrl}
-                                          avatar={cit.avatar}
-                                          name={cit.politicalName}
-                                          sizeClass="w-7 h-7"
-                                          textClass="text-[10px]"
-                                          roundedClass="rounded-lg"
-                                        />
-                                        <div className="min-w-0">
-                                          <div className="font-bold text-white leading-snug break-words">
-                                            {cit.politicalName}
-                                          </div>
-                                          <div className="text-[10px] text-slate-400">
-                                            {checkingAcc ? `Conta Corrente ${checkingAcc.accountNumber}` : ''}
-                                            {checkingAcc && hasSavingsHere ? ' · ' : ''}
-                                            {hasSavingsHere ? `Poupança ${cit.savingsAccount?.accountNumber || ''}` : ''}
-                                          </div>
+                              <div className="font-bold text-white leading-snug break-words">{inst.name}</div>
+                            </div>
+                          </div>
+                          <div className="text-right font-mono-num shrink-0">
+                            <div className="text-sm font-bold text-emerald-300">
+                              {formatClientCountLabel(holders.length)}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="space-y-3 pt-2 border-t border-white/10">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-amber-200">
+                        Detalhamento Nominal de Correntistas (Sigilo Bancário)
+                      </div>
+                      <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
+                        {institutionsWithHolders.map(({ inst, holders }) => (
+                          <div
+                            key={`audit_${inst.id}`}
+                            className="p-3 rounded-xl bg-[#172554]/75 border border-[#d4af37]/25 space-y-2 text-xs"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-white leading-snug break-words">{inst.name}</span>
+                              <span className="font-mono-num text-[10px] text-[#d4af37] shrink-0">
+                                {holders.length} titular(es) ativo(s)
+                              </span>
+                            </div>
+                            {holders.length === 0 ? (
+                              <div className="text-[11px] text-slate-400">
+                                Nenhum cliente com conta ativa nesta instituição.
+                              </div>
+                            ) : (
+                              <div className="space-y-1.5">
+                                {holders.map(({ cit, checkingAcc, hasSavingsHere }) => (
+                                  <div
+                                    key={`${inst.id}_${cit.userId}`}
+                                    className="p-2 rounded-lg bg-[#121F46] border border-white/10 flex items-center justify-between gap-2"
+                                  >
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <CitizenAvatar
+                                        avatarUrl={cit.avatarUrl}
+                                        avatar={cit.avatar}
+                                        name={cit.politicalName}
+                                        sizeClass="w-7 h-7"
+                                        textClass="text-[10px]"
+                                        roundedClass="rounded-lg"
+                                      />
+                                      <div className="min-w-0">
+                                        <div className="font-bold text-white leading-snug break-words">
+                                          {cit.politicalName}
+                                        </div>
+                                        <div className="text-[10px] text-slate-400">
+                                          {checkingAcc ? `Conta Corrente ${checkingAcc.accountNumber}` : ''}
+                                          {checkingAcc && hasSavingsHere ? ' · ' : ''}
+                                          {hasSavingsHere ? `Poupança ${cit.savingsAccount?.accountNumber || ''}` : ''}
                                         </div>
                                       </div>
-                                      <div className="text-right font-mono-num text-[11px] shrink-0">
-                                        {checkingAcc && (
-                                          <div className="text-[#d4af37] font-bold">
-                                            {formatGBP(cit.balanceGBP || 0)}
-                                          </div>
-                                        )}
-                                        {hasSavingsHere && (
-                                          <div className="text-emerald-300 text-[10px]">
-                                            Poupança: {formatGBP(cit.savingsAccount?.balanceGBP || 0)}
-                                          </div>
-                                        )}
-                                      </div>
                                     </div>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
+                                    <div className="text-right font-mono-num text-[11px] shrink-0">
+                                      {checkingAcc && (
+                                        <div className="text-[#d4af37] font-bold">
+                                          {formatGBP(cit.balanceGBP || 0)}
+                                        </div>
+                                      )}
+                                      {hasSavingsHere && (
+                                        <div className="text-emerald-300 text-[10px]">
+                                          Poupança: {formatGBP(cit.savingsAccount?.balanceGBP || 0)}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   </div>
-                ) : (
-                  <div className="p-3 rounded-xl bg-[#172554]/60 border border-white/10 text-[11px] text-slate-300 flex items-center gap-2">
-                    <Lock className="w-3.5 h-3.5 text-[#d4af37] shrink-0" />
-                    <span>
-                      Sigilo Bancário protegido: nomes de titulares, saldos e chaves são exibidos exclusivamente ao Governador, Vice-Governador e membros do Comitê Monetário do Banco da Inglaterra.
-                    </span>
-                  </div>
-                )}
-              </div>
-            );
-          })()}
+                );
+              })()}
 
-          {/* Sabatinas Econômicas, Banco Central & NS&I */}
-          {(() => {
-            const econSabatinas = (world.sabatinas || []).filter(
-              (s) => s.organ === 'monetaryCommittee' || s.organ === 'stateCompanyPresident'
-            );
-            return (
-              <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 grid grid-cols-1 lg:grid-cols-12 gap-4">
-                <div className="lg:col-span-5 p-4 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-2.5 h-fit">
-                  <div className="text-xs font-bold text-amber-300">
-                    Indicar para Sabatina · Banco Central, NS&I & Estatais
-                  </div>
-                  {sabatinaOrgan === 'monetaryCommittee' && (
-                    <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-[11px] text-amber-200">
-                      <strong>Requisito:</strong> Sem partido +{' '}
-                      <strong>{getSabatinaDiplomaRequirement('monetaryCommittee').label}</strong> emitido por universidade britânica.
-                    </div>
-                  )}
-                  {isPM || isRoyalAdmin ? (
-                    <form onSubmit={handleNominateSabatina} className="space-y-2">
-                      <select
-                        value={sabatinaOrgan}
-                        onChange={(e) =>
-                          setSabatinaOrgan(
-                            e.target.value as 'monetaryCommittee' | 'stateCompanyPresident' | 'nsiDirector'
-                          )
-                        }
-                        className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
-                      >
-                        <option value="monetaryCommittee">
-                          Banco Central · Comitê Monetário (Sem partido + Diploma Economia/Finanças)
-                        </option>
-                        <option value="nsiDirector">
-                          Diretor-Executivo da {NSI_OFFICIAL_NAME}
-                        </option>
-                        <option value="stateCompanyPresident">Presidência de Empresa Estatal</option>
-                      </select>
-
-                      {sabatinaOrgan === 'stateCompanyPresident' && (
-                        <select
-                          required
-                          value={sabatinaCompanyId}
-                          onChange={(e) => setSabatinaCompanyId(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
-                        >
-                          <option value="">Selecionar empresa estatal...</option>
-                          {stateCompanies.map((sc) => (
-                            <option key={sc.id} value={sc.id}>
-                              {sc.name}
-                            </option>
-                          ))}
-                        </select>
+              {/* 5. INDICAÇÕES & SABATINAS (PAINEL UNIFICADO) */}
+              {(() => {
+                const econSabatinas = (world.sabatinas || []).filter(
+                  (s) => s.organ === 'monetaryCommittee' || s.organ === 'stateCompanyPresident'
+                );
+                return (
+                  <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 grid grid-cols-1 lg:grid-cols-12 gap-4">
+                    <div className="lg:col-span-5 p-4 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-2.5 h-fit">
+                      <div className="text-xs font-bold text-amber-300">
+                        Indicar para Sabatina · Banco Central, NS&amp;I &amp; Estatais
+                      </div>
+                      {sabatinaOrgan === 'monetaryCommittee' && (
+                        <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-[11px] text-amber-200">
+                          <strong>Requisito:</strong> Sem partido +{' '}
+                          <strong>{getSabatinaDiplomaRequirement('monetaryCommittee').label}</strong> emitido por universidade britânica.
+                        </div>
                       )}
+                      {isPM || isRoyalAdmin ? (
+                        <form onSubmit={handleNominateSabatina} className="space-y-2">
+                          <select
+                            value={sabatinaOrgan}
+                            onChange={(e) =>
+                              setSabatinaOrgan(
+                                e.target.value as 'monetaryCommittee' | 'stateCompanyPresident' | 'nsiDirector'
+                              )
+                            }
+                            className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
+                          >
+                            <option value="monetaryCommittee">
+                              Banco Central · Comitê Monetário (Sem partido + Diploma Economia/Finanças)
+                            </option>
+                            <option value="nsiDirector">
+                              Diretor-Executivo da {NSI_OFFICIAL_NAME}
+                            </option>
+                            <option value="stateCompanyPresident">Presidência de Empresa Estatal</option>
+                          </select>
 
-                      {(() => {
-                        const eligible = nonRoyaltyCitizens.filter(
-                          (c) =>
-                            sabatinaOrgan !== 'monetaryCommittee' ||
-                            (c.party === 'IND' && hasRequiredUniversityDiploma(c, 'monetaryCommittee').ok)
-                        );
-                        return (
-                          <>
+                          {sabatinaOrgan === 'stateCompanyPresident' && (
                             <select
                               required
-                              value={sabatinaCandidateUid}
-                              onChange={(e) => setSabatinaCandidateUid(e.target.value)}
+                              value={sabatinaCompanyId}
+                              onChange={(e) => setSabatinaCompanyId(e.target.value)}
                               className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
                             >
-                              <option value="">Selecionar cidadão indicado...</option>
-                              {eligible.map((c) => (
-                                <option key={c.userId} value={c.userId}>
-                                  {c.politicalName} ({c.party === 'IND' ? 'Sem Partido' : c.party})
-                                  {sabatinaOrgan === 'monetaryCommittee' ? ' · Diplomado' : ''}
+                              <option value="">Selecionar empresa estatal...</option>
+                              {stateCompanies.map((sc) => (
+                                <option key={sc.id} value={sc.id}>
+                                  {sc.name}
                                 </option>
                               ))}
                             </select>
-                            {sabatinaOrgan === 'monetaryCommittee' && eligible.length === 0 && (
-                              <p className="text-[11px] text-rose-300">
-                                Nenhum cidadão Sem Partido possui Diploma em Economia ou Finanças no momento.
-                              </p>
-                            )}
-                          </>
-                        );
-                      })()}
+                          )}
 
-                      <button
-                        type="submit"
-                        disabled={
-                          busy ||
-                          !sabatinaCandidateUid ||
-                          (sabatinaOrgan === 'stateCompanyPresident' && !sabatinaCompanyId)
-                        }
-                        className="w-full py-2 px-3 rounded-xl bg-amber-400 text-slate-950 text-xs font-bold disabled:opacity-50"
-                      >
-                        Encaminhar para Sabatina
-                      </button>
-                    </form>
-                  ) : (
-                    <p className="text-[11px] text-[var(--ink-soft)]">
-                      Apenas o Primeiro-Ministro ou a Coroa podem indicar nomes ao Comitê Monetário, Diretoria da NS&I ou Presidência de Empresas Estatais.
-                    </p>
-                  )}
-                </div>
+                          {(() => {
+                            const eligible = nonRoyaltyCitizens.filter(
+                              (c) =>
+                                sabatinaOrgan !== 'monetaryCommittee' ||
+                                (c.party === 'IND' && hasRequiredUniversityDiploma(c, 'monetaryCommittee').ok)
+                            );
+                            return (
+                              <>
+                                <select
+                                  required
+                                  value={sabatinaCandidateUid}
+                                  onChange={(e) => setSabatinaCandidateUid(e.target.value)}
+                                  className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--card)] text-xs"
+                                >
+                                  <option value="">Selecionar cidadão indicado...</option>
+                                  {eligible.map((c) => (
+                                    <option key={c.userId} value={c.userId}>
+                                      {c.politicalName} ({c.party === 'IND' ? 'Sem Partido' : c.party})
+                                      {sabatinaOrgan === 'monetaryCommittee' ? ' · Diplomado' : ''}
+                                    </option>
+                                  ))}
+                                </select>
+                                {sabatinaOrgan === 'monetaryCommittee' && eligible.length === 0 && (
+                                  <p className="text-[11px] text-rose-300">
+                                    Nenhum cidadão Sem Partido possui Diploma em Economia ou Finanças no momento.
+                                  </p>
+                                )}
+                              </>
+                            );
+                          })()}
 
-                <div className="lg:col-span-7 p-4 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-2">
-                  <div className="text-xs font-bold">
-                    Sabatinas Econômicas, NS&I & Estatais ({econSabatinas.length})
-                  </div>
-                  {econSabatinas.length === 0 ? (
-                    <p className="text-xs text-[var(--ink-soft)]">
-                      Nenhuma sabatina do Banco Central, NS&I ou Estatal em andamento.
-                    </p>
-                  ) : (
-                    <div className="space-y-2">
-                      {econSabatinas.map((s) => {
-                        const voted = s.votedBy.includes(me.userId);
-                        return (
-                          <div
-                            key={s.id}
-                            className="p-3 rounded-xl bg-[var(--card)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-2 text-xs"
+                          <button
+                            type="submit"
+                            disabled={
+                              busy ||
+                              !sabatinaCandidateUid ||
+                              (sabatinaOrgan === 'stateCompanyPresident' && !sabatinaCompanyId)
+                            }
+                            className="w-full py-2 px-3 rounded-xl bg-amber-400 text-slate-950 text-xs font-bold disabled:opacity-50"
                           >
-                            <div>
-                              <div className="text-[11px] font-bold text-amber-300">
-                                {SABATINA_ORGAN_LABELS[s.organ]}
-                                {s.companyName ? ` · ${s.companyName}` : ''}
-                              </div>
-                              <div className="font-bold">
-                                {s.nome} ({s.party === 'IND' ? 'Sem Partido' : s.party}) · por {s.nominatedBy}
-                              </div>
-                              <div className="text-[11px] text-[var(--ink-soft)] font-mono-num">
-                                {s.status === 'pending'
-                                  ? 'Em Votação Parlamentar'
-                                  : s.status === 'approved'
-                                  ? 'Aprovado'
-                                  : 'Rejeitado'}{' '}
-                                · Sim {s.yesVotes} / Não {s.noVotes}
-                              </div>
-                            </div>
-                            {s.status === 'pending' && !isRoyalAdmin && !voted && (
-                              <div className="flex gap-1.5">
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => handleVoteSabatina(s.id, true)}
-                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold flex items-center gap-1"
-                                >
-                                  <CheckCircle2 className="w-3.5 h-3.5" /> Aprovar
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => handleVoteSabatina(s.id, false)}
-                                  className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold flex items-center gap-1"
-                                >
-                                  <XCircle className="w-3.5 h-3.5" /> Rejeitar
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
+                            Encaminhar para Sabatina
+                          </button>
+                        </form>
+                      ) : (
+                        <p className="text-[11px] text-[var(--ink-soft)]">
+                          Apenas o Primeiro-Ministro ou a Coroa podem indicar nomes ao Comitê Monetário, Diretoria da NS&amp;I ou Presidência de Empresas Estatais.
+                        </p>
+                      )}
                     </div>
-                  )}
-                </div>
-              </div>
-            );
-          })()}
+
+                    <div className="lg:col-span-7 p-4 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-2">
+                      <div className="text-xs font-bold">
+                        Sabatinas Econômicas, NS&amp;I &amp; Estatais ({econSabatinas.length})
+                      </div>
+                      {econSabatinas.length === 0 ? (
+                        <p className="text-xs text-[var(--ink-soft)]">
+                          Nenhuma sabatina do Banco Central, NS&amp;I ou Estatal em andamento.
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {econSabatinas.map((s) => {
+                            const voted = s.votedBy.includes(me.userId);
+                            return (
+                              <div
+                                key={s.id}
+                                className="p-3 rounded-xl bg-[var(--card)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-2 text-xs"
+                              >
+                                <div>
+                                  <div className="text-[11px] font-bold text-amber-300">
+                                    {SABATINA_ORGAN_LABELS[s.organ]}
+                                    {s.companyName ? ` · ${s.companyName}` : ''}
+                                  </div>
+                                  <div className="font-bold">
+                                    {s.nome} ({s.party === 'IND' ? 'Sem Partido' : s.party}) · por {s.nominatedBy}
+                                  </div>
+                                  <div className="text-[11px] text-[var(--ink-soft)] font-mono-num">
+                                    {s.status === 'pending'
+                                      ? 'Em Votação Parlamentar'
+                                      : s.status === 'approved'
+                                      ? 'Aprovado'
+                                      : 'Rejeitado'}{' '}
+                                    · Sim {s.yesVotes} / Não {s.noVotes}
+                                  </div>
+                                </div>
+                                {s.status === 'pending' && !isRoyalAdmin && !voted && (
+                                  <div className="flex gap-1.5">
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => handleVoteSabatina(s.id, true)}
+                                      className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold flex items-center gap-1"
+                                    >
+                                      <CheckCircle2 className="w-3.5 h-3.5" /> Aprovar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => handleVoteSabatina(s.id, false)}
+                                      className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold flex items-center gap-1"
+                                    >
+                                      <XCircle className="w-3.5 h-3.5" /> Rejeitar
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           )}
         </div>
@@ -5060,6 +4978,9 @@ export function PowersView({
           gazette={gazette}
           courtCases={courtCases}
           barExams={barExams}
+          notaryDocs={notaryDocs}
+          treasuryTransactions={treasuryTransactions}
+          openContracts={openContracts}
           isRoyalAdmin={isRoyalAdmin}
           sessionToken={sessionToken}
           seasonMode={seasonMode}

@@ -72,6 +72,9 @@ import type {
   BillAmendment,
   BillNominalVote,
   BirthCertificateMetadata,
+  AccountabilityJurisdiction,
+  AccountabilityReport,
+  AccountabilityVerdict,
   BirthCertificateParentRecord,
   BudgetAuditOpinion,
   CentralBankMinute,
@@ -15961,7 +15964,7 @@ export async function fsSubmitBarExamAttempt(
 
   if (passed) {
     const { firestoreMod, db } = getActiveBundleOrThrow();
-    nextMe = { ...me, approvedBar: true, updatedAt: Date.now() };
+    nextMe = { ...me, approvedBar: true, barApprovedAt: attempt.submittedAt, updatedAt: attempt.submittedAt };
     await firestoreMod.setDoc(
       firestoreMod.doc(db, 'jogadores', me.userId),
       citizenToFirestoreDoc(nextMe, firestoreMod.serverTimestamp()),
@@ -16908,3 +16911,173 @@ export async function fsPublishBarNote(payload: {
 
   return buildUpdatedSnapshot({ world: { ...snap.world, barNotes } });
 }
+
+// ==================== PRESTAÇÃO DE CONTAS (TRIBUNAL DE CONTAS NACIONAL) ====================
+
+const ACCOUNTABILITY_JURISDICTION_LABELS: Record<AccountabilityJurisdiction, string> = {
+  uk: 'Reino Unido',
+  scotland: 'Escócia',
+  wales: 'País de Gales',
+  northern_ireland: 'Irlanda do Norte',
+};
+
+export async function fsSubmitAccountabilityReport(payload: {
+  jurisdiction: AccountabilityJurisdiction;
+  revenueGBP: number;
+  executedExpensesGBP: number;
+  transfersGBP: number;
+  netBalanceGBP: number;
+  budgetReferenceGBP: number;
+  justification: string;
+}): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const jurisdiction = payload.jurisdiction;
+  const label = ACCOUNTABILITY_JURISDICTION_LABELS[jurisdiction];
+  if (!label) throw new Error('Jurisdição de prestação de contas inválida.');
+
+  const isUnionPm = snap.world.pmUserId === me.userId;
+  const isTreasurySec = snap.world.cabinet?.treasury?.userId === me.userId;
+  const isRegionalFm =
+    jurisdiction !== 'uk' && snap.world.nations?.[jurisdiction]?.firstMinisterId === me.userId;
+
+  const canSubmit =
+    me.isRoyalty || (jurisdiction === 'uk' ? isUnionPm || isTreasurySec : isRegionalFm);
+
+  if (!canSubmit) {
+    throw new Error(
+      jurisdiction === 'uk'
+        ? 'Somente o Primeiro-Ministro do Reino Unido, o Ministro da Fazenda ou a Administradora podem prestar contas do Reino Unido.'
+        : `Somente o Primeiro-Ministro de ${label} ou a Administradora podem prestar contas de ${label}.`
+    );
+  }
+
+  const justification = (payload.justification || '').trim().slice(0, 1000);
+  if (justification.length < 5) {
+    throw new Error('Descreva a justificativa ou resumo da execução fiscal antes de enviar.');
+  }
+
+  const submittedByRole =
+    jurisdiction === 'uk'
+      ? isUnionPm
+        ? 'Primeiro-Ministro do Reino Unido'
+        : isTreasurySec
+        ? 'Ministro da Fazenda / Tesouro'
+        : 'Administração Real'
+      : isRegionalFm
+      ? `Primeiro-Ministro — ${label}`
+      : 'Administração Real';
+
+  const now = Date.now();
+  const existing = snap.world.accountabilityReports || [];
+  const report: AccountabilityReport = {
+    id: genId('acc'),
+    number: `PC-${String(existing.length + 1).padStart(3, '0')}/2026`,
+    jurisdiction,
+    jurisdictionLabel: label,
+    submittedById: me.userId,
+    submittedByName: me.politicalName,
+    submittedByRole,
+    revenueGBP: Math.max(0, Math.round(Number(payload.revenueGBP) || 0)),
+    executedExpensesGBP: Math.max(0, Math.round(Number(payload.executedExpensesGBP) || 0)),
+    transfersGBP: Math.max(0, Math.round(Number(payload.transfersGBP) || 0)),
+    netBalanceGBP: Math.round(Number(payload.netBalanceGBP) || 0),
+    budgetReferenceGBP: Math.max(0, Math.round(Number(payload.budgetReferenceGBP) || 0)),
+    justification,
+    verdict: 'pending',
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const accountabilityReports = [report, ...existing];
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    {
+      accountabilityReports,
+      updatedAtMs: now,
+      updatedAt: firestoreMod.serverTimestamp(),
+    },
+    { merge: true }
+  );
+
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: 'downing_street',
+    title: `Prestação de Contas ${report.number} — ${label}`,
+    body: `${me.politicalName} (${submittedByRole}) enviou a Prestação de Contas oficial de ${label} ao Tribunal de Contas Nacional. Receitas: ${formatGBP(report.revenueGBP)} · Despesas executadas: ${formatGBP(report.executedExpensesGBP)} · Repasses: ${formatGBP(report.transfersGBP)}.`,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: now,
+  });
+
+  return buildUpdatedSnapshot({
+    world: { ...snap.world, accountabilityReports },
+  });
+}
+
+export async function fsJudgeAccountabilityReport(payload: {
+  reportId: string;
+  verdict: Exclude<AccountabilityVerdict, 'pending'>;
+  rulingNote: string;
+}): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  if (!me.isRoyalty && !isAuditOfficeMember(snap.world, me.userId)) {
+    throw new Error('Somente o Controlador e Auditor-Geral, membros do Tribunal de Contas Nacional ou a Administradora podem julgar Prestações de Contas.');
+  }
+
+  const rulingNote = (payload.rulingNote || '').trim().slice(0, 800);
+  if (rulingNote.length < 5) {
+    throw new Error('Informe a fundamentação técnica do parecer do Tribunal de Contas Nacional.');
+  }
+
+  const existing = snap.world.accountabilityReports || [];
+  const idx = existing.findIndex((r) => r.id === payload.reportId);
+  if (idx === -1) throw new Error('Prestação de contas não encontrada.');
+
+  const now = Date.now();
+  const target = existing[idx];
+  const updated: AccountabilityReport = {
+    ...target,
+    verdict: payload.verdict,
+    rulingNote,
+    auditorId: me.userId,
+    auditorName: me.politicalName,
+    ruledAt: now,
+    updatedAt: now,
+  };
+  const accountabilityReports = [...existing];
+  accountabilityReports[idx] = updated;
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    {
+      accountabilityReports,
+      updatedAtMs: now,
+      updatedAt: firestoreMod.serverTimestamp(),
+    },
+    { merge: true }
+  );
+
+  const verdictText =
+    payload.verdict === 'approved'
+      ? 'Contas Aprovadas (Regulares)'
+      : payload.verdict === 'reservations'
+      ? 'Contas Aprovadas com Ressalvas'
+      : 'Contas Rejeitadas (Irregulares)';
+
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: 'downing_street',
+    title: `Parecer do Tribunal de Contas ${target.number} — ${target.jurisdictionLabel} (${verdictText})`,
+    body: `Relatoria de ${me.politicalName}: ${rulingNote}`,
+    authorId: me.userId,
+    authorName: `Tribunal de Contas Nacional · ${me.politicalName}`,
+    createdAt: now,
+  });
+
+  return buildUpdatedSnapshot({
+    world: { ...snap.world, accountabilityReports },
+  });
+}
+

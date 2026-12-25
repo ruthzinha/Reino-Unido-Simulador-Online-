@@ -1,4 +1,5 @@
-import type { BarEthicsCase, Citizen, WorldState } from '../types/game';
+import type { BarEthicsCase, BarExam, Citizen, NotaryDocument, WorldState } from '../types/game';
+import { resolveOfficialCitizenName } from './passport';
 
 export type CitizenBarStatusCode = 'none' | 'active' | 'suspended' | 'revoked';
 
@@ -15,6 +16,103 @@ export interface CitizenBarStatus {
 
 export function getBarRegCode(citizen: Pick<Citizen, 'ukIdNumber' | 'userId'>): string {
   return `ORDEM-UK-${citizen.ukIdNumber || citizen.userId.slice(0, 6).toUpperCase()}`;
+}
+
+export function getBarShortRegSuffix(regCode: string): string {
+  const cleaned = (regCode || '')
+    .toUpperCase()
+    .replace(/^ORDEM-UK-/i, '')
+    .replace(/[^A-Z0-9]/g, '');
+  return cleaned || '000001';
+}
+
+/**
+ * Retorna a data exata de aprovação/emissão na Ordem dos Advogados:
+ * 1) citizen.barApprovedAt
+ * 2) tentativa aprovada em barExams
+ * 3) fallback para updatedAt / createdAt
+ */
+export function getBarIssueTimestamp(
+  citizen: Pick<Citizen, 'userId' | 'barApprovedAt' | 'updatedAt' | 'createdAt'>,
+  barExams?: BarExam[] | null
+): number {
+  if (typeof citizen.barApprovedAt === 'number' && citizen.barApprovedAt > 0) {
+    return citizen.barApprovedAt;
+  }
+  if (Array.isArray(barExams) && barExams.length > 0) {
+    const passedAttempts = barExams
+      .flatMap((exam) => exam.attempts || [])
+      .filter((a) => a.userId === citizen.userId && a.passed && typeof a.submittedAt === 'number' && a.submittedAt > 0)
+      .sort((a, b) => a.submittedAt - b.submittedAt);
+    if (passedAttempts.length > 0) {
+      return passedAttempts[0].submittedAt;
+    }
+  }
+  return citizen.updatedAt || citizen.createdAt || Date.now();
+}
+
+function sanitizeBarMrzSegment(raw: string): string {
+  return (raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '<')
+    .replace(/^<+|<+$/g, '');
+}
+
+/**
+ * Calcula número sequencial estável da carteira (ex.: 000007) a partir da lista de advogados
+ * ou do identificador do jogador quando renderizada isoladamente.
+ */
+export function getBarSequenceNumber(
+  citizen: Pick<Citizen, 'userId'>,
+  registeredLawyers?: Citizen[] | null,
+  explicitIndex?: number
+): string {
+  if (typeof explicitIndex === 'number' && explicitIndex > 0) {
+    return String(Math.floor(explicitIndex)).padStart(6, '0');
+  }
+  if (Array.isArray(registeredLawyers) && registeredLawyers.length > 0) {
+    const ordered = registeredLawyers
+      .slice()
+      .sort((a, b) => {
+        const ta = a.barApprovedAt || a.createdAt || 0;
+        const tb = b.barApprovedAt || b.createdAt || 0;
+        if (ta !== tb) return ta - tb;
+        return a.userId.localeCompare(b.userId);
+      });
+    const idx = ordered.findIndex((c) => c.userId === citizen.userId);
+    if (idx >= 0) {
+      return String(idx + 1).padStart(6, '0');
+    }
+  }
+  let hash = 0;
+  for (let i = 0; i < citizen.userId.length; i++) {
+    hash = (hash * 31 + citizen.userId.charCodeAt(i)) % 9999;
+  }
+  return String(Math.max(1, hash)).padStart(6, '0');
+}
+
+/**
+ * Linha de código inferior no formato:
+ * UK-BAR<000001<<NOME<SOBRENOME<CODIGO_REGISTRO
+ */
+export function buildBarMrzCode(
+  citizen: Citizen,
+  regCode: string,
+  notaryDocs?: NotaryDocument[] | null,
+  sequenceNumber?: string | number
+): string {
+  const seq =
+    typeof sequenceNumber === 'number'
+      ? String(Math.max(1, Math.floor(sequenceNumber))).padStart(6, '0')
+      : typeof sequenceNumber === 'string' && /^\d+$/.test(sequenceNumber)
+      ? sequenceNumber.padStart(6, '0')
+      : getBarSequenceNumber(citizen);
+  const { fullDisplay } = resolveOfficialCitizenName(citizen, notaryDocs);
+  const nameTokens = sanitizeBarMrzSegment(fullDisplay) || 'ADVOGADO';
+  const suffix = getBarShortRegSuffix(regCode);
+  return `UK-BAR<${seq}<<${nameTokens}<${suffix}`;
 }
 
 export function getCitizenBarStatus(

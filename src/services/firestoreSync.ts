@@ -6,6 +6,7 @@ import {
   type NationId,
 } from '../data/ukData';
 import type {
+  AccountabilityReport,
   AgoraPost,
   AppNotification,
   ApprovalRating,
@@ -493,6 +494,12 @@ export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen 
     creditScore: typeof raw.creditScore === 'number' ? raw.creditScore : 720,
     popularity: typeof raw.popularity === 'number' ? raw.popularity : 50,
     approvedBar: Boolean(raw.approvedBar),
+    barApprovedAt:
+      typeof raw.barApprovedAt === 'number' && raw.barApprovedAt > 0
+        ? raw.barApprovedAt
+        : raw.barApprovedAt
+        ? tsToMillis(raw.barApprovedAt, 0) || undefined
+        : undefined,
     coursesCompleted: Array.isArray(raw.coursesCompleted) ? (raw.coursesCompleted as string[]) : [],
     universityDegree: typeof raw.universityDegree === 'string' ? raw.universityDegree : '',
     universityDiplomas: Array.isArray(raw.universityDiplomas) ? (raw.universityDiplomas as Citizen['universityDiplomas']) : [],
@@ -599,6 +606,7 @@ export function citizenToFirestoreDoc(c: Citizen, serverTimestampVal: unknown): 
     creditScore: c.creditScore,
     popularity: c.popularity,
     approvedBar: Boolean(c.approvedBar),
+    ...(typeof c.barApprovedAt === 'number' && c.barApprovedAt > 0 ? { barApprovedAt: c.barApprovedAt } : {}),
     coursesCompleted: c.coursesCompleted || [],
     universityDegree: c.universityDegree || '',
     universityDiplomas: c.universityDiplomas || [],
@@ -778,6 +786,7 @@ export function defaultWorldState(): WorldState {
     electoralComplaints: [],
     policeInquiries: [],
     auditReports: [],
+    accountabilityReports: [],
     barEthicsCases: [],
     barNotes: [],
     parties: {
@@ -947,6 +956,7 @@ function splitWorldAndCargos(world: WorldState, adminMeta?: { adminClaimed: bool
     electoralComplaints: world.electoralComplaints || [],
     policeInquiries: world.policeInquiries || [],
     auditReports: world.auditReports || [],
+    accountabilityReports: world.accountabilityReports || [],
     barEthicsCases: world.barEthicsCases || [],
     barNotes: world.barNotes || [],
     parties: world.parties || defaultWorldState().parties,
@@ -1174,6 +1184,9 @@ function assembleSnapshotFromSlices(
     auditReports: (Array.isArray(m.auditReports) ? (m.auditReports as AuditReport[]) : []).filter(
       (r) => !isLegacyPurgedAuditReport(r)
     ),
+    accountabilityReports: Array.isArray(m.accountabilityReports)
+      ? (m.accountabilityReports as AccountabilityReport[])
+      : [],
     barEthicsCases: Array.isArray(m.barEthicsCases) ? (m.barEthicsCases as BarEthicsCase[]) : [],
     barNotes: Array.isArray(m.barNotes) ? (m.barNotes as BarInstitutionalNote[]) : [],
     parties: (m.parties as WorldState['parties']) || baseWorld.parties,

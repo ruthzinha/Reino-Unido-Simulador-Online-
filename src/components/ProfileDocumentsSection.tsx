@@ -18,13 +18,17 @@ import {
   isLegacyRemovedNotaryDoc,
 } from '../data/ukData';
 import type {
+  BarExam,
   Citizen,
   Company,
   FictionalPerson,
   IncorporationCertificate,
   NotaryDocument,
   UniversityDiploma,
+  WorldState,
 } from '../types/game';
+import { getCitizenBarStatus } from '../utils/barAssociation';
+import { BarLicenseCard } from './BarLicenseCard';
 import {
   applyGenderInflectionToDocumentText,
   getGenderLabel,
@@ -55,6 +59,8 @@ interface ProfileDocumentsSectionProps {
   companies?: Company[];
   notaryDocs?: NotaryDocument[];
   incorporationCertificates?: IncorporationCertificate[];
+  world?: WorldState;
+  barExams?: BarExam[];
   monarchName?: string | null;
   activeTab: ProfileCredentialsTab;
   onTabChange: (tab: ProfileCredentialsTab) => void;
@@ -158,6 +164,8 @@ export function ProfileDocumentsSection({
   companies = [],
   notaryDocs = [],
   incorporationCertificates = [],
+  world,
+  barExams = [],
   monarchName,
   activeTab,
   onTabChange,
@@ -579,65 +587,21 @@ export function ProfileDocumentsSection({
                 Nenhum certificado profissional ou acadêmico registrado.
               </div>
             ) : (
-              <div className={`grid ${twoColGrid} gap-3`}>
+              <div className="space-y-3">
                 {citizen.approvedBar && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setCertModal({
-                        variant: 'bar',
-                        title: 'Certificado de Habilitação na Ordem dos Advogados',
-                        subtitle: 'Ordem dos Advogados do Reino Unido',
-                        protocol: `ORDEM-UK-${citizen.userId.slice(0, 6).toUpperCase()}`,
-                        issuedAt: citizen.updatedAt || regTimestamp,
-                        parties: fullName,
-                        metadata: [
-                          {
-                            label: inflectGender(
-                              citizen.gender,
-                              'Advogado Habilitado',
-                              'Advogada Habilitada',
-                              'Advogado(a) Habilitado(a)'
-                            ),
-                            value: fullName,
-                          },
-                          {
-                            label: 'Sexo',
-                            value: `${genderLabel} (${getGenderShortCode(citizen.gender)})`,
-                          },
-                          { label: 'Registro Civil', value: idNumber },
-                          { label: 'Jurisdição', value: 'Suprema Corte & Cortes do Reino Unido' },
-                        ],
-                        citizenIdentity: citizen,
-                        body: `Certificamos que ${fullName} (${getGenderedCitizenNoun(citizen.gender).toLowerCase()} britânic${inflectGender(
-                          citizen.gender,
-                          'o',
-                          'a',
-                          'o(a)'
-                        )}) obteve aprovação oficial no Exame da Ordem dos Advogados do Reino Unido, estando plenamente habilitad${inflectGender(
-                          citizen.gender,
-                          'o',
-                          'a',
-                          'o(a)'
-                        )} a exercer advocacia de defesa e acusação perante a Suprema Corte e impetrar Habeas Corpus.`,
-                        signer: 'Conselho Geral da Ordem dos Advogados · Reino Unido',
-                      })
-                    }
-                    className="group text-left rounded-2xl bg-gradient-to-br from-[#172554] to-[#121F46] hover:from-[#173063] hover:to-[#172554] border border-emerald-400/35 hover:border-emerald-300/70 p-3.5 flex items-center gap-3 transition-all"
-                  >
-                    <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shrink-0">
-                      <Scale className="w-5 h-5" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs sm:text-[13px] font-bold text-white truncate group-hover:text-emerald-200 transition-colors">
-                        Ordem dos Advogados
-                      </div>
-                      <div className="text-[10.5px] font-mono-num text-emerald-300/90 truncate mt-0.5">
-                        ORDEM-UK-{citizen.userId.slice(0, 6).toUpperCase()}
-                      </div>
-                    </div>
-                  </button>
+                  <div className="max-w-[500px]">
+                    <BarLicenseCard
+                      citizen={citizen}
+                      registeredLawyers={citizens.filter((c) => !c.isRoyalty && Boolean(c.approvedBar))}
+                      barStatus={getCitizenBarStatus(citizen, world)}
+                      barExams={barExams}
+                      notaryDocs={notaryDocs}
+                    />
+                  </div>
                 )}
+
+                {legacyCourses.length > 0 && (
+                  <div className={`grid ${twoColGrid} gap-3`}>
 
                 {legacyCourses.map((courseTitle) => {
                   const defaultUni = companies.find((c) => c.sector === 'education' && c.isPublicUniversity);
@@ -686,6 +650,8 @@ export function ProfileDocumentsSection({
                     </button>
                   );
                 })}
+                  </div>
+                )}
               </div>
             )}
           </div>

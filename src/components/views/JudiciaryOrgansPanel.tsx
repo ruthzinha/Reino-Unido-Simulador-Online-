@@ -11,6 +11,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  FileCheck2,
   FileText,
   FolderArchive,
   Gavel,
@@ -39,6 +40,7 @@ import {
   type NationId,
 } from '../../data/ukData';
 import type {
+  BankTransaction,
   BarEthicsPenalty,
   Bill,
   BudgetAuditOpinion,
@@ -53,6 +55,7 @@ import type {
   GameSnapshot,
   GazetteEntry,
   InternalElection,
+  OpenContract,
   SabatinaEntry,
   SeatHolder,
   WorldState,
@@ -102,6 +105,7 @@ import { formatDateTimePtBR, getPrisonReasonText, isCitizenCurrentlyImprisoned }
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
 import { InstitutionInternalElectionBanner } from '../InternalElectionPanel';
 import { LiveSessionPanel } from '../LiveSessionPanel';
+import { AccountabilityPanel } from '../AccountabilityPanel';
 import { BarLicenseCard } from '../BarLicenseCard';
 import { BarExamBuilderModal, BarExamPanel } from '../BarExamPanel';
 import { CitizenAvatar, InstitutionBanner } from '../UkSymbols';
@@ -145,6 +149,9 @@ interface JudiciaryOrgansPanelProps {
   gazette: GazetteEntry[];
   courtCases: CourtCase[];
   barExams?: import('../../types/game').BarExam[];
+  notaryDocs?: import('../../types/game').NotaryDocument[];
+  treasuryTransactions?: BankTransaction[];
+  openContracts?: OpenContract[];
   isRoyalAdmin: boolean;
   sessionToken: string | null;
   seasonMode: 'christmas' | 'new_year' | 'regular';
@@ -199,11 +206,14 @@ export function JudiciaryOrgansPanel({
   gazette,
   courtCases,
   barExams = [],
+  notaryDocs = [],
   isRoyalAdmin,
   sessionToken,
   seasonMode,
   courtGift,
   todayClaimKeys,
+  treasuryTransactions = [],
+  openContracts = [],
   onClaimGift,
   onSnapshot,
   onNotify,
@@ -322,7 +332,7 @@ export function JudiciaryOrgansPanel({
   const [bulletinBody, setBulletinBody] = useState('');
 
   // Tribunal de Contas Nacional
-  const [auditSubTab, setAuditSubTab] = useState<'auditores' | 'auditorias'>('auditores');
+  const [auditSubTab, setAuditSubTab] = useState<'auditores' | 'auditorias' | 'prestacao'>('auditores');
   const [auditModal, setAuditModal] = useState<
     'budget_opinion' | 'audit_ministry' | 'report_irregularity' | null
   >(null);
@@ -4060,8 +4070,8 @@ export function JudiciaryOrgansPanel({
             title="Tribunal de Contas Nacional"
           />
 
-          {/* A. Barra de Ícones de Ação Rápida (3 botões nivelados no topo) */}
-          <div className="grid grid-cols-3 gap-2.5 items-stretch">
+          {/* A. Barra de Ícones de Ação Rápida (grade simétrica 2x2) */}
+          <div className="grid grid-cols-2 gap-2.5 items-stretch">
             {[
               {
                 id: 'budget_opinion' as const,
@@ -4071,6 +4081,13 @@ export function JudiciaryOrgansPanel({
                 bgTint: 'bg-emerald-500/15',
                 borderHover: 'hover:border-emerald-400/60',
                 locked: !canExecuteAuditActions,
+                isActive: auditModal === 'budget_opinion',
+                onClick: () => {
+                  if (!modalBudgetId && budgets[0]?.id) {
+                    setModalBudgetId(budgets[0].id);
+                  }
+                  setAuditModal('budget_opinion');
+                },
               },
               {
                 id: 'audit_ministry' as const,
@@ -4080,6 +4097,8 @@ export function JudiciaryOrgansPanel({
                 bgTint: 'bg-sky-500/15',
                 borderHover: 'hover:border-sky-400/60',
                 locked: !canExecuteAuditActions,
+                isActive: auditModal === 'audit_ministry',
+                onClick: () => setAuditModal('audit_ministry'),
               },
               {
                 id: 'report_irregularity' as const,
@@ -4089,22 +4108,32 @@ export function JudiciaryOrgansPanel({
                 bgTint: 'bg-rose-500/15',
                 borderHover: 'hover:border-rose-400/60',
                 locked: !canExecuteAuditActions,
+                isActive: auditModal === 'report_irregularity',
+                onClick: () => setAuditModal('report_irregularity'),
+              },
+              {
+                id: 'accountability' as const,
+                label: 'Prestação de Contas',
+                icon: FileCheck2,
+                iconColor: 'text-[#F5D77A]',
+                bgTint: 'bg-[#D4AF37]/20',
+                borderHover: 'hover:border-[#D4AF37]/70',
+                locked: false,
+                isActive: auditSubTab === 'prestacao' && !auditModal,
+                onClick: () => {
+                  setAuditModal(null);
+                  setAuditSubTab('prestacao');
+                },
               },
             ].map((action) => {
               const Icon = action.icon;
-              const isOpen = auditModal === action.id;
               return (
                 <button
                   key={action.id}
                   type="button"
-                  onClick={() => {
-                    if (action.id === 'budget_opinion' && !modalBudgetId && budgets[0]?.id) {
-                      setModalBudgetId(budgets[0].id);
-                    }
-                    setAuditModal(action.id);
-                  }}
-                  className={`relative h-full min-h-[96px] flex flex-col items-center justify-start gap-2 px-2 py-3 rounded-2xl border text-center transition-all ${
-                    isOpen
+                  onClick={action.onClick}
+                  className={`relative h-full min-h-[96px] flex flex-col items-center justify-start gap-2 px-2.5 py-3 rounded-2xl border text-center transition-all ${
+                    action.isActive
                       ? 'bg-[#172554] border-[#d4af37] shadow-[0_0_0_1px_rgba(212,175,55,0.45)]'
                       : `bg-[#172554]/90 border-[#1e3560] hover:bg-[#172554]/80 ${action.borderHover}`
                   }`}
@@ -4117,7 +4146,7 @@ export function JudiciaryOrgansPanel({
                   <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${action.bgTint}`}>
                     <Icon className={`w-4 h-4 ${action.iconColor}`} />
                   </div>
-                  <span className="text-[10.5px] sm:text-[11px] font-bold leading-tight text-slate-100 flex-1 flex items-center justify-center">
+                  <span className="text-[11px] font-bold leading-tight text-slate-100 flex-1 flex items-center justify-center">
                     {action.label}
                   </span>
                 </button>
@@ -4125,8 +4154,8 @@ export function JudiciaryOrgansPanel({
             })}
           </div>
 
-          {/* B. 2 Subabas de Navegação */}
-          <div className="grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl bg-[#172554]/90 border border-blue-400/20">
+          {/* B. 3 Subabas de Navegação */}
+          <div className="grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl bg-[#172554]/90 border border-blue-400/20">
             {[
               {
                 id: 'auditores' as const,
@@ -4140,6 +4169,12 @@ export function JudiciaryOrgansPanel({
                 icon: ScrollText,
                 iconColor: 'text-emerald-400',
               },
+              {
+                id: 'prestacao' as const,
+                label: `Prestação de Contas (${(world.accountabilityReports || []).length})`,
+                icon: FileCheck2,
+                iconColor: 'text-[#F5D77A]',
+              },
             ].map((tab) => {
               const Icon = tab.icon;
               const active = auditSubTab === tab.id;
@@ -4148,7 +4183,7 @@ export function JudiciaryOrgansPanel({
                   key={tab.id}
                   type="button"
                   onClick={() => setAuditSubTab(tab.id)}
-                  className={`min-w-0 inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all border ${
+                  className={`min-w-0 inline-flex items-center justify-center gap-1 px-2 py-2 rounded-xl text-[10.5px] sm:text-xs font-bold whitespace-nowrap transition-all border ${
                     active
                       ? 'bg-[#172554] border-[#d4af37] text-[#f2d388] shadow-xs'
                       : 'bg-transparent border-transparent text-slate-300 hover:text-white hover:bg-white/5'
@@ -4290,6 +4325,22 @@ export function JudiciaryOrgansPanel({
                 )}
               </div>
             </div>
+          )}
+
+          {/* SUBABA 3: PRESTAÇÃO DE CONTAS */}
+          {auditSubTab === 'prestacao' && (
+            <AccountabilityPanel
+              world={world}
+              me={me}
+              budgets={budgets}
+              treasuryTransactions={treasuryTransactions}
+              openContracts={openContracts}
+              canJudgeReports={canExecuteAuditActions}
+              isRoyalAdmin={isRoyalAdmin}
+              sessionToken={sessionToken}
+              onSnapshot={onSnapshot}
+              onNotify={onNotify}
+            />
           )}
 
           {/* MODAIS DO TRIBUNAL DE CONTAS NACIONAL */}
@@ -4895,6 +4946,7 @@ export function JudiciaryOrgansPanel({
               world={world}
               me={me}
               barExams={barExams}
+              notaryDocs={notaryDocs}
               isRoyalAdmin={isRoyalAdmin}
               sessionToken={sessionToken}
               onSnapshot={onSnapshot}
@@ -4921,7 +4973,7 @@ export function JudiciaryOrgansPanel({
                   Nenhum(a) advogado(a) habilitado(a) ainda. Realize o Exame da Ordem na subaba Exame para inaugurar o quadro.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 max-h-[560px] overflow-y-auto pr-1">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 max-h-[680px] overflow-y-auto pr-1">
                   {registeredBarLawyers.map((law) => {
                     const roleLabel =
                       world.barPresidentId === law.userId
@@ -4930,14 +4982,62 @@ export function JudiciaryOrgansPanel({
                         ? 'Vice-Presidente da Ordem dos Advogados'
                         : 'Advogado(a) Habilitado(a)';
                     const barStatus = getCitizenBarStatus(law, world);
+                    const openEthicsForLawyer = (penalty: BarEthicsPenalty) => {
+                      setEthicsTargetUid(law.userId);
+                      setEthicsPenalty(penalty);
+                      setBarModal('ethics');
+                    };
                     return (
-                      <BarLicenseCard
-                        key={law.userId}
-                        citizen={law}
-                        roleTitle={roleLabel}
-                        barStatus={barStatus}
-                        compact
-                      />
+                      <div key={law.userId} className="space-y-2">
+                        <BarLicenseCard
+                          citizen={law}
+                          registeredLawyers={registeredBarLawyers}
+                          roleTitle={roleLabel}
+                          barStatus={barStatus}
+                          barExams={barExams}
+                          notaryDocs={notaryDocs}
+                        />
+                        {canManageBarExamsOrEthics && (
+                          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openEthicsForLawyer(barStatus.status === 'active' ? 'warning' : 'acquitted')
+                              }
+                              className="px-3 py-1.5 rounded-xl bg-[#121F46] hover:bg-white/10 border border-[#D4AF37]/35 text-[11px] font-bold text-[#F5D77A] inline-flex items-center gap-1.5 transition-colors"
+                            >
+                              <Scale className="w-3.5 h-3.5" />
+                              <span>Tribunal de Ética</span>
+                            </button>
+                            {barStatus.status === 'active' ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openEthicsForLawyer('suspended')}
+                                  className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-[11px] font-bold text-amber-200 transition-colors"
+                                >
+                                  Suspender
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openEthicsForLawyer('revoked')}
+                                  className="px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/40 text-[11px] font-bold text-rose-200 transition-colors"
+                                >
+                                  Cassar
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => openEthicsForLawyer('acquitted')}
+                                className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-[11px] font-bold text-emerald-200 transition-colors"
+                              >
+                                Reabilitar
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
@@ -5027,7 +5127,7 @@ export function JudiciaryOrgansPanel({
                         <option value="warning">Advertência</option>
                         <option value="suspended">Suspensão Temporária</option>
                         <option value="revoked">Cassação da Carteira da Ordem</option>
-                        <option value="rehabilitated">Reabilitação / Absolvição</option>
+                        <option value="acquitted">Reabilitação / Absolvição</option>
                       </select>
                       {ethicsPenalty === 'suspended' && (
                         <input

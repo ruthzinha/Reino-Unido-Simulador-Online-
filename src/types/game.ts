@@ -520,6 +520,7 @@ export interface WorldState {
   mandateAudits?: MandateAuditRecord[];
   openContracts?: OpenContract[];
   auditReports?: AuditReport[];
+  accountabilityReports?: AccountabilityReport[];
   barEthicsCases?: BarEthicsCase[];
   barNotes?: BarInstitutionalNote[];
   parties?: Record<string, PartyRecord>;
@@ -819,6 +820,32 @@ export interface AuditReport {
   createdAt: number;
 }
 
+export type AccountabilityJurisdiction = 'uk' | 'scotland' | 'wales' | 'northern_ireland';
+export type AccountabilityVerdict = 'pending' | 'approved' | 'reservations' | 'rejected';
+
+export interface AccountabilityReport {
+  id: string;
+  number: string;
+  jurisdiction: AccountabilityJurisdiction;
+  jurisdictionLabel: string;
+  submittedById: string;
+  submittedByName: string;
+  submittedByRole: string;
+  revenueGBP: number;
+  executedExpensesGBP: number;
+  transfersGBP: number;
+  netBalanceGBP: number;
+  budgetReferenceGBP: number;
+  justification: string;
+  verdict: AccountabilityVerdict;
+  rulingNote?: string;
+  auditorId?: string;
+  auditorName?: string;
+  ruledAt?: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export type BarEthicsPenalty = 'acquitted' | 'warning' | 'suspended' | 'revoked';
 
 export interface BarEthicsCase {
@@ -949,6 +976,7 @@ export interface Citizen {
   creditScore: number;
   popularity: number;
   approvedBar?: boolean;
+  barApprovedAt?: number;
   coursesCompleted: string[];
   universityDegree?: string;
   universityDiplomas?: UniversityDiploma[];

@@ -15,6 +15,7 @@ import {
 import { getNation, getParty, isUnaffiliatedParty } from '../data/ukData';
 import type {
   AgoraPost,
+  BarExam,
   Bill,
   Citizen,
   Company,
@@ -48,6 +49,7 @@ interface PublicProfileModalProps {
   companies?: Company[];
   notaryDocs?: NotaryDocument[];
   incorporationCertificates?: IncorporationCertificate[];
+  barExams?: BarExam[];
   sessionToken?: string | null;
   onClose: () => void;
   onToggleFollow?: (targetId: string) => void;
@@ -67,6 +69,7 @@ export function PublicProfileModal({
   companies = [],
   notaryDocs = [],
   incorporationCertificates = [],
+  barExams = [],
   sessionToken = null,
   onClose,
   onToggleFollow,
@@ -473,6 +476,8 @@ export function PublicProfileModal({
               companies={companies}
               notaryDocs={notaryDocs}
               incorporationCertificates={incorporationCertificates}
+              world={world}
+              barExams={barExams}
               monarchName={world.monarchName}
               activeTab="docs"
               onTabChange={(nextTab) => setSectionTab(nextTab === 'diplomas' ? 'diplomas' : 'docs')}
@@ -490,6 +495,8 @@ export function PublicProfileModal({
               companies={companies}
               notaryDocs={notaryDocs}
               incorporationCertificates={incorporationCertificates}
+              world={world}
+              barExams={barExams}
               monarchName={world.monarchName}
               activeTab="diplomas"
               onTabChange={(nextTab) => setSectionTab(nextTab === 'docs' ? 'docs' : 'diplomas')}
