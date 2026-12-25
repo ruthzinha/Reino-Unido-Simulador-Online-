@@ -45,6 +45,7 @@ import {
   saveServerFirebaseConfig,
   type FirebaseRuntimeConfig,
 } from '../../services/firebaseCdn';
+import { getPassportNumber } from '../../utils/passport';
 import {
   docToCitizen,
   seedFirestoreFromSnapshot,
@@ -1288,7 +1289,10 @@ export function RoyalAdminView({
                         <RoyalCoatOfArmsSvg className="w-7 h-7 shrink-0 mt-0.5" />
                         <div className="min-w-0">
                           <div className="text-[10px] font-mono-num font-bold uppercase text-amber-300">
-                            {doc.crownNumber || doc.protocol} · {doc.type.toUpperCase()}
+                            {doc.type === 'passaporte'
+                              ? getPassportNumber(doc, me, notaryDocs)
+                              : doc.crownNumber || doc.protocol}{' '}
+                            · {doc.type.toUpperCase()}
                           </div>
                           <div className="font-bold text-white truncate">{doc.title}</div>
                           <div className="text-[11px] text-[var(--ink-soft)] truncate">

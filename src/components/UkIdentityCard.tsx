@@ -26,6 +26,7 @@ import {
   getGenderedOfficeString,
   inflectGender,
 } from '../utils/gender';
+import { getCitizenLivePhotoUrl, resolveOfficialCitizenName } from '../utils/passport';
 import { inferDiplomaDiscipline } from '../utils/universityHelpers';
 import {
   CitizenAvatar,
@@ -40,6 +41,7 @@ import { getCitizenActivityDetails } from '../utils/citizenOffices';
 
 interface UkIdentityCardProps {
   citizen: Citizen;
+  notaryDocs?: NotaryDocument[];
   crownNumber?: string;
   signatureStatus?: NotaryDocument['signatureStatus'];
   royalSignedBy?: string;
@@ -54,6 +56,7 @@ interface UkIdentityCardProps {
 
 export function UkIdentityCard({
   citizen,
+  notaryDocs,
   crownNumber,
   signatureStatus = 'pending_royal',
   royalSignedBy,
@@ -69,15 +72,22 @@ export function UkIdentityCard({
   const party = getParty(citizen.party);
   const idNumber = crownNumber || citizen.ukIdNumber || 'Aguardando Chancelaria';
   const isSigned = signatureStatus === 'signed';
-  const fullName = `${citizen.politicalName}${citizen.familySurname ? ` ${citizen.familySurname}` : ''}`;
+  const officialName = resolveOfficialCitizenName(citizen, notaryDocs);
+  const fullName = officialName.fullDisplay;
+  const hasRegisteredSurname = Boolean(
+    (citizen.familySurname || '').trim() ||
+      (officialName.surnameDisplay &&
+        officialName.surnameDisplay.toLowerCase() !== officialName.givenDisplay.toLowerCase())
+  );
+  const livePhotoUrl = getCitizenLivePhotoUrl(citizen);
   const constituencyLabel = `${citizen.constituency || nation.capital} (${nation.name})`;
-  const surnameToken = (citizen.familySurname || citizen.politicalName.split(' ').slice(-1)[0] || 'BRITANNIA')
+  const surnameToken = officialName.surname
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toUpperCase()
     .replace(/[^A-Z]/g, '')
     .slice(0, 14) || 'BRITANNIA';
-  const givenToken = citizen.politicalName
+  const givenToken = officialName.givenNames
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toUpperCase()
@@ -221,9 +231,10 @@ export function UkIdentityCard({
         <div className="flex sm:flex-col items-center justify-start gap-3 shrink-0 sm:w-[122px]">
           <div className="relative p-1 rounded-xl bg-gradient-to-br from-[#F5D77A] via-[#D4AF37] to-[#7F1D1D] shadow-lg">
             <CitizenAvatar
-              avatarUrl={citizen.avatarUrl}
+              key={livePhotoUrl || 'no-photo'}
+              avatarUrl={livePhotoUrl}
               avatar={citizen.avatar}
-              name={citizen.politicalName}
+              name={fullName}
               partyColor={party.color}
               sizeClass={compact ? 'w-16 h-20 sm:w-20 sm:h-24' : enlarged ? 'w-24 h-28 sm:w-28 sm:h-34' : 'w-20 h-24 sm:w-24 sm:h-28'}
               textClass={enlarged ? 'text-4xl' : 'text-3xl'}
@@ -314,7 +325,7 @@ export function UkIdentityCard({
                   Sobrenome / Surname
                 </div>
                 <div className="font-semibold text-white truncate">
-                  {citizen.familySurname || 'Não averbado'}
+                  {hasRegisteredSurname ? officialName.surnameDisplay : 'Não averbado'}
                 </div>
               </div>
               <div className="min-w-0">
@@ -420,6 +431,7 @@ interface ExpandedUkIdentityCardModalProps {
   onClose: () => void;
   citizen: Citizen | null;
   doc?: NotaryDocument | null;
+  notaryDocs?: NotaryDocument[];
 }
 
 export function ExpandedUkIdentityCardModal({
@@ -427,6 +439,7 @@ export function ExpandedUkIdentityCardModal({
   onClose,
   citizen,
   doc,
+  notaryDocs,
 }: ExpandedUkIdentityCardModalProps) {
   if (!open || !citizen) return null;
 
@@ -461,6 +474,7 @@ export function ExpandedUkIdentityCardModal({
 
         <UkIdentityCard
           citizen={citizen}
+          notaryDocs={notaryDocs}
           crownNumber={doc?.crownNumber}
           signatureStatus={doc?.signatureStatus || 'pending_royal'}
           royalSignedBy={doc?.royalSignedBy}
@@ -936,17 +950,17 @@ export function OfficialCertificateModal({
                 {citizenIdentity && party && /passaporte/i.test(cleanTitle) && (
                   <div className="flex flex-col items-center gap-1.5 py-1">
                     <CitizenAvatar
-                      avatarUrl={citizenIdentity.avatarUrl}
+                      key={getCitizenLivePhotoUrl(citizenIdentity) || 'no-photo'}
+                      avatarUrl={getCitizenLivePhotoUrl(citizenIdentity)}
                       avatar={citizenIdentity.avatar}
-                      name={citizenIdentity.politicalName}
+                      name={resolveOfficialCitizenName(citizenIdentity).fullDisplay}
                       partyColor={party.color}
                       sizeClass="w-16 h-16 sm:w-20 sm:h-20"
                       textClass="text-3xl"
                       roundedClass="rounded-xl"
                     />
                     <div className="text-xs font-bold text-[#111827]">
-                      {citizenIdentity.politicalName}
-                      {citizenIdentity.familySurname ? ` ${citizenIdentity.familySurname}` : ''}
+                      {resolveOfficialCitizenName(citizenIdentity).fullDisplay}
                     </div>
                   </div>
                 )}
@@ -1227,7 +1241,7 @@ export function ExpandedDiplomaModal({
   onClose,
 }: ExpandedDiplomaModalProps) {
   if (!diploma) return null;
-  const fullName = `${citizen.politicalName}${citizen.familySurname ? ` ${citizen.familySurname}` : ''}`;
+  const fullName = resolveOfficialCitizenName(citizen).fullDisplay;
   const matchedUni = companies.find(
     (c) =>
       c.id === diploma.universityId ||

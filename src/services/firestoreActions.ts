@@ -6648,9 +6648,40 @@ export async function fsLeaveRentedProperty(listingId: string): Promise<GameSnap
   });
 }
 
-function buildCrownOfficeNumber(existingCount: number): string {
-  const year = new Date().getFullYear();
-  return `HMG-CO-${year}-${String(existingCount + 1).padStart(5, '0')}`;
+function buildCrownOfficeNumber(
+  existingDocsOrCount: NotaryDocument[] | number,
+  categoryType?: NotaryDocument['type'],
+  refTimestamp?: number
+): string {
+  const year = new Date(refTimestamp || Date.now()).getFullYear();
+  if (typeof existingDocsOrCount === 'number') {
+    return `HMG-CO-${year}-${String(existingDocsOrCount + 1).padStart(5, '0')}`;
+  }
+  const sameCategory = categoryType
+    ? existingDocsOrCount.filter((d) => d.type === categoryType)
+    : existingDocsOrCount;
+  // Usa o próximo número sequencial independente da categoria (passaportes começam em 00001)
+  if (categoryType === 'passaporte') {
+    return `HMG-CO-${year}-${String(sameCategory.length + 1).padStart(5, '0')}`;
+  }
+  return `HMG-CO-${year}-${String(sameCategory.length + 1).padStart(5, '0')}`;
+}
+
+function resolvePassportSequentialNumber(
+  docs: NotaryDocument[],
+  targetDoc: NotaryDocument
+): string {
+  const year = new Date(targetDoc.createdAt || Date.now()).getFullYear();
+  const passports = docs
+    .filter((d) => d.type === 'passaporte')
+    .slice()
+    .sort((a, b) => {
+      const diff = (a.createdAt || 0) - (b.createdAt || 0);
+      return diff !== 0 ? diff : a.id.localeCompare(b.id);
+    });
+  const idx = passports.findIndex((d) => d.id === targetDoc.id);
+  const seq = idx >= 0 ? idx + 1 : passports.length + 1;
+  return `HMG-CO-${year}-${String(seq).padStart(5, '0')}`;
 }
 
 export async function fsCreateNotaryDoc(payload: {
@@ -6716,7 +6747,7 @@ export async function fsCreateNotaryDoc(payload: {
       : `Emolumento / Taxa Cartorária · ${payload.title.trim().slice(0, 72)}`
   );
 
-  let uniqueOfficialCode = buildCrownOfficeNumber(list.length);
+  let uniqueOfficialCode = buildCrownOfficeNumber(list, payload.type);
   let nextCitizens = chargeRes.nextCitizens;
   let nextMe = chargeRes.nextMe;
 
@@ -10490,7 +10521,7 @@ export async function fsRegisterBirthCertificate(payload: {
   const newDoc: NotaryDocument = {
     id: genId('not'),
     protocol: `RU-NASC-${String(docsList.length + 1).padStart(4, '0')}`,
-    crownNumber: buildCrownOfficeNumber(docsList.length),
+    crownNumber: buildCrownOfficeNumber(docsList, 'nascimento'),
     type: 'nascimento',
     title: certCopy.title,
     parties: certCopy.parties,
@@ -10574,7 +10605,7 @@ export async function fsNotarySurname(familySurname: string): Promise<GameSnapsh
   const item: NotaryDocument = {
     id: genId('not'),
     protocol: `RU-CART-${String(docsList.length + 1).padStart(4, '0')}`,
-    crownNumber: buildCrownOfficeNumber(docsList.length),
+    crownNumber: buildCrownOfficeNumber(docsList, 'certidao'),
     type: 'certidao',
     title: `Registro de Sobrenome Familiar: ${surname}`,
     parties: me.politicalName,
@@ -10672,7 +10703,7 @@ export async function fsNotaryMarriageRespond(
     const item: NotaryDocument = {
       id: genId('not'),
       protocol: `RU-CART-${String(docsList.length + 1).padStart(4, '0')}`,
-      crownNumber: buildCrownOfficeNumber(docsList.length),
+      crownNumber: buildCrownOfficeNumber(docsList, 'casamento'),
       type: 'casamento',
       title: `Certidão de Casamento Civil: ${partner.politicalName} & ${me.politicalName}`,
       parties: `${partner.politicalName} & ${me.politicalName}`,
@@ -10739,7 +10770,7 @@ export async function fsNotaryDivorce(): Promise<GameSnapshot> {
   const item: NotaryDocument = {
     id: genId('not'),
     protocol: `RU-CART-${String(docsList.length + 1).padStart(4, '0')}`,
-    crownNumber: buildCrownOfficeNumber(docsList.length),
+    crownNumber: buildCrownOfficeNumber(docsList, 'divorcio'),
     type: 'divorcio',
     title: `Averbação de Divórcio: ${me.politicalName} & ${partnerName}`,
     parties: `${me.politicalName} & ${partnerName}`,
@@ -10877,7 +10908,7 @@ export async function fsNotaryFiliation(
   const item: NotaryDocument = {
     id: genId('not'),
     protocol: `RU-CART-${String(docsList.length + 1).padStart(4, '0')}`,
-    crownNumber: buildCrownOfficeNumber(docsList.length),
+    crownNumber: buildCrownOfficeNumber(docsList, 'filiacao'),
     type: 'filiacao',
     title: `Registro de Filiação (${type}): ${me.politicalName} & ${target.politicalName}`,
     parties: `${me.politicalName} · ${target.politicalName}`,
@@ -10985,7 +11016,7 @@ export async function fsRespondSibling(requestId: string, accept: boolean): Prom
     const item: NotaryDocument = {
       id: genId('not'),
       protocol: `RU-CART-${String(docsList.length + 1).padStart(4, '0')}`,
-      crownNumber: buildCrownOfficeNumber(docsList.length),
+      crownNumber: buildCrownOfficeNumber(docsList, 'irmandade'),
       type: 'irmandade',
       title: `Certidão de Irmandade: ${sib.politicalName} & ${me.politicalName}`,
       parties: `${sib.politicalName} & ${me.politicalName}`,
@@ -12192,7 +12223,11 @@ export async function fsRoyalSignNotaryDoc(docId: string): Promise<GameSnapshot>
         : signerLabel;
     const updatedDoc: NotaryDocument = {
       ...d,
-      crownNumber: d.crownNumber || `HMG-CO-${new Date(d.createdAt || now).getFullYear()}-${d.protocol.replace(/\D/g, '').slice(-5).padStart(5, '0')}`,
+      crownNumber:
+        d.type === 'passaporte'
+          ? resolvePassportSequentialNumber(docsList, d)
+          : d.crownNumber ||
+            `HMG-CO-${new Date(d.createdAt || now).getFullYear()}-${d.protocol.replace(/\D/g, '').slice(-5).padStart(5, '0')}`,
       signatureStatus: 'signed',
       royalSignedBy: resolvedRoyalSigner,
       royalSignedAt: now,

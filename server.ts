@@ -7915,9 +7915,10 @@ async function startServer() {
   });
 
   // Notary & Civil Registry (Cartório Real + Anexos + Irmandade)
-  function buildCrownOfficeNumberServer(count: number): string {
+  function buildCrownOfficeNumberServer(docs: Array<{ type?: string }>, categoryType?: string): string {
     const year = new Date().getFullYear();
-    return `HMG-CO-${year}-${String(count + 1).padStart(5, '0')}`;
+    const sameCategory = categoryType ? docs.filter((d) => d.type === categoryType) : docs;
+    return `HMG-CO-${year}-${String(sameCategory.length + 1).padStart(5, '0')}`;
   }
 
   app.post('/api/notary', (req: Request, res: Response) => {
@@ -7952,7 +7953,7 @@ async function startServer() {
     dbState.notaryDocs.unshift({
       id: newId('not'),
       protocol: `CART-${String(dbState.notaryDocs.length + 1).padStart(4, '0')}`,
-      crownNumber: buildCrownOfficeNumberServer(dbState.notaryDocs.length),
+      crownNumber: buildCrownOfficeNumberServer(dbState.notaryDocs, type),
       type,
       title,
       parties,

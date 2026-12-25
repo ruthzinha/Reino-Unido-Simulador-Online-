@@ -44,6 +44,7 @@ import {
   type CertificateMetadataItem,
 } from './UkIdentityCard';
 import { BritishPassportModal } from './BritishPassportModal';
+import { getPassportNumber, resolveOfficialCitizenName } from '../utils/passport';
 
 export type ProfileCredentialsTab = 'docs' | 'diplomas';
 
@@ -174,7 +175,7 @@ export function ProfileDocumentsSection({
   const [confirmDeleteDoc, setConfirmDeleteDoc] = useState<NotaryDocument | null>(null);
 
   const nation = getNation(citizen.nation);
-  const fullName = `${citizen.politicalName}${citizen.familySurname ? ` ${citizen.familySurname}` : ''}`;
+  const fullName = resolveOfficialCitizenName(citizen, notaryDocs).fullDisplay;
   const idNumber = citizen.ukIdNumber || 'Aguardando Registro';
   const regTimestamp = citizen.createdAt || Date.now();
   const genderLabel = getGenderLabel(citizen.gender);
@@ -505,7 +506,10 @@ export function ProfileDocumentsSection({
               {linkedNotaryDocs.map((doc) => {
                 const Icon = getDocShortcutIcon(doc.type);
                 const shortLabel = NOTARY_SHORT_LABEL[doc.type] || doc.title;
-                const regCode = doc.crownNumber || doc.protocol;
+                const regCode =
+                  doc.type === 'passaporte'
+                    ? getPassportNumber(doc, citizen, notaryDocs)
+                    : doc.crownNumber || doc.protocol;
                 const allowDelete =
                   Boolean(onDeleteCertificate) &&
                   (doc.type === 'nascimento' || doc.type === 'irmandade') &&
@@ -766,8 +770,19 @@ export function ProfileDocumentsSection({
       <ExpandedUkIdentityCardModal
         open={Boolean(expandedIdDoc)}
         onClose={() => setExpandedIdDoc(null)}
-        citizen={citizen}
+        citizen={
+          expandedIdDoc
+            ? citizens.find(
+                (c) =>
+                  c.userId ===
+                  (expandedIdDoc.holderUserId ||
+                    expandedIdDoc.involvedUserIds?.[0] ||
+                    expandedIdDoc.authorId)
+              ) || citizen
+            : citizen
+        }
         doc={expandedIdDoc}
+        notaryDocs={notaryDocs}
       />
 
       {/* Modal Oficial do Passaporte Britânico */}

@@ -5,6 +5,7 @@ import {
   buildPassportMrzLines,
   formatMonarchRoyalSignature,
   formatPassportDateBr,
+  getCitizenLivePhotoUrl,
   getPassportBirthDateFromCertificate,
   getPassportBirthplaceLabel,
   getPassportCountryCode,
@@ -56,8 +57,8 @@ export function BritishPassportModal({
   if (!open || !citizen) return null;
 
   const countryCode = getPassportCountryCode(citizen.nation);
-  const passportNumber = getPassportNumber(doc, citizen);
-  const { surname, givenNames, fullName } = splitPassportNames(citizen);
+  const passportNumber = getPassportNumber(doc, citizen, notaryDocs);
+  const { surname, givenNames, fullName } = splitPassportNames(citizen, notaryDocs);
   const nationality = getPassportNationalityLabel(citizen.gender);
   const sexCode = getPassportSexCode(citizen.gender);
   const birthDateInfo = getPassportBirthDateFromCertificate(citizen, notaryDocs);
@@ -73,9 +74,9 @@ export function BritishPassportModal({
   const monarchSignatureText = isSigned
     ? formatMonarchRoyalSignature(doc?.royalSignedBy || monarchName)
     : '';
-  const [mrzLine1, mrzLine2] = buildPassportMrzLines(citizen, doc, birthDateInfo);
+  const [mrzLine1, mrzLine2] = buildPassportMrzLines(citizen, doc, birthDateInfo, notaryDocs);
 
-  const photoUrl = citizen.avatarUrl?.trim() || '';
+  const photoUrl = getCitizenLivePhotoUrl(citizen);
   const fallbackInitials = fullName
     .split(/\s+/)
     .slice(0, 2)
@@ -83,7 +84,7 @@ export function BritishPassportModal({
     .join('')
     .toUpperCase();
 
-  const signatureDisplayName = getPassportSignatureName(citizen);
+  const signatureDisplayName = getPassportSignatureName(citizen, notaryDocs);
   const holderSigSizeClass =
     signatureDisplayName.length > 22
       ? 'text-[12px] sm:text-[13px]'
@@ -123,15 +124,17 @@ export function BritishPassportModal({
         <div className="p-3 sm:p-4 space-y-3 bg-[#0A1628]">
           {/* BLOCO SUPERIOR: CAPA AZUL-MARINHO */}
           <div
-            className="relative rounded-xl p-2 shadow-[0_14px_30px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.08)]"
+            className="relative rounded-xl p-2 border border-[#223A58]/70 shadow-inner"
             style={{
               backgroundColor: '#0D1B2A',
+              boxShadow:
+                '0 14px 30px rgba(0,0,0,0.55), inset 0 1px 6px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.08)',
               backgroundImage:
                 'radial-gradient(ellipse at 30% 15%, rgba(44,76,120,0.38), transparent 62%), radial-gradient(ellipse at 75% 85%, rgba(8,18,32,0.85), transparent 65%), repeating-radial-gradient(circle at 0 0, rgba(255,255,255,0.015) 0, rgba(255,255,255,0.015) 1px, transparent 1px, transparent 3px)',
             }}
           >
             {/* Borda interna pontilhada simulando costura */}
-            <div className="rounded-lg border border-dashed border-[#2B4666]/80 px-4 py-5 sm:py-6 flex flex-col items-center text-center gap-3.5 sm:gap-4">
+            <div className="rounded-lg border border-dashed border-[#2B4666]/85 shadow-inner px-4 py-5 sm:py-6 flex flex-col items-center text-center gap-3.5 sm:gap-4">
               <h2
                 className="text-base sm:text-xl font-bold uppercase tracking-[0.14em]"
                 style={{
@@ -171,15 +174,54 @@ export function BritishPassportModal({
             </div>
           </div>
 
-          {/* BLOCO INFERIOR: PÁGINA DE DADOS BIOMÉTRICOS */}
+          {/* BLOCO INFERIOR: PÁGINA DE DADOS BIOMÉTRICOS (GUILHOCHÊ AZUL-ACINZENTADO) */}
           <div
-            className="relative rounded-xl overflow-hidden border border-[#B9C8D4] shadow-[0_10px_24px_rgba(0,0,0,0.45)] text-[#0E1E33]"
+            className="relative rounded-xl overflow-hidden border border-[#A8BAC5] shadow-inner text-[#0E1E33]"
             style={{
-              backgroundColor: '#E6ECEF',
-              backgroundImage:
-                'radial-gradient(circle at 20% 20%, rgba(255,255,255,0.65), transparent 55%), repeating-linear-gradient(125deg, rgba(22,55,95,0.035) 0px, rgba(22,55,95,0.035) 1px, transparent 1px, transparent 9px), repeating-linear-gradient(-125deg, rgba(22,55,95,0.025) 0px, rgba(22,55,95,0.025) 1px, transparent 1px, transparent 11px)',
+              background: 'linear-gradient(155deg, #DCE4E8 0%, #D5DFE4 52%, #CFD9DF 100%)',
+              boxShadow:
+                '0 12px 26px rgba(0,0,0,0.48), inset 0 2px 10px rgba(14,30,51,0.14), inset 0 0 0 1px rgba(255,255,255,0.45)',
             }}
           >
+            {/* Padrão de ondas finas de segurança (Guilhochê) em #B6C5CE */}
+            <svg
+              className="pointer-events-none absolute inset-0 w-full h-full"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+            >
+              <defs>
+                <pattern
+                  id="passport-guilloche-waves"
+                  width="72"
+                  height="28"
+                  patternUnits="userSpaceOnUse"
+                >
+                  <path
+                    d="M0 14 Q18 2 36 14 T72 14"
+                    fill="none"
+                    stroke="#B6C5CE"
+                    strokeWidth="0.7"
+                    opacity="0.75"
+                  />
+                  <path
+                    d="M0 14 Q18 26 36 14 T72 14"
+                    fill="none"
+                    stroke="#B6C5CE"
+                    strokeWidth="0.7"
+                    opacity="0.75"
+                  />
+                  <path
+                    d="M0 0 Q18 12 36 0 T72 0 M0 28 Q18 16 36 28 T72 28"
+                    fill="none"
+                    stroke="#B6C5CE"
+                    strokeWidth="0.45"
+                    opacity="0.55"
+                  />
+                </pattern>
+              </defs>
+              <rect width="100%" height="100%" fill="url(#passport-guilloche-waves)" />
+            </svg>
+
             {/* Marca d'água / carimbo de segurança do Brasão Real inteiro dentro da página (azul-acinzentado #7C96A8) */}
             <div
               className="pointer-events-none absolute right-5 sm:right-7 top-[56%] -translate-y-1/2 flex items-center justify-center"
@@ -229,9 +271,10 @@ export function BritishPassportModal({
             <div className="relative z-10 grid grid-cols-12 gap-3 px-3.5 sm:px-4 py-3">
               {/* Coluna Foto Oficial */}
               <div className="col-span-4 flex flex-col justify-start">
-                <div className="relative bg-white p-1 rounded shadow-sm border border-[#B0BEC9]">
+                <div className="relative bg-white p-1 rounded shadow-sm border border-[#A5B7C2]">
                   {photoUrl ? (
                     <img
+                      key={photoUrl}
                       src={photoUrl}
                       alt={fullName}
                       className="w-full aspect-[3/4] object-cover object-top rounded-[2px] bg-slate-200"
@@ -242,20 +285,19 @@ export function BritishPassportModal({
                     </div>
                   )}
 
-                  {/* Selo holográfico circular sutil e translúcido (anel duplo fino azul/prata) */}
+                  {/* Selo holográfico circular translúcido sobreposto ao canto inferior direito da foto */}
                   <div
-                    className="pointer-events-none absolute right-1 bottom-1 w-9 h-9 sm:w-10 sm:h-10 rounded-full border border-[#7C96A8] flex items-center justify-center"
+                    className="pointer-events-none absolute -right-3 -bottom-3 w-11 h-11 rounded-full border border-[#7CAFC8]/85 flex items-center justify-center shadow-[0_2px_6px_rgba(14,30,51,0.18)] backdrop-blur-[1px]"
                     style={{
-                      opacity: 0.45,
                       background:
-                        'radial-gradient(circle at 35% 35%, rgba(186,210,228,0.22), rgba(124,150,168,0.12) 60%, transparent 100%)',
+                        'conic-gradient(from 25deg, rgba(120,175,210,0.35), rgba(255,255,255,0.28), rgba(168,196,220,0.32), rgba(200,169,98,0.18), rgba(120,175,210,0.35))',
                     }}
                     aria-hidden="true"
                   >
-                    <div className="w-[30px] h-[30px] sm:w-[34px] sm:h-[34px] rounded-full border border-[#CBD5E1]/90 flex items-center justify-center">
+                    <div className="w-[36px] h-[36px] rounded-full border border-white/75 flex items-center justify-center">
                       <RoyalCoatOfArmsSvg
                         variant="watermark"
-                        className="w-5 h-5 sm:w-6 sm:h-6 opacity-85"
+                        className="w-6 h-6 opacity-75"
                       />
                     </div>
                   </div>
@@ -347,12 +389,11 @@ export function BritishPassportModal({
                             {monarchSignatureText}
                           </span>
                           <span
-                            className="w-6 h-6 rounded-full border border-[#C8A962] bg-[#FBF4DF]/80 flex flex-col items-center justify-center shrink-0"
-                            title={doc?.royalSealCode || 'Selo Dourado da Coroa'}
+                            className="w-7 h-7 rounded-full border border-[#C8A962] bg-gradient-to-br from-[#EFE3BF] via-[#E2CFA0] to-[#C8A962]/50 flex items-center justify-center shrink-0 shadow-[inset_0_1px_2px_rgba(255,255,255,0.6),0_1px_2px_rgba(14,30,51,0.18)]"
+                            title={doc?.royalSealCode || 'Selo Oficial da Coroa Real'}
                           >
-                            <Crown className="w-2.5 h-2.5 text-[#A98A42] fill-[#C8A962]/30" />
-                            <span className="text-[4px] font-extrabold uppercase tracking-tight text-[#8A6D2D] leading-none">
-                              COROA
+                            <span className="w-[22px] h-[22px] rounded-full border border-[#9E8040]/80 flex items-center justify-center">
+                              <Crown className="w-3 h-3 text-[#7D6124] fill-[#C8A962]/65" />
                             </span>
                           </span>
                         </>
@@ -381,8 +422,8 @@ export function BritishPassportModal({
               </div>
             </div>
 
-            {/* Zona MRZ */}
-            <div className="relative z-10 bg-white border-t border-[#CBD5E1] px-3 sm:px-4 py-2 font-mono text-[10px] sm:text-[11px] font-semibold tracking-[0.06em] text-[#0B1220] leading-snug overflow-x-auto">
+            {/* Zona MRZ em branco puro para contraste oficial */}
+            <div className="relative z-10 bg-[#FFFFFF] border-t border-[#BCC9D1] px-3 sm:px-4 py-2 font-mono text-[10px] sm:text-[11px] font-semibold tracking-[0.06em] text-[#0B1220] leading-snug overflow-x-auto">
               <div className="whitespace-nowrap">{mrzLine1}</div>
               <div className="whitespace-nowrap">{mrzLine2}</div>
             </div>

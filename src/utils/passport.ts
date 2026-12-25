@@ -72,53 +72,148 @@ function sanitizeMrzToken(raw: string): string {
     .replace(/^<+|<+$/g, '');
 }
 
-export function splitPassportNames(citizen: Citizen): {
+function normalizeNameToken(raw: string): string {
+  return (raw || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+function dedupeConsecutiveTokens(tokens: string[]): string[] {
+  const out: string[] = [];
+  for (const t of tokens) {
+    if (!t) continue;
+    if (out.length === 0 || normalizeNameToken(out[out.length - 1]) !== normalizeNameToken(t)) {
+      out.push(t);
+    }
+  }
+  return out;
+}
+
+/**
+ * Retorna sempre a URL de foto de perfil atual do cidadão (avatarUrl ou avatar caso seja URL/imagem).
+ */
+export function getCitizenLivePhotoUrl(citizen?: Pick<Citizen, 'avatarUrl' | 'avatar'> | null): string {
+  if (!citizen) return '';
+  const url = (citizen.avatarUrl || '').trim();
+  if (url) return url;
+  const fallback = (citizen.avatar || '').trim();
+  if (/^(https?:\/\/|data:image\/|\/)/i.test(fallback)) {
+    return fallback;
+  }
+  return '';
+}
+
+/**
+ * Resolve o nome oficial e sobrenome herdado/registrado de forma inteligente e SEM duplicidade:
+ * - Se houver sobrenome registrado (perfil ou certidão de nascimento/filiação), combina os nomes
+ *   próprios antes do sobrenome com o sobrenome registrado, removendo duplicatas.
+ *   Ex: perfil "William Windsor" + sobrenome "Windsor Sarkozy" =>
+ *       Nome: "WILLIAM" | Sobrenome: "WINDSOR SARKOZY" | Completo: "William Windsor Sarkozy".
+ * - Se não houver sobrenome registrado, usa a primeira palavra como Nome e o restante como Sobrenome.
+ */
+export function resolveOfficialCitizenName(
+  citizen: Citizen,
+  notaryDocs?: NotaryDocument[] | null
+): {
+  givenDisplay: string;
+  surnameDisplay: string;
+  fullDisplay: string;
+  givenNames: string;
+  surname: string;
+  fullName: string;
+} {
+  const political = (citizen.politicalName || 'Cidadão').trim();
+  const politicalTokens = dedupeConsecutiveTokens(political.split(/\s+/).filter(Boolean));
+
+  // Sobrenome registrado no perfil ou herdado via certidão de nascimento
+  let registeredSurname = (citizen.familySurname || '').trim();
+  if (!registeredSurname && notaryDocs && notaryDocs.length > 0) {
+    const birthCert = notaryDocs
+      .filter(
+        (d) =>
+          d.type === 'nascimento' &&
+          d.birthDetails?.childUserId === citizen.userId &&
+          Boolean(d.birthDetails?.inheritedSurname?.trim())
+      )
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0];
+    if (birthCert?.birthDetails?.inheritedSurname) {
+      registeredSurname = birthCert.birthDetails.inheritedSurname.trim();
+    }
+  }
+
+  let givenTokens: string[] = [];
+  let surnameTokens: string[] = [];
+
+  if (registeredSurname) {
+    surnameTokens = dedupeConsecutiveTokens(registeredSurname.split(/\s+/).filter(Boolean));
+    const surnameSet = new Set(surnameTokens.map(normalizeNameToken));
+
+    // Mantém apenas os nomes próprios anteriores aos termos que já constam no sobrenome registrado
+    const filteredGiven = [...politicalTokens];
+    while (
+      filteredGiven.length > 1 &&
+      surnameSet.has(normalizeNameToken(filteredGiven[filteredGiven.length - 1]))
+    ) {
+      filteredGiven.pop();
+    }
+    // Se ainda sobrar algum token repetindo o sobrenome registrado (ex: "William Windsor" + "Windsor Sarkozy"), remove
+    const nonDupGiven = filteredGiven.filter((t) => !surnameSet.has(normalizeNameToken(t)));
+    givenTokens = nonDupGiven.length > 0 ? nonDupGiven : [politicalTokens[0] || 'Cidadão'];
+  } else if (politicalTokens.length >= 2) {
+    givenTokens = [politicalTokens[0]];
+    surnameTokens = politicalTokens.slice(1);
+  } else {
+    givenTokens = politicalTokens.length > 0 ? [politicalTokens[0]] : ['Cidadão'];
+    surnameTokens = givenTokens;
+  }
+
+  const givenDisplay = givenTokens.join(' ');
+  const surnameDisplay = surnameTokens.join(' ');
+  const combinedTokens = registeredSurname || politicalTokens.length >= 2
+    ? dedupeConsecutiveTokens([...givenTokens, ...surnameTokens])
+    : givenTokens;
+  const fullDisplay = combinedTokens.join(' ');
+
+  return {
+    givenDisplay,
+    surnameDisplay,
+    fullDisplay,
+    givenNames: givenDisplay.toUpperCase(),
+    surname: surnameDisplay.toUpperCase(),
+    fullName: fullDisplay,
+  };
+}
+
+export function splitPassportNames(
+  citizen: Citizen,
+  notaryDocs?: NotaryDocument[] | null
+): {
   surname: string;
   givenNames: string;
   fullName: string;
 } {
-  const political = (citizen.politicalName || 'CIDADAO').trim();
-  const explicitSurname = (citizen.familySurname || '').trim();
-  if (explicitSurname) {
-    return {
-      surname: explicitSurname.toUpperCase(),
-      givenNames: political.toUpperCase(),
-      fullName: `${political} ${explicitSurname}`.trim(),
-    };
-  }
-  const parts = political.split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) {
-    const surname = parts[parts.length - 1];
-    const given = parts.slice(0, -1).join(' ');
-    return {
-      surname: surname.toUpperCase(),
-      givenNames: given.toUpperCase(),
-      fullName: political,
-    };
-  }
+  const resolved = resolveOfficialCitizenName(citizen, notaryDocs);
   return {
-    surname: political.toUpperCase(),
-    givenNames: political.toUpperCase(),
-    fullName: political,
+    surname: resolved.surname,
+    givenNames: resolved.givenNames,
+    fullName: resolved.fullName,
   };
 }
 
 /**
  * Retorna uma assinatura limpa e legível com Primeiro e Último nome
- * (evitando duplicação ou corte na borda direita do passaporte).
+ * (sem duplicação e sem cortes na borda direita do passaporte).
  */
-export function getPassportSignatureName(citizen: Citizen): string {
-  const raw = `${(citizen.politicalName || '').trim()} ${(citizen.familySurname || '').trim()}`.trim();
-  if (!raw) return 'Cidadão';
-  const tokens = raw.split(/\s+/).filter(Boolean);
-  const deduped: string[] = [];
-  for (const t of tokens) {
-    if (deduped.length === 0 || deduped[deduped.length - 1].toLowerCase() !== t.toLowerCase()) {
-      deduped.push(t);
-    }
-  }
-  if (deduped.length <= 2) return deduped.join(' ');
-  return `${deduped[0]} ${deduped[deduped.length - 1]}`;
+export function getPassportSignatureName(
+  citizen: Citizen,
+  notaryDocs?: NotaryDocument[] | null
+): string {
+  const { fullDisplay } = resolveOfficialCitizenName(citizen, notaryDocs);
+  const tokens = dedupeConsecutiveTokens(fullDisplay.split(/\s+/).filter(Boolean));
+  if (tokens.length <= 2) return tokens.join(' ');
+  return `${tokens[0]} ${tokens[tokens.length - 1]}`;
 }
 
 export function getPassportBirthplaceLabel(citizen: Citizen): string {
@@ -130,9 +225,38 @@ export function getPassportBirthplaceLabel(citizen: Citizen): string {
   return `${nation.capital}, ${nation.name}`.toUpperCase();
 }
 
-export function getPassportNumber(doc: NotaryDocument | null | undefined, citizen: Citizen): string {
-  if (doc?.crownNumber) return doc.crownNumber;
-  if (doc?.protocol) return `HMG-CO-${new Date(doc.createdAt || Date.now()).getFullYear()}-${doc.protocol.replace(/\D/g, '').slice(-5).padStart(5, '0')}`;
+/**
+ * Numeração sequencial independente exclusivamente para Passaportes (`HMG-CO-2026-00001`, `00002`, ...).
+ * Quando `notaryDocs` é informado, reordena cronologicamente apenas os passaportes emitidos
+ * garantindo que até passaportes antigos exibam sua sequência correta começando em 00001.
+ */
+export function getPassportNumber(
+  doc: NotaryDocument | null | undefined,
+  citizen: Citizen,
+  notaryDocs?: NotaryDocument[] | null
+): string {
+  const year = new Date(doc?.createdAt || Date.now()).getFullYear();
+
+  if (doc && notaryDocs && notaryDocs.length > 0) {
+    const passports = notaryDocs
+      .filter((d) => d.type === 'passaporte')
+      .slice()
+      .sort((a, b) => {
+        const diff = (a.createdAt || 0) - (b.createdAt || 0);
+        return diff !== 0 ? diff : a.id.localeCompare(b.id);
+      });
+    const idx = passports.findIndex((d) => d.id === doc.id);
+    if (idx >= 0) {
+      return `HMG-CO-${year}-${String(idx + 1).padStart(5, '0')}`;
+    }
+  }
+
+  if (doc?.crownNumber && /^HMG-CO-\d{4}-\d{5}$/i.test(doc.crownNumber)) {
+    return doc.crownNumber.toUpperCase();
+  }
+  if (doc) {
+    return `HMG-CO-${year}-00001`;
+  }
   return `HMG-CO-${new Date().getFullYear()}-${citizen.userId.replace(/\D/g, '').slice(-5).padStart(5, '0')}`;
 }
 
@@ -215,11 +339,12 @@ export function getPassportBirthDateFromCertificate(
 export function buildPassportMrzLines(
   citizen: Citizen,
   doc?: NotaryDocument | null,
-  birthDateInfo?: PassportBirthDateInfo | null
+  birthDateInfo?: PassportBirthDateInfo | null,
+  notaryDocs?: NotaryDocument[] | null
 ): [string, string] {
-  const { surname, givenNames } = splitPassportNames(citizen);
+  const { surname, givenNames } = splitPassportNames(citizen, notaryDocs);
   const sexCode = getPassportSexCode(citizen.gender);
-  const passportNum = getPassportNumber(doc, citizen)
+  const passportNum = getPassportNumber(doc, citizen, notaryDocs)
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, '')
     .slice(-9)

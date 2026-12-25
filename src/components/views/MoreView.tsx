@@ -147,6 +147,7 @@ import {
   VectorAvatarIcon,
 } from '../UkSymbols';
 import { BritishPassportModal } from '../BritishPassportModal';
+import { getPassportNumber } from '../../utils/passport';
 import { BankingView } from './BankingView';
 import { StockExchangeView } from './StockExchangeView';
 import { CompaniesView } from './CompaniesView';
@@ -3549,7 +3550,7 @@ export function MoreView({
                                       <RoyalCoatOfArmsSvg className="w-7 h-7 shrink-0" />
                                       <div className="min-w-0">
                                         <div className="text-[10px] font-bold uppercase tracking-wider text-[#F2D388] font-mono-num">
-                                          Chancelaria da Coroa · {d.crownNumber || d.protocol}
+                                          Chancelaria da Coroa · {getPassportNumber(d, me, notaryDocs)}
                                         </div>
                                         <div className="text-[11px] text-blue-100/80 truncate">
                                           Emissão: {new Date(d.createdAt).toLocaleDateString('pt-BR')}
@@ -4251,6 +4252,7 @@ export function MoreView({
                   : null
               }
               doc={expandedNotaryIdDoc}
+              notaryDocs={notaryDocs}
             />
 
             <BritishPassportModal
