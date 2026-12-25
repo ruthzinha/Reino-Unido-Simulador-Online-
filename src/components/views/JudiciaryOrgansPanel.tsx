@@ -18,6 +18,7 @@ import {
   Lock,
   Mail,
   Pencil,
+  PenLine,
   RotateCcw,
   Scale,
   ScrollText,
@@ -91,6 +92,7 @@ import {
   representCourtCase,
   reviewBudgetByAudit,
   ruleCourtCase,
+  signBarLicense,
   submitCpsComplaint,
   submitElectoralComplaint,
   supremeCourtAnnulLaw,
@@ -378,6 +380,7 @@ export function JudiciaryOrgansPanel({
   const [barNoteDocUrl, setBarNoteDocUrl] = useState('');
   const [barNotePdfName, setBarNotePdfName] = useState('');
   const [barNotePdfDataUrl, setBarNotePdfDataUrl] = useState('');
+  const [signingBarUid, setSigningBarUid] = useState<string | null>(null);
 
   const isPM = world.pmUserId === me.userId && !isRoyalAdmin;
   const canNominate = isPM || isRoyalAdmin;
@@ -504,6 +507,19 @@ export function JudiciaryOrgansPanel({
       onNotify(err instanceof Error ? err.message : 'Erro ao atualizar cargo diretivo.');
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleSignBarLicense(targetUserId: string) {
+    setSigningBarUid(targetUserId);
+    try {
+      const next = await signBarLicense(targetUserId, sessionToken);
+      onSnapshot(next);
+      onNotify('Carteira da Ordem assinada oficialmente pelo Presidente da Ordem!');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao assinar carteira profissional.');
+    } finally {
+      setSigningBarUid(null);
     }
   }
 
@@ -4987,6 +5003,7 @@ export function JudiciaryOrgansPanel({
                       setEthicsPenalty(penalty);
                       setBarModal('ethics');
                     };
+                    const canSignLawyerCard = world.barPresidentId === me.userId && !law.barLicenseSignedBy;
                     return (
                       <div key={law.userId} className="space-y-2">
                         <BarLicenseCard
@@ -4996,44 +5013,63 @@ export function JudiciaryOrgansPanel({
                           barStatus={barStatus}
                           barExams={barExams}
                           notaryDocs={notaryDocs}
+                          canSign={canSignLawyerCard}
+                          signing={signingBarUid === law.userId}
+                          showInlineSignButton={false}
+                          onSign={() => handleSignBarLicense(law.userId)}
                         />
-                        {canManageBarExamsOrEthics && (
+                        {(canManageBarExamsOrEthics || canSignLawyerCard) && (
                           <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                openEthicsForLawyer(barStatus.status === 'active' ? 'warning' : 'acquitted')
-                              }
-                              className="px-3 py-1.5 rounded-xl bg-[#121F46] hover:bg-white/10 border border-[#D4AF37]/35 text-[11px] font-bold text-[#F5D77A] inline-flex items-center gap-1.5 transition-colors"
-                            >
-                              <Scale className="w-3.5 h-3.5" />
-                              <span>Tribunal de Ética</span>
-                            </button>
-                            {barStatus.status === 'active' ? (
+                            {canSignLawyerCard && (
+                              <button
+                                type="button"
+                                disabled={signingBarUid === law.userId}
+                                onClick={() => handleSignBarLicense(law.userId)}
+                                className="px-3 py-1.5 rounded-xl bg-[#D4AF37] hover:bg-[#E8C966] disabled:opacity-50 text-[#101B3D] text-[11px] font-bold inline-flex items-center gap-1.5 shadow-sm transition-colors"
+                              >
+                                <PenLine className="w-3.5 h-3.5" />
+                                <span>{signingBarUid === law.userId ? 'Assinando...' : 'Assinar Carteira'}</span>
+                              </button>
+                            )}
+                            {canManageBarExamsOrEthics && (
                               <>
                                 <button
                                   type="button"
-                                  onClick={() => openEthicsForLawyer('suspended')}
-                                  className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-[11px] font-bold text-amber-200 transition-colors"
+                                  onClick={() =>
+                                    openEthicsForLawyer(barStatus.status === 'active' ? 'warning' : 'acquitted')
+                                  }
+                                  className="px-3 py-1.5 rounded-xl bg-[#121F46] hover:bg-white/10 border border-[#D4AF37]/35 text-[11px] font-bold text-[#F5D77A] inline-flex items-center gap-1.5 transition-colors"
                                 >
-                                  Suspender
+                                  <Scale className="w-3.5 h-3.5" />
+                                  <span>Tribunal de Ética</span>
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => openEthicsForLawyer('revoked')}
-                                  className="px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/40 text-[11px] font-bold text-rose-200 transition-colors"
-                                >
-                                  Cassar
-                                </button>
+                                {barStatus.status === 'active' ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => openEthicsForLawyer('suspended')}
+                                      className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-[11px] font-bold text-amber-200 transition-colors"
+                                    >
+                                      Suspender
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => openEthicsForLawyer('revoked')}
+                                      className="px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/40 text-[11px] font-bold text-rose-200 transition-colors"
+                                    >
+                                      Cassar
+                                    </button>
+                                  </>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => openEthicsForLawyer('acquitted')}
+                                    className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-[11px] font-bold text-emerald-200 transition-colors"
+                                  >
+                                    Reabilitar
+                                  </button>
+                                )}
                               </>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => openEthicsForLawyer('acquitted')}
-                                className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-[11px] font-bold text-emerald-200 transition-colors"
-                              >
-                                Reabilitar
-                              </button>
                             )}
                           </div>
                         )}

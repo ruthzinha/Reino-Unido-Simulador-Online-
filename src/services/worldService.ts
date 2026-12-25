@@ -243,6 +243,7 @@ import {
   fsReportAuditIrregularity,
   fsJudgeBarEthics,
   fsPublishBarNote,
+  fsSignBarLicense,
 } from './firestoreActions';
 import {
   fetchFirestoreSnapshotOnce,
@@ -2469,6 +2470,14 @@ export function publishBarNote(
 ): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsPublishBarNote(payload);
   return apiRequest<GameSnapshot>('/api/bar/notes', 'POST', token, payload);
+}
+
+export function signBarLicense(
+  targetUserId: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsSignBarLicense(targetUserId);
+  return apiRequest<GameSnapshot>('/api/bar/sign-license', 'POST', token, { targetUserId });
 }
 
 export function updateTaxRates(

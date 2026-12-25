@@ -14,6 +14,7 @@ import type { BarExam, BarExamQuestion, Citizen, GameSnapshot, NotaryDocument, W
 import {
   closeBarExam,
   createBarExam,
+  signBarLicense,
   submitBarExamAttempt,
 } from '../services/worldService';
 import { getCitizenBarStatus } from '../utils/barAssociation';
@@ -425,6 +426,20 @@ export function BarExamPanel({
               barStatus={myBarStatus}
               barExams={barExams}
               notaryDocs={notaryDocs}
+              canSign={isBarPresident && !me.barLicenseSignedBy}
+              signing={busy}
+              onSign={async () => {
+                setBusy(true);
+                try {
+                  const next = await signBarLicense(me.userId, sessionToken);
+                  onSnapshot(next);
+                  onNotify('Carteira da Ordem assinada oficialmente pelo Presidente da Ordem!');
+                } catch (err) {
+                  onNotify(err instanceof Error ? err.message : 'Erro ao assinar carteira profissional.');
+                } finally {
+                  setBusy(false);
+                }
+              }}
             />
             <p
               className={`text-xs leading-relaxed ${

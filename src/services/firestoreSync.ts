@@ -500,6 +500,20 @@ export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen 
         : raw.barApprovedAt
         ? tsToMillis(raw.barApprovedAt, 0) || undefined
         : undefined,
+    barLicenseSignedBy:
+      typeof raw.barLicenseSignedBy === 'string' && raw.barLicenseSignedBy.trim()
+        ? raw.barLicenseSignedBy.trim()
+        : undefined,
+    barLicenseSignedById:
+      typeof raw.barLicenseSignedById === 'string' && raw.barLicenseSignedById.trim()
+        ? raw.barLicenseSignedById.trim()
+        : undefined,
+    barLicenseSignedAt:
+      typeof raw.barLicenseSignedAt === 'number' && raw.barLicenseSignedAt > 0
+        ? raw.barLicenseSignedAt
+        : raw.barLicenseSignedAt
+        ? tsToMillis(raw.barLicenseSignedAt, 0) || undefined
+        : undefined,
     coursesCompleted: Array.isArray(raw.coursesCompleted) ? (raw.coursesCompleted as string[]) : [],
     universityDegree: typeof raw.universityDegree === 'string' ? raw.universityDegree : '',
     universityDiplomas: Array.isArray(raw.universityDiplomas) ? (raw.universityDiplomas as Citizen['universityDiplomas']) : [],
@@ -607,6 +621,11 @@ export function citizenToFirestoreDoc(c: Citizen, serverTimestampVal: unknown): 
     popularity: c.popularity,
     approvedBar: Boolean(c.approvedBar),
     ...(typeof c.barApprovedAt === 'number' && c.barApprovedAt > 0 ? { barApprovedAt: c.barApprovedAt } : {}),
+    barLicenseSignedBy: c.barLicenseSignedBy || '',
+    barLicenseSignedById: c.barLicenseSignedById || '',
+    ...(typeof c.barLicenseSignedAt === 'number' && c.barLicenseSignedAt > 0
+      ? { barLicenseSignedAt: c.barLicenseSignedAt }
+      : {}),
     coursesCompleted: c.coursesCompleted || [],
     universityDegree: c.universityDegree || '',
     universityDiplomas: c.universityDiplomas || [],

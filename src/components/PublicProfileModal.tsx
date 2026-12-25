@@ -502,6 +502,10 @@ export function PublicProfileModal({
               onTabChange={(nextTab) => setSectionTab(nextTab === 'docs' ? 'docs' : 'diplomas')}
               showTabsBar={false}
               variant="modal"
+              viewerUserId={me?.userId}
+              sessionToken={sessionToken}
+              onSnapshot={onSnapshot}
+              onNotify={onNotify}
             />
           )}
         </div>

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
-import { RotateCw, X } from 'lucide-react';
+import { PenLine, RotateCw, X } from 'lucide-react';
 import { getNation } from '../data/ukData';
 import type { BarExam, Citizen, NotaryDocument } from '../types/game';
 import {
@@ -15,7 +15,6 @@ import {
   getPassportBirthDateFromCertificate,
   resolveOfficialCitizenName,
 } from '../utils/passport';
-import { RoyalCoatOfArmsSvg } from './UkSymbols';
 
 interface BarLicenseCardProps {
   citizen: Citizen;
@@ -34,6 +33,11 @@ interface BarLicenseCardProps {
   /** Controla o lado exibido quando usado diretamente. */
   side?: 'front' | 'back';
   className?: string;
+  /** Permite ao Presidente da Ordem assinar diretamente a carteira quando ainda não assinada. */
+  canSign?: boolean;
+  onSign?: () => Promise<void> | void;
+  signing?: boolean;
+  showInlineSignButton?: boolean;
 }
 
 /**
@@ -120,9 +124,52 @@ function BarScalesCrownEmblem({ className = 'w-10 h-10' }: { className?: string 
 }
 
 /**
+ * Ícone vetorial limpo e simétrico da Coroa Britânica com Balança para marca d'água central.
+ */
+function BarCenterWatermarkSvg({ className = 'w-28 h-28' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 120 120"
+      className={className}
+      fill="none"
+      aria-hidden="true"
+    >
+      {/* Coroa Britânica simétrica */}
+      <path
+        d="M41 33L37 20L49 26L60 13L71 26L83 20L79 33H41Z"
+        stroke="#FFFFFF"
+        strokeWidth="2.4"
+        strokeLinejoin="round"
+      />
+      <circle cx="60" cy="10.5" r="2.2" fill="#FFFFFF" />
+      <circle cx="36.2" cy="18.5" r="1.8" fill="#FFFFFF" />
+      <circle cx="83.8" cy="18.5" r="1.8" fill="#FFFFFF" />
+      <rect x="40.5" y="34" width="39" height="4" rx="2" fill="#FFFFFF" />
+
+      {/* Haste central e travessão da Balança */}
+      <path d="M60 40V96" stroke="#FFFFFF" strokeWidth="3.2" strokeLinecap="round" />
+      <path d="M22 49C36 45 48 44 60 44C72 44 84 45 98 49" stroke="#FFFFFF" strokeWidth="2.8" strokeLinecap="round" />
+      <circle cx="60" cy="44" r="3.4" fill="#FFFFFF" />
+
+      {/* Prato esquerdo */}
+      <path d="M27 48.5L17 73M27 48.5L37 73" stroke="#FFFFFF" strokeWidth="1.9" strokeLinecap="round" />
+      <path d="M15.5 73C17.5 80 22 83 27 83C32 83 36.5 80 38.5 73H15.5Z" stroke="#FFFFFF" strokeWidth="2.1" fill="#FFFFFF" fillOpacity="0.32" />
+
+      {/* Prato direito */}
+      <path d="M93 48.5L83 73M93 48.5L103 73" stroke="#FFFFFF" strokeWidth="1.9" strokeLinecap="round" />
+      <path d="M81.5 73C83.5 80 88 83 93 83C98 83 102.5 80 104.5 73H81.5Z" stroke="#FFFFFF" strokeWidth="2.1" fill="#FFFFFF" fillOpacity="0.32" />
+
+      {/* Base simétrica */}
+      <path d="M40 101H80C79 97.5 74.5 95.5 69 95.5H51C45.5 95.5 41 97.5 40 101Z" fill="#FFFFFF" />
+      <rect x="35" y="102.5" width="50" height="4.5" rx="2.2" fill="#FFFFFF" />
+    </svg>
+  );
+}
+
+/**
  * Selo circular dourado em relevo abaixo da foto retrato.
  */
-function BarGoldEmbossedSealSvg({ className = 'w-11 h-11' }: { className?: string }) {
+function BarGoldEmbossedSealSvg({ className = 'w-10 h-10' }: { className?: string }) {
   const teeth = 28;
   const pts: string[] = [];
   for (let i = 0; i < teeth * 2; i++) {
@@ -153,18 +200,15 @@ function BarGoldEmbossedSealSvg({ className = 'w-11 h-11' }: { className?: strin
           <stop offset="100%" stopColor="#8E6712" />
         </radialGradient>
       </defs>
-      {/* Borda serrilhada / chancela */}
       <polygon
         points={pts.join(' ')}
         fill="url(#barSealRadialGrad)"
         stroke="#6B4A0A"
         strokeWidth="0.8"
       />
-      {/* Anéis em relevo */}
       <circle cx="32" cy="32" r="22.5" fill="url(#barSealInnerGrad)" stroke="#FFF0B8" strokeWidth="0.9" strokeOpacity="0.65" />
       <circle cx="32" cy="32" r="19" fill="none" stroke="#6B4A0A" strokeWidth="0.85" strokeDasharray="1.8 1.5" opacity="0.7" />
       <circle cx="32" cy="32" r="16.2" fill="url(#barSealRadialGrad)" stroke="#FFF0B8" strokeWidth="0.7" strokeOpacity="0.6" />
-      {/* Micro balança central em relevo */}
       <path d="M32 20L30.5 23H33.5L32 20Z" fill="#5D3E08" />
       <path d="M32 24V39" stroke="#5D3E08" strokeWidth="1.6" strokeLinecap="round" />
       <path d="M23 27.5H41" stroke="#5D3E08" strokeWidth="1.4" strokeLinecap="round" />
@@ -177,39 +221,82 @@ function BarGoldEmbossedSealSvg({ className = 'w-11 h-11' }: { className?: strin
 }
 
 /**
- * Assinatura caligráfica branca fixa do Presidente da Ordem (sempre idêntica, em SVG).
+ * Risquinho caligráfico branco discreto gravado junto ao nome real do Presidente da Ordem.
  */
-function BarPresidentSignatureSvg({ className = 'w-28 h-9' }: { className?: string }) {
+function BarCalligraphicPenStrokeSvg({ className = 'w-14 h-3.5' }: { className?: string }) {
   return (
     <svg
-      viewBox="0 0 210 60"
+      viewBox="0 0 120 26"
       className={className}
       fill="none"
-      aria-label="Assinatura oficial do Presidente da Ordem"
+      aria-hidden="true"
     >
       <path
-        d="M14 43C21 26 30 9 37 11C42 13 28 31 24 41C21 48 34 36 42 29C47 25 50 28 45 34C40 40 48 40 56 32C62 26 65 26 62 34C60 39 68 38 76 30C82 24 85 18 82 22C78 28 73 39 79 38C86 37 94 27 101 24C106 22 103 33 108 35C114 37 123 23 130 16C134 12 131 23 125 32C120 40 128 39 136 31C141 26 144 27 142 33C141 37 149 36 156 29C162 24 168 23 166 29C165 34 176 33 189 28"
+        d="M6 19C14 8 23 4 27 8C30 11 19 18 25 18C32 18 41 10 47 11C51 12 48 18 55 16C63 14 74 9 86 11C96 13 106 11 114 9"
         stroke="#FFFFFF"
-        strokeWidth="2.15"
+        strokeWidth="2.1"
         strokeLinecap="round"
         strokeLinejoin="round"
-        opacity="0.96"
+        opacity="0.95"
       />
       <path
-        d="M28 47C66 43 118 40 183 39"
+        d="M14 22C42 19.5 76 18 110 17"
         stroke="#FFFFFF"
-        strokeWidth="1.2"
-        strokeLinecap="round"
-        opacity="0.82"
-      />
-      <path
-        d="M15 24C34 21 51 17 69 18"
-        stroke="#FFFFFF"
-        strokeWidth="1.15"
+        strokeWidth="1.05"
         strokeLinecap="round"
         opacity="0.78"
       />
     </svg>
+  );
+}
+
+/**
+ * Bloco de assinatura do Presidente da Ordem:
+ * - Se assinado: exibe o risquinho caligráfico branco + Nome e Sobrenome real do Presidente da Ordem.
+ * - Se não assinado: exibe "Aguardando assinatura".
+ */
+function BarPresidentSignatureSlot({
+  signedByName,
+  enlarged = false,
+}: {
+  signedByName?: string;
+  enlarged?: boolean;
+}) {
+  const cleanSigner = (signedByName || '').trim();
+  return (
+    <div className="flex flex-col items-start min-w-0">
+      {cleanSigner ? (
+        <div className="flex flex-col items-start pb-0.5 min-w-0">
+          <BarCalligraphicPenStrokeSvg
+            className={enlarged ? 'w-20 h-4.5 sm:w-24 sm:h-5' : 'w-14 h-3 sm:w-16 sm:h-3.5'}
+          />
+          <span
+            className={`font-serif italic font-semibold text-white leading-tight truncate max-w-[175px] sm:max-w-[230px] ${
+              enlarged ? 'text-[10.5px] sm:text-[13px]' : 'text-[8.5px] sm:text-[10px]'
+            }`}
+          >
+            {cleanSigner}
+          </span>
+        </div>
+      ) : (
+        <span
+          className={`italic text-white/70 leading-tight pb-1 whitespace-nowrap ${
+            enlarged ? 'text-[9.5px] sm:text-[11px]' : 'text-[8px] sm:text-[9px]'
+          }`}
+        >
+          Aguardando assinatura
+        </span>
+      )}
+      <div className="w-full min-w-[122px] sm:min-w-[148px] border-t border-[#C9A227]/75 pt-0.5">
+        <span
+          className={`font-bold uppercase tracking-[0.1em] text-[#E6C56A] whitespace-nowrap block ${
+            enlarged ? 'text-[7.5px] sm:text-[9px]' : 'text-[6.5px] sm:text-[7.5px]'
+          }`}
+        >
+          PRESIDENTE DA ORDEM
+        </span>
+      </div>
+    </div>
   );
 }
 
@@ -257,56 +344,6 @@ function BarWhiteQrCode({
         <path d={qrData.path} fill="#FFFFFF" />
       </svg>
     </div>
-  );
-}
-
-/**
- * Ondas diagonais sutis de segurança (guilhochê) em SVG.
- */
-function BarSecurityWavesOverlay({ idSuffix }: { idSuffix: string }) {
-  const patId = `bar-guilloche-${idSuffix}`;
-  return (
-    <svg
-      className="pointer-events-none absolute inset-0 w-full h-full opacity-[0.16]"
-      preserveAspectRatio="none"
-      aria-hidden="true"
-    >
-      <defs>
-        <pattern
-          id={patId}
-          width="88"
-          height="44"
-          patternUnits="userSpaceOnUse"
-          patternTransform="rotate(-24)"
-        >
-          <path
-            d="M0 11 Q22 1 44 11 T88 11"
-            fill="none"
-            stroke="#E5C86A"
-            strokeWidth="0.65"
-          />
-          <path
-            d="M0 22 Q22 12 44 22 T88 22"
-            fill="none"
-            stroke="#FFFFFF"
-            strokeWidth="0.55"
-          />
-          <path
-            d="M0 33 Q22 23 44 33 T88 33"
-            fill="none"
-            stroke="#E5C86A"
-            strokeWidth="0.6"
-          />
-          <path
-            d="M0 44 Q22 34 44 44 T88 44"
-            fill="none"
-            stroke="#FFFFFF"
-            strokeWidth="0.4"
-          />
-        </pattern>
-      </defs>
-      <rect width="100%" height="100%" fill={`url(#${patId})`} />
-    </svg>
   );
 }
 
@@ -379,10 +416,6 @@ export function BarLicenseCardFace({
   const livePhotoUrl = getCitizenLivePhotoUrl(citizen);
   const statusVisual = getBarStatusVisual(barStatus);
   const birthInfo = getPassportBirthDateFromCertificate(citizen, notaryDocs);
-  const patternId = useMemo(
-    () => `${citizen.userId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8)}-${side}-${enlarged ? 'lg' : 'sm'}`,
-    [citizen.userId, side, enlarged]
-  );
 
   const initials = officialName.fullDisplay
     .split(/\s+/)
@@ -394,39 +427,21 @@ export function BarLicenseCardFace({
   return (
     <div
       className={`relative w-full overflow-hidden rounded-[14px] text-white select-none shadow-[0_14px_34px_rgba(6,13,34,0.55)] ${
-        enlarged ? 'sm:aspect-[1.586/1] min-h-[260px]' : 'min-h-[218px] sm:aspect-[1.586/1]'
+        enlarged ? 'sm:aspect-[1.586/1] min-h-[268px]' : 'min-h-[222px] sm:aspect-[1.586/1]'
       }`}
       style={{
         background:
-          'linear-gradient(112deg, #0E2A5C 0%, #162855 40%, #3E1838 74%, #5C1124 100%)',
+          'linear-gradient(106deg, #0E2A5C 0%, #152B5C 38%, #3C1739 74%, #5C1124 100%)',
         border: '1.5px solid #C9A227',
       }}
     >
-      {/* Brilho sutil metálico */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
-        style={{
-          background:
-            'radial-gradient(ellipse at 18% 12%, rgba(255,255,255,0.11), transparent 52%), radial-gradient(ellipse at 85% 92%, rgba(201,162,39,0.12), transparent 55%)',
-        }}
-      />
-
-      {/* Linhas de segurança em ondas diagonais */}
-      <BarSecurityWavesOverlay idSuffix={patternId} />
-
-      {/* Marca d'água central translúcida do Brasão Real do Reino Unido */}
+      {/* Marca d'água central limpa e simétrica: Coroa Britânica + Balança */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 flex items-center justify-center"
       >
-        <RoyalCoatOfArmsSvg
-          variant="watermark"
-          className={enlarged ? 'w-52 h-52 sm:w-64 sm:h-64' : 'w-40 h-40 sm:w-48 sm:h-48'}
-          style={{
-            opacity: 0.14,
-            filter: 'brightness(2.2) contrast(1.05)',
-          }}
+        <BarCenterWatermarkSvg
+          className={enlarged ? 'w-40 h-40 sm:w-44 sm:h-44 opacity-10' : 'w-28 h-28 sm:w-32 sm:h-32 opacity-10'}
         />
       </div>
 
@@ -434,23 +449,25 @@ export function BarLicenseCardFace({
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-[6px] rounded-[9px]"
-        style={{ border: '1px solid rgba(201, 162, 39, 0.85)' }}
+        style={{ border: '1px solid #C9A227' }}
       />
 
       {side === 'front' ? (
         <div
           className={`relative z-10 h-full flex flex-col justify-between ${
-            enlarged ? 'px-5 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-3.5 gap-2.5' : 'px-3.5 pt-3 pb-2.5 sm:px-4 sm:pt-3.5 sm:pb-2.5 gap-2'
+            enlarged
+              ? 'px-5 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-3.5'
+              : 'px-3.5 pt-3 pb-2.5 sm:px-4 sm:pt-3.5 sm:pb-2.5'
           }`}
         >
           {/* Cabeçalho com emblema dourado da balança + coroa */}
-          <div className="flex items-center gap-2.5 border-b border-[#C9A227]/45 pb-2">
+          <div className="flex items-center gap-2.5 border-b border-[#C9A227]/55 pb-2">
             <BarScalesCrownEmblem
-              className={enlarged ? 'w-11 h-11 sm:w-12 sm:h-12 shrink-0' : 'w-9 h-9 sm:w-10 sm:h-10 shrink-0'}
+              className={enlarged ? 'w-11 h-11 sm:w-12 sm:h-12 shrink-0' : 'w-8 h-8 sm:w-9 sm:h-9 shrink-0'}
             />
             <div className="min-w-0 leading-tight">
               <div
-                className={`font-bold uppercase tracking-[0.09em] text-[#F2D378] ${
+                className={`font-bold uppercase tracking-[0.08em] text-white ${
                   enlarged ? 'text-[12px] sm:text-[15.5px]' : 'text-[10px] sm:text-[12px]'
                 }`}
                 style={{ fontFamily: "'Fraunces', Georgia, serif" }}
@@ -458,7 +475,7 @@ export function BarLicenseCardFace({
                 ORDEM DOS ADVOGADOS DO REINO UNIDO
               </div>
               <div
-                className={`font-semibold uppercase tracking-[0.14em] text-white/90 mt-0.5 ${
+                className={`font-semibold uppercase tracking-[0.14em] text-[#E6C56A] mt-0.5 ${
                   enlarged ? 'text-[9px] sm:text-[11px]' : 'text-[7.5px] sm:text-[9px]'
                 }`}
               >
@@ -467,13 +484,17 @@ export function BarLicenseCardFace({
             </div>
           </div>
 
-          {/* Corpo: Foto vertical + selo à esquerda | Nome + grade 2x2 + assinatura + QR à direita */}
-          <div className={`flex-1 flex items-stretch ${enlarged ? 'gap-4 sm:gap-5' : 'gap-3'}`}>
-            {/* Coluna esquerda: Foto vertical + selo circular dourado abaixo */}
-            <div className="flex flex-col items-center justify-between shrink-0 gap-1.5">
+          {/* Corpo: Foto compacta 3x4 + selo logo abaixo à esquerda | Nome + grade 2x2 + assinatura + QR à direita */}
+          <div
+            className={`flex-1 flex items-stretch ${
+              enlarged ? 'gap-4 sm:gap-5 pt-3 sm:pt-3.5 pb-1.5' : 'gap-3 pt-2.5 pb-1'
+            }`}
+          >
+            {/* Coluna esquerda: Foto compacta (w-16 h-20) + selo circular dourado logo abaixo */}
+            <div className="flex flex-col items-center justify-start gap-2 shrink-0">
               <div
-                className={`relative aspect-[3/4] rounded-[6px] overflow-hidden bg-[#0A1E44] shrink-0 shadow-[0_6px_14px_rgba(0,0,0,0.45)] ${
-                  enlarged ? 'w-[86px] sm:w-[116px]' : 'w-[68px] sm:w-[82px]'
+                className={`relative rounded-[6px] overflow-hidden bg-[#0A1E44] shrink-0 shadow-[0_6px_14px_rgba(0,0,0,0.45)] ${
+                  enlarged ? 'w-20 h-[104px] sm:w-24 sm:h-32' : 'w-16 h-20'
                 }`}
                 style={{ border: '1.5px solid #C9A227' }}
               >
@@ -485,135 +506,129 @@ export function BarLicenseCardFace({
                     className="w-full h-full object-cover object-top"
                   />
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center bg-gradient-to-b from-[#173672] to-[#0B1E42] text-[#F5D77A] font-display font-bold text-xl sm:text-2xl">
+                  <div className="w-full h-full flex items-center justify-center bg-gradient-to-b from-[#173672] to-[#0B1E42] text-[#F5D77A] font-display font-bold text-lg sm:text-2xl">
                     {initials || 'UK'}
                   </div>
                 )}
               </div>
 
               <BarGoldEmbossedSealSvg
-                className={enlarged ? 'w-11 h-11 sm:w-14 sm:h-14' : 'w-9 h-9 sm:w-10 sm:h-10'}
+                className={enlarged ? 'w-11 h-11 sm:w-12 sm:h-12' : 'w-9 h-9 sm:w-10 sm:h-10'}
               />
             </div>
 
             {/* Coluna direita */}
-            <div className="flex-1 min-w-0 flex flex-col justify-between gap-1.5">
-              {/* Nome em destaque (única ocorrência, sem duplicar abaixo) */}
-              <div className="min-w-0">
+            <div className="flex-1 min-w-0 flex flex-col justify-between gap-2">
+              <div className="space-y-2">
+                {/* Nome em destaque com espaçamento abaixo da linha dourada */}
+                <div className="min-w-0">
+                  <div
+                    className={`font-extrabold uppercase tracking-[0.04em] text-white leading-[1.12] break-words ${
+                      enlarged ? 'text-[15px] sm:text-[20px]' : 'text-[12.5px] sm:text-[15px]'
+                    }`}
+                  >
+                    {displayNameUpper}
+                  </div>
+                </div>
+
+                {/* Grade 2x2 alinhada com folga à esquerda do QR Code */}
                 <div
-                  className={`font-extrabold uppercase tracking-[0.04em] text-white leading-[1.12] break-words ${
-                    enlarged ? 'text-[15px] sm:text-[21px]' : 'text-[12.5px] sm:text-[15.5px]'
+                  className={`grid grid-cols-2 ${
+                    enlarged
+                      ? 'gap-x-5 gap-y-2.5 pr-12 sm:pr-16'
+                      : 'gap-x-3 sm:gap-x-5 gap-y-1.5 pr-8 sm:pr-14'
                   }`}
                 >
-                  {displayNameUpper}
-                </div>
-              </div>
-
-              {/* Grade 2x2 de informações */}
-              <div
-                className={`grid grid-cols-2 ${
-                  enlarged ? 'gap-x-4 gap-y-2.5 py-1.5' : 'gap-x-2.5 gap-y-1.5 py-0.5'
-                } border-t border-b border-white/15`}
-              >
-                <div className="min-w-0">
-                  <div
-                    className={`font-bold uppercase tracking-[0.08em] text-[#E6C56A] ${
-                      enlarged ? 'text-[8.5px] sm:text-[10px]' : 'text-[7px] sm:text-[8px]'
-                    }`}
-                  >
-                    REGISTRO:
-                  </div>
-                  <div
-                    className={`font-mono-num font-semibold text-white truncate mt-0.5 ${
-                      enlarged ? 'text-[10px] sm:text-[13px]' : 'text-[8.5px] sm:text-[10.5px]'
-                    }`}
-                  >
-                    {regCode}
-                  </div>
-                </div>
-
-                <div className="min-w-0">
-                  <div
-                    className={`font-bold uppercase tracking-[0.08em] text-[#E6C56A] ${
-                      enlarged ? 'text-[8.5px] sm:text-[10px]' : 'text-[7px] sm:text-[8px]'
-                    }`}
-                  >
-                    EMISSÃO:
-                  </div>
-                  <div
-                    className={`font-mono-num font-semibold text-white truncate mt-0.5 ${
-                      enlarged ? 'text-[10px] sm:text-[13px]' : 'text-[8.5px] sm:text-[10.5px]'
-                    }`}
-                  >
-                    {issueDate}
-                  </div>
-                </div>
-
-                <div className="min-w-0">
-                  <div
-                    className={`font-bold uppercase tracking-[0.08em] text-[#E6C56A] ${
-                      enlarged ? 'text-[8.5px] sm:text-[10px]' : 'text-[7px] sm:text-[8px]'
-                    }`}
-                  >
-                    JURISDIÇÃO:
-                  </div>
-                  <div
-                    className={`font-semibold text-white truncate mt-0.5 ${
-                      enlarged ? 'text-[10px] sm:text-[13px]' : 'text-[8.5px] sm:text-[10.5px]'
-                    }`}
-                  >
-                    Reino Unido
-                  </div>
-                </div>
-
-                <div className="min-w-0">
-                  <div
-                    className={`font-bold uppercase tracking-[0.08em] text-[#E6C56A] ${
-                      enlarged ? 'text-[8.5px] sm:text-[10px]' : 'text-[7px] sm:text-[8px]'
-                    }`}
-                  >
-                    SITUAÇÃO:
-                  </div>
-                  <div
-                    className={`font-bold flex items-center gap-1 mt-0.5 min-w-0 ${
-                      enlarged ? 'text-[9.5px] sm:text-[12.5px]' : 'text-[8px] sm:text-[10px]'
-                    }`}
-                    style={{ color: statusVisual.textColor }}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="inline-block shrink-0 rounded-full"
-                      style={{
-                        width: enlarged ? 7 : 5.5,
-                        height: enlarged ? 7 : 5.5,
-                        backgroundColor: statusVisual.dotColor,
-                      }}
-                    />
-                    <span className="truncate">{statusVisual.label}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Assinatura branca fixa + QR Code branco */}
-              <div className="flex items-end justify-between gap-2 pt-0.5">
-                <div className="flex flex-col items-start min-w-0">
-                  <BarPresidentSignatureSvg
-                    className={enlarged ? 'w-28 h-8 sm:w-36 sm:h-10' : 'w-20 h-6 sm:w-24 sm:h-7'}
-                  />
-                  <div className="w-full max-w-[148px] border-t border-white/55 pt-0.5">
-                    <span
-                      className={`font-bold uppercase tracking-[0.1em] text-white/90 whitespace-nowrap block ${
-                        enlarged ? 'text-[7.5px] sm:text-[9px]' : 'text-[6.5px] sm:text-[7.5px]'
+                  <div className="min-w-0">
+                    <div
+                      className={`font-bold uppercase tracking-[0.07em] text-[#E6C56A] ${
+                        enlarged ? 'text-[8.5px] sm:text-[10px]' : 'text-[7px] sm:text-[8px]'
                       }`}
                     >
-                      PRESIDENTE DA ORDEM
-                    </span>
+                      REGISTRO:
+                    </div>
+                    <div
+                      className={`font-mono-num font-semibold text-white truncate mt-0.5 ${
+                        enlarged ? 'text-[10.5px] sm:text-[13px]' : 'text-[8.5px] sm:text-[10.5px]'
+                      }`}
+                    >
+                      {regCode}
+                    </div>
+                  </div>
+
+                  <div className="min-w-0">
+                    <div
+                      className={`font-bold uppercase tracking-[0.07em] text-[#E6C56A] ${
+                        enlarged ? 'text-[8.5px] sm:text-[10px]' : 'text-[7px] sm:text-[8px]'
+                      }`}
+                    >
+                      EMISSÃO:
+                    </div>
+                    <div
+                      className={`font-mono-num font-semibold text-white truncate mt-0.5 ${
+                        enlarged ? 'text-[10.5px] sm:text-[13px]' : 'text-[8.5px] sm:text-[10.5px]'
+                      }`}
+                    >
+                      {issueDate}
+                    </div>
+                  </div>
+
+                  <div className="min-w-0">
+                    <div
+                      className={`font-bold uppercase tracking-[0.07em] text-[#E6C56A] ${
+                        enlarged ? 'text-[8.5px] sm:text-[10px]' : 'text-[7px] sm:text-[8px]'
+                      }`}
+                    >
+                      JURISDIÇÃO:
+                    </div>
+                    <div
+                      className={`font-semibold text-white truncate mt-0.5 ${
+                        enlarged ? 'text-[10.5px] sm:text-[13px]' : 'text-[8.5px] sm:text-[10.5px]'
+                      }`}
+                    >
+                      Reino Unido
+                    </div>
+                  </div>
+
+                  <div className="min-w-0">
+                    <div
+                      className={`font-bold uppercase tracking-[0.07em] text-[#E6C56A] ${
+                        enlarged ? 'text-[8.5px] sm:text-[10px]' : 'text-[7px] sm:text-[8px]'
+                      }`}
+                    >
+                      SITUAÇÃO:
+                    </div>
+                    <div
+                      className={`font-bold flex items-center gap-1 mt-0.5 min-w-0 ${
+                        enlarged ? 'text-[10px] sm:text-[12.5px]' : 'text-[8px] sm:text-[10px]'
+                      }`}
+                      style={{ color: statusVisual.textColor }}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="inline-block shrink-0 rounded-full"
+                        style={{
+                          width: enlarged ? 7 : 5.5,
+                          height: enlarged ? 7 : 5.5,
+                          backgroundColor: statusVisual.dotColor,
+                        }}
+                      />
+                      <span className="truncate">{statusVisual.label}</span>
+                    </div>
                   </div>
                 </div>
+              </div>
+
+              {/* Assinatura real do Presidente da Ordem + QR Code branco */}
+              <div className="flex items-end justify-between gap-3 pt-1">
+                <BarPresidentSignatureSlot
+                  signedByName={citizen.barLicenseSignedBy}
+                  enlarged={enlarged}
+                />
 
                 <BarWhiteQrCode
                   value={qrPayload}
-                  className={enlarged ? 'w-12 h-12 sm:w-16 sm:h-16' : 'w-10 h-10 sm:w-12 sm:h-12'}
+                  className={enlarged ? 'w-12 h-12 sm:w-14 sm:h-14' : 'w-10 h-10 sm:w-11 sm:h-11'}
                 />
               </div>
             </div>
@@ -621,8 +636,8 @@ export function BarLicenseCardFace({
 
           {/* Linha de código monoespaçada na base */}
           <div
-            className={`font-mono-num uppercase tracking-[0.07em] text-white/90 border-t border-[#C9A227]/40 pt-1.5 overflow-hidden text-ellipsis whitespace-nowrap ${
-              enlarged ? 'text-[9px] sm:text-[12px]' : 'text-[7.5px] sm:text-[9.5px]'
+            className={`font-mono-num uppercase tracking-[0.07em] text-white/90 text-center border-t border-[#C9A227]/45 pt-1.5 overflow-hidden text-ellipsis whitespace-nowrap ${
+              enlarged ? 'text-[9px] sm:text-[11.5px]' : 'text-[7.5px] sm:text-[9px]'
             }`}
           >
             {mrzCode}
@@ -636,12 +651,12 @@ export function BarLicenseCardFace({
           }`}
         >
           {/* Cabeçalho do Verso */}
-          <div className="flex items-center justify-between gap-2 border-b border-[#C9A227]/45 pb-2">
+          <div className="flex items-center justify-between gap-2 border-b border-[#C9A227]/55 pb-2">
             <div className="flex items-center gap-2 min-w-0">
               <BarScalesCrownEmblem className={enlarged ? 'w-8 h-8 sm:w-9 sm:h-9 shrink-0' : 'w-7 h-7 shrink-0'} />
               <div className="min-w-0 leading-tight">
                 <div
-                  className={`font-bold uppercase tracking-[0.1em] text-[#F2D378] truncate ${
+                  className={`font-bold uppercase tracking-[0.09em] text-white truncate ${
                     enlarged ? 'text-[11px] sm:text-[14px]' : 'text-[9.5px] sm:text-[11px]'
                   }`}
                   style={{ fontFamily: "'Fraunces', Georgia, serif" }}
@@ -649,7 +664,7 @@ export function BarLicenseCardFace({
                   ORDEM DOS ADVOGADOS DO REINO UNIDO
                 </div>
                 <div
-                  className={`font-semibold uppercase tracking-[0.14em] text-white/85 ${
+                  className={`font-semibold uppercase tracking-[0.14em] text-[#E6C56A] ${
                     enlarged ? 'text-[8.5px] sm:text-[10px]' : 'text-[7.5px]'
                   }`}
                 >
@@ -717,23 +732,19 @@ export function BarLicenseCardFace({
             </div>
           </div>
 
-          {/* Assinatura fixa + QR + Rodapé */}
+          {/* Assinatura real + QR */}
           <div className="flex items-end justify-between gap-2 pt-0.5">
-            <div className="flex flex-col items-start">
-              <BarPresidentSignatureSvg className={enlarged ? 'w-28 h-8 sm:w-32 sm:h-9' : 'w-22 h-6'} />
-              <div className="border-t border-white/55 pt-0.5 pr-4">
-                <span className="text-[7px] sm:text-[8.5px] font-bold uppercase tracking-[0.1em] text-white/90">
-                  PRESIDENTE DA ORDEM
-                </span>
-              </div>
-            </div>
+            <BarPresidentSignatureSlot
+              signedByName={citizen.barLicenseSignedBy}
+              enlarged={enlarged}
+            />
             <BarWhiteQrCode value={qrPayload} className={enlarged ? 'w-11 h-11 sm:w-14 sm:h-14' : 'w-9 h-9'} />
           </div>
 
           {/* Linha de código monoespaçada */}
           <div
-            className={`font-mono-num uppercase tracking-[0.07em] text-white/90 border-t border-[#C9A227]/40 pt-1.5 overflow-hidden text-ellipsis whitespace-nowrap ${
-              enlarged ? 'text-[9px] sm:text-[12px]' : 'text-[7.5px] sm:text-[9.5px]'
+            className={`font-mono-num uppercase tracking-[0.07em] text-white/90 text-center border-t border-[#C9A227]/45 pt-1.5 overflow-hidden text-ellipsis whitespace-nowrap ${
+              enlarged ? 'text-[9px] sm:text-[11.5px]' : 'text-[7.5px] sm:text-[9px]'
             }`}
           >
             {mrzCode}
@@ -756,6 +767,9 @@ export function ExpandedBarLicenseModal({
   barStatus,
   barExams,
   notaryDocs,
+  canSign = false,
+  onSign,
+  signing = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -765,6 +779,9 @@ export function ExpandedBarLicenseModal({
   barStatus?: CitizenBarStatus;
   barExams?: BarExam[];
   notaryDocs?: NotaryDocument[];
+  canSign?: boolean;
+  onSign?: () => Promise<void> | void;
+  signing?: boolean;
 }) {
   const [side, setSide] = useState<'front' | 'back'>('front');
 
@@ -773,6 +790,8 @@ export function ExpandedBarLicenseModal({
   }, [open, citizen?.userId]);
 
   if (!open || !citizen) return null;
+
+  const canSignThisCard = Boolean(canSign && !citizen.barLicenseSignedBy && onSign);
 
   return (
     <div
@@ -803,8 +822,8 @@ export function ExpandedBarLicenseModal({
           </button>
         </div>
 
-        {/* Alternador Frente / Verso */}
-        <div className="flex items-center justify-between gap-2">
+        {/* Alternador Frente / Verso + Assinatura Presidencial */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div
             className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#121F46] border border-[#C9A227]/35"
             role="tablist"
@@ -838,14 +857,29 @@ export function ExpandedBarLicenseModal({
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setSide((prev) => (prev === 'front' ? 'back' : 'front'))}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/15 text-xs font-semibold text-[#F2D378] transition-colors whitespace-nowrap"
-          >
-            <RotateCw className="w-3.5 h-3.5" />
-            <span>Virar carteira</span>
-          </button>
+          <div className="flex items-center gap-2">
+            {canSignThisCard && (
+              <button
+                type="button"
+                disabled={signing}
+                onClick={() => {
+                  void onSign?.();
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#D4AF37] hover:bg-[#E8C966] disabled:opacity-50 text-[#101B3D] text-xs font-bold transition-colors whitespace-nowrap shadow-sm"
+              >
+                <PenLine className="w-3.5 h-3.5" />
+                <span>{signing ? 'Assinando...' : 'Assinar Carteira'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSide((prev) => (prev === 'front' ? 'back' : 'front'))}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/15 text-xs font-semibold text-[#F2D378] transition-colors whitespace-nowrap"
+            >
+              <RotateCw className="w-3.5 h-3.5" />
+              <span>Virar carteira</span>
+            </button>
+          </div>
         </div>
 
         {/* Carteira Ampliada */}
@@ -878,41 +912,64 @@ export function BarLicenseCard({
   disableModal = false,
   side = 'front',
   className = '',
+  canSign = false,
+  onSign,
+  signing = false,
+  showInlineSignButton = true,
 }: BarLicenseCardProps) {
   const [modalOpen, setModalOpen] = useState(false);
+  const canSignThisCard = Boolean(canSign && !citizen.barLicenseSignedBy && onSign);
 
   return (
     <>
-      <div
-        role={disableModal ? undefined : 'button'}
-        tabIndex={disableModal ? undefined : 0}
-        onClick={disableModal ? undefined : () => setModalOpen(true)}
-        onKeyDown={
-          disableModal
-            ? undefined
-            : (e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  setModalOpen(true);
+      <div className="space-y-2">
+        <div
+          role={disableModal ? undefined : 'button'}
+          tabIndex={disableModal ? undefined : 0}
+          onClick={disableModal ? undefined : () => setModalOpen(true)}
+          onKeyDown={
+            disableModal
+              ? undefined
+              : (e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setModalOpen(true);
+                  }
                 }
-              }
-        }
-        title={disableModal ? undefined : 'Toque para ampliar (Frente e Verso)'}
-        className={`w-full ${
-          disableModal
-            ? ''
-            : 'cursor-pointer transition-transform duration-150 hover:scale-[1.01] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] rounded-[14px]'
-        } ${className}`}
-      >
-        <BarLicenseCardFace
-          citizen={citizen}
-          registeredLawyers={registeredLawyers}
-          sequenceIndex={sequenceIndex}
-          barStatus={barStatus}
-          barExams={barExams}
-          notaryDocs={notaryDocs}
-          side={side}
-        />
+          }
+          title={disableModal ? undefined : 'Toque para ampliar (Frente e Verso)'}
+          className={`w-full ${
+            disableModal
+              ? ''
+              : 'cursor-pointer transition-transform duration-150 hover:scale-[1.01] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] rounded-[14px]'
+          } ${className}`}
+        >
+          <BarLicenseCardFace
+            citizen={citizen}
+            registeredLawyers={registeredLawyers}
+            sequenceIndex={sequenceIndex}
+            barStatus={barStatus}
+            barExams={barExams}
+            notaryDocs={notaryDocs}
+            side={side}
+          />
+        </div>
+
+        {showInlineSignButton && canSignThisCard && (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={signing}
+              onClick={() => {
+                void onSign?.();
+              }}
+              className="px-3.5 py-1.5 rounded-xl bg-[#D4AF37] hover:bg-[#E8C966] disabled:opacity-50 text-[#101B3D] text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-colors"
+            >
+              <PenLine className="w-3.5 h-3.5" />
+              <span>{signing ? 'Assinando...' : 'Assinar Carteira'}</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {!disableModal && (
@@ -925,6 +982,9 @@ export function BarLicenseCard({
           barStatus={barStatus}
           barExams={barExams}
           notaryDocs={notaryDocs}
+          canSign={canSign}
+          onSign={onSign}
+          signing={signing}
         />
       )}
     </>

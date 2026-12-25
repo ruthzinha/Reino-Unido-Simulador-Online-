@@ -5330,6 +5330,10 @@ export function MoreView({
                   onTabChange={(nextTab) => setProfileSubTab(nextTab === 'docs' ? 'docs' : 'diplomas')}
                   showTabsBar={false}
                   variant="page"
+                  viewerUserId={liveMe.userId}
+                  sessionToken={sessionToken}
+                  onSnapshot={onSnapshot}
+                  onNotify={onNotify}
                 />
               </div>
             )}

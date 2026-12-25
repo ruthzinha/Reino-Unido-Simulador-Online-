@@ -1,4 +1,4 @@
-import { formatMonarchRoyalSignature } from '../utils/passport';
+import { formatMonarchRoyalSignature, resolveOfficialCitizenName } from '../utils/passport';
 import { findMentionedCitizens, normalizeCitizenHandle } from '../utils/mentions';
 import {
   DEVICE_ALREADY_REGISTERED_MESSAGE,
@@ -15964,7 +15964,15 @@ export async function fsSubmitBarExamAttempt(
 
   if (passed) {
     const { firestoreMod, db } = getActiveBundleOrThrow();
-    nextMe = { ...me, approvedBar: true, barApprovedAt: attempt.submittedAt, updatedAt: attempt.submittedAt };
+    nextMe = {
+      ...me,
+      approvedBar: true,
+      barApprovedAt: attempt.submittedAt,
+      barLicenseSignedBy: undefined,
+      barLicenseSignedById: undefined,
+      barLicenseSignedAt: undefined,
+      updatedAt: attempt.submittedAt,
+    };
     await firestoreMod.setDoc(
       firestoreMod.doc(db, 'jogadores', me.userId),
       citizenToFirestoreDoc(nextMe, firestoreMod.serverTimestamp()),
@@ -17078,6 +17086,62 @@ export async function fsJudgeAccountabilityReport(payload: {
 
   return buildUpdatedSnapshot({
     world: { ...snap.world, accountabilityReports },
+  });
+}
+
+export async function fsSignBarLicense(targetUserId: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  if (snap.world.barPresidentId !== me.userId) {
+    throw new Error('Somente o Presidente da Ordem dos Advogados pode assinar carteiras profissionais.');
+  }
+  const targetCit = (snap.citizens || []).find(
+    (c) => c.userId === targetUserId && !c.isRoyalty && Boolean(c.approvedBar)
+  );
+  if (!targetCit) {
+    throw new Error('Advogado(a) habilitado(a) não encontrado(a) para assinatura da carteira.');
+  }
+
+  const now = Date.now();
+  const signerName =
+    resolveOfficialCitizenName(me, snap.notaryDocs || []).fullDisplay || me.politicalName;
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'jogadores', targetCit.userId),
+    {
+      barLicenseSignedBy: signerName,
+      barLicenseSignedById: me.userId,
+      barLicenseSignedAt: now,
+      updatedAtMs: now,
+      updatedAt: firestoreMod.serverTimestamp(),
+    },
+    { merge: true }
+  );
+
+  const updatedTarget: Citizen = {
+    ...targetCit,
+    barLicenseSignedBy: signerName,
+    barLicenseSignedById: me.userId,
+    barLicenseSignedAt: now,
+    updatedAt: now,
+  };
+  const nextCitizens = (snap.citizens || []).map((c) =>
+    c.userId === targetCit.userId ? updatedTarget : c
+  );
+  const nextCurrentUser = me.userId === targetCit.userId ? updatedTarget : me;
+
+  if (targetCit.userId !== me.userId) {
+    await pushNotificationDoc(
+      targetCit.userId,
+      'Carteira da Ordem Assinada',
+      `O Presidente da Ordem dos Advogados (${signerName}) assinou oficialmente sua Carteira de Identidade Profissional.`,
+      'more'
+    );
+  }
+
+  return buildUpdatedSnapshot({
+    citizens: nextCitizens,
+    currentUser: nextCurrentUser,
   });
 }
 

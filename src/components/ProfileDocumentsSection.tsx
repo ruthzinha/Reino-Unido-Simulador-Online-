@@ -22,11 +22,13 @@ import type {
   Citizen,
   Company,
   FictionalPerson,
+  GameSnapshot,
   IncorporationCertificate,
   NotaryDocument,
   UniversityDiploma,
   WorldState,
 } from '../types/game';
+import { signBarLicense } from '../services/worldService';
 import { getCitizenBarStatus } from '../utils/barAssociation';
 import { BarLicenseCard } from './BarLicenseCard';
 import {
@@ -70,6 +72,10 @@ interface ProfileDocumentsSectionProps {
   onDeleteCertificate?: (doc: NotaryDocument) => Promise<void> | void;
   deletingDocId?: string | null;
   onOpenNotary?: () => void;
+  viewerUserId?: string;
+  sessionToken?: string | null;
+  onSnapshot?: (snap: GameSnapshot) => void;
+  onNotify?: (msg: string) => void;
 }
 
 interface CertModalPayload {
@@ -175,12 +181,34 @@ export function ProfileDocumentsSection({
   onDeleteCertificate,
   deletingDocId = null,
   onOpenNotary,
+  viewerUserId,
+  sessionToken = null,
+  onSnapshot,
+  onNotify,
 }: ProfileDocumentsSectionProps) {
   const [certModal, setCertModal] = useState<CertModalPayload | null>(null);
   const [expandedIdDoc, setExpandedIdDoc] = useState<NotaryDocument | null>(null);
   const [expandedPassportDoc, setExpandedPassportDoc] = useState<NotaryDocument | null>(null);
   const [diplomaModal, setDiplomaModal] = useState<UniversityDiploma | null>(null);
   const [confirmDeleteDoc, setConfirmDeleteDoc] = useState<NotaryDocument | null>(null);
+  const [signingBarLicense, setSigningBarLicense] = useState(false);
+
+  const canSignBarCard = Boolean(
+    world?.barPresidentId && viewerUserId && world.barPresidentId === viewerUserId && !citizen.barLicenseSignedBy
+  );
+
+  async function handleSignProfileBarLicense() {
+    setSigningBarLicense(true);
+    try {
+      const next = await signBarLicense(citizen.userId, sessionToken);
+      onSnapshot?.(next);
+      onNotify?.('Carteira da Ordem assinada oficialmente pelo Presidente da Ordem!');
+    } catch (err) {
+      onNotify?.(err instanceof Error ? err.message : 'Erro ao assinar carteira profissional.');
+    } finally {
+      setSigningBarLicense(false);
+    }
+  }
 
   const nation = getNation(citizen.nation);
   const fullName = resolveOfficialCitizenName(citizen, notaryDocs).fullDisplay;
@@ -596,6 +624,9 @@ export function ProfileDocumentsSection({
                       barStatus={getCitizenBarStatus(citizen, world)}
                       barExams={barExams}
                       notaryDocs={notaryDocs}
+                      canSign={canSignBarCard}
+                      signing={signingBarLicense}
+                      onSign={handleSignProfileBarLicense}
                     />
                   </div>
                 )}

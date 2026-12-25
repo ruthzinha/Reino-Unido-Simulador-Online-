@@ -977,6 +977,9 @@ export interface Citizen {
   popularity: number;
   approvedBar?: boolean;
   barApprovedAt?: number;
+  barLicenseSignedBy?: string;
+  barLicenseSignedById?: string;
+  barLicenseSignedAt?: number;
   coursesCompleted: string[];
   universityDegree?: string;
   universityDiplomas?: UniversityDiploma[];
