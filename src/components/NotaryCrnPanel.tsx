@@ -24,6 +24,7 @@ interface NotaryCrnPanelProps {
   onSnapshot: (snap: GameSnapshot) => void;
   onNotify: (msg: string) => void;
   onNavigate?: (tab: 'home' | 'comms' | 'powers' | 'elections' | 'gazette' | 'more', sub?: string) => void;
+  onGoToFoundCompany?: () => void;
 }
 
 const SECTOR_OPTIONS: { value: CompanySector; label: string }[] = [
@@ -46,6 +47,7 @@ export function NotaryCrnPanel({
   onSnapshot,
   onNotify,
   onNavigate,
+  onGoToFoundCompany,
 }: NotaryCrnPanelProps) {
   const [certSector, setCertSector] = useState<CompanySector>('real_estate');
   const [busy, setBusy] = useState(false);
@@ -81,7 +83,7 @@ export function NotaryCrnPanel({
     try {
       const next = await requestIncorporationCertificate(certSector, sessionToken);
       onSnapshot(next);
-      onNotify('Solicitação de Certificado CRN enviada ao Cartório (£150)!');
+      onNotify('Solicitação de Certificado CRN enviada à Receita Real (£150)!');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao solicitar Certificado CRN.');
     } finally {
@@ -161,10 +163,13 @@ export function NotaryCrnPanel({
             <h3 className="font-display text-base font-bold text-white">
               Meus Certificados CRN ({myCerts.length})
             </h3>
-            {myApprovedCerts.length > 0 && onNavigate && (
+            {myApprovedCerts.length > 0 && (onGoToFoundCompany || onNavigate) && (
               <button
                 type="button"
-                onClick={() => onNavigate('more', 'companies')}
+                onClick={() => {
+                  if (onGoToFoundCompany) onGoToFoundCompany();
+                  else onNavigate?.('more', 'companies');
+                }}
                 className="inline-flex items-center gap-1 text-[11px] font-bold text-[#f3d479] hover:underline"
               >
                 <Building2 className="w-3.5 h-3.5" />

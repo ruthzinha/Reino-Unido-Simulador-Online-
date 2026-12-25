@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { HmPrisonPanel } from './HmPrisonPanel';
 import {
   AlertTriangle,
+  ArrowLeft,
   Award,
   Ban,
   BarChart3,
@@ -2743,6 +2744,27 @@ export function JudiciaryOrgansPanel({
 
       {/* 3. POLÍCIA METROPOLITANA */}
       {organTab === 'scotland_yard' && (
+        policeSubTab === 'prison' ? (
+          <div className="space-y-3">
+            <button
+              type="button"
+              onClick={() => setPoliceSubTab('officers')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0b1120] hover:bg-[#172554] border border-[#d4af37]/30 text-xs font-semibold text-slate-200 transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 text-[#d4af37]" />
+              <span>Voltar</span>
+            </button>
+
+            <HmPrisonPanel
+              me={me}
+              citizens={citizens}
+              canManagePrison={isRoyalAdmin || isPoliceMember || isSupremeJudge}
+              sessionToken={sessionToken}
+              onSnapshot={onSnapshot}
+              onNotify={onNotify}
+            />
+          </div>
+        ) : (
         <div className="space-y-4">
           <InstitutionBanner
             src={UK_ASSETS.metropolitanPolice}
@@ -2814,17 +2836,6 @@ export function JudiciaryOrgansPanel({
               false,
               'Instaura inquéritos policiais, realiza diligências investigativas contra jogadores suspeitos de ilícitos e remete o relatório conclusivo à Promotoria da Coroa.'
             )
-          )}
-
-          {policeSubTab === 'prison' && (
-            <HmPrisonPanel
-              me={me}
-              citizens={citizens}
-              canManagePrison={isRoyalAdmin || isPoliceMember || isSupremeJudge}
-              sessionToken={sessionToken}
-              onSnapshot={onSnapshot}
-              onNotify={onNotify}
-            />
           )}
 
           {policeSubTab === 'inquiries' && (
@@ -3018,6 +3029,7 @@ export function JudiciaryOrgansPanel({
           </div>
           )}
         </div>
+        )
       )}
 
       {/* 4. COMISSÃO ELEITORAL */}

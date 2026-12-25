@@ -184,9 +184,9 @@ function extractCartorioService(raw?: string): NotaryServiceId | undefined {
     candidate === 'nascimento' ||
     candidate === 'casamento_divorcio' ||
     candidate === 'identidade' ||
+    candidate === 'passaporte' ||
     candidate === 'irmandade' ||
-    candidate === 'lavratura' ||
-    candidate === 'crn'
+    candidate === 'lavratura'
   ) {
     return candidate;
   }

@@ -13,7 +13,6 @@ import {
   CheckCircle2,
   CreditCard,
   Edit3,
-  FileBadge2,
   FileCheck2,
   FileText,
   GraduationCap,
@@ -146,7 +145,6 @@ import {
   RoyalCoatOfArmsSvg,
   VectorAvatarIcon,
 } from '../UkSymbols';
-import { NotaryCrnPanel } from '../NotaryCrnPanel';
 import { BankingView } from './BankingView';
 import { StockExchangeView } from './StockExchangeView';
 import { CompaniesView } from './CompaniesView';
@@ -158,9 +156,9 @@ export type NotaryServiceId =
   | 'nascimento'
   | 'casamento_divorcio'
   | 'identidade'
+  | 'passaporte'
   | 'irmandade'
-  | 'lavratura'
-  | 'crn';
+  | 'lavratura';
 
 interface MoreViewProps {
   initialSub?: string;
@@ -276,7 +274,7 @@ export function MoreView({
     ? 'education'
     : initialSub === 'profile_edit'
     ? 'profile'
-    : initialSub === 'notary_atos' || initialSub === 'notary_crn'
+    : initialSub === 'notary_atos'
     ? 'notary'
     : initialSub === 'royal_admin' && !isRoyalAdmin
     ? 'hub'
@@ -319,16 +317,12 @@ export function MoreView({
   const [notarySubTab, setNotarySubTab] = useState<'civil' | 'gestao'>('civil');
   const [notaryService, setNotaryService] = useState<NotaryServiceId>(() => {
     if (initialNotaryService) return initialNotaryService;
-    if (initialSub === 'notary_crn') return 'crn';
     if (initialSub === 'notary_atos') return 'lavratura';
     return 'nascimento';
   });
   useEffect(() => {
     if (initialNotaryService) {
       setNotaryService(initialNotaryService);
-      setNotarySubTab('civil');
-    } else if (initialSub === 'notary_crn') {
-      setNotaryService('crn');
       setNotarySubTab('civil');
     } else if (initialSub === 'notary_atos') {
       setNotaryService('lavratura');
@@ -2344,10 +2338,17 @@ export function MoreView({
                       },
                       {
                         id: 'identidade' as NotaryServiceId,
-                        label: 'Identidade & Passaporte',
+                        label: 'Identidade',
                         icon: CreditCard,
                         iconColor: 'text-sky-300',
                         bgTint: 'bg-sky-500/15',
+                      },
+                      {
+                        id: 'passaporte' as NotaryServiceId,
+                        label: 'Passaporte',
+                        icon: BookOpen,
+                        iconColor: 'text-indigo-300',
+                        bgTint: 'bg-indigo-500/15',
                       },
                       {
                         id: 'irmandade' as NotaryServiceId,
@@ -2362,13 +2363,6 @@ export function MoreView({
                         icon: FileText,
                         iconColor: 'text-amber-300',
                         bgTint: 'bg-amber-500/15',
-                      },
-                      {
-                        id: 'crn' as NotaryServiceId,
-                        label: 'Certificado CRN',
-                        icon: FileBadge2,
-                        iconColor: 'text-indigo-300',
-                        bgTint: 'bg-indigo-500/15',
                       },
                     ] as const
                   ).map((tile) => {
@@ -2389,6 +2383,14 @@ export function MoreView({
                             setNotParties(targetCit.politicalName);
                             setNotBody(
                               `Solicitação formal de emissão do Documento Oficial de Identidade e Registro Eleitoral perante a Chancelaria da Coroa para ${targetCit.politicalName}, circunscrição eleitoral de ${targetCit.constituency || getNation(targetCit.nation).capital} (${getNation(targetCit.nation).name}).`
+                            );
+                          } else if (tile.id === 'passaporte') {
+                            const targetCit = citizens.find((x) => x.userId === (notHolderUid || me.userId)) || me;
+                            setNotType('passaporte');
+                            setNotTitle(`Passaporte Britânico Oficial · ${targetCit.politicalName}`);
+                            setNotParties(targetCit.politicalName);
+                            setNotBody(
+                              `Solicitação de Passaporte Oficial de Sua Majestade para ${targetCit.politicalName}, cidadão(ã) de ${getNation(targetCit.nation).name}, válido para deslocamentos e representações oficiais.`
                             );
                           } else if (tile.id === 'lavratura') {
                             if (notType === 'identidade_eleitoral' || notType === 'passaporte') {
@@ -3249,7 +3251,7 @@ export function MoreView({
                 {notaryService === 'identidade' && (() => {
                   const hasMyId = hasUnifiedIdentityDoc(me, notaryDocs);
                   const idDocs = visibleNotaryDocs
-                    .filter((d) => d.type === 'identidade_eleitoral' || d.type === 'passaporte')
+                    .filter((d) => d.type === 'identidade_eleitoral')
                     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
                   const myIdDocs = idDocs.filter(
                     (d) =>
@@ -3258,53 +3260,22 @@ export function MoreView({
                       (d.involvedUserIds || []).includes(me.userId)
                   );
                   const displayIdDocs = notaryAuth.canManage ? idDocs : myIdDocs;
-                  const activeIdType: NotaryDocument['type'] =
-                    notType === 'passaporte' ? 'passaporte' : 'identidade_eleitoral';
                   return (
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                       <form onSubmit={handleCreateNotary} className="lg:col-span-5 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 h-fit text-xs">
                         <div className="flex items-center justify-between gap-2">
-                          <h3 className="font-display text-lg font-bold">Identidade &amp; Passaporte</h3>
+                          <h3 className="font-display text-lg font-bold">Identidade Nacional</h3>
                           <span className="font-mono-num text-amber-300 font-bold">
                             Taxa: {formatGBP(notaryFees.certidaoGBP)}
                           </span>
                         </div>
                         <p className="text-[11px] text-[var(--ink-soft)] leading-relaxed">
-                          Emita o Documento Oficial de Identidade e Registro Eleitoral (unificado) ou o Passaporte Britânico Oficial.
+                          Emita e consulte o Documento Nacional de Identidade e Registro Eleitoral unificado do Reino Unido.
                         </p>
-                        <select
-                          value={activeIdType}
-                          onChange={(e) => {
-                            const nextType = e.target.value as NotaryDocument['type'];
-                            setNotType(nextType);
-                            const targetCit = citizens.find((x) => x.userId === (notHolderUid || me.userId)) || me;
-                            if (nextType === 'identidade_eleitoral') {
-                              setNotTitle(`Documento Oficial de Identidade e Registro Eleitoral · ${targetCit.politicalName}`);
-                              setNotParties(targetCit.politicalName);
-                              setNotBody(
-                                `Solicitação formal de emissão do Documento Oficial de Identidade e Registro Eleitoral perante a Chancelaria da Coroa para ${targetCit.politicalName}, circunscrição eleitoral de ${targetCit.constituency || getNation(targetCit.nation).capital} (${getNation(targetCit.nation).name}).`
-                              );
-                            } else {
-                              setNotTitle(`Passaporte Britânico Oficial · ${targetCit.politicalName}`);
-                              setNotParties(targetCit.politicalName);
-                              setNotBody(
-                                `Solicitação de Passaporte Oficial de Sua Majestade para ${targetCit.politicalName}, cidadão(ã) de ${getNation(targetCit.nation).name}, válido para deslocamentos e representações oficiais.`
-                              );
-                            }
-                          }}
-                          className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
-                        >
-                          <option value="identidade_eleitoral">
-                            Documento Oficial de Identidade e Registro Eleitoral ({formatGBP(notaryFees.certidaoGBP)})
-                          </option>
-                          <option value="passaporte">
-                            Passaporte Britânico Oficial ({formatGBP(notaryFees.certidaoGBP)})
-                          </option>
-                        </select>
                         {notaryAuth.canManage && (
                           <label className="block">
                             <span className="text-[11px] text-[var(--ink-soft)] block mb-1">
-                              Titular do Documento Oficial
+                              Titular do Documento de Identidade
                             </span>
                             <select
                               value={notHolderUid}
@@ -3313,11 +3284,13 @@ export function MoreView({
                                 setNotHolderUid(uid);
                                 const c = citizens.find((x) => x.userId === uid);
                                 if (c) {
+                                  setNotType('identidade_eleitoral');
                                   setNotParties(c.politicalName);
                                   setNotTitle(
-                                    activeIdType === 'passaporte'
-                                      ? `Passaporte Britânico Oficial · ${c.politicalName}`
-                                      : `Documento Oficial de Identidade e Registro Eleitoral · ${c.politicalName}`
+                                    `Documento Oficial de Identidade e Registro Eleitoral · ${c.politicalName}`
+                                  );
+                                  setNotBody(
+                                    `Solicitação formal de emissão do Documento Oficial de Identidade e Registro Eleitoral perante a Chancelaria da Coroa para ${c.politicalName}, circunscrição eleitoral de ${c.constituency || getNation(c.nation).capital} (${getNation(c.nation).name}).`
                                   );
                                 }
                               }}
@@ -3335,14 +3308,10 @@ export function MoreView({
                         )}
                         <div className="p-3.5 rounded-xl bg-[#071A40]/60 border border-[#D4AF37]/35 space-y-1.5 text-[11px] text-amber-50/90">
                           <div className="font-bold text-[#F2D388]">
-                            {activeIdType === 'passaporte'
-                              ? 'Passaporte Oficial de Sua Majestade'
-                              : 'Cartão Oficial Unificado'}
+                            Cartão Oficial Unificado
                           </div>
                           <p className="leading-relaxed">
-                            {activeIdType === 'passaporte'
-                              ? 'Registra seu passaporte britânico no acervo da Chancelaria da Coroa para deslocamentos e representações oficiais.'
-                              : 'Unifica Identidade Civil e Registro Eleitoral, gerando seu Nº de Registro Oficial único e habilitando voto e candidatura.'}
+                            Unifica Identidade Civil e Registro Eleitoral, gerando seu Nº de Registro Oficial único e habilitando voto e candidatura.
                           </p>
                           <p className="text-amber-200/80">
                             Emolumento: <strong className="font-mono-num">{formatGBP(notaryFees.certidaoGBP)}</strong> (recolhido ao Tesouro).
@@ -3352,15 +3321,21 @@ export function MoreView({
                           type="submit"
                           disabled={busy}
                           onClick={() => {
-                            if (notType !== 'passaporte' && notType !== 'identidade_eleitoral') {
-                              setNotType('identidade_eleitoral');
+                            const targetCit = citizens.find((x) => x.userId === (notHolderUid || me.userId)) || me;
+                            setNotType('identidade_eleitoral');
+                            setNotParties(targetCit.politicalName);
+                            setNotTitle(
+                              `Documento Oficial de Identidade e Registro Eleitoral · ${targetCit.politicalName}`
+                            );
+                            if (!notBody) {
+                              setNotBody(
+                                `Solicitação formal de emissão do Documento Oficial de Identidade e Registro Eleitoral perante a Chancelaria da Coroa para ${targetCit.politicalName}, circunscrição eleitoral de ${targetCit.constituency || getNation(targetCit.nation).capital} (${getNation(targetCit.nation).name}).`
+                              );
                             }
                           }}
                           className="w-full py-2.5 rounded-xl bg-[#012169] hover:bg-[#0B2D7A] border border-[#D4AF37]/45 text-[#F2D388] font-bold transition-colors"
                         >
-                          {activeIdType === 'passaporte'
-                            ? `Emitir Passaporte Britânico (${formatGBP(notaryFees.certidaoGBP)})`
-                            : `Emitir Identidade & Registro Eleitoral (${formatGBP(notaryFees.certidaoGBP)})`}
+                          Emitir Identidade &amp; Registro Eleitoral ({formatGBP(notaryFees.certidaoGBP)})
                         </button>
                       </form>
 
@@ -3381,12 +3356,12 @@ export function MoreView({
                         <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 text-xs">
                           <h4 className="font-display text-base font-bold text-white">
                             {notaryAuth.canManage
-                              ? `Identidades & Passaportes Emitidos (${displayIdDocs.length})`
-                              : `Meus Documentos Oficiais Emitidos (${displayIdDocs.length})`}
+                              ? `Identidades Emitidas (${displayIdDocs.length})`
+                              : `Minhas Identidades Emitidas (${displayIdDocs.length})`}
                           </h4>
                           {displayIdDocs.length === 0 ? (
                             <p className="text-[var(--ink-soft)]">
-                              Nenhum documento de identidade ou passaporte emitido ainda.
+                              Nenhum documento de identidade emitido ainda.
                             </p>
                           ) : (
                             <div className="space-y-2.5 max-h-80 overflow-y-auto">
@@ -3446,18 +3421,156 @@ export function MoreView({
                   );
                 })()}
 
-                {notaryService === 'crn' && (
-                  <NotaryCrnPanel
-                    world={world}
-                    me={me}
-                    incorporationCertificates={incorporationCerts}
-                    isRoyalAdmin={isRoyalAdmin}
-                    sessionToken={sessionToken}
-                    onSnapshot={onSnapshot}
-                    onNotify={onNotify}
-                    onNavigate={onNavigate}
-                  />
-                )}
+                {notaryService === 'passaporte' && (() => {
+                  const passportDocs = visibleNotaryDocs
+                    .filter((d) => d.type === 'passaporte')
+                    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+                  const myPassportDocs = passportDocs.filter(
+                    (d) =>
+                      d.holderUserId === me.userId ||
+                      d.authorId === me.userId ||
+                      (d.involvedUserIds || []).includes(me.userId)
+                  );
+                  const displayPassports = notaryAuth.canManage ? passportDocs : myPassportDocs;
+                  return (
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                      <form onSubmit={handleCreateNotary} className="lg:col-span-5 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 h-fit text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="font-display text-lg font-bold">Passaporte Britânico</h3>
+                          <span className="font-mono-num text-amber-300 font-bold">
+                            Taxa: {formatGBP(notaryFees.certidaoGBP)}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[var(--ink-soft)] leading-relaxed">
+                          Emissão e consulta do Passaporte Oficial de Sua Majestade para deslocamentos internacionais e representações oficiais.
+                        </p>
+                        {notaryAuth.canManage && (
+                          <label className="block">
+                            <span className="text-[11px] text-[var(--ink-soft)] block mb-1">
+                              Titular do Passaporte
+                            </span>
+                            <select
+                              value={notHolderUid}
+                              onChange={(e) => {
+                                const uid = e.target.value;
+                                setNotHolderUid(uid);
+                                const c = citizens.find((x) => x.userId === uid);
+                                if (c) {
+                                  setNotType('passaporte');
+                                  setNotParties(c.politicalName);
+                                  setNotTitle(`Passaporte Britânico Oficial · ${c.politicalName}`);
+                                  setNotBody(
+                                    `Solicitação de Passaporte Oficial de Sua Majestade para ${c.politicalName}, cidadão(ã) de ${getNation(c.nation).name}, válido para deslocamentos e representações oficiais.`
+                                  );
+                                }
+                              }}
+                              className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]"
+                            >
+                              {citizens
+                                .filter((c) => !c.isRoyalty || c.userId === me.userId)
+                                .map((c) => (
+                                  <option key={c.userId} value={c.userId}>
+                                    {c.politicalName} ({getNation(c.nation).name})
+                                  </option>
+                                ))}
+                            </select>
+                          </label>
+                        )}
+                        <div className="p-3.5 rounded-xl bg-[#071A40]/60 border border-[#D4AF37]/35 space-y-1.5 text-[11px] text-amber-50/90">
+                          <div className="font-bold text-[#F2D388]">
+                            Passaporte Oficial de Sua Majestade
+                          </div>
+                          <p className="leading-relaxed">
+                            Registra seu passaporte britânico no acervo da Chancelaria da Coroa para deslocamentos e representações oficiais.
+                          </p>
+                          <p className="text-amber-200/80">
+                            Emolumento: <strong className="font-mono-num">{formatGBP(notaryFees.certidaoGBP)}</strong> (recolhido ao Tesouro).
+                          </p>
+                        </div>
+                        <button
+                          type="submit"
+                          disabled={busy}
+                          onClick={() => {
+                            const targetCit = citizens.find((x) => x.userId === (notHolderUid || me.userId)) || me;
+                            setNotType('passaporte');
+                            setNotParties(targetCit.politicalName);
+                            setNotTitle(`Passaporte Britânico Oficial · ${targetCit.politicalName}`);
+                            setNotBody(
+                              `Solicitação de Passaporte Oficial de Sua Majestade para ${targetCit.politicalName}, cidadão(ã) de ${getNation(targetCit.nation).name}, válido para deslocamentos e representações oficiais.`
+                            );
+                          }}
+                          className="w-full py-2.5 rounded-xl bg-[#012169] hover:bg-[#0B2D7A] border border-[#D4AF37]/45 text-[#F2D388] font-bold transition-colors"
+                        >
+                          Emitir Passaporte Britânico ({formatGBP(notaryFees.certidaoGBP)})
+                        </button>
+                      </form>
+
+                      <div className="lg:col-span-7 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 text-xs h-fit">
+                        <h4 className="font-display text-base font-bold text-white">
+                          {notaryAuth.canManage
+                            ? `Passaportes Emitidos (${displayPassports.length})`
+                            : `Meus Passaportes Emitidos (${displayPassports.length})`}
+                        </h4>
+                        {displayPassports.length === 0 ? (
+                          <p className="text-[var(--ink-soft)]">
+                            Nenhum passaporte britânico emitido ainda.
+                          </p>
+                        ) : (
+                          <div className="space-y-2.5 max-h-96 overflow-y-auto">
+                            {displayPassports.map((d) => {
+                              const isRoyalSigned = d.signatureStatus === 'signed';
+                              return (
+                                <div
+                                  key={d.id}
+                                  className="p-3.5 rounded-xl bg-gradient-to-br from-[#071A40] via-[#0B2358] to-[#122E6B] border border-[#D4AF37]/45 space-y-2 text-white"
+                                >
+                                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/15">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <RoyalCoatOfArmsSvg className="w-7 h-7 shrink-0" />
+                                      <div className="min-w-0">
+                                        <div className="text-[10px] font-bold uppercase tracking-wider text-[#F2D388] font-mono-num">
+                                          Chancelaria da Coroa · {d.crownNumber || d.protocol}
+                                        </div>
+                                        <div className="text-[11px] text-blue-100/80 truncate">
+                                          Emissão: {new Date(d.createdAt).toLocaleDateString('pt-BR')}
+                                        </div>
+                                      </div>
+                                    </div>
+                                    <span
+                                      className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase shrink-0 border ${
+                                        isRoyalSigned
+                                          ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+                                          : 'bg-amber-500/20 border-amber-400/40 text-amber-200'
+                                      }`}
+                                    >
+                                      {isRoyalSigned ? 'Selo Real' : 'Aguardando Real'}
+                                    </span>
+                                  </div>
+                                  <div className="text-sm font-bold">{d.title}</div>
+                                  <div className="text-blue-100/85">Titular: {d.parties}</div>
+                                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/15">
+                                    <button
+                                      type="button"
+                                      onClick={() => setExpandedNotaryIdDoc(d)}
+                                      className="px-3 py-1 rounded-lg bg-[#D4AF37] hover:bg-[#F2D388] text-[#071124] text-[10px] font-bold"
+                                    >
+                                      Visualizar Documento
+                                    </button>
+                                    <span className="font-serif italic text-[11px] text-amber-200/90">
+                                      {isRoyalSigned
+                                        ? `${d.royalSignedBy || 'Elizabeth II, Regina'} · Selo Real Validado`
+                                        : 'Aguardando Assinatura Real'}
+                                    </span>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {notaryService === 'lavratura' && (
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
