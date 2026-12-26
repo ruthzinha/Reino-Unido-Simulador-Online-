@@ -725,6 +725,8 @@ export async function fsRegisterCitizen(payload: {
       party: 'IND',
       nation,
       constituency,
+      originalNation: nation,
+      originalConstituency: constituency,
       avatar,
       avatarUrl,
       slogan: slogan || 'Pela Coroa, pelo Parlamento e pelos Cidadãos do Reino Unido',
@@ -902,6 +904,8 @@ export async function fsRegisterCitizen(payload: {
     party,
     nation,
     constituency,
+    originalNation: nation,
+    originalConstituency: constituency,
     avatar,
     avatarUrl,
     slogan,
@@ -6135,10 +6139,11 @@ export async function fsBuyProperty(propertyId: string): Promise<GameSnapshot> {
   }
 
   const { firestoreMod, db } = getActiveBundleOrThrow();
-  const userRef = firestoreMod.doc(db, 'jogadores', me.userId);
-  const freshSnap = await firestoreMod.getDoc(userRef);
-  const freshMe = freshSnap.exists()
-    ? docToCitizen(freshSnap.id, freshSnap.data() as Record<string, unknown>)
+  const buyerDocId = getResolvedPlayerDocId(me.userId);
+  const userRef = firestoreMod.doc(db, 'jogadores', buyerDocId);
+  const userSnap = await firestoreMod.getDoc(userRef);
+  const freshMe = userSnap.exists()
+    ? docToCitizen(userSnap.id, userSnap.data() as Record<string, unknown>)
     : me;
 
   if ((freshMe.ownedProperties || []).includes(propertyId)) {
@@ -6164,7 +6169,7 @@ export async function fsBuyProperty(propertyId: string): Promise<GameSnapshot> {
 
   // Garante que o registro do imóvel já nasça salvo com o ownerId correto do comprador
   const rentals = await getExtrasArray<PropertyRentalListing>('propertyRentals');
-  const listingId = `${freshMe.userId}__${propertyId}`;
+  const listingId = `${me.userId}__${propertyId}`;
   const existing = rentals.find((r) => r.id === listingId);
   const ownershipRecord: PropertyRentalListing = {
     id: listingId,
@@ -6173,8 +6178,8 @@ export async function fsBuyProperty(propertyId: string): Promise<GameSnapshot> {
     location: prop.location,
     nation: prop.nation,
     tier: prop.tier,
-    ownerId: freshMe.userId,
-    ownerName: freshMe.politicalName,
+    ownerId: me.userId,
+    ownerName: me.politicalName,
     forRent: Boolean(existing?.forRent),
     rentPriceGBP: existing?.rentPriceGBP ?? Math.max(50, Math.round(exactPrice * 0.05)),
     rentIntervalDays: existing?.rentIntervalDays ?? 20,
@@ -6194,8 +6199,8 @@ export async function fsBuyProperty(propertyId: string): Promise<GameSnapshot> {
   const txList = await getExtrasArray<BankTransaction>('transactions');
   const tx: BankTransaction = {
     id: genId('tx'),
-    fromId: freshMe.userId,
-    fromName: `${freshMe.politicalName} · ${buyerPrimaryAcc.bankName}`,
+    fromId: me.userId,
+    fromName: `${me.politicalName} · ${buyerPrimaryAcc.bankName}`,
     toId: 'treasury',
     toName: 'Registro de Imóveis UK',
     amountGBP: exactPrice,
@@ -6209,9 +6214,9 @@ export async function fsBuyProperty(propertyId: string): Promise<GameSnapshot> {
 
   return buildUpdatedSnapshot({
     currentUser: updated,
-    citizens: (snap.citizens || []).map((c) => (c.userId === freshMe.userId ? updated : c)),
+    citizens: (snap.citizens || []).map((c) => (c.userId === me.userId ? updated : c)),
     propertyRentals: nextRentals,
-    transactions: nextTx.filter((t) => freshMe.isRoyalty || t.fromId === freshMe.userId || t.toId === freshMe.userId),
+    transactions: nextTx.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId),
   });
 }
 
@@ -6297,6 +6302,22 @@ export async function fsCollectPropertyRent(): Promise<GameSnapshot> {
   throw new Error('Renda passiva diária desativada. Imóveis só geram receita através de venda ou aluguel para outro jogador.');
 }
 
+function resolveOriginalRegion(citizen: Citizen): { nation: NationId; constituency: string } {
+  const validNations: NationId[] = ['england', 'scotland', 'wales', 'northern_ireland'];
+  const origNation: NationId =
+    citizen.originalNation && validNations.includes(citizen.originalNation)
+      ? citizen.originalNation
+      : citizen.nation;
+  const natObj = getNation(origNation);
+  const origConstituency =
+    citizen.originalConstituency && citizen.originalConstituency.trim()
+      ? citizen.originalConstituency.trim()
+      : citizen.nation === origNation && citizen.constituency
+      ? citizen.constituency
+      : natObj.defaultConstituencies[0] || 'Westminster & Londres';
+  return { nation: origNation, constituency: origConstituency };
+}
+
 export async function fsMoveIntoProperty(propertyId: string, listingId?: string): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
   const rentals = await getExtrasArray<PropertyRentalListing>('propertyRentals');
@@ -6327,21 +6348,64 @@ export async function fsMoveIntoProperty(propertyId: string, listingId?: string)
     : me.nation === targetNation && me.constituency
     ? me.constituency
     : natObj.defaultConstituencies[0] || me.constituency;
+  const orig = resolveOriginalRegion(me);
 
   const { firestoreMod, db } = getActiveBundleOrThrow();
   const updatedMe: Citizen = {
     ...me,
+    originalNation: orig.nation,
+    originalConstituency: orig.constituency,
     residencePropertyId: residenceKey,
     residencePropertyName: propMeta.name,
     nation: targetNation,
     constituency: nextConstituency,
     updatedAt: Date.now(),
   };
-  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
+  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', getResolvedPlayerDocId(me.userId)), {
+    originalNation: orig.nation,
+    originalConstituency: orig.constituency,
     residencePropertyId: residenceKey,
     residencePropertyName: propMeta.name,
     nation: targetNation,
     constituency: nextConstituency,
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+  return buildUpdatedSnapshot({
+    currentUser: updatedMe,
+    citizens: (snap.citizens || []).map((c) => (c.userId === me.userId ? updatedMe : c)),
+  });
+}
+
+export async function fsLeaveOfficialResidence(): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  if (!me.residencePropertyId) {
+    throw new Error('Você não está morando em nenhuma residência oficial no momento.');
+  }
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const myRef = firestoreMod.doc(db, 'jogadores', getResolvedPlayerDocId(me.userId));
+  const mySnap = await firestoreMod.getDoc(myRef);
+  const freshMe = mySnap.exists()
+    ? docToCitizen(mySnap.id, mySnap.data() as Record<string, unknown>)
+    : me;
+  const orig = resolveOriginalRegion(freshMe);
+
+  const updatedMe: Citizen = {
+    ...freshMe,
+    residencePropertyId: undefined,
+    residencePropertyName: undefined,
+    nation: orig.nation,
+    constituency: orig.constituency,
+    originalNation: orig.nation,
+    originalConstituency: orig.constituency,
+    updatedAt: Date.now(),
+  };
+  await firestoreMod.updateDoc(myRef, {
+    residencePropertyId: '',
+    residencePropertyName: '',
+    nation: orig.nation,
+    constituency: orig.constituency,
+    originalNation: orig.nation,
+    originalConstituency: orig.constituency,
     updatedAt: firestoreMod.serverTimestamp(),
   });
   return buildUpdatedSnapshot({
@@ -6411,6 +6475,11 @@ export async function fsManagePropertyRental(
 export async function fsRentListedProperty(listingId: string): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
   assertNotImprisoned(me);
+  const compList = await getExtrasArray<Company>('companies');
+  const tenantPrimaryAcc = getCitizenPrimaryBankAccount(me, compList);
+  if (!tenantPrimaryAcc) {
+    throw new Error('É necessário abrir uma conta no banco para alugar imóveis.');
+  }
   const rentals = await getExtrasArray<PropertyRentalListing>('propertyRentals');
   const listing = rentals.find((r) => r.id === listingId);
   if (!listing || !listing.forRent) {
@@ -6422,23 +6491,32 @@ export async function fsRentListedProperty(listingId: string): Promise<GameSnaps
   if (listing.tenantId) {
     throw new Error('Esta casa já está alugada por outro cidadão.');
   }
-  if (me.balanceGBP < listing.rentPriceGBP) {
-    throw new Error(`Saldo insuficiente para pagar o aluguel (£${listing.rentPriceGBP}).`);
-  }
 
   const { firestoreMod, db } = getActiveBundleOrThrow();
+  const tenantRef = firestoreMod.doc(db, 'jogadores', getResolvedPlayerDocId(me.userId));
+  const tenantSnap = await firestoreMod.getDoc(tenantRef);
+  const freshMe = tenantSnap.exists()
+    ? docToCitizen(tenantSnap.id, tenantSnap.data() as Record<string, unknown>)
+    : me;
+
+  if (freshMe.balanceGBP < listing.rentPriceGBP) {
+    throw new Error(`Saldo insuficiente na sua conta bancária principal para pagar o aluguel (${formatGBP(listing.rentPriceGBP)}).`);
+  }
+
   const now = Date.now();
+  const orig = resolveOriginalRegion(freshMe);
   const natObj = getNation(listing.nation);
   const nextConstituency = listing.city
     ? listing.city
-    : me.nation === listing.nation && me.constituency
-    ? me.constituency
-    : natObj.defaultConstituencies[0] || me.constituency;
+    : freshMe.nation === listing.nation && freshMe.constituency
+    ? freshMe.constituency
+    : natObj.defaultConstituencies[0] || freshMe.constituency;
 
-  const nextTenantBalance = me.balanceGBP - listing.rentPriceGBP;
   const updatedMe: Citizen = {
-    ...me,
-    balanceGBP: nextTenantBalance,
+    ...freshMe,
+    balanceGBP: freshMe.balanceGBP - listing.rentPriceGBP,
+    originalNation: orig.nation,
+    originalConstituency: orig.constituency,
     residencePropertyId: listing.id,
     residencePropertyName: listing.propertyName,
     nation: listing.nation,
@@ -6453,13 +6531,14 @@ export async function fsRentListedProperty(listingId: string): Promise<GameSnaps
   let txDesc = `Aluguel de entrada (${listing.propertyName})`;
 
   if (listing.ownerCompanyId) {
-    const compList = await getExtrasArray<Company>('companies');
     const compIdx = compList.findIndex((c) => c.id === listing.ownerCompanyId);
     if (compIdx === -1) throw new Error('Imobiliária proprietária não encontrada.');
     const comp = compList[compIdx];
 
-    await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
-      balanceGBP: nextTenantBalance,
+    await firestoreMod.updateDoc(tenantRef, {
+      balanceGBP: updatedMe.balanceGBP,
+      originalNation: orig.nation,
+      originalConstituency: orig.constituency,
       residencePropertyId: listing.id,
       residencePropertyName: listing.propertyName,
       nation: listing.nation,
@@ -6488,56 +6567,61 @@ export async function fsRentListedProperty(listingId: string): Promise<GameSnaps
 
     txToId = comp.id;
     txToName = comp.name;
-    txDesc = `Aluguel de entrada (${listing.propertyName}) creditado no caixa da imobiliária ${comp.name}`;
+    txDesc = `Aluguel de entrada (${listing.propertyName}) debitado de ${tenantPrimaryAcc.bankName} e creditado no caixa da imobiliária ${comp.name}`;
 
     if (comp.ownerId && comp.ownerId !== me.userId) {
       await pushNotificationDoc(
         comp.ownerId,
         'Imóvel da Imobiliária Alugado',
-        `${me.politicalName} alugou "${listing.propertyName}" por £${listing.rentPriceGBP}. O valor entrou no caixa de ${comp.name}.`,
+        `${me.politicalName} alugou "${listing.propertyName}" por ${formatGBP(listing.rentPriceGBP)}. O valor entrou no caixa de ${comp.name}.`,
         'more'
       );
     }
   } else {
-    const ownerSnap = await firestoreMod.getDoc(firestoreMod.doc(db, 'jogadores', listing.ownerId));
+    const ownerRef = firestoreMod.doc(db, 'jogadores', getResolvedPlayerDocId(listing.ownerId));
+    const ownerSnap = await firestoreMod.getDoc(ownerRef);
     const owner = ownerSnap.exists()
       ? docToCitizen(ownerSnap.id, ownerSnap.data() as Record<string, unknown>)
       : (snap.citizens || []).find((c) => c.userId === listing.ownerId);
-    if (!owner) {
-      throw new Error('Proprietário do imóvel não localizado.');
+    if (!owner) throw new Error('Proprietário do imóvel não localizado.');
+    const ownerPrimaryAcc = getCitizenPrimaryBankAccount(owner, compList);
+    if (!ownerPrimaryAcc) {
+      throw new Error('O proprietário deste imóvel ainda não definiu uma Conta Bancária Principal para receber o aluguel.');
     }
-    const ownerPrimaryAcc = getCitizenPrimaryBankAccount(owner);
-    const ownerAccLabel = ownerPrimaryAcc
-      ? `${ownerPrimaryAcc.bankName} · ${ownerPrimaryAcc.accountNumber}`
-      : 'Conta Corrente';
+    const ownerAccLabel = `${ownerPrimaryAcc.bankName} · ${ownerPrimaryAcc.accountNumber}`;
 
-    const nextOwnerBalance = owner.balanceGBP + listing.rentPriceGBP;
-    const updatedOwner: Citizen = { ...owner, balanceGBP: nextOwnerBalance, updatedAt: now };
+    const updatedOwner: Citizen = {
+      ...owner,
+      balanceGBP: owner.balanceGBP + listing.rentPriceGBP,
+      updatedAt: now,
+    };
 
     const batch = firestoreMod.writeBatch(db);
-    batch.update(firestoreMod.doc(db, 'jogadores', me.userId), {
-      balanceGBP: nextTenantBalance,
+    batch.update(tenantRef, {
+      balanceGBP: updatedMe.balanceGBP,
+      originalNation: orig.nation,
+      originalConstituency: orig.constituency,
       residencePropertyId: listing.id,
       residencePropertyName: listing.propertyName,
       nation: listing.nation,
       constituency: nextConstituency,
       updatedAt: firestoreMod.serverTimestamp(),
     });
-    batch.update(firestoreMod.doc(db, 'jogadores', owner.userId), {
-      balanceGBP: nextOwnerBalance,
+    batch.update(ownerRef, {
+      balanceGBP: updatedOwner.balanceGBP,
       updatedAt: firestoreMod.serverTimestamp(),
     });
     await batch.commit();
 
     txToId = owner.userId;
-    txToName = `${owner.politicalName} · ${ownerPrimaryAcc?.bankName || 'Conta Corrente'}`;
-    txDesc = `Aluguel de entrada (${listing.propertyName}) creditado na conta (${ownerAccLabel})`;
+    txToName = `${owner.politicalName} · ${ownerPrimaryAcc.bankName}`;
+    txDesc = `Aluguel de entrada (${listing.propertyName}) debitado de ${tenantPrimaryAcc.bankName} e creditado na conta principal (${ownerAccLabel})`;
     nextCitizens = nextCitizens.map((c) => (c.userId === owner.userId ? updatedOwner : c));
 
     await pushNotificationDoc(
       owner.userId,
       'Aluguel Recebido',
-      `${me.politicalName} alugou "${listing.propertyName}" por £${listing.rentPriceGBP} (ciclo de ${Math.max(1, Math.min(365, Math.round(listing.rentIntervalDays || 20)))} dias). O valor foi creditado na sua conta (${ownerAccLabel}).`,
+      `${me.politicalName} alugou "${listing.propertyName}" por ${formatGBP(listing.rentPriceGBP)} (ciclo de ${Math.max(1, Math.min(365, Math.round(listing.rentIntervalDays || 20)))} dias). O valor foi creditado na sua conta (${ownerAccLabel}).`,
       'more'
     );
   }
@@ -6558,7 +6642,7 @@ export async function fsRentListedProperty(listingId: string): Promise<GameSnaps
   const tx: BankTransaction = {
     id: genId('tx'),
     fromId: me.userId,
-    fromName: me.politicalName,
+    fromName: `${me.politicalName} · ${tenantPrimaryAcc.bankName}`,
     toId: txToId,
     toName: txToName,
     amountGBP: listing.rentPriceGBP,
@@ -6589,7 +6673,8 @@ export async function fsChargePropertyRent(listingId: string): Promise<GameSnaps
   if (!listing.tenantId) {
     throw new Error('Este imóvel não possui inquilino ativo para cobrança.');
   }
-  const ownerPrimaryAcc = getCitizenPrimaryBankAccount(me);
+  const compList = await getExtrasArray<Company>('companies');
+  const ownerPrimaryAcc = getCitizenPrimaryBankAccount(me, compList);
   if (!ownerPrimaryAcc) {
     throw new Error('Configure uma Conta Bancária Principal antes de cobrar o aluguel.');
   }
@@ -6607,30 +6692,85 @@ export async function fsChargePropertyRent(listingId: string): Promise<GameSnaps
   }
 
   const { firestoreMod, db } = getActiveBundleOrThrow();
-  const tenantSnap = await firestoreMod.getDoc(firestoreMod.doc(db, 'jogadores', listing.tenantId));
+  const tenantRef = firestoreMod.doc(db, 'jogadores', getResolvedPlayerDocId(listing.tenantId));
+  const tenantSnap = await firestoreMod.getDoc(tenantRef);
   const tenant = tenantSnap.exists()
     ? docToCitizen(tenantSnap.id, tenantSnap.data() as Record<string, unknown>)
     : (snap.citizens || []).find((c) => c.userId === listing.tenantId);
-  if (!tenant) {
-    throw new Error('Inquilino não localizado.');
-  }
+  if (!tenant) throw new Error('Inquilino não localizado.');
+
+  // Se o inquilino não tiver saldo na renovação, encerra o aluguel automaticamente e reverte à região original
   if (tenant.balanceGBP < listing.rentPriceGBP) {
-    throw new Error(
-      `${tenant.politicalName} não possui saldo suficiente (£${listing.rentPriceGBP}) no momento.`
+    const orig = resolveOriginalRegion(tenant);
+    const tenantWasLivingHere = tenant.residencePropertyId === listing.id;
+    const evictedTenant: Citizen = {
+      ...tenant,
+      ...(tenantWasLivingHere
+        ? {
+            residencePropertyId: undefined,
+            residencePropertyName: undefined,
+            nation: orig.nation,
+            constituency: orig.constituency,
+            originalNation: orig.nation,
+            originalConstituency: orig.constituency,
+          }
+        : {}),
+      updatedAt: now,
+    };
+    if (tenantWasLivingHere) {
+      await firestoreMod.updateDoc(tenantRef, {
+        residencePropertyId: '',
+        residencePropertyName: '',
+        nation: orig.nation,
+        constituency: orig.constituency,
+        originalNation: orig.nation,
+        originalConstituency: orig.constituency,
+        updatedAt: firestoreMod.serverTimestamp(),
+      });
+    }
+    const nextRentals = rentals.map((r) =>
+      r.id === listingId
+        ? {
+            ...r,
+            tenantId: null,
+            tenantName: null,
+            rentedAt: null,
+            lastRentChargedAt: null,
+            updatedAt: now,
+          }
+        : r
     );
+    await setExtrasArray('propertyRentals', nextRentals);
+    const origNationName = getNation(orig.nation).name;
+    await pushNotificationDoc(
+      tenant.userId,
+      'Contrato de Aluguel Encerrado por Falta de Saldo',
+      `Você não possuía saldo suficiente (${formatGBP(listing.rentPriceGBP)}) para renovar o aluguel de "${listing.propertyName}". O contrato foi encerrado${tenantWasLivingHere ? ` e sua região ativa voltou para ${origNationName}` : ''}.`,
+      'more'
+    );
+    return buildUpdatedSnapshot({
+      citizens: (snap.citizens || []).map((c) => (c.userId === tenant.userId ? evictedTenant : c)),
+      propertyRentals: nextRentals,
+    });
   }
 
+  const ownerRef = firestoreMod.doc(db, 'jogadores', getResolvedPlayerDocId(me.userId));
+  const ownerSnap = await firestoreMod.getDoc(ownerRef);
+  const freshOwner = ownerSnap.exists()
+    ? docToCitizen(ownerSnap.id, ownerSnap.data() as Record<string, unknown>)
+    : me;
+
   const nextTenantBalance = tenant.balanceGBP - listing.rentPriceGBP;
-  const nextOwnerBalance = me.balanceGBP + listing.rentPriceGBP;
-  const updatedMe: Citizen = { ...me, balanceGBP: nextOwnerBalance, updatedAt: now };
+  const nextOwnerBalance = freshOwner.balanceGBP + listing.rentPriceGBP;
+  const updatedMe: Citizen = { ...freshOwner, balanceGBP: nextOwnerBalance, updatedAt: now };
   const updatedTenant: Citizen = { ...tenant, balanceGBP: nextTenantBalance, updatedAt: now };
 
   const batch = firestoreMod.writeBatch(db);
-  batch.update(firestoreMod.doc(db, 'jogadores', tenant.userId), {
+  batch.update(tenantRef, {
     balanceGBP: nextTenantBalance,
     updatedAt: firestoreMod.serverTimestamp(),
   });
-  batch.update(firestoreMod.doc(db, 'jogadores', me.userId), {
+  batch.update(ownerRef, {
     balanceGBP: nextOwnerBalance,
     updatedAt: firestoreMod.serverTimestamp(),
   });
@@ -6663,7 +6803,7 @@ export async function fsChargePropertyRent(listingId: string): Promise<GameSnaps
   await pushNotificationDoc(
     tenant.userId,
     'Aluguel Cobrado pelo Proprietário',
-    `Foi cobrado £${listing.rentPriceGBP} referente ao ciclo de ${intervalDays} dia(s) da casa "${listing.propertyName}" por ${me.politicalName}.`,
+    `Foi cobrado ${formatGBP(listing.rentPriceGBP)} referente ao ciclo de ${intervalDays} dia(s) da casa "${listing.propertyName}" por ${me.politicalName}.`,
     'more'
   );
 
@@ -6675,6 +6815,89 @@ export async function fsChargePropertyRent(listingId: string): Promise<GameSnaps
     citizens: nextCitizens,
     propertyRentals: nextRentals,
     transactions: nextTx.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId),
+  });
+}
+
+export async function fsEvictPropertyTenant(listingId: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const rentals = await getExtrasArray<PropertyRentalListing>('propertyRentals');
+  const listing = rentals.find((r) => r.id === listingId);
+  if (!listing || !listing.tenantId) {
+    throw new Error('Este imóvel não possui inquilino ativo.');
+  }
+  const compList = await getExtrasArray<Company>('companies');
+  const ownerComp = listing.ownerCompanyId
+    ? compList.find((c) => c.id === listing.ownerCompanyId)
+    : undefined;
+  const isAuthorized =
+    listing.ownerId === me.userId ||
+    Boolean(ownerComp && ownerComp.ownerId === me.userId) ||
+    Boolean(me.isRoyalty);
+  if (!isAuthorized) {
+    throw new Error('Apenas o proprietário do imóvel pode expulsar o inquilino.');
+  }
+
+  const now = Date.now();
+  const tenantId = listing.tenantId;
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const tenantRef = firestoreMod.doc(db, 'jogadores', getResolvedPlayerDocId(tenantId));
+  const tenantSnap = await firestoreMod.getDoc(tenantRef).catch(() => null);
+  const tenant =
+    tenantSnap && tenantSnap.exists()
+      ? docToCitizen(tenantSnap.id, tenantSnap.data() as Record<string, unknown>)
+      : (snap.citizens || []).find((c) => c.userId === tenantId);
+
+  let nextCitizens = snap.citizens || [];
+  let revertedNote = '';
+  if (tenant && tenant.residencePropertyId === listing.id) {
+    const orig = resolveOriginalRegion(tenant);
+    const updatedTenant: Citizen = {
+      ...tenant,
+      residencePropertyId: undefined,
+      residencePropertyName: undefined,
+      nation: orig.nation,
+      constituency: orig.constituency,
+      originalNation: orig.nation,
+      originalConstituency: orig.constituency,
+      updatedAt: now,
+    };
+    await firestoreMod.updateDoc(tenantRef, {
+      residencePropertyId: '',
+      residencePropertyName: '',
+      nation: orig.nation,
+      constituency: orig.constituency,
+      originalNation: orig.nation,
+      originalConstituency: orig.constituency,
+      updatedAt: firestoreMod.serverTimestamp(),
+    });
+    nextCitizens = nextCitizens.map((c) => (c.userId === tenant.userId ? updatedTenant : c));
+    revertedNote = ` Sua região ativa nos Poderes voltou para ${getNation(orig.nation).name}.`;
+  }
+
+  const nextRentals = rentals.map((r) =>
+    r.id === listingId
+      ? {
+          ...r,
+          tenantId: null,
+          tenantName: null,
+          rentedAt: null,
+          lastRentChargedAt: null,
+          updatedAt: now,
+        }
+      : r
+  );
+  await setExtrasArray('propertyRentals', nextRentals);
+
+  await pushNotificationDoc(
+    tenantId,
+    'Contrato de Aluguel Encerrado pelo Proprietário',
+    `${me.politicalName} encerrou seu aluguel no imóvel "${listing.propertyName}".${revertedNote}`,
+    'more'
+  );
+
+  return buildUpdatedSnapshot({
+    citizens: nextCitizens,
+    propertyRentals: nextRentals,
   });
 }
 
@@ -6702,6 +6925,11 @@ export async function fsManagePropertySale(
     throw new Error('Defina um preço de venda válido entre £100 e £50.000.000.');
   }
   if (payload.forSale) {
+    if (me.residencePropertyId === propertyId) {
+      throw new Error(
+        'Você não pode colocar à venda um imóvel onde está morando. Clique em "Sair da Casa" primeiro para desocupar sua residência oficial.'
+      );
+    }
     const compList = await getExtrasArray<Company>('companies');
     const mortgagedLoan = isPropertyMortgagedByLoan(me.userId, propertyId, compList);
     if (mortgagedLoan) {
@@ -6767,17 +6995,19 @@ export async function fsBuyListedProperty(listingId: string): Promise<GameSnapsh
   }
 
   const { firestoreMod, db } = getActiveBundleOrThrow();
-  const buyerRef = firestoreMod.doc(db, 'jogadores', me.userId);
-  const freshBuyerSnap = await firestoreMod.getDoc(buyerRef);
-  const freshMe = freshBuyerSnap.exists()
-    ? docToCitizen(freshBuyerSnap.id, freshBuyerSnap.data() as Record<string, unknown>)
+  const buyerRef = firestoreMod.doc(db, 'jogadores', getResolvedPlayerDocId(me.userId));
+  const buyerSnap = await firestoreMod.getDoc(buyerRef);
+  const freshMe = buyerSnap.exists()
+    ? docToCitizen(buyerSnap.id, buyerSnap.data() as Record<string, unknown>)
     : me;
 
   if ((freshMe.ownedProperties || []).includes(listing.propertyId)) {
     throw new Error('Você já possui este imóvel em seu patrimônio.');
   }
   if (freshMe.balanceGBP < exactSalePrice) {
-    throw new Error(`Saldo insuficiente na sua conta bancária para comprar este imóvel (${formatGBP(exactSalePrice)}).`);
+    throw new Error(
+      `Saldo insuficiente na sua conta bancária para comprar este imóvel (${formatGBP(exactSalePrice)}).`
+    );
   }
 
   const now = Date.now();
@@ -6793,9 +7023,16 @@ export async function fsBuyListedProperty(listingId: string): Promise<GameSnapsh
   let nextCompanies = snap.companies;
   let nextRentals: PropertyRentalListing[];
   let nextCitizens = (snap.citizens || []).map((c) => {
-    if (c.userId === freshMe.userId) return updatedMe;
+    if (c.userId === me.userId) return updatedMe;
     if (listing.tenantId && c.userId === listing.tenantId && c.residencePropertyId === listing.id) {
-      return { ...c, residencePropertyId: undefined, residencePropertyName: undefined };
+      const orig = resolveOriginalRegion(c);
+      return {
+        ...c,
+        residencePropertyId: undefined,
+        residencePropertyName: undefined,
+        nation: orig.nation,
+        constituency: orig.constituency,
+      };
     }
     return c;
   });
@@ -6807,7 +7044,7 @@ export async function fsBuyListedProperty(listingId: string): Promise<GameSnapsh
     const compIdx = compList.findIndex((c) => c.id === listing.ownerCompanyId);
     if (compIdx === -1) throw new Error('Empresa vendedora não localizada.');
     const comp = compList[compIdx];
-    if (comp.ownerId === freshMe.userId) {
+    if (comp.ownerId === me.userId) {
       throw new Error('Você já é o proprietário deste imóvel e não pode comprá-lo.');
     }
 
@@ -6817,12 +7054,15 @@ export async function fsBuyListedProperty(listingId: string): Promise<GameSnapsh
       ownedProperties: nextBuyerOwned,
       updatedAt: firestoreMod.serverTimestamp(),
     });
-    if (listing.tenantId && listing.tenantId !== freshMe.userId) {
+    if (listing.tenantId && listing.tenantId !== me.userId) {
       const tenant = (snap.citizens || []).find((c) => c.userId === listing.tenantId);
       if (tenant && tenant.residencePropertyId === listing.id) {
-        batch.update(firestoreMod.doc(db, 'jogadores', tenant.userId), {
+        const orig = resolveOriginalRegion(tenant);
+        batch.update(firestoreMod.doc(db, 'jogadores', getResolvedPlayerDocId(tenant.userId)), {
           residencePropertyId: '',
           residencePropertyName: '',
+          nation: orig.nation,
+          constituency: orig.constituency,
           updatedAt: firestoreMod.serverTimestamp(),
         });
       }
@@ -6835,8 +7075,8 @@ export async function fsBuyListedProperty(listingId: string): Promise<GameSnapsh
       serviceLogs: [
         {
           id: genId('svc'),
-          actorId: freshMe.userId,
-          actorName: freshMe.politicalName,
+          actorId: me.userId,
+          actorName: me.politicalName,
           title: `Venda de imóvel: ${listing.propertyName}`,
           amountGBP: exactSalePrice,
           createdAt: now,
@@ -6851,9 +7091,9 @@ export async function fsBuyListedProperty(listingId: string): Promise<GameSnapsh
     // Transfere o registro completo da casa para o comprador (preservando endereço, cidade e metadados)
     const transferredRecord: PropertyRentalListing = {
       ...listing,
-      id: `${freshMe.userId}__${listing.propertyId}`,
-      ownerId: freshMe.userId,
-      ownerName: freshMe.politicalName,
+      id: `${me.userId}__${listing.propertyId}`,
+      ownerId: me.userId,
+      ownerName: me.politicalName,
       ownerCompanyId: null,
       ownerCompanyName: null,
       forRent: false,
@@ -6878,16 +7118,17 @@ export async function fsBuyListedProperty(listingId: string): Promise<GameSnapsh
     txToName = comp.name;
     txDesc = `Compra definitiva de ${listing.propertyName} debitada da conta ${buyerPrimaryAcc.bankName} e creditada no caixa de ${comp.name}`;
 
-    if (comp.ownerId && comp.ownerId !== freshMe.userId) {
+    if (comp.ownerId && comp.ownerId !== me.userId) {
       await pushNotificationDoc(
         comp.ownerId,
         isCommercialBankCompany(comp) ? 'Imóvel Retomado Vendido pelo Banco!' : 'Imóvel Vendido pela Imobiliária!',
-        `${freshMe.politicalName} comprou "${listing.propertyName}" por ${formatGBP(exactSalePrice)}. O valor foi creditado no caixa de ${comp.name}.`,
+        `${me.politicalName} comprou "${listing.propertyName}" por ${formatGBP(exactSalePrice)}. O valor foi creditado no caixa de ${comp.name}.`,
         'more'
       );
     }
   } else {
-    const sellerSnap = await firestoreMod.getDoc(firestoreMod.doc(db, 'jogadores', listing.ownerId));
+    const sellerRef = firestoreMod.doc(db, 'jogadores', getResolvedPlayerDocId(listing.ownerId));
+    const sellerSnap = await firestoreMod.getDoc(sellerRef);
     const seller = sellerSnap.exists()
       ? docToCitizen(sellerSnap.id, sellerSnap.data() as Record<string, unknown>)
       : (snap.citizens || []).find((c) => c.userId === listing.ownerId);
@@ -6907,12 +7148,15 @@ export async function fsBuyListedProperty(listingId: string): Promise<GameSnapsh
     const nextSellerBalance = seller.balanceGBP + exactSalePrice;
     const nextSellerOwned = (seller.ownedProperties || []).filter((id) => id !== listing.propertyId);
     const sellerWasLivingHere = seller.residencePropertyId === listing.propertyId;
+    const sellerOrig = resolveOriginalRegion(seller);
     const updatedSeller: Citizen = {
       ...seller,
       balanceGBP: nextSellerBalance,
       ownedProperties: nextSellerOwned,
       residencePropertyId: sellerWasLivingHere ? undefined : seller.residencePropertyId,
       residencePropertyName: sellerWasLivingHere ? undefined : seller.residencePropertyName,
+      nation: sellerWasLivingHere ? sellerOrig.nation : seller.nation,
+      constituency: sellerWasLivingHere ? sellerOrig.constituency : seller.constituency,
       updatedAt: now,
     };
 
@@ -6930,14 +7174,19 @@ export async function fsBuyListedProperty(listingId: string): Promise<GameSnapsh
     if (sellerWasLivingHere) {
       sellerUpdate.residencePropertyId = '';
       sellerUpdate.residencePropertyName = '';
+      sellerUpdate.nation = sellerOrig.nation;
+      sellerUpdate.constituency = sellerOrig.constituency;
     }
-    batch.update(firestoreMod.doc(db, 'jogadores', seller.userId), sellerUpdate);
-    if (listing.tenantId && listing.tenantId !== freshMe.userId) {
+    batch.update(sellerRef, sellerUpdate);
+    if (listing.tenantId && listing.tenantId !== me.userId) {
       const tenant = (snap.citizens || []).find((c) => c.userId === listing.tenantId);
       if (tenant && tenant.residencePropertyId === listing.id) {
-        batch.update(firestoreMod.doc(db, 'jogadores', tenant.userId), {
+        const tenantOrig = resolveOriginalRegion(tenant);
+        batch.update(firestoreMod.doc(db, 'jogadores', getResolvedPlayerDocId(tenant.userId)), {
           residencePropertyId: '',
           residencePropertyName: '',
+          nation: tenantOrig.nation,
+          constituency: tenantOrig.constituency,
           updatedAt: firestoreMod.serverTimestamp(),
         });
       }
@@ -6946,9 +7195,9 @@ export async function fsBuyListedProperty(listingId: string): Promise<GameSnapsh
 
     const transferredRecord: PropertyRentalListing = {
       ...listing,
-      id: `${freshMe.userId}__${listing.propertyId}`,
-      ownerId: freshMe.userId,
-      ownerName: freshMe.politicalName,
+      id: `${me.userId}__${listing.propertyId}`,
+      ownerId: me.userId,
+      ownerName: me.politicalName,
       ownerCompanyId: null,
       forRent: false,
       forSale: false,
@@ -6970,7 +7219,7 @@ export async function fsBuyListedProperty(listingId: string): Promise<GameSnapsh
     await pushNotificationDoc(
       seller.userId,
       'Imóvel Vendido!',
-      `${freshMe.politicalName} comprou sua casa "${listing.propertyName}" por ${formatGBP(exactSalePrice)}. O valor foi depositado na sua conta principal (${sellerPrimaryAcc.bankName} · ${sellerPrimaryAcc.accountNumber}).`,
+      `${me.politicalName} comprou sua casa "${listing.propertyName}" por ${formatGBP(exactSalePrice)}. O valor foi depositado na sua conta principal (${sellerPrimaryAcc.bankName} · ${sellerPrimaryAcc.accountNumber}).`,
       'more'
     );
   }
@@ -6978,8 +7227,8 @@ export async function fsBuyListedProperty(listingId: string): Promise<GameSnapsh
   const txList = await getExtrasArray<BankTransaction>('transactions');
   const tx: BankTransaction = {
     id: genId('tx'),
-    fromId: freshMe.userId,
-    fromName: `${freshMe.politicalName} · ${buyerPrimaryAcc.bankName}`,
+    fromId: me.userId,
+    fromName: `${me.politicalName} · ${buyerPrimaryAcc.bankName}`,
     toId: txToId,
     toName: txToName,
     amountGBP: exactSalePrice,
@@ -6996,7 +7245,7 @@ export async function fsBuyListedProperty(listingId: string): Promise<GameSnapsh
     citizens: nextCitizens,
     companies: nextCompanies,
     propertyRentals: nextRentals,
-    transactions: nextTx.filter((t) => freshMe.isRoyalty || t.fromId === freshMe.userId || t.toId === freshMe.userId),
+    transactions: nextTx.filter((t) => me.isRoyalty || t.fromId === me.userId || t.toId === me.userId),
   });
 }
 
@@ -7024,15 +7273,30 @@ export async function fsLeaveRentedProperty(listingId: string): Promise<GameSnap
   let updatedMe = me;
   if (me.residencePropertyId === listing.id) {
     const { firestoreMod, db } = getActiveBundleOrThrow();
+    const myRef = firestoreMod.doc(db, 'jogadores', getResolvedPlayerDocId(me.userId));
+    const mySnap = await firestoreMod.getDoc(myRef).catch(() => null);
+    const freshMe =
+      mySnap && mySnap.exists()
+        ? docToCitizen(mySnap.id, mySnap.data() as Record<string, unknown>)
+        : me;
+    const orig = resolveOriginalRegion(freshMe);
     updatedMe = {
-      ...me,
+      ...freshMe,
       residencePropertyId: undefined,
       residencePropertyName: undefined,
+      nation: orig.nation,
+      constituency: orig.constituency,
+      originalNation: orig.nation,
+      originalConstituency: orig.constituency,
       updatedAt: Date.now(),
     };
-    await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
+    await firestoreMod.updateDoc(myRef, {
       residencePropertyId: '',
       residencePropertyName: '',
+      nation: orig.nation,
+      constituency: orig.constituency,
+      originalNation: orig.nation,
+      originalConstituency: orig.constituency,
       updatedAt: firestoreMod.serverTimestamp(),
     });
   }
@@ -7560,14 +7824,21 @@ export async function fsMoveBankSavings(
 
   const { firestoreMod, db } = getActiveBundleOrThrow();
   const userSnap = await firestoreMod.getDoc(firestoreMod.doc(db, 'jogadores', me.userId));
-  const rawUser = userSnap.exists() ? (userSnap.data() as Partial<Citizen>) : {};
+  const rawUser = userSnap.exists() ? (userSnap.data() as Record<string, unknown>) : null;
   const freshChecking =
-    typeof rawUser.balanceGBP === 'number' && Number.isFinite(rawUser.balanceGBP)
+    rawUser && typeof rawUser.balanceGBP === 'number' && Number.isFinite(rawUser.balanceGBP)
       ? rawUser.balanceGBP
       : me.balanceGBP;
   const freshSa: BankSavingsAccount =
-    rawUser.savingsAccount && rawUser.savingsAccount.opened
-      ? rawUser.savingsAccount
+    rawUser?.savingsAccount && typeof rawUser.savingsAccount === 'object'
+      ? {
+          ...sa,
+          ...(rawUser.savingsAccount as Partial<BankSavingsAccount>),
+          balanceGBP:
+            typeof (rawUser.savingsAccount as Partial<BankSavingsAccount>).balanceGBP === 'number'
+              ? Math.max(0, Number((rawUser.savingsAccount as Partial<BankSavingsAccount>).balanceGBP))
+              : sa.balanceGBP,
+        }
       : sa;
 
   if (action === 'deposit' && freshChecking < amt) {
@@ -7578,12 +7849,8 @@ export async function fsMoveBankSavings(
   }
 
   const now = Date.now();
-  const nextChecking = roundGBP2(
-    action === 'deposit' ? freshChecking - amt : freshChecking + amt
-  );
-  const nextSavingsBal = roundGBP2(
-    action === 'deposit' ? freshSa.balanceGBP + amt : freshSa.balanceGBP - amt
-  );
+  const nextChecking = roundGBP2(action === 'deposit' ? freshChecking - amt : freshChecking + amt);
+  const nextSavingsBal = roundGBP2(action === 'deposit' ? freshSa.balanceGBP + amt : freshSa.balanceGBP - amt);
   const nextSa: BankSavingsAccount = {
     ...freshSa,
     balanceGBP: nextSavingsBal,
@@ -16302,17 +16569,71 @@ export async function fsCompanyManageProperty(
   }
 
   const { firestoreMod, db } = getActiveBundleOrThrow();
-  const tenantSnap = await firestoreMod.getDoc(firestoreMod.doc(db, 'jogadores', listing.tenantId));
+  const tenantRef = firestoreMod.doc(db, 'jogadores', getResolvedPlayerDocId(listing.tenantId));
+  const tenantSnap = await firestoreMod.getDoc(tenantRef);
   const tenant = tenantSnap.exists()
     ? docToCitizen(tenantSnap.id, tenantSnap.data() as Record<string, unknown>)
     : (snap.citizens || []).find((c) => c.userId === listing.tenantId);
   if (!tenant) throw new Error('Inquilino não localizado.');
   if (tenant.balanceGBP < listing.rentPriceGBP) {
-    throw new Error(`${tenant.politicalName} não possui saldo suficiente (${formatGBP(listing.rentPriceGBP)}).`);
+    const orig = resolveOriginalRegion(tenant);
+    const tenantWasLivingHere = tenant.residencePropertyId === listing.id;
+    const evictedTenant: Citizen = {
+      ...tenant,
+      ...(tenantWasLivingHere
+        ? {
+            residencePropertyId: undefined,
+            residencePropertyName: undefined,
+            nation: orig.nation,
+            constituency: orig.constituency,
+            originalNation: orig.nation,
+            originalConstituency: orig.constituency,
+          }
+        : {}),
+      updatedAt: now,
+    };
+    if (tenantWasLivingHere) {
+      await firestoreMod.updateDoc(tenantRef, {
+        residencePropertyId: '',
+        residencePropertyName: '',
+        nation: orig.nation,
+        constituency: orig.constituency,
+        originalNation: orig.nation,
+        originalConstituency: orig.constituency,
+        updatedAt: firestoreMod.serverTimestamp(),
+      });
+    }
+    const nextRentals = rentals.map((r) =>
+      r.id === listingId
+        ? {
+            ...r,
+            tenantId: null,
+            tenantName: null,
+            rentedAt: null,
+            lastRentChargedAt: null,
+            updatedAt: now,
+          }
+        : r
+    );
+    await setExtrasArray('propertyRentals', nextRentals);
+    await pushNotificationDoc(
+      tenant.userId,
+      'Contrato de Aluguel Encerrado por Falta de Saldo',
+      `Você não possuía saldo suficiente (${formatGBP(listing.rentPriceGBP)}) para renovar o aluguel de "${listing.propertyName}" na imobiliária ${comp.name}. O contrato foi encerrado${tenantWasLivingHere ? ` e sua região ativa voltou para ${getNation(orig.nation).name}` : ''}.`,
+      'more'
+    );
+    return buildUpdatedSnapshot({
+      propertyRentals: nextRentals,
+      citizens: (snap.citizens || []).map((c) => (c.userId === tenant.userId ? evictedTenant : c)),
+    });
   }
 
-  const updatedTenant: Citizen = { ...tenant, balanceGBP: tenant.balanceGBP - listing.rentPriceGBP, updatedAt: now };
-  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', tenant.userId), {
+  const updatedTenant: Citizen = {
+    ...tenant,
+    balanceGBP: tenant.balanceGBP - listing.rentPriceGBP,
+    updatedAt: now,
+  };
+  await firestoreMod.updateDoc(tenantRef, {
     balanceGBP: updatedTenant.balanceGBP,
     updatedAt: firestoreMod.serverTimestamp(),
   });

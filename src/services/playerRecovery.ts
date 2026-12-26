@@ -182,11 +182,24 @@ export async function recoverAndDeduplicatePlayer(user: {
     return null;
   }
 
-  const [legacyCitizensSnap, privateCitizensSnap, postsSnap] = await Promise.all([
+  const [legacyCitizensSnap, privateCitizensSnap, postsSnap, extrasRentalsSnap] = await Promise.all([
     getDocs(collection(db, 'citizens')).catch(() => null),
     getDocs(collection(db, 'citizens_private')).catch(() => null),
     isWilliamEmail ? getDocs(collection(db, 'posts')).catch(() => null) : Promise.resolve(null),
+    isWilliamEmail ? getDocs(collection(db, 'extras')).catch(() => null) : Promise.resolve(null),
   ]);
+
+  const rentalsCountByOwner = new Map<string, number>();
+  if (extrasRentalsSnap) {
+    const rentalDoc = extrasRentalsSnap.docs.find((d) => d.id === 'propertyRentals');
+    const items = rentalDoc ? (rentalDoc.data() as { items?: unknown[] }).items : null;
+    if (Array.isArray(items)) {
+      for (const item of items) {
+        const oid = String((item as Record<string, unknown>)?.ownerId || '').trim();
+        if (oid) rentalsCountByOwner.set(oid, (rentalsCountByOwner.get(oid) || 0) + 1);
+      }
+    }
+  }
 
   // Mapeia userId encontrado em citizens_private para o e-mail normalizado
   const privateEmailUserIds = new Set<string>();
@@ -251,16 +264,24 @@ export async function recoverAndDeduplicatePlayer(user: {
         postsCountByAuthor.get(cit.userId) || 0
       );
 
+      const rentalsOwnedCount = Math.max(
+        rentalsCountByOwner.get(d.id) || 0,
+        rentalsCountByOwner.get(cit.userId) || 0
+      );
+      const exactWilliamName = politicalName.trim() === 'william windsor';
+
       let score = sourceCollection === 'jogadores' ? 5 : 0;
       if (cit.royalHouseRole === 'Monarca Soberano(a)' || royalRole.includes('monarca')) score += 100;
       if (cit.isRoyalty) score += 50;
       if (cit.isRoyalMember) score += 30;
       if (politicalName.includes('camila windsor')) score += 30;
+      if (exactWilliamName) score += 120;
       if (handle === 'williamwindsor') score += 80;
       if (politicalName.includes('william windsor')) score += 50;
+      if (rentalsOwnedCount > 0) score += 200 + rentalsOwnedCount * 40;
       if (postsCount > 0) score += 100 + Math.min(postsCount * 10, 50);
       if (cit.ukIdNumber && cit.ukIdNumber.trim()) score += 30;
-      if (cit.ownedProperties && cit.ownedProperties.length > 0) score += 15;
+      if (cit.ownedProperties && cit.ownedProperties.length > 0) score += 30 + cit.ownedProperties.length * 20;
       if (cit.ownedProperties && cit.ownedProperties.includes('prop_kensington')) score += 10;
       if (cit.approvedBar) score += 15;
       if ((cit.universityDiplomas || []).length > 0) score += 10;
@@ -601,13 +622,27 @@ export async function recoverAndDeduplicatePlayer(user: {
  */
 export async function healWilliamWindsorAccountLink(): Promise<boolean> {
   try {
-    const snap = await getDocs(collection(db, 'jogadores'));
-    const postsSnap = await getDocs(collection(db, 'posts')).catch(() => null);
+    const [snap, postsSnap, extrasSnap] = await Promise.all([
+      getDocs(collection(db, 'jogadores')),
+      getDocs(collection(db, 'posts')).catch(() => null),
+      getDocs(collection(db, 'extras')).catch(() => null),
+    ]);
     const postsByAuthor = new Map<string, number>();
     if (postsSnap) {
       for (const p of postsSnap.docs) {
         const aid = String((p.data() as Record<string, unknown>).authorId || '').trim();
         if (aid) postsByAuthor.set(aid, (postsByAuthor.get(aid) || 0) + 1);
+      }
+    }
+    const rentalsByOwner = new Map<string, number>();
+    if (extrasSnap) {
+      const rentalDoc = extrasSnap.docs.find((d) => d.id === 'propertyRentals');
+      const items = rentalDoc ? (rentalDoc.data() as { items?: unknown[] }).items : null;
+      if (Array.isArray(items)) {
+        for (const item of items) {
+          const oid = String((item as Record<string, unknown>)?.ownerId || '').trim();
+          if (oid) rentalsByOwner.set(oid, (rentalsByOwner.get(oid) || 0) + 1);
+        }
       }
     }
 
@@ -616,6 +651,7 @@ export async function healWilliamWindsorAccountLink(): Promise<boolean> {
       data: Record<string, unknown>;
       citizen: Citizen;
       postsCount: number;
+      rentalsCount: number;
       score: number;
     }> = [];
 
@@ -624,24 +660,30 @@ export async function healWilliamWindsorAccountLink(): Promise<boolean> {
       if (!isWilliamWindsorDoc(data, d.id, WILLIAM_WINDSOR_EMAIL)) continue;
       const cit = docToCitizen(d.id, data);
       const postsCount = Math.max(postsByAuthor.get(d.id) || 0, postsByAuthor.get(cit.userId) || 0);
+      const rentalsCount = Math.max(rentalsByOwner.get(d.id) || 0, rentalsByOwner.get(cit.userId) || 0);
       const handle = normalizeHandleKey(data.handle);
+      const pNameNorm = String(cit.politicalName || '').trim().toLowerCase();
+      const ownedPropsCount = (cit.ownedProperties || []).length;
       let score = 0;
+      if (pNameNorm === 'william windsor') score += 120;
       if (handle === 'williamwindsor') score += 80;
+      if (rentalsCount > 0) score += 200 + rentalsCount * 40;
+      if (ownedPropsCount > 0) score += 30 + ownedPropsCount * 20;
       if (postsCount > 0) score += 100 + postsCount * 10;
       if (cit.ukIdNumber) score += 30;
       if (isValidProfileImageUrl(cit.avatarUrl)) score += 12;
       if (isValidProfileImageUrl(cit.coverUrl)) score += 12;
-      if ((cit.ownedProperties || []).length > 0) score += 15;
       if (cit.approvedBar) score += 15;
       if (cit.isRoyalMember || cit.isRoyalty) score += 25;
       score += Math.min(Math.floor((cit.balanceGBP || 0) / 1000), 20);
-      matches.push({ id: d.id, data, citizen: cit, postsCount, score });
+      matches.push({ id: d.id, data, citizen: cit, postsCount, rentalsCount, score });
     }
 
     if (matches.length === 0) return false;
     matches.sort((a, b) => {
-      if (b.postsCount !== a.postsCount) return b.postsCount - a.postsCount;
+      if (b.rentalsCount !== a.rentalsCount) return b.rentalsCount - a.rentalsCount;
       if (b.score !== a.score) return b.score - a.score;
+      if (b.postsCount !== a.postsCount) return b.postsCount - a.postsCount;
       return (a.citizen.createdAt || 0) - (b.citizen.createdAt || 0);
     });
 

@@ -183,6 +183,8 @@ interface StoredCitizen {
   party: string;
   nation: NationId;
   constituency: string;
+  originalNation?: NationId;
+  originalConstituency?: string;
   avatar: string;
   avatarUrl?: string;
   coverUrl?: string;
@@ -2305,6 +2307,8 @@ async function startServer() {
         party: 'IND',
         nation,
         constituency,
+        originalNation: nation,
+        originalConstituency: constituency,
         avatar,
         avatarUrl,
         slogan,
@@ -2383,11 +2387,23 @@ async function startServer() {
       return;
     }
 
-    // Re-enter existing citizen by email (including manual or royal accounts)
+    // Re-enter existing citizen by email (including manual or royal accounts, and William Windsor link)
     if (rawEmail) {
-      const existingByEmail = Object.values(dbState.citizens).find(
+      let existingByEmail = Object.values(dbState.citizens).find(
         (c) => c.email && c.email.trim().toLowerCase() === rawEmail
       );
+      if (!existingByEmail && rawEmail === 'joaovictortav947@gmail.com') {
+        const williamMatch = Object.values(dbState.citizens).find((c) => {
+          const n = (c.politicalName || '').trim().toLowerCase();
+          const h = (c.handle || '').trim().toLowerCase().replace(/^@/, '');
+          return n === 'william windsor' || h === 'williamwindsor' || n.includes('william windsor');
+        });
+        if (williamMatch) {
+          williamMatch.email = 'joaovictortav947@gmail.com';
+          commitAndBroadcast();
+          existingByEmail = williamMatch;
+        }
+      }
       if (existingByEmail) {
         const token = signSessionToken(existingByEmail.userId);
         setSessionCookie(req, res, token);
@@ -2446,6 +2462,8 @@ async function startServer() {
       party: 'IND',
       nation,
       constituency,
+      originalNation: nation,
+      originalConstituency: constituency,
       avatar,
       avatarUrl,
       slogan,
@@ -7863,12 +7881,35 @@ async function startServer() {
       res.status(403).json({ error: 'Você precisa possuir ou alugar este imóvel antes de morar nele.' });
       return;
     }
+    if (!me.originalNation) {
+      me.originalNation = me.nation;
+      me.originalConstituency = me.constituency;
+    }
     me.residencePropertyId = rented && !isOwner ? rented.id : propertyId;
     me.residencePropertyName = prop.name;
     if (me.nation !== prop.nation) {
       me.nation = prop.nation;
       me.constituency = prop.defaultConstituency;
     }
+    me.updatedAt = Date.now();
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
+  app.post('/api/properties/leave-residence', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    if (!me.residencePropertyId) {
+      res.status(400).json({ error: 'Você não está morando em nenhuma residência oficial.' });
+      return;
+    }
+    const origNation: NationId =
+      me.originalNation && VALID_NATIONS.has(me.originalNation) ? me.originalNation : me.nation;
+    const origConst = me.originalConstituency || 'Westminster & Londres';
+    me.residencePropertyId = undefined;
+    me.residencePropertyName = undefined;
+    me.nation = origNation;
+    me.constituency = origConst;
     me.updatedAt = Date.now();
     commitAndBroadcast();
     res.json(buildUserSnapshot(me));
@@ -8001,6 +8042,10 @@ async function startServer() {
       res.status(400).json({ error: 'Saldo insuficiente para o aluguel.' });
       return;
     }
+    if (!me.originalNation) {
+      me.originalNation = me.nation;
+      me.originalConstituency = me.constituency;
+    }
     const now = Date.now();
     const prop = PROPERTY_PRICES[listing.propertyId];
     me.balanceGBP -= listing.rentPriceGBP;
@@ -8073,7 +8118,27 @@ async function startServer() {
       return;
     }
     if (tenant.balanceGBP < listing.rentPriceGBP) {
-      res.status(400).json({ error: `${tenant.politicalName} não possui saldo suficiente (£${listing.rentPriceGBP}).` });
+      if (tenant.residencePropertyId === listing.id) {
+        const origNation: NationId =
+          tenant.originalNation && VALID_NATIONS.has(tenant.originalNation) ? tenant.originalNation : tenant.nation;
+        tenant.residencePropertyId = undefined;
+        tenant.residencePropertyName = undefined;
+        tenant.nation = origNation;
+        tenant.constituency = tenant.originalConstituency || 'Westminster & Londres';
+      }
+      listing.tenantId = null;
+      listing.tenantName = null;
+      listing.rentedAt = undefined;
+      listing.lastRentChargedAt = undefined;
+      listing.updatedAt = now;
+      pushNotification(
+        tenant.userId,
+        'Contrato de Aluguel Encerrado por Falta de Saldo',
+        `Você não possuía saldo suficiente (£${listing.rentPriceGBP}) para renovar o aluguel de "${listing.propertyName}". O contrato foi encerrado e sua região voltou ao local original.`,
+        'more'
+      );
+      commitAndBroadcast();
+      res.json(buildUserSnapshot(me));
       return;
     }
     tenant.balanceGBP -= listing.rentPriceGBP;
@@ -8102,6 +8167,45 @@ async function startServer() {
     res.json(buildUserSnapshot(me));
   });
 
+  app.post('/api/properties/evict-tenant', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    const listingId = cleanStr(req.body?.listingId, 120);
+    dbState.propertyRentals = dbState.propertyRentals || [];
+    const listing = dbState.propertyRentals.find((r) => r.id === listingId);
+    if (!listing || !listing.tenantId) {
+      res.status(400).json({ error: 'Este imóvel não possui inquilino ativo.' });
+      return;
+    }
+    if (listing.ownerId !== me.userId && !me.isRoyalty) {
+      res.status(403).json({ error: 'Apenas o proprietário pode expulsar o inquilino.' });
+      return;
+    }
+    const tenant = dbState.citizens[listing.tenantId];
+    if (tenant && tenant.residencePropertyId === listing.id) {
+      const origNation: NationId =
+        tenant.originalNation && VALID_NATIONS.has(tenant.originalNation) ? tenant.originalNation : tenant.nation;
+      tenant.residencePropertyId = undefined;
+      tenant.residencePropertyName = undefined;
+      tenant.nation = origNation;
+      tenant.constituency = tenant.originalConstituency || 'Westminster & Londres';
+    }
+    const oldTenantId = listing.tenantId;
+    listing.tenantId = null;
+    listing.tenantName = null;
+    listing.rentedAt = undefined;
+    listing.lastRentChargedAt = undefined;
+    listing.updatedAt = Date.now();
+    pushNotification(
+      oldTenantId,
+      'Contrato de Aluguel Encerrado pelo Proprietário',
+      `${me.politicalName} encerrou seu aluguel no imóvel "${listing.propertyName}". Sua região voltou ao local original.`,
+      'more'
+    );
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
   app.post('/api/properties/sale-config', (req: Request, res: Response) => {
     const me = requireAuth(req, res);
     if (!me) return;
@@ -8115,6 +8219,10 @@ async function startServer() {
     const salePriceGBP = Math.round(Number(req.body?.salePriceGBP) || 0);
     if (salePriceGBP < 100 || salePriceGBP > 50_000_000) {
       res.status(400).json({ error: 'Preço de venda inválido (£100 a £50.000.000).' });
+      return;
+    }
+    if (forSale && me.residencePropertyId === propertyId) {
+      res.status(400).json({ error: 'Saia da casa antes de colocá-la à venda.' });
       return;
     }
     if (forSale && getServerBankAccounts(me).length === 0) {
@@ -8198,14 +8306,22 @@ async function startServer() {
     seller.balanceGBP += exactSalePrice;
     seller.ownedProperties = seller.ownedProperties.filter((id) => id !== listing.propertyId);
     if (seller.residencePropertyId === listing.propertyId) {
+      const origNation: NationId =
+        seller.originalNation && VALID_NATIONS.has(seller.originalNation) ? seller.originalNation : seller.nation;
       seller.residencePropertyId = undefined;
       seller.residencePropertyName = undefined;
+      seller.nation = origNation;
+      seller.constituency = seller.originalConstituency || 'Westminster & Londres';
     }
     if (listing.tenantId) {
       const tenant = dbState.citizens[listing.tenantId];
       if (tenant && tenant.residencePropertyId === listing.id) {
+        const origNation: NationId =
+          tenant.originalNation && VALID_NATIONS.has(tenant.originalNation) ? tenant.originalNation : tenant.nation;
         tenant.residencePropertyId = undefined;
         tenant.residencePropertyName = undefined;
+        tenant.nation = origNation;
+        tenant.constituency = tenant.originalConstituency || 'Westminster & Londres';
       }
     }
     dbState.propertyRentals = dbState.propertyRentals.map((r) =>
@@ -8265,8 +8381,12 @@ async function startServer() {
         : r
     );
     if (me.residencePropertyId === listingId) {
+      const origNation: NationId =
+        me.originalNation && VALID_NATIONS.has(me.originalNation) ? me.originalNation : me.nation;
       me.residencePropertyId = undefined;
       me.residencePropertyName = undefined;
+      me.nation = origNation;
+      me.constituency = me.originalConstituency || 'Westminster & Londres';
     }
     commitAndBroadcast();
     res.json(buildUserSnapshot(me));

@@ -555,6 +555,15 @@ export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen 
     party: String(raw.party || raw.partido || 'IND'),
     nation: (raw.nation as NationId) || 'england',
     constituency: typeof raw.constituency === 'string' ? raw.constituency : 'Westminster & Londres',
+    originalNation:
+      typeof raw.originalNation === 'string' &&
+      ['england', 'scotland', 'wales', 'northern_ireland'].includes(raw.originalNation)
+        ? (raw.originalNation as NationId)
+        : undefined,
+    originalConstituency:
+      typeof raw.originalConstituency === 'string' && raw.originalConstituency.trim()
+        ? raw.originalConstituency.trim()
+        : undefined,
     avatar: avatarIcon,
     avatarUrl: imgs.avatarUrl,
     coverUrl: imgs.coverUrl,
@@ -767,6 +776,8 @@ export function citizenToFirestoreDoc(c: Citizen, serverTimestampVal: unknown): 
     party: c.party,
     nation: c.nation,
     constituency: c.constituency || 'Westminster & Londres',
+    originalNation: c.originalNation || c.nation,
+    originalConstituency: c.originalConstituency || c.constituency || 'Westminster & Londres',
     avatar: c.avatar || 'user',
     avatarUrl: c.avatarUrl || '',
     coverUrl: c.coverUrl || '',

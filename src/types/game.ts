@@ -949,6 +949,8 @@ export interface Citizen {
   party: string;
   nation: NationId;
   constituency?: string;
+  originalNation?: NationId;
+  originalConstituency?: string;
   avatar?: string;
   avatarUrl?: string;
   coverUrl?: string;

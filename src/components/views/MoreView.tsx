@@ -29,6 +29,7 @@ import {
   Trash2,
   Trophy,
   User,
+  UserX,
   Users,
 } from 'lucide-react';
 import {
@@ -83,6 +84,8 @@ import {
   deleteMyAccount,
   deleteNotaryCertificate,
   divorceCivilMarriage,
+  evictPropertyTenant,
+  leaveOfficialResidence,
   leaveRentedProperty,
   managePropertyRental,
   managePropertySale,
@@ -309,6 +312,7 @@ export function MoreView({
   const [searchQuery, setSearchQuery] = useState('');
 
   // Properties, Rentals & Sales state
+  const [propertySubTab, setPropertySubTab] = useState<'mine' | 'for_rent' | 'for_sale' | 'rented_out'>('mine');
   const [rentPriceDrafts, setRentPriceDrafts] = useState<Record<string, string>>({});
   const [rentIntervalDrafts, setRentIntervalDrafts] = useState<Record<string, string>>({});
   const [salePriceDrafts, setSalePriceDrafts] = useState<Record<string, number>>({});
@@ -1048,7 +1052,7 @@ export function MoreView({
     try {
       const next = await buyProperty(propId, sessionToken);
       onSnapshot(next);
-      onNotify('Escritura de imóvel registrada! Clique em "Morar aqui" se desejar torná-lo sua residência oficial.');
+      onNotify('Casa comprada com sucesso! O imóvel já está disponível na aba "Meus Imóveis". Clique em "Morar aqui" se desejar torná-lo sua residência oficial.');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro na aquisição.');
     } finally {
@@ -1101,7 +1105,7 @@ export function MoreView({
     try {
       const next = await rentListedProperty(listingId, sessionToken);
       onSnapshot(next);
-      onNotify('Casa alugada com sucesso! O aluguel inicial foi pago à conta principal do proprietário e você já é morador desta residência.');
+      onNotify('Casa alugada com sucesso! O aluguel inicial foi pago à conta principal do proprietário e o imóvel já está disponível na aba "Meus Imóveis".');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao alugar casa.');
     } finally {
@@ -1114,7 +1118,12 @@ export function MoreView({
     try {
       const next = await chargePropertyRent(listingId, sessionToken);
       onSnapshot(next);
-      onNotify('Aluguel do ciclo cobrado e creditado na sua conta bancária principal!');
+      const afterListing = (next.propertyRentals || []).find((r) => r.id === listingId);
+      if (afterListing && !afterListing.tenantId) {
+        onNotify('O inquilino não possuía saldo suficiente. O contrato foi encerrado e a região dele retornou ao local original.');
+      } else {
+        onNotify('Aluguel do ciclo cobrado e creditado na sua conta bancária principal!');
+      }
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao cobrar aluguel.');
     } finally {
@@ -1122,8 +1131,41 @@ export function MoreView({
     }
   }
 
+  async function handleLeaveOfficialResidence() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const next = await leaveOfficialResidence(sessionToken);
+      onSnapshot(next);
+      const natName = next.currentUser ? getNation(next.currentUser.nation).name : '';
+      onNotify(`Você saiu da residência oficial. Sua região ativa voltou para ${natName}.`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao sair da casa.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleEvictPropertyTenant(listingId: string, tenantName?: string | null) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const next = await evictPropertyTenant(listingId, sessionToken);
+      onSnapshot(next);
+      onNotify(`Contrato encerrado! ${tenantName || 'O inquilino'} foi removido do imóvel e retornou à região original.`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao expulsar inquilino.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleManagePropertySale(propertyId: string, forSale: boolean, salePriceGBP: number) {
     if (busy) return;
+    if (forSale && me.residencePropertyId === propertyId) {
+      onNotify('Você não pode colocar à venda um imóvel onde está morando. Clique em "Sair da Casa" primeiro.');
+      return;
+    }
     const exactPrice = Number.isFinite(salePriceGBP) ? Math.round(salePriceGBP) : 0;
     if (exactPrice < 100 || exactPrice > 50_000_000) {
       onNotify('Informe um preço de venda válido entre £100 e £50.000.000.');
@@ -1155,7 +1197,7 @@ export function MoreView({
     try {
       const next = await buyListedProperty(listingId, sessionToken);
       onSnapshot(next);
-      onNotify('Imóvel comprado com sucesso! A posse definitiva foi transferida para sua conta.');
+      onNotify('Casa comprada com sucesso! A posse definitiva foi transferida para sua conta e o imóvel já está disponível na aba "Meus Imóveis".');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao comprar imóvel.');
     } finally {
@@ -1168,7 +1210,8 @@ export function MoreView({
     try {
       const next = await leaveRentedProperty(listingId, sessionToken);
       onSnapshot(next);
-      onNotify('Contrato de aluguel encerrado.');
+      const natName = next.currentUser ? getNation(next.currentUser.nation).name : '';
+      onNotify(`Contrato de aluguel encerrado. Sua região ativa é ${natName}.`);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao encerrar aluguel.');
     } finally {
@@ -1602,28 +1645,36 @@ export function MoreView({
         const marketSaleListings = propertyRentals.filter(
           (r) => r.forSale && (r.salePriceGBP || 0) >= 100
         );
+        const activeRentedContracts = propertyRentals.filter((r) => Boolean(r.tenantId));
         const activeNationObj = getNation(me.nation);
+        const originalNationObj = getNation(me.originalNation || me.nation);
         const nowTs = Date.now();
+        const myPropertiesCount = myOwnedIds.length + myRentedListings.length;
+
+        const propTabs: Array<{ id: 'mine' | 'for_rent' | 'for_sale' | 'rented_out'; label: string; count: number }> = [
+          { id: 'mine', label: 'Meus Imóveis', count: myPropertiesCount },
+          { id: 'for_rent', label: 'Para Alugar', count: marketRentalListings.length },
+          { id: 'for_sale', label: 'À Venda', count: marketSaleListings.length },
+          { id: 'rented_out', label: 'Casas Alugadas', count: activeRentedContracts.length },
+        ];
 
         return (
-          <div className="space-y-6">
-            {/* Cabeçalho + Residência Atual */}
+          <div className="space-y-5">
+            {/* Cabeçalho + 2 Cards Principais */}
             <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h3 className="font-display text-lg font-bold text-white">
-                    Casas, Moradia Oficial, Venda & Aluguéis
-                  </h3>
-                  <p className="text-xs text-[var(--ink-soft)]">
-                    Compre, venda ou alugue imóveis de outros jogadores. Ao alugar ou clicar em <strong>Morar aqui</strong>, a casa torna-se sua residência oficial e ativa sua região nos Poderes.
-                  </p>
-                </div>
+              <div>
+                <h3 className="font-display text-lg font-bold text-white">
+                  Casas, Moradia Oficial, Venda & Aluguéis
+                </h3>
+                <p className="text-xs text-[var(--ink-soft)] mt-0.5">
+                  Compre, venda ou alugue imóveis de outros jogadores. Ao alugar ou clicar em <strong>Morar aqui</strong>, a casa torna-se sua residência oficial e ativa sua região nos Poderes.
+                </p>
               </div>
 
               {!hasActiveBankAccount && (
                 <div className="p-3.5 rounded-xl bg-amber-500/15 border border-amber-400/45 flex flex-wrap items-center justify-between gap-3 text-xs">
                   <div className="text-amber-100">
-                    <strong>Conta bancária obrigatória:</strong> É necessário abrir uma conta no banco para comprar imóveis ou anunciar casas à venda.
+                    <strong>Conta bancária obrigatória:</strong> É necessário abrir uma conta no banco para comprar, alugar ou anunciar imóveis.
                   </div>
                   <button
                     type="button"
@@ -1647,8 +1698,22 @@ export function MoreView({
                       <div className="text-[11px] text-amber-200 mt-0.5">
                         Região ativa nos Poderes: <strong>{activeNationObj.name}</strong>
                       </div>
+                      <div className="text-[10px] text-[var(--ink-soft)] mt-0.5">
+                        Região original de registro: <strong className="text-slate-200">{originalNationObj.name}</strong>
+                      </div>
                     </div>
                   </div>
+                  {me.residencePropertyId && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleLeaveOfficialResidence}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-400/40 text-rose-200 hover:bg-rose-500/15 text-[11px] font-bold whitespace-nowrap shrink-0 disabled:opacity-50"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>Sair da Casa</span>
+                    </button>
+                  )}
                 </div>
 
                 <div className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex items-center justify-between gap-3">
@@ -1674,542 +1739,776 @@ export function MoreView({
               </div>
             </div>
 
-            {/* Minhas Casas (Adquiridas e Alugadas) */}
-            {(myOwnedIds.length > 0 || myRentedListings.length > 0) && (
-              <div className="space-y-3">
-                <h4 className="font-display text-base font-bold text-white">
-                  Minhas Casas & Residências ({myOwnedIds.length + myRentedListings.length})
-                </h4>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {myOwnedIds.map((pid) => {
-                    const catalogMatch = UK_PROPERTIES_CATALOG.find((item) => item.id === pid);
-                    const listing = propertyRentals.find(
-                      (r) => r.ownerId === me.userId && r.propertyId === pid && !r.ownerCompanyId
-                    );
-                    const p = catalogMatch
-                      ? catalogMatch
-                      : listing
-                      ? {
-                          id: listing.propertyId,
-                          name: listing.propertyName,
-                          location: listing.location,
-                          nation: listing.nation,
-                          priceGBP: listing.estimatedValueGBP || listing.salePriceGBP || 1500,
-                          tier: listing.tier,
-                        }
-                      : null;
-                    if (!p) return null;
-                    const nat = getNation(p.nation);
-                    const isLivingHere = me.residencePropertyId === p.id;
-                    const draftPrice =
-                      rentPriceDrafts[p.id] ?? String(listing?.rentPriceGBP ?? 50);
-                    const parsedPrice = Math.max(10, Math.round(Number(draftPrice) || 50));
-                    const draftInterval =
-                      rentIntervalDrafts[p.id] ?? String(listing?.rentIntervalDays ?? 20);
-                    const parsedInterval = Math.max(
-                      1,
-                      Math.min(365, Math.round(Number(draftInterval) || 20))
-                    );
-                    const draftSalePrice =
-                      salePriceDrafts[p.id] ?? (listing?.salePriceGBP ?? p.priceGBP);
-                    const parsedSalePrice = Number.isFinite(draftSalePrice)
-                      ? Math.round(draftSalePrice)
-                      : 0;
+            {/* Menu Horizontal de 4 Sub-abas */}
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 border-b border-[var(--line)]">
+              {propTabs.map((tab) => {
+                const active = propertySubTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setPropertySubTab(tab.id)}
+                    className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-t-xl text-xs font-bold whitespace-nowrap transition-colors border-b-2 ${
+                      active
+                        ? 'bg-[var(--card)] border-[#D4AF37] text-[#F3D87C]'
+                        : 'border-transparent text-[var(--ink-soft)] hover:text-white hover:bg-white/5'
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-md font-mono-num text-[10px] ${
+                        active ? 'bg-[#D4AF37]/20 text-[#F3D87C]' : 'bg-white/10 text-slate-300'
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
 
-                    const intervalDays = Math.max(1, listing?.rentIntervalDays || 20);
-                    const lastCharged = listing?.lastRentChargedAt || listing?.rentedAt || 0;
-                    const nextDueAt = lastCharged + intervalDays * 86_400_000;
-                    const msRemaining = Math.max(0, nextDueAt - nowTs);
-                    const daysRemaining = Math.ceil(msRemaining / 86_400_000);
-                    const canChargeNow = Boolean(listing?.tenantId && msRemaining <= 0);
-                    const mortgagedLoan = isPropertyMortgagedByLoan(me.userId, p.id, companies);
-
-                    return (
-                      <div
-                        key={`own_${p.id}`}
-                        className={`bg-[var(--card)] border rounded-2xl p-4 space-y-3 ${
-                          mortgagedLoan
-                            ? 'border-rose-400/50'
-                            : isLivingHere
-                            ? 'border-amber-400/60'
-                            : 'border-[var(--line)]'
-                        }`}
+            {/* ABA 1: MEUS IMÓVEIS */}
+            {propertySubTab === 'mine' && (
+              <div className="space-y-4">
+                {myOwnedIds.length === 0 && myRentedListings.length === 0 ? (
+                  <div className="p-6 rounded-2xl bg-[var(--card)] border border-[var(--line)] text-center space-y-3">
+                    <Home className="w-8 h-8 text-[var(--ink-soft)] mx-auto" />
+                    <div className="text-sm font-bold text-white">Você ainda não possui nem aluga nenhum imóvel.</div>
+                    <p className="text-xs text-[var(--ink-soft)] max-w-md mx-auto">
+                      Explore casas disponíveis para alugar ou compre seu primeiro imóvel na aba <strong>À Venda</strong>.
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setPropertySubTab('for_rent')}
+                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="text-[11px] font-semibold text-emerald-300">
-                              Imóvel Próprio · {nat.name} · {p.tier}
+                        Ver Casas para Alugar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPropertySubTab('for_sale')}
+                        className="px-4 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#e5c453] text-[#071124] text-xs font-bold"
+                      >
+                        Ver Imóveis à Venda
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {myOwnedIds.map((pid) => {
+                      const catalogMatch = UK_PROPERTIES_CATALOG.find((item) => item.id === pid);
+                      const listing = propertyRentals.find(
+                        (r) => r.ownerId === me.userId && r.propertyId === pid && !r.ownerCompanyId
+                      );
+                      const p = catalogMatch
+                        ? catalogMatch
+                        : listing
+                        ? {
+                            id: listing.propertyId,
+                            name: listing.propertyName,
+                            location: listing.location,
+                            nation: listing.nation,
+                            priceGBP: listing.estimatedValueGBP || listing.salePriceGBP || 1500,
+                            tier: listing.tier,
+                          }
+                        : null;
+                      if (!p) return null;
+                      const nat = getNation(p.nation);
+                      const isLivingHere = me.residencePropertyId === p.id;
+                      const draftPrice =
+                        rentPriceDrafts[p.id] ?? String(listing?.rentPriceGBP ?? 50);
+                      const parsedPrice = Math.max(10, Math.round(Number(draftPrice) || 50));
+                      const draftInterval =
+                        rentIntervalDrafts[p.id] ?? String(listing?.rentIntervalDays ?? 20);
+                      const parsedInterval = Math.max(
+                        1,
+                        Math.min(365, Math.round(Number(draftInterval) || 20))
+                      );
+                      const draftSalePrice =
+                        salePriceDrafts[p.id] ?? (listing?.salePriceGBP ?? p.priceGBP);
+                      const parsedSalePrice = Number.isFinite(draftSalePrice)
+                        ? Math.round(draftSalePrice)
+                        : 0;
+
+                      const intervalDays = Math.max(1, listing?.rentIntervalDays || 20);
+                      const lastCharged = listing?.lastRentChargedAt || listing?.rentedAt || 0;
+                      const nextDueAt = lastCharged + intervalDays * 86_400_000;
+                      const msRemaining = Math.max(0, nextDueAt - nowTs);
+                      const daysRemaining = Math.ceil(msRemaining / 86_400_000);
+                      const canChargeNow = Boolean(listing?.tenantId && msRemaining <= 0);
+                      const mortgagedLoan = isPropertyMortgagedByLoan(me.userId, p.id, companies);
+
+                      return (
+                        <div
+                          key={`own_${p.id}`}
+                          className={`bg-[var(--card)] border rounded-2xl p-4 space-y-3 ${
+                            mortgagedLoan
+                              ? 'border-rose-400/50'
+                              : isLivingHere
+                              ? 'border-amber-400/60'
+                              : 'border-[var(--line)]'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="text-[11px] font-semibold text-emerald-300">
+                                Imóvel Próprio · {nat.name} · {p.tier}
+                              </div>
+                              <div className="font-bold text-sm text-white mt-0.5">{p.name}</div>
+                              <div className="text-xs text-[var(--ink-soft)]">{p.location}</div>
+                              {mortgagedLoan && (
+                                <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-400/35 text-[10px] font-bold text-rose-200">
+                                  Garantia Ativa · {mortgagedLoan.bankName}
+                                </div>
+                              )}
                             </div>
-                            <div className="font-bold text-sm text-white mt-0.5">{p.name}</div>
-                            <div className="text-xs text-[var(--ink-soft)]">{p.location}</div>
-                            {mortgagedLoan && (
-                              <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-400/35 text-[10px] font-bold text-rose-200">
-                                Garantia Ativa · {mortgagedLoan.bankName}
+                            <div className="flex flex-col items-end gap-1.5 shrink-0">
+                              {isLivingHere ? (
+                                <>
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#D4AF37] text-[#071124] text-[11px] font-bold whitespace-nowrap">
+                                    <CheckCircle2 className="w-3 h-3" />
+                                    <span>Residência Atual</span>
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={handleLeaveOfficialResidence}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-400/40 text-rose-200 hover:bg-rose-500/15 text-[11px] font-bold whitespace-nowrap disabled:opacity-50"
+                                  >
+                                    <LogOut className="w-3 h-3" />
+                                    <span>Sair da Casa</span>
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => handleMoveIntoProperty(p.id)}
+                                  className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold whitespace-nowrap"
+                                >
+                                  Morar aqui
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Bloco Independente de Aluguel (permitido mesmo morando no imóvel) */}
+                          <div className="pt-3 border-t border-[var(--line)] space-y-2.5 text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-[var(--ink-soft)]">Locação (Aluguel):</span>
+                              <span className="font-bold text-white">
+                                {listing?.tenantId
+                                  ? `Alugado por ${listing.tenantName}`
+                                  : listing?.forRent
+                                  ? `Anunciado (${formatGBP(listing.rentPriceGBP)} / ${intervalDays}d)`
+                                  : 'Não anunciado'}
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              <label className="text-[11px] text-[var(--ink-soft)] shrink-0">
+                                Valor (£):
+                              </label>
+                              <input
+                                type="number"
+                                min={10}
+                                max={1000000}
+                                value={draftPrice}
+                                onChange={(e) =>
+                                  setRentPriceDrafts((prev) => ({ ...prev, [p.id]: e.target.value }))
+                                }
+                                className="w-24 px-2 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] font-mono-num text-white text-xs"
+                              />
+                              <label className="text-[11px] text-[var(--ink-soft)] shrink-0">
+                                Período (dias):
+                              </label>
+                              <input
+                                type="number"
+                                min={1}
+                                max={365}
+                                value={draftInterval}
+                                onChange={(e) =>
+                                  setRentIntervalDrafts((prev) => ({ ...prev, [p.id]: e.target.value }))
+                                }
+                                className="w-16 px-2 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] font-mono-num text-white text-xs"
+                              />
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  handleManagePropertyRental(
+                                    p.id,
+                                    Boolean(listing?.forRent),
+                                    parsedPrice,
+                                    parsedInterval
+                                  )
+                                }
+                                className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold whitespace-nowrap"
+                              >
+                                Salvar Aluguel
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  handleManagePropertyRental(
+                                    p.id,
+                                    !listing?.forRent,
+                                    parsedPrice,
+                                    parsedInterval
+                                  )
+                                }
+                                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap ${
+                                  listing?.forRent
+                                    ? 'bg-rose-600/80 hover:bg-rose-600 text-white'
+                                    : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                                }`}
+                              >
+                                {listing?.forRent ? 'Remover do Aluguel' : 'Colocar para Alugar'}
+                              </button>
+                            </div>
+
+                            {listing?.tenantId && (
+                              <div className="p-2.5 rounded-xl bg-[var(--paper)] border border-sky-400/30 space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                  <span className="text-sky-100">
+                                    Inquilino atual: <strong className="text-white">{listing.tenantName}</strong>
+                                  </span>
+                                  {canChargeNow ? (
+                                    <span className="inline-flex items-center gap-1 font-bold text-emerald-300">
+                                      <CheckCircle2 className="w-3.5 h-3.5" />
+                                      <span>Cobrança liberada!</span>
+                                    </span>
+                                  ) : (
+                                    <span className="text-sky-200">
+                                      Próxima cobrança em <strong className="font-mono-num text-white">{daysRemaining} dia(s)</strong> (ciclo {intervalDays}d)
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={busy || !canChargeNow}
+                                    onClick={() => handleChargePropertyRent(listing.id)}
+                                    className={`flex-1 px-3 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap ${
+                                      canChargeNow
+                                        ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                                        : 'bg-slate-700/70 text-slate-400 cursor-not-allowed'
+                                    }`}
+                                  >
+                                    Cobrar Aluguel ({formatGBP(listing.rentPriceGBP)})
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => handleEvictPropertyTenant(listing.id, listing.tenantName)}
+                                    className="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg border border-rose-400/45 text-rose-200 hover:bg-rose-500/15 text-[11px] font-bold whitespace-nowrap disabled:opacity-50"
+                                  >
+                                    <UserX className="w-3.5 h-3.5" />
+                                    <span>Expulsar Inquilino</span>
+                                  </button>
+                                </div>
                               </div>
                             )}
                           </div>
-                          {isLivingHere ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#D4AF37] text-[#071124] text-[11px] font-bold whitespace-nowrap shrink-0">
-                              <CheckCircle2 className="w-3 h-3" />
-                              <span>Residência Atual</span>
+
+                          {/* Bloco Independente de Venda (bloqueado se morando na casa) */}
+                          <div className="pt-3 border-t border-[var(--line)] space-y-2 text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-[var(--ink-soft)]">Venda Direta:</span>
+                              <span className="font-bold text-white">
+                                {mortgagedLoan
+                                  ? 'Bloqueada por Hipoteca'
+                                  : listing?.forSale
+                                  ? `À venda por ${formatGBP(listing.salePriceGBP || parsedSalePrice)}`
+                                  : isLivingHere
+                                  ? 'Desocupe para vender'
+                                  : 'Não está à venda'}
+                              </span>
+                            </div>
+                            {mortgagedLoan ? (
+                              <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-400/30 text-[11px] text-rose-200">
+                                Este imóvel está vinculado como garantia de empréstimo ativo no{' '}
+                                <strong className="text-white">{mortgagedLoan.bankName}</strong>. Venda e
+                                transferência permanecem bloqueadas até a quitação da dívida.
+                              </div>
+                            ) : isLivingHere && !listing?.forSale ? (
+                              <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-400/35 flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-100">
+                                <span>
+                                  Você está morando aqui. Clique em <strong>Sair da Casa</strong> primeiro para liberar a opção de venda.
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled
+                                  className="px-2.5 py-1.5 rounded-lg bg-slate-700/70 text-slate-400 text-[11px] font-bold whitespace-nowrap cursor-not-allowed"
+                                >
+                                  Colocar à Venda
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex flex-wrap items-center gap-2">
+                                <label className="text-[11px] text-[var(--ink-soft)] shrink-0">
+                                  Preço:
+                                </label>
+                                <div className="inline-flex items-center rounded-lg bg-[var(--paper)] border border-[var(--line)] px-2 py-1">
+                                  <span className="text-[11px] font-bold text-amber-300 mr-1">£</span>
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    value={draftSalePrice > 0 ? draftSalePrice.toLocaleString('pt-BR') : ''}
+                                    placeholder="0"
+                                    onChange={(e) => {
+                                      const digits = e.target.value.replace(/\D/g, '');
+                                      const nextNum = digits ? Math.min(50_000_000, Number.parseInt(digits, 10) || 0) : 0;
+                                      setSalePriceDrafts((prev) => ({ ...prev, [p.id]: nextNum }));
+                                    }}
+                                    className="w-24 bg-transparent font-mono-num text-white text-xs outline-none"
+                                  />
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    handleManagePropertySale(
+                                      p.id,
+                                      Boolean(listing?.forSale),
+                                      parsedSalePrice
+                                    )
+                                  }
+                                  className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold whitespace-nowrap disabled:opacity-50"
+                                >
+                                  {busy ? 'Processando...' : 'Salvar Preço'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    handleManagePropertySale(p.id, !listing?.forSale, parsedSalePrice)
+                                  }
+                                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap disabled:opacity-50 ${
+                                    listing?.forSale
+                                      ? 'bg-rose-600/80 hover:bg-rose-600 text-white'
+                                      : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                                  }`}
+                                >
+                                  {busy
+                                    ? 'Processando...'
+                                    : listing?.forSale
+                                    ? 'Retirar da Venda'
+                                    : 'Colocar à Venda'}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {myRentedListings.map((r) => {
+                      const nat = getNation(r.nation);
+                      const isLivingHere = me.residencePropertyId === r.id;
+                      const intervalDays = Math.max(1, r.rentIntervalDays || 20);
+                      const lastCharged = r.lastRentChargedAt || r.rentedAt || 0;
+                      const daysLeft = Math.max(
+                        0,
+                        Math.ceil((lastCharged + intervalDays * 86_400_000 - nowTs) / 86_400_000)
+                      );
+                      return (
+                        <div
+                          key={`rent_${r.id}`}
+                          className={`bg-[var(--card)] border rounded-2xl p-4 space-y-3 ${
+                            isLivingHere ? 'border-amber-400/60' : 'border-[var(--line)]'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="text-[11px] font-semibold text-sky-300">
+                                Imóvel Alugado (Inquilino) · {nat.name} · Senhorio: {r.ownerName}
+                              </div>
+                              <div className="font-bold text-sm text-white mt-0.5">{r.propertyName}</div>
+                              <div className="text-xs text-[var(--ink-soft)]">
+                                {r.location} · Valor: <span className="font-mono-num text-emerald-300">{formatGBP(r.rentPriceGBP)}</span> / {intervalDays}d
+                              </div>
+                              <div className="text-[11px] text-sky-200 mt-0.5">
+                                {daysLeft > 0
+                                  ? `Próxima cobrança liberada em ${daysLeft} dia(s)`
+                                  : 'Período vencido — sujeito a cobrança pelo proprietário'}
+                              </div>
+                            </div>
+                            {isLivingHere ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#D4AF37] text-[#071124] text-[11px] font-bold whitespace-nowrap shrink-0">
+                                <CheckCircle2 className="w-3 h-3" />
+                                <span>Residência Atual</span>
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleMoveIntoProperty(r.propertyId, r.id)}
+                                className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold whitespace-nowrap shrink-0"
+                              >
+                                Morar aqui
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="pt-2 border-t border-[var(--line)] flex flex-wrap justify-end gap-2">
+                            {isLivingHere && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={handleLeaveOfficialResidence}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-amber-400/40 text-amber-200 hover:bg-amber-500/15 text-[11px] font-bold whitespace-nowrap"
+                              >
+                                <LogOut className="w-3.5 h-3.5" />
+                                <span>Sair da Casa</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleLeaveRentedProperty(r.id)}
+                              className="px-3 py-1.5 rounded-lg border border-rose-400/40 text-rose-200 hover:bg-rose-500/15 text-[11px] font-bold whitespace-nowrap"
+                            >
+                              Encerrar Aluguel
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ABA 2: PARA ALUGAR */}
+            {propertySubTab === 'for_rent' && (
+              <div className="space-y-3">
+                <h4 className="font-display text-base font-bold text-white">
+                  Casas Disponíveis para Alugar ({marketRentalListings.length})
+                </h4>
+                {marketRentalListings.length === 0 ? (
+                  <div className="p-5 rounded-2xl bg-[var(--card)] border border-[var(--line)] text-xs text-[var(--ink-soft)]">
+                    Nenhum proprietário anunciou casas para aluguel no momento.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {marketRentalListings.map((r) => {
+                      const nat = getNation(r.nation);
+                      const intervalDays = Math.max(1, r.rentIntervalDays || 20);
+                      return (
+                        <div key={r.id} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-4 space-y-3">
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="font-bold text-sky-300">{nat.name} · {r.tier}</span>
+                            <span className="font-mono-num font-bold text-emerald-300">
+                              {formatGBP(r.rentPriceGBP)} / {intervalDays}d
                             </span>
+                          </div>
+                          <div>
+                            <div className="font-bold text-sm text-white">{r.propertyName}</div>
+                            <div className="text-xs text-[var(--ink-soft)]">{r.location}</div>
+                            <div className="text-[11px] text-[var(--ink-soft)] mt-1">
+                              {r.ownerCompanyId ? 'Imobiliária:' : 'Proprietário:'}{' '}
+                              <strong className="text-white">{r.ownerName}</strong> · Ciclo: {intervalDays} dias
+                            </div>
+                          </div>
+                          {!hasActiveBankAccount ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onNotify('É necessário abrir uma conta no banco para alugar imóveis.')
+                              }
+                              className="w-full py-2 rounded-xl bg-slate-700/80 hover:bg-slate-700 text-amber-200 text-xs font-bold whitespace-nowrap"
+                            >
+                              Abra uma conta no banco para alugar
+                            </button>
                           ) : (
                             <button
                               type="button"
                               disabled={busy}
-                              onClick={() => handleMoveIntoProperty(p.id)}
-                              className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold whitespace-nowrap shrink-0"
+                              onClick={() => handleRentListedProperty(r.id)}
+                              className="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold whitespace-nowrap disabled:opacity-50"
                             >
-                              Morar aqui
+                              {busy ? 'Processando...' : `Alugar Casa (${formatGBP(r.rentPriceGBP)})`}
                             </button>
                           )}
                         </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
 
-                        {/* Bloco Independente de Aluguel */}
-                        <div className="pt-3 border-t border-[var(--line)] space-y-2.5 text-xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-[var(--ink-soft)]">Locação (Aluguel):</span>
-                            <span className="font-bold text-white">
-                              {listing?.tenantId
-                                ? `Alugado por ${listing.tenantName}`
-                                : listing?.forRent
-                                ? `Anunciado (${formatGBP(listing.rentPriceGBP)} / ${intervalDays}d)`
-                                : 'Não anunciado'}
-                            </span>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2">
-                            <label className="text-[11px] text-[var(--ink-soft)] shrink-0">
-                              Valor (£):
-                            </label>
-                            <input
-                              type="number"
-                              min={10}
-                              max={1000000}
-                              value={draftPrice}
-                              onChange={(e) =>
-                                setRentPriceDrafts((prev) => ({ ...prev, [p.id]: e.target.value }))
-                              }
-                              className="w-24 px-2 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] font-mono-num text-white text-xs"
-                            />
-                            <label className="text-[11px] text-[var(--ink-soft)] shrink-0">
-                              Período (dias):
-                            </label>
-                            <input
-                              type="number"
-                              min={1}
-                              max={365}
-                              value={draftInterval}
-                              onChange={(e) =>
-                                setRentIntervalDrafts((prev) => ({ ...prev, [p.id]: e.target.value }))
-                              }
-                              className="w-16 px-2 py-1.5 rounded-lg bg-[var(--paper)] border border-[var(--line)] font-mono-num text-white text-xs"
-                            />
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() =>
-                                handleManagePropertyRental(
-                                  p.id,
-                                  Boolean(listing?.forRent),
-                                  parsedPrice,
-                                  parsedInterval
-                                )
-                              }
-                              className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold whitespace-nowrap"
-                            >
-                              Salvar Aluguel
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() =>
-                                handleManagePropertyRental(
-                                  p.id,
-                                  !listing?.forRent,
-                                  parsedPrice,
-                                  parsedInterval
-                                )
-                              }
-                              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap ${
-                                listing?.forRent
-                                  ? 'bg-rose-600/80 hover:bg-rose-600 text-white'
-                                  : 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                              }`}
-                            >
-                              {listing?.forRent ? 'Remover do Aluguel' : 'Colocar para Alugar'}
-                            </button>
-                          </div>
-
-                          {listing?.tenantId && (
-                            <div className="p-2.5 rounded-xl bg-[var(--paper)] border border-sky-400/30 flex flex-wrap items-center justify-between gap-2">
-                              <div className="text-[11px]">
-                                {canChargeNow ? (
-                                  <span className="inline-flex items-center gap-1 font-bold text-emerald-300">
-                                    <CheckCircle2 className="w-3.5 h-3.5" />
-                                    <span>Período de {intervalDays} dia(s) concluído! Cobrança liberada.</span>
-                                  </span>
-                                ) : (
-                                  <span className="text-sky-200">
-                                    Próxima cobrança em <strong className="font-mono-num text-white">{daysRemaining} dia(s)</strong> (ciclo {intervalDays}d)
-                                  </span>
-                                )}
-                              </div>
-                              <button
-                                type="button"
-                                disabled={busy || !canChargeNow}
-                                onClick={() => handleChargePropertyRent(listing.id)}
-                                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap ${
-                                  canChargeNow
-                                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                                    : 'bg-slate-700/70 text-slate-400 cursor-not-allowed'
-                                }`}
-                              >
-                                Cobrar Aluguel ({formatGBP(listing.rentPriceGBP)})
-                              </button>
+            {/* ABA 3: À VENDA */}
+            {propertySubTab === 'for_sale' && (
+              <div className="space-y-6">
+                <div className="space-y-3">
+                  <h4 className="font-display text-base font-bold text-white">
+                    Casas à Venda por Jogadores ({marketSaleListings.length})
+                  </h4>
+                  {marketSaleListings.length === 0 ? (
+                    <div className="p-4 rounded-2xl bg-[var(--card)] border border-[var(--line)] text-xs text-[var(--ink-soft)]">
+                      Nenhum jogador anunciou imóveis para venda direta no momento.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {marketSaleListings.map((r) => {
+                        const nat = getNation(r.nation);
+                        const sellerComp = r.ownerCompanyId
+                          ? companies.find((c) => c.id === r.ownerCompanyId) || null
+                          : null;
+                        const sellerIsBank = Boolean(sellerComp && isCommercialBankCompany(sellerComp));
+                        const isOwner =
+                          r.ownerId === me.userId ||
+                          Boolean(
+                            r.ownerCompanyId &&
+                              companies.some((c) => c.id === r.ownerCompanyId && c.ownerId === me.userId)
+                          );
+                        const alreadyOwned = myOwnedIds.includes(r.propertyId);
+                        const exactSalePrice = Math.round(Number(r.salePriceGBP) || 0);
+                        const hasFunds = me.balanceGBP >= exactSalePrice;
+                        return (
+                          <div key={`sale_${r.id}`} className="bg-[var(--card)] border border-amber-400/35 rounded-2xl p-4 space-y-3">
+                            <div className="flex items-center justify-between gap-2 text-[11px]">
+                              <span className="font-bold text-amber-300">{nat.name} · {r.tier}</span>
+                              <span className="font-mono-num font-bold text-emerald-300">
+                                {formatGBP(exactSalePrice)}
+                              </span>
                             </div>
-                          )}
-                        </div>
-
-                        {/* Bloco Independente de Venda */}
-                        <div className="pt-3 border-t border-[var(--line)] space-y-2 text-xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-[var(--ink-soft)]">Venda Direta (Independente):</span>
-                            <span className="font-bold text-white">
-                              {mortgagedLoan
-                                ? 'Bloqueada por Hipoteca'
-                                : listing?.forSale
-                                ? `À venda por ${formatGBP(listing.salePriceGBP || parsedSalePrice)}`
-                                : 'Não está à venda'}
-                            </span>
-                          </div>
-                          {mortgagedLoan ? (
-                            <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-400/30 text-[11px] text-rose-200">
-                              Este imóvel está vinculado como garantia de empréstimo ativo no{' '}
-                              <strong className="text-white">{mortgagedLoan.bankName}</strong>. Venda e
-                              transferência permanecem bloqueadas até a quitação da dívida.
-                            </div>
-                          ) : (
-                            <div className="flex flex-wrap items-center gap-2">
-                              <label className="text-[11px] text-[var(--ink-soft)] shrink-0">
-                                Preço:
-                              </label>
-                              <div className="inline-flex items-center rounded-lg bg-[var(--paper)] border border-[var(--line)] px-2 py-1">
-                                <span className="text-[11px] font-bold text-amber-300 mr-1">£</span>
-                                <input
-                                  type="text"
-                                  inputMode="numeric"
-                                  value={draftSalePrice > 0 ? draftSalePrice.toLocaleString('pt-BR') : ''}
-                                  placeholder="0"
-                                  onChange={(e) => {
-                                    const digits = e.target.value.replace(/\D/g, '');
-                                    const nextNum = digits ? Math.min(50_000_000, Number.parseInt(digits, 10) || 0) : 0;
-                                    setSalePriceDrafts((prev) => ({ ...prev, [p.id]: nextNum }));
-                                  }}
-                                  className="w-24 bg-transparent font-mono-num text-white text-xs outline-none"
-                                />
+                            <div>
+                              <div className="font-bold text-sm text-white">{r.propertyName}</div>
+                              <div className="text-xs text-[var(--ink-soft)]">{r.location}</div>
+                              <div className="text-[11px] text-[var(--ink-soft)] mt-1">
+                                {sellerIsBank ? 'Banco Credor:' : r.ownerCompanyId ? 'Imobiliária:' : 'Vendedor:'}{' '}
+                                <strong className="text-white">{r.ownerName}</strong>
+                                {r.seizedFromName ? (
+                                  <span className="ml-1.5 text-[10px] font-semibold text-rose-300">
+                                    · Imóvel Retomado
+                                  </span>
+                                ) : r.isCompanyBuilt ? (
+                                  <span className="ml-1.5 text-[10px] font-semibold text-amber-300">
+                                    · Obra Nova
+                                  </span>
+                                ) : null}
                               </div>
+                            </div>
+                            {isOwner ? (
+                              <div className="w-full py-2 px-3 text-center rounded-xl bg-white/5 border border-white/10 text-[11px] font-bold text-amber-200">
+                                Seu imóvel anunciado à venda
+                              </div>
+                            ) : !hasActiveBankAccount ? (
                               <button
                                 type="button"
-                                disabled={busy}
                                 onClick={() =>
-                                  handleManagePropertySale(
-                                    p.id,
-                                    Boolean(listing?.forSale),
-                                    parsedSalePrice
-                                  )
+                                  onNotify('É necessário abrir uma conta no banco para comprar imóveis.')
                                 }
-                                className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold whitespace-nowrap disabled:opacity-50"
+                                className="w-full py-2 rounded-xl bg-slate-700/80 hover:bg-slate-700 text-amber-200 text-xs font-bold whitespace-nowrap"
                               >
-                                {busy ? 'Processando...' : 'Salvar Preço'}
+                                Abra uma conta no banco para comprar
                               </button>
+                            ) : (
                               <button
                                 type="button"
-                                disabled={busy}
-                                onClick={() =>
-                                  handleManagePropertySale(p.id, !listing?.forSale, parsedSalePrice)
-                                }
-                                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap disabled:opacity-50 ${
-                                  listing?.forSale
-                                    ? 'bg-rose-600/80 hover:bg-rose-600 text-white'
-                                    : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
-                                }`}
+                                disabled={busy || alreadyOwned || !hasFunds}
+                                onClick={() => handleBuyListedProperty(r.id)}
+                                className="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold whitespace-nowrap disabled:opacity-50"
                               >
                                 {busy
                                   ? 'Processando...'
-                                  : listing?.forSale
-                                  ? 'Retirar da Venda'
-                                  : 'Colocar à Venda'}
+                                  : alreadyOwned
+                                  ? 'Você já possui este modelo'
+                                  : !hasFunds
+                                  ? `Saldo insuficiente (${formatGBP(exactSalePrice)})`
+                                  : `Comprar Imóvel (${formatGBP(exactSalePrice)})`}
                               </button>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-
-                  {myRentedListings.map((r) => {
-                    const nat = getNation(r.nation);
-                    const isLivingHere = me.residencePropertyId === r.id;
-                    const intervalDays = Math.max(1, r.rentIntervalDays || 20);
-                    const lastCharged = r.lastRentChargedAt || r.rentedAt || 0;
-                    const daysLeft = Math.max(
-                      0,
-                      Math.ceil((lastCharged + intervalDays * 86_400_000 - nowTs) / 86_400_000)
-                    );
-                    return (
-                      <div
-                        key={`rent_${r.id}`}
-                        className={`bg-[var(--card)] border rounded-2xl p-4 space-y-3 ${
-                          isLivingHere ? 'border-amber-400/60' : 'border-[var(--line)]'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="text-[11px] font-semibold text-sky-300">
-                              Casa Alugada · {nat.name} · Senhorio: {r.ownerName}
-                            </div>
-                            <div className="font-bold text-sm text-white mt-0.5">{r.propertyName}</div>
-                            <div className="text-xs text-[var(--ink-soft)]">
-                              {r.location} · Valor: <span className="font-mono-num text-emerald-300">{formatGBP(r.rentPriceGBP)}</span> / {intervalDays}d
-                            </div>
-                            <div className="text-[11px] text-sky-200 mt-0.5">
-                              {daysLeft > 0
-                                ? `Próxima cobrança liberada em ${daysLeft} dia(s)`
-                                : 'Período vencido — sujeito a cobrança pelo proprietário'}
-                            </div>
+                            )}
                           </div>
-                          {isLivingHere ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#D4AF37] text-[#071124] text-[11px] font-bold whitespace-nowrap shrink-0">
-                              <CheckCircle2 className="w-3 h-3" />
-                              <span>Residência Atual</span>
-                            </span>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-3">
+                  <h4 className="font-display text-base font-bold text-white">
+                    Catálogo Imobiliário para Compra
+                  </h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {UK_PROPERTIES_CATALOG.map((p) => {
+                      const owned = myOwnedIds.includes(p.id);
+                      const isLivingHere = me.residencePropertyId === p.id;
+                      const nat = getNation(p.nation);
+                      return (
+                        <div key={p.id} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-4 space-y-3">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-bold text-emerald-300">{nat.name} · {p.tier}</span>
+                          </div>
+                          <div>
+                            <div className="font-bold text-sm text-white">{p.name}</div>
+                            <div className="text-xs text-[var(--ink-soft)]">{p.location}</div>
+                          </div>
+                          {owned ? (
+                            <div className="flex items-center gap-2">
+                              <div className="flex-1 py-2 text-center rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs font-bold">
+                                Imóvel Adquirido
+                              </div>
+                              {!isLivingHere && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => handleMoveIntoProperty(p.id)}
+                                  className="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold whitespace-nowrap shrink-0"
+                                >
+                                  Morar aqui
+                                </button>
+                              )}
+                            </div>
+                          ) : !hasActiveBankAccount ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onNotify('É necessário abrir uma conta no banco para comprar imóveis.')
+                              }
+                              className="w-full py-2 rounded-xl bg-slate-700/80 hover:bg-slate-700 text-amber-200 text-xs font-bold"
+                            >
+                              Abra uma conta no banco para comprar
+                            </button>
                           ) : (
                             <button
                               type="button"
-                              disabled={busy}
-                              onClick={() => handleMoveIntoProperty(r.propertyId, r.id)}
-                              className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold whitespace-nowrap shrink-0"
+                              disabled={busy || me.balanceGBP < p.priceGBP}
+                              onClick={() => handleBuyProperty(p.id)}
+                              className="w-full py-2 rounded-xl bg-[#012169] hover:bg-[#172554] text-white text-xs font-bold disabled:opacity-50"
                             >
-                              Morar aqui
+                              {busy
+                                ? 'Processando...'
+                                : me.balanceGBP < p.priceGBP
+                                ? `Saldo insuficiente (${formatGBP(p.priceGBP)})`
+                                : `Comprar por ${formatGBP(p.priceGBP)}`}
                             </button>
                           )}
                         </div>
-
-                        <div className="pt-2 border-t border-[var(--line)] flex justify-end">
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => handleLeaveRentedProperty(r.id)}
-                            className="px-3 py-1.5 rounded-lg border border-rose-400/40 text-rose-200 hover:bg-rose-500/15 text-[11px] font-bold whitespace-nowrap"
-                          >
-                            Encerrar Aluguel
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             )}
 
-            {/* Casas à Venda por Jogadores */}
-            <div className="space-y-3">
-              <h4 className="font-display text-base font-bold text-white">
-                Casas à Venda por Jogadores ({marketSaleListings.length})
-              </h4>
-              {marketSaleListings.length === 0 ? (
-                <div className="p-4 rounded-2xl bg-[var(--card)] border border-[var(--line)] text-xs text-[var(--ink-soft)]">
-                  Nenhum jogador anunciou imóveis para venda direta no momento.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {marketSaleListings.map((r) => {
-                    const nat = getNation(r.nation);
-                    const sellerComp = r.ownerCompanyId
-                      ? companies.find((c) => c.id === r.ownerCompanyId) || null
-                      : null;
-                    const sellerIsBank = Boolean(sellerComp && isCommercialBankCompany(sellerComp));
-                    const isOwner =
-                      r.ownerId === me.userId ||
-                      Boolean(
-                        r.ownerCompanyId &&
-                          companies.some((c) => c.id === r.ownerCompanyId && c.ownerId === me.userId)
-                      );
-                    const alreadyOwned = myOwnedIds.includes(r.propertyId);
-                    const exactSalePrice = Math.round(Number(r.salePriceGBP) || 0);
-                    const hasFunds = me.balanceGBP >= exactSalePrice;
-                    return (
-                      <div key={`sale_${r.id}`} className="bg-[var(--card)] border border-amber-400/35 rounded-2xl p-4 space-y-3">
-                        <div className="flex items-center justify-between gap-2 text-[11px]">
-                          <span className="font-bold text-amber-300">{nat.name} · {r.tier}</span>
-                          <span className="font-mono-num font-bold text-emerald-300">
-                            {formatGBP(exactSalePrice)}
-                          </span>
-                        </div>
-                        <div>
-                          <div className="font-bold text-sm text-white">{r.propertyName}</div>
-                          <div className="text-xs text-[var(--ink-soft)]">{r.location}</div>
-                          <div className="text-[11px] text-[var(--ink-soft)] mt-1">
-                            {sellerIsBank ? 'Banco Credor:' : r.ownerCompanyId ? 'Imobiliária:' : 'Vendedor:'}{' '}
-                            <strong className="text-white">{r.ownerName}</strong>
-                            {r.seizedFromName ? (
-                              <span className="ml-1.5 text-[10px] font-semibold text-rose-300">
-                                · Imóvel Retomado
-                              </span>
-                            ) : r.isCompanyBuilt ? (
-                              <span className="ml-1.5 text-[10px] font-semibold text-amber-300">
-                                · Obra Nova
-                              </span>
-                            ) : null}
-                          </div>
-                        </div>
-                        {isOwner ? (
-                          <div className="w-full py-2 px-3 text-center rounded-xl bg-white/5 border border-white/10 text-[11px] font-bold text-amber-200">
-                            Seu imóvel anunciado à venda
-                          </div>
-                        ) : !hasActiveBankAccount ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onNotify('É necessário abrir uma conta no banco para comprar imóveis.')
-                            }
-                            className="w-full py-2 rounded-xl bg-slate-700/80 hover:bg-slate-700 text-amber-200 text-xs font-bold whitespace-nowrap"
-                          >
-                            Abra uma conta no banco para comprar
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={busy || alreadyOwned || !hasFunds}
-                            onClick={() => handleBuyListedProperty(r.id)}
-                            className="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold whitespace-nowrap disabled:opacity-50"
-                          >
-                            {busy
-                              ? 'Processando...'
-                              : alreadyOwned
-                              ? 'Você já possui este modelo'
-                              : !hasFunds
-                              ? `Saldo insuficiente (${formatGBP(exactSalePrice)})`
-                              : `Comprar Imóvel (${formatGBP(exactSalePrice)})`}
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+            {/* ABA 4: CASAS ALUGADAS (CONTRATOS ATIVOS) */}
+            {propertySubTab === 'rented_out' && (
+              <div className="space-y-3">
+                <h4 className="font-display text-base font-bold text-white">
+                  Casas com Contrato de Aluguel Ativo ({activeRentedContracts.length})
+                </h4>
+                {activeRentedContracts.length === 0 ? (
+                  <div className="p-5 rounded-2xl bg-[var(--card)] border border-[var(--line)] text-xs text-[var(--ink-soft)]">
+                    Nenhum contrato de aluguel ativo no momento.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {activeRentedContracts.map((r) => {
+                      const nat = getNation(r.nation);
+                      const ownerComp = r.ownerCompanyId
+                        ? companies.find((c) => c.id === r.ownerCompanyId)
+                        : undefined;
+                      const isOwnerOrAdmin =
+                        r.ownerId === me.userId ||
+                        Boolean(ownerComp && ownerComp.ownerId === me.userId) ||
+                        Boolean(me.isRoyalty);
+                      const isTenant = r.tenantId === me.userId;
+                      const intervalDays = Math.max(1, r.rentIntervalDays || 20);
+                      const lastCharged = r.lastRentChargedAt || r.rentedAt || 0;
+                      const msRemaining = Math.max(0, lastCharged + intervalDays * 86_400_000 - nowTs);
+                      const daysRemaining = Math.ceil(msRemaining / 86_400_000);
+                      const canChargeNow = msRemaining <= 0;
 
-            {/* Casas Disponíveis para Alugar (Mercado entre Jogadores) */}
-            <div className="space-y-3">
-              <h4 className="font-display text-base font-bold text-white">
-                Casas Disponíveis para Alugar ({marketRentalListings.length})
-              </h4>
-              {marketRentalListings.length === 0 ? (
-                <div className="p-4 rounded-2xl bg-[var(--card)] border border-[var(--line)] text-xs text-[var(--ink-soft)]">
-                  Nenhum proprietário anunciou casas para aluguel no momento. Você também pode comprar um imóvel abaixo e anunciá-lo para aluguel.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {marketRentalListings.map((r) => {
-                    const nat = getNation(r.nation);
-                    const intervalDays = Math.max(1, r.rentIntervalDays || 20);
-                    return (
-                      <div key={r.id} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-4 space-y-3">
-                        <div className="flex items-center justify-between gap-2 text-[11px]">
-                          <span className="font-bold text-sky-300">{nat.name} · {r.tier}</span>
-                          <span className="font-mono-num font-bold text-emerald-300">
-                            {formatGBP(r.rentPriceGBP)} / {intervalDays}d
-                          </span>
-                        </div>
-                        <div>
-                          <div className="font-bold text-sm text-white">{r.propertyName}</div>
-                          <div className="text-xs text-[var(--ink-soft)]">{r.location}</div>
-                          <div className="text-[11px] text-[var(--ink-soft)] mt-1">
-                            {r.ownerCompanyId ? 'Imobiliária:' : 'Proprietário:'}{' '}
-                            <strong className="text-white">{r.ownerName}</strong> · Ciclo: {intervalDays} dias
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => handleRentListedProperty(r.id)}
-                          className="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold whitespace-nowrap"
+                      return (
+                        <div
+                          key={`active_rent_${r.id}`}
+                          className="bg-[var(--card)] border border-sky-400/35 rounded-2xl p-4 space-y-3"
                         >
-                          Alugar Casa ({formatGBP(r.rentPriceGBP)})
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Catálogo para Compra */}
-            <div className="space-y-3">
-              <h4 className="font-display text-base font-bold text-white">
-                Catálogo Imobiliário para Compra
-              </h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {UK_PROPERTIES_CATALOG.map((p) => {
-                  const owned = myOwnedIds.includes(p.id);
-                  const isLivingHere = me.residencePropertyId === p.id;
-                  const nat = getNation(p.nation);
-                  return (
-                    <div key={p.id} className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-4 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-bold text-emerald-300">{nat.name} · {p.tier}</span>
-                      </div>
-                      <div>
-                        <div className="font-bold text-sm text-white">{p.name}</div>
-                        <div className="text-xs text-[var(--ink-soft)]">{p.location}</div>
-                      </div>
-                      {owned ? (
-                        <div className="flex items-center gap-2">
-                          <div className="flex-1 py-2 text-center rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs font-bold">
-                            Imóvel Adquirido
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="text-[11px] font-bold text-sky-300">
+                                {nat.name} · {r.tier}
+                              </div>
+                              <div className="font-bold text-sm text-white mt-0.5">{r.propertyName}</div>
+                              <div className="text-xs text-[var(--ink-soft)]">{r.location}</div>
+                            </div>
+                            <span className="font-mono-num text-xs font-bold text-emerald-300 shrink-0">
+                              {formatGBP(r.rentPriceGBP)} / {intervalDays}d
+                            </span>
                           </div>
-                          {!isLivingHere && (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => handleMoveIntoProperty(p.id)}
-                              className="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold whitespace-nowrap shrink-0"
-                            >
-                              Morar aqui
-                            </button>
+
+                          <div className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-1 text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[var(--ink-soft)]">Proprietário:</span>
+                              <strong className="text-white">{r.ownerName}</strong>
+                            </div>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[var(--ink-soft)]">Inquilino:</span>
+                              <strong className="text-sky-200">{r.tenantName || '—'}</strong>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 text-[11px]">
+                              <span className="text-[var(--ink-soft)]">Renovação:</span>
+                              <span className={canChargeNow ? 'font-bold text-emerald-300' : 'text-sky-200'}>
+                                {canChargeNow
+                                  ? 'Cobrança liberada'
+                                  : `Em ${daysRemaining} dia(s) (ciclo ${intervalDays}d)`}
+                              </span>
+                            </div>
+                          </div>
+
+                          {isOwnerOrAdmin && (
+                            <div className="flex flex-wrap items-center gap-2">
+                              {r.ownerId === me.userId && !r.ownerCompanyId && (
+                                <button
+                                  type="button"
+                                  disabled={busy || !canChargeNow}
+                                  onClick={() => handleChargePropertyRent(r.id)}
+                                  className={`flex-1 px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap ${
+                                    canChargeNow
+                                      ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                                      : 'bg-slate-700/70 text-slate-400 cursor-not-allowed'
+                                  }`}
+                                >
+                                  Cobrar Aluguel ({formatGBP(r.rentPriceGBP)})
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleEvictPropertyTenant(r.id, r.tenantName)}
+                                className="inline-flex items-center justify-center gap-1.5 flex-1 px-3 py-2 rounded-xl border border-rose-400/45 text-rose-200 hover:bg-rose-500/15 text-xs font-bold whitespace-nowrap disabled:opacity-50"
+                              >
+                                <UserX className="w-3.5 h-3.5" />
+                                <span>Expulsar Inquilino</span>
+                              </button>
+                            </div>
+                          )}
+
+                          {isTenant && (
+                            <div className="flex justify-end">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleLeaveRentedProperty(r.id)}
+                                className="px-3 py-1.5 rounded-xl border border-rose-400/40 text-rose-200 hover:bg-rose-500/15 text-xs font-bold whitespace-nowrap"
+                              >
+                                Encerrar Aluguel
+                              </button>
+                            </div>
                           )}
                         </div>
-                      ) : !hasActiveBankAccount ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onNotify('É necessário abrir uma conta no banco para comprar imóveis.')
-                          }
-                          className="w-full py-2 rounded-xl bg-slate-700/80 hover:bg-slate-700 text-amber-200 text-xs font-bold"
-                        >
-                          Abra uma conta no banco para comprar
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={busy || me.balanceGBP < p.priceGBP}
-                          onClick={() => handleBuyProperty(p.id)}
-                          className="w-full py-2 rounded-xl bg-[#012169] hover:bg-[#172554] text-white text-xs font-bold disabled:opacity-50"
-                        >
-                          {busy
-                            ? 'Processando...'
-                            : me.balanceGBP < p.priceGBP
-                            ? `Saldo insuficiente (${formatGBP(p.priceGBP)})`
-                            : `Comprar por ${formatGBP(p.priceGBP)}`}
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            </div>
+            )}
           </div>
         );
       })()}

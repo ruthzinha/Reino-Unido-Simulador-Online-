@@ -111,6 +111,8 @@ import {
   fsImprisonCitizen,
   fsJoinOrReportRegionalCommittee,
   fsJudgeElectionCandidate,
+  fsEvictPropertyTenant,
+  fsLeaveOfficialResidence,
   fsLeaveRentedProperty,
   fsLikeAgoraPost,
   fsManagePropertyRental,
@@ -1547,6 +1549,16 @@ export function managePropertySale(
 export function buyListedProperty(listingId: string, token?: string | null): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsBuyListedProperty(listingId);
   return apiRequest<GameSnapshot>('/api/properties/buy-listed', 'POST', token, { listingId });
+}
+
+export function leaveOfficialResidence(token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsLeaveOfficialResidence();
+  return apiRequest<GameSnapshot>('/api/properties/leave-residence', 'POST', token, {});
+}
+
+export function evictPropertyTenant(listingId: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsEvictPropertyTenant(listingId);
+  return apiRequest<GameSnapshot>('/api/properties/evict-tenant', 'POST', token, { listingId });
 }
 
 export function leaveRentedProperty(listingId: string, token?: string | null): Promise<GameSnapshot> {
