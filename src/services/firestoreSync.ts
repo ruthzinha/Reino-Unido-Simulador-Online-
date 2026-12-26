@@ -65,6 +65,7 @@ import {
   handleFirestoreError,
   type FirebaseBundle,
 } from './firebaseCdn';
+import { sanitizeFirestorePayload } from '../utils/firestoreSanitizer';
 
 const resolvedPlayerDocIdMap = new Map<string, string>();
 const legacyMediaHealDoneIds = new Set<string>();
@@ -763,7 +764,7 @@ export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen 
 export function citizenToFirestoreDoc(c: Citizen, serverTimestampVal: unknown): Record<string, unknown> {
   const statusPt = c.isRoyalty ? 'aprovado' : mapStatusEnToPt(c.approvalStatus);
   const approvalStatus = c.isRoyalty ? 'approved' : mapStatusPtToEn(statusPt, c.approvalStatus);
-  return {
+  return sanitizeFirestorePayload({
     userId: c.userId,
     uid: c.uid || c.userId,
     nome: c.politicalName,
@@ -848,7 +849,7 @@ export function citizenToFirestoreDoc(c: Citizen, serverTimestampVal: unknown): 
     updatedAtMs: Date.now(),
     createdAt: serverTimestampVal,
     updatedAt: serverTimestampVal,
-  };
+  });
 }
 
 export function defaultWorldState(): WorldState {
