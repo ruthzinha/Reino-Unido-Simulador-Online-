@@ -8577,6 +8577,8 @@ async function startServer() {
         body: `Casamento civil igualitário celebrado perante o Registro Civil do Reino Unido.${
           me.familySurname ? ` Sobrenome registrado: ${me.familySurname}.` : ''
         }`,
+        holderUserId: me.userId,
+        involvedUserIds: [me.userId, partner.userId],
         authorId: me.userId,
         authorName: me.politicalName,
         createdAt: Date.now(),
@@ -8610,6 +8612,8 @@ async function startServer() {
       title: `Averbação de Divórcio: ${me.politicalName} & ${partnerName}`,
       parties: `${me.politicalName} & ${partnerName}`,
       body: `Dissolução do vínculo matrimonial averbada no Cartório Real.`,
+      holderUserId: me.userId,
+      involvedUserIds: partner ? [me.userId, partner.userId] : [me.userId],
       authorId: me.userId,
       authorName: me.politicalName,
       createdAt: Date.now(),
@@ -8709,6 +8713,8 @@ async function startServer() {
       body: `Vínculo de filiação ${fType} registrado como ${role === 'filho' ? `${target.politicalName} filho(a) de ${me.politicalName}` : `${me.politicalName} filho(a) de ${target.politicalName}`}.${
         adoptedSurname ? ` Sobrenome herdado: ${adoptedSurname}.` : ''
       }`,
+      holderUserId: me.userId,
+      involvedUserIds: [me.userId, target.userId],
       authorId: me.userId,
       authorName: me.politicalName,
       createdAt: now,
@@ -8787,6 +8793,8 @@ async function startServer() {
         title: `Certidão de Irmandade: ${sib.politicalName} & ${me.politicalName}`,
         parties: `${sib.politicalName} & ${me.politicalName}`,
         body: 'Vínculo civil de irmandade reconhecido no Cartório Real do Reino Unido.',
+        holderUserId: me.userId,
+        involvedUserIds: [me.userId, sib.userId],
         authorId: me.userId,
         authorName: me.politicalName,
         createdAt: now,

@@ -1,22 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import {
   Award,
-  Baby,
-  BookOpen,
   FileCheck2,
-  FileText,
   GraduationCap,
-  Heart,
-  Scale,
   ShieldCheck,
   Trash2,
-  Users,
 } from 'lucide-react';
-import {
-  getCitizenUnifiedIdentityDoc,
-  getNation,
-  isLegacyRemovedNotaryDoc,
-} from '../data/ukData';
+import { getNation } from '../data/ukData';
 import type {
   BarExam,
   Citizen,
@@ -41,6 +31,11 @@ import {
 } from '../utils/gender';
 import { getNotaryAuthority } from '../utils/birthCertificate';
 import {
+  getBirthCertLinkedParentNames,
+  getCitizenLinkedNotaryDocs,
+  resolveDocHolderCitizen,
+} from '../utils/notaryDocumentMatcher';
+import {
   ExpandedDiplomaModal,
   ExpandedUkIdentityCardModal,
   OfficialCertificateModal,
@@ -48,6 +43,7 @@ import {
 } from './UkIdentityCard';
 import { BritishPassportModal } from './BritishPassportModal';
 import { getPassportNumber, resolveOfficialCitizenName } from '../utils/passport';
+import { RoyalCoatOfArmsSvg } from './UkSymbols';
 
 export type ProfileCredentialsTab = 'docs' | 'diplomas';
 
@@ -127,37 +123,9 @@ const NOTARY_SHORT_LABEL: Record<NotaryDocument['type'], string> = {
   irmandade: 'Certidão de Irmandade',
 };
 
-function getDocShortcutIcon(type: NotaryDocument['type']) {
-  switch (type) {
-    case 'identidade_eleitoral':
-      return ShieldCheck;
-    case 'passaporte':
-      return BookOpen;
-    case 'nascimento':
-      return Baby;
-    case 'casamento':
-    case 'divorcio':
-      return Heart;
-    case 'irmandade':
-    case 'filiacao':
-      return Users;
-    default:
-      return FileText;
-  }
-}
-
-function isDocLinkedToCitizen(doc: NotaryDocument, citizen: Citizen): boolean {
-  if (doc.holderUserId && doc.holderUserId === citizen.userId) return true;
-  if (doc.involvedUserIds?.includes(citizen.userId)) return true;
-  if (
-    doc.birthDetails &&
-    (doc.birthDetails.childUserId === citizen.userId ||
-      doc.birthDetails.parents.some((p) => p.userId === citizen.userId))
-  ) {
-    return true;
-  }
-  if (doc.authorId === citizen.userId) return true;
-  return false;
+function formatEmissionShort(ts?: number): string {
+  if (!ts) return '—';
+  return new Date(ts).toLocaleDateString('pt-BR');
 }
 
 export function ProfileDocumentsSection({
@@ -251,25 +219,19 @@ export function ProfileDocumentsSection({
 
   const nation = getNation(citizen.nation);
   const fullName = resolveOfficialCitizenName(citizen, notaryDocs).fullDisplay;
-  const idNumber = citizen.ukIdNumber || 'Aguardando Registro';
   const regTimestamp = citizen.createdAt || Date.now();
-  const genderLabel = getGenderLabel(citizen.gender);
 
   const linkedNotaryDocs = useMemo(
     () =>
-      notaryDocs
-        .filter((d) => !isLegacyRemovedNotaryDoc(d) && isDocLinkedToCitizen(d, citizen))
-        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
-    [notaryDocs, citizen]
+      getCitizenLinkedNotaryDocs(citizen, notaryDocs, {
+        citizens,
+        fictionalPeople,
+      }),
+    [notaryDocs, citizen, citizens, fictionalPeople]
   );
 
   const identityDoc = useMemo(
-    () => getCitizenUnifiedIdentityDoc(citizen, linkedNotaryDocs),
-    [citizen, linkedNotaryDocs]
-  );
-
-  const parchmentNotaryDocs = useMemo(
-    () => linkedNotaryDocs.filter((d) => d.type !== 'identidade_eleitoral'),
+    () => linkedNotaryDocs.find((d) => d.type === 'identidade_eleitoral') || null,
     [linkedNotaryDocs]
   );
 
@@ -310,6 +272,7 @@ export function ProfileDocumentsSection({
     (isBarApproved ? 1 : 0) +
     legacyCourses.length;
 
+  const cardGridClass = variant === 'modal' ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-2';
   const twoColGrid = 'grid-cols-1 sm:grid-cols-2';
 
   function openNotaryDocumentModal(doc: NotaryDocument) {
@@ -327,10 +290,7 @@ export function ProfileDocumentsSection({
     }
     const resolvedBody = doc.body;
     const resolvedParties = doc.parties;
-    const docHolder =
-      citizens.find(
-        (c) => c.userId === (doc.holderUserId || doc.involvedUserIds?.[0] || citizen.userId)
-      ) || citizen;
+    const docHolder = resolveDocHolderCitizen(doc, citizen, citizens, notaryDocs, fictionalPeople);
     const emissionText = new Date(doc.createdAt).toLocaleString('pt-BR', {
       day: '2-digit',
       month: 'long',
@@ -477,63 +437,128 @@ export function ProfileDocumentsSection({
               </p>
             </div>
           ) : (
-            <div className={`grid ${twoColGrid} gap-3`}>
+            <div className={`grid ${cardGridClass} gap-3`}>
               {linkedNotaryDocs.map((doc) => {
-                const Icon = getDocShortcutIcon(doc.type);
                 const shortLabel = NOTARY_SHORT_LABEL[doc.type] || doc.title;
+                const docHolder = resolveDocHolderCitizen(
+                  doc,
+                  citizen,
+                  citizens,
+                  notaryDocs,
+                  fictionalPeople
+                );
                 const regCode =
                   doc.type === 'passaporte'
-                    ? getPassportNumber(doc, citizen, notaryDocs)
+                    ? getPassportNumber(doc, docHolder, notaryDocs)
                     : doc.crownNumber || doc.protocol;
+                const isRoyalSigned = doc.signatureStatus === 'signed';
+                const realBirthParents =
+                  doc.type === 'nascimento'
+                    ? getBirthCertLinkedParentNames(doc, citizens, fictionalPeople)
+                    : [];
                 const allowDelete =
                   Boolean(onDeleteCertificate) &&
                   (doc.type === 'nascimento' || doc.type === 'irmandade') &&
                   (canDeleteDoc ? canDeleteDoc(doc) : true);
                 const isDeletingThis = deletingDocId === doc.id;
+                const displayTitle =
+                  doc.type === 'identidade_eleitoral'
+                    ? NOTARY_TYPE_LABEL.identidade_eleitoral
+                    : doc.type === 'passaporte'
+                    ? NOTARY_TYPE_LABEL.passaporte
+                    : doc.title;
 
                 return (
                   <div
                     key={doc.id}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => openNotaryDocumentModal(doc)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        openNotaryDocumentModal(doc);
-                      }
-                    }}
-                    className="group cursor-pointer rounded-2xl bg-gradient-to-br from-[#172554] to-[#121F46] hover:from-[#172B52] hover:to-[#172554] border border-[#D4AF37]/30 hover:border-[#D4AF37]/75 p-3.5 flex items-center gap-3 transition-all shadow-xs"
+                    className="rounded-xl bg-gradient-to-br from-[#121F46] via-[#172554] to-[#122E6B] border border-[#D4AF37]/45 hover:border-[#D4AF37]/80 p-3.5 space-y-2.5 text-white shadow-md transition-colors flex flex-col justify-between"
                   >
-                    <div className="w-10 h-10 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#F2D388] flex items-center justify-center shrink-0">
-                      <Icon className="w-5 h-5" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs sm:text-[13px] font-bold text-white truncate group-hover:text-[#F5D77A] transition-colors">
-                        {shortLabel}
+                    <div className="space-y-2">
+                      <div className="flex items-start justify-between gap-2 pb-2 border-b border-white/15">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <RoyalCoatOfArmsSvg className="w-8 h-8 shrink-0" />
+                          <div className="min-w-0">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-[#F2D388] font-mono-num truncate">
+                              Chancelaria da Coroa · {regCode}
+                            </div>
+                            <div className="text-[11px] text-blue-100/80 truncate">
+                              {shortLabel} · Emissão: {formatEmissionShort(doc.createdAt)}
+                              {doc.type === 'nascimento' && doc.notarySignatureStatus === 'pending'
+                                ? ' · Aguardando Cartório'
+                                : ''}
+                            </div>
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase shrink-0 border ${
+                            isRoyalSigned
+                              ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+                              : 'bg-amber-500/20 border-amber-400/40 text-amber-200'
+                          }`}
+                        >
+                          {isRoyalSigned ? 'Selo Real' : 'Aguardando Real'}
+                        </span>
                       </div>
-                      <div className="text-[10.5px] font-mono-num text-[#D4AF37]/90 truncate mt-0.5">
-                        {regCode}
-                        {doc.type === 'nascimento' && doc.notarySignatureStatus === 'pending'
-                          ? ' · Aguardando Cartório'
-                          : ''}
+
+                      <div className="text-sm font-bold text-white leading-snug break-words">
+                        {displayTitle}
+                      </div>
+
+                      <div className="text-[11.5px] text-blue-100/85 space-y-0.5 break-words">
+                        <div>
+                          {doc.type === 'identidade_eleitoral' || doc.type === 'passaporte'
+                            ? 'Titular: '
+                            : doc.type === 'nascimento'
+                            ? 'Registrado(a): '
+                            : 'Partes: '}
+                          <strong className="text-white font-semibold">
+                            {doc.type === 'nascimento'
+                              ? doc.birthDetails?.childName ||
+                                doc.parties.split('·')[0]?.trim() ||
+                                doc.parties
+                              : doc.parties || resolveOfficialCitizenName(docHolder, notaryDocs).fullDisplay}
+                          </strong>
+                        </div>
+                        {doc.type === 'nascimento' && realBirthParents.length > 0 && (
+                          <div className="text-[11px] text-blue-100/75">
+                            Filiação registrada: <strong className="text-blue-100">{realBirthParents.join(' · ')}</strong>
+                          </div>
+                        )}
                       </div>
                     </div>
-                    {allowDelete && (
-                      <button
-                        type="button"
-                        disabled={isDeletingThis}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setConfirmDeleteDoc(doc);
-                        }}
-                        title="Excluir certidão"
-                        aria-label="Excluir certidão"
-                        className="p-1.5 rounded-lg text-rose-300/80 hover:text-rose-200 hover:bg-rose-500/20 shrink-0 transition-colors disabled:opacity-40"
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/15">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openNotaryDocumentModal(doc)}
+                          className="px-3 py-1.5 rounded-lg bg-[#D4AF37] hover:bg-[#F2D388] text-[#071124] text-[10.5px] font-bold transition-colors"
+                        >
+                          Visualizar Documento
+                        </button>
+                        {allowDelete && (
+                          <button
+                            type="button"
+                            disabled={isDeletingThis}
+                            onClick={() => setConfirmDeleteDoc(doc)}
+                            title="Excluir certidão"
+                            aria-label="Excluir certidão"
+                            className="p-1.5 rounded-lg text-rose-300/85 hover:text-rose-100 bg-rose-500/10 hover:bg-rose-500/25 border border-rose-400/25 shrink-0 transition-colors disabled:opacity-40"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      <span
+                        className={`font-serif italic text-[11px] ${
+                          isRoyalSigned ? 'text-emerald-200/95' : 'text-amber-200/90'
+                        }`}
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                        {isRoyalSigned
+                          ? `${doc.royalSignedBy || 'Monarca R.'} · Selo Real Validado`
+                          : 'Aguardando Assinatura Real'}
+                      </span>
+                    </div>
                   </div>
                 );
               })}
@@ -607,18 +632,29 @@ export function ProfileDocumentsSection({
                           )}, devidamente averbada nos assentos educacionais do Reino Unido.`,
                         })
                       }
-                      className="group text-left rounded-2xl bg-gradient-to-br from-[#172554] to-[#121F46] hover:from-[#172B52] hover:to-[#172554] border border-[#D4AF37]/30 hover:border-[#D4AF37]/75 p-3.5 flex items-center gap-3 transition-all"
+                      className="group text-left rounded-xl bg-gradient-to-br from-[#121F46] via-[#172554] to-[#122E6B] hover:border-[#D4AF37]/80 border border-[#D4AF37]/45 p-3.5 flex flex-col gap-2.5 transition-colors shadow-md"
                     >
-                      <div className="w-10 h-10 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#F2D388] flex items-center justify-center shrink-0">
-                        <Award className="w-5 h-5" />
+                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/15">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <RoyalCoatOfArmsSvg className="w-7 h-7 shrink-0" />
+                          <div className="min-w-0">
+                            <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#F2D388] font-mono-num truncate">
+                              Chancelaria da Coroa · {regCode}
+                            </div>
+                            <div className="text-[10.5px] text-blue-100/75 truncate">
+                              Certificado Acadêmico
+                            </div>
+                          </div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded text-[9px] font-bold uppercase shrink-0 border bg-emerald-500/20 border-emerald-400/40 text-emerald-200">
+                          Validado
+                        </span>
                       </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs sm:text-[13px] font-bold text-white truncate group-hover:text-[#F5D77A] transition-colors">
-                          {courseTitle}
-                        </div>
-                        <div className="text-[10.5px] font-mono-num text-[#D4AF37]/90 truncate mt-0.5">
-                          {regCode}
-                        </div>
+                      <div className="text-xs sm:text-[13px] font-bold text-white leading-snug group-hover:text-[#F5D77A] transition-colors">
+                        {courseTitle}
+                      </div>
+                      <div className="text-[10.5px] font-serif italic text-emerald-200/90 pt-1 border-t border-white/10">
+                        Selo Oficial Validado
                       </div>
                     </button>
                   );
@@ -647,18 +683,29 @@ export function ProfileDocumentsSection({
                     key={dip.id}
                     type="button"
                     onClick={() => setDiplomaModal(dip)}
-                    className="group text-left rounded-2xl bg-gradient-to-br from-[#172554] to-[#121F46] hover:from-[#172B52] hover:to-[#172554] border border-[#D4AF37]/30 hover:border-[#D4AF37]/75 p-3.5 flex items-center gap-3 transition-all"
+                    className="group text-left rounded-xl bg-gradient-to-br from-[#121F46] via-[#172554] to-[#122E6B] hover:border-[#D4AF37]/80 border border-[#D4AF37]/45 p-3.5 flex flex-col gap-2.5 transition-colors shadow-md"
                   >
-                    <div className="w-10 h-10 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#F2D388] flex items-center justify-center shrink-0">
-                      <GraduationCap className="w-5 h-5" />
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/15">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <RoyalCoatOfArmsSvg className="w-7 h-7 shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#F2D388] font-mono-num truncate">
+                            {dip.verificationCode || dip.id.slice(0, 10).toUpperCase()}
+                          </div>
+                          <div className="text-[10.5px] text-blue-100/75 truncate">
+                            Diploma Universitário Oficial
+                          </div>
+                        </div>
+                      </div>
+                      <span className="px-2 py-0.5 rounded text-[9px] font-bold uppercase shrink-0 border bg-emerald-500/20 border-emerald-400/40 text-emerald-200">
+                        Registrado
+                      </span>
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs sm:text-[13px] font-bold text-white truncate group-hover:text-[#F5D77A] transition-colors">
-                        {dip.courseTitle}
-                      </div>
-                      <div className="text-[10.5px] font-mono-num text-[#D4AF37]/90 truncate mt-0.5">
-                        {dip.verificationCode || dip.id.slice(0, 10).toUpperCase()}
-                      </div>
+                    <div className="text-xs sm:text-[13px] font-bold text-white leading-snug group-hover:text-[#F5D77A] transition-colors">
+                      {dip.courseTitle}
+                    </div>
+                    <div className="text-[10.5px] font-serif italic text-emerald-200/90 pt-1 border-t border-white/10">
+                      Chancela Acadêmica Validada
                     </div>
                   </button>
                 ))}
@@ -711,13 +758,7 @@ export function ProfileDocumentsSection({
         onClose={() => setExpandedIdDoc(null)}
         citizen={
           expandedIdDoc
-            ? citizens.find(
-                (c) =>
-                  c.userId ===
-                  (expandedIdDoc.holderUserId ||
-                    expandedIdDoc.involvedUserIds?.[0] ||
-                    expandedIdDoc.authorId)
-              ) || citizen
+            ? resolveDocHolderCitizen(expandedIdDoc, citizen, citizens, notaryDocs, fictionalPeople)
             : citizen
         }
         doc={expandedIdDoc}
@@ -730,13 +771,13 @@ export function ProfileDocumentsSection({
         onClose={() => setExpandedPassportDoc(null)}
         citizen={
           expandedPassportDoc
-            ? citizens.find(
-                (c) =>
-                  c.userId ===
-                  (expandedPassportDoc.holderUserId ||
-                    expandedPassportDoc.involvedUserIds?.[0] ||
-                    expandedPassportDoc.authorId)
-              ) || citizen
+            ? resolveDocHolderCitizen(
+                expandedPassportDoc,
+                citizen,
+                citizens,
+                notaryDocs,
+                fictionalPeople
+              )
             : null
         }
         doc={expandedPassportDoc}

@@ -33,6 +33,7 @@ import {
 import { getGenderLabel, getGenderedMaritalStatus } from '../utils/gender';
 import { resizeCoverToDataUrl } from '../utils/imageUpload';
 import { formatDateTimePtBR, getPrisonReasonText, isCitizenCurrentlyImprisoned } from '../utils/moderation';
+import { getCitizenLinkedNotaryDocs } from '../utils/notaryDocumentMatcher';
 import { ProfileDocumentsSection } from './ProfileDocumentsSection';
 import { MentionText } from './MentionText';
 import { CitizenAvatar, CrownSvg } from './UkSymbols';
@@ -106,6 +107,17 @@ export function PublicProfileModal({
             .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
         : [],
     [posts, citizen]
+  );
+
+  const syncedDocsCount = useMemo(
+    () =>
+      citizen
+        ? getCitizenLinkedNotaryDocs(citizen, notaryDocs, {
+            citizens,
+            fictionalPeople: world.fictionalPeople,
+          }).length
+        : 0,
+    [citizen, notaryDocs, citizens, world.fictionalPeople]
   );
 
   if (!citizen) return null;
@@ -403,7 +415,7 @@ export function PublicProfileModal({
           >
             {[
               { id: 'posts' as const, label: `Publicações (${userPosts.length})`, icon: MessageSquare },
-              { id: 'docs' as const, label: 'Documentos / Cartório', icon: FileCheck2 },
+              { id: 'docs' as const, label: `Documentos / Cartório (${syncedDocsCount})`, icon: FileCheck2 },
               { id: 'diplomas' as const, label: 'Certificados & Diplomas', icon: GraduationCap },
             ].map((t) => {
               const Icon = t.icon;

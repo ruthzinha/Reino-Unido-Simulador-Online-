@@ -136,6 +136,7 @@ import {
   resolveFamilyRoleLabel,
 } from '../../utils/gender';
 import { resizeAvatarToDataUrl, resizeCoverToDataUrl } from '../../utils/imageUpload';
+import { getCitizenLinkedNotaryDocs, isDocLinkedToCitizen } from '../../utils/notaryDocumentMatcher';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
 import { ProfileDocumentsSection, type ProfileCredentialsTab } from '../ProfileDocumentsSection';
 import {
@@ -5657,15 +5658,16 @@ export function MoreView({
 
       {/* MEU PERFIL, DOCUMENTOS & DIPLOMAS */}
       {sub === 'profile' && (() => {
+        const myLinkedDocsCount = getCitizenLinkedNotaryDocs(liveMe, notaryDocs, {
+          citizens,
+          fictionalPeople: world.fictionalPeople,
+        }).length;
         const canDeleteProfileDoc = (doc: NotaryDocument) =>
-          doc.holderUserId === liveMe.userId ||
-          doc.authorId === liveMe.userId ||
-          (doc.involvedUserIds || []).includes(liveMe.userId) ||
-          Boolean(
-            doc.birthDetails &&
-              (doc.birthDetails.childUserId === liveMe.userId ||
-                doc.birthDetails.parents.some((p) => p.userId === liveMe.userId))
-          );
+          isDocLinkedToCitizen(doc, liveMe, {
+            citizens,
+            fictionalPeople: world.fictionalPeople,
+            notaryDocs,
+          });
 
         const profileParty = getParty(liveMe.party);
         const profileNation = getNation(liveMe.nation);
@@ -5894,7 +5896,7 @@ export function MoreView({
                 aria-label="Seções do Perfil"
               >
                 {[
-                  { id: 'docs' as const, label: 'Documentos / Cartório', icon: FileCheck2 },
+                  { id: 'docs' as const, label: `Documentos / Cartório (${myLinkedDocsCount})`, icon: FileCheck2 },
                   { id: 'diplomas' as const, label: 'Certificados & Diplomas', icon: GraduationCap },
                 ].map((item) => {
                   const Icon = item.icon;
