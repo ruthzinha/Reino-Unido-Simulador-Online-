@@ -39,10 +39,11 @@ import { getRedirectResult, onAuthStateChanged, signInAnonymously, signOut } fro
 import {
   ROYAL_ADMIN_EMAIL,
   WILLIAM_WINDSOR_EMAIL,
-  healWilliamWindsorAccountLink,
+  healAndReconstructMissingPlayers,
   normalizePlayerEmail,
   recoverAndDeduplicatePlayer,
 } from './services/playerRecovery';
+import { ensureWilliamAndRodrigoCredit } from './utils/creditWilliamRodrigo';
 import {
   recoverBrowserProfileMedia,
   saveBrowserProfileMediaBackup,
@@ -146,7 +147,7 @@ function ReinoUnidoApp() {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const autoReleaseKeyRef = useRef<string>('');
   const mediaRecoveryCheckedRef = useRef<string>('');
-  const williamHealDoneRef = useRef(false);
+  const playersHealDoneRef = useRef(false);
 
   const tokenRef = useRef<string | null>(null);
   tokenRef.current = sessionToken;
@@ -392,22 +393,29 @@ function ReinoUnidoApp() {
           if (recovered) {
             writeStoredPlayerUid(recovered.userId);
             window.localStorage.setItem('reino_unido_local_citizen_v1', JSON.stringify(recovered));
-            if (cleanAuthEmail === ROYAL_ADMIN_EMAIL && !williamHealDoneRef.current) {
-              williamHealDoneRef.current = true;
-              void healWilliamWindsorAccountLink()
-                .then(async (healed) => {
-                  if (!healed || !active) return;
+            if (cleanAuthEmail === ROYAL_ADMIN_EMAIL && !playersHealDoneRef.current) {
+              playersHealDoneRef.current = true;
+              void healAndReconstructMissingPlayers()
+                .then(async (res) => {
+                  if (!active || (res.healedCount === 0 && res.reconstructedNames.length === 0)) return;
                   const refreshed = await fetchFirestoreSnapshotOnce(() => recovered.userId).catch(() => null);
                   if (active && refreshed) {
                     setSnapshot(refreshed);
-                    showToast('Perfil de William Windsor recuperado e reconectado com sucesso!');
+                    if (res.reconstructedNames.length > 0) {
+                      const shown = res.reconstructedNames.slice(0, 6).join(', ');
+                      const suffix = res.reconstructedNames.length > 6 ? '...' : '';
+                      showToast(`Perfis recuperados automaticamente: ${shown}${suffix}`);
+                    } else {
+                      showToast(`Contas sincronizadas automaticamente (${res.healedCount}).`);
+                    }
                   }
                 })
                 .catch(() => {});
             }
             const fullSnap = await fetchFirestoreSnapshotOnce(() => recovered.userId).catch(() => null);
             if (active && fullSnap) {
-              setSnapshot(fullSnap);
+              const creditedSnap = await ensureWilliamAndRodrigoCredit(fullSnap);
+              setSnapshot(creditedSnap);
               setFirebaseReady(true);
             }
           } else {
@@ -438,7 +446,8 @@ function ReinoUnidoApp() {
         if (localUid) {
           const fullSnap = await fetchFirestoreSnapshotOnce(() => localUid).catch(() => null);
           if (active && fullSnap?.currentUser) {
-            setSnapshot(fullSnap);
+            const creditedSnap = await ensureWilliamAndRodrigoCredit(fullSnap);
+            setSnapshot(creditedSnap);
             setFirebaseReady(true);
             return;
           }
@@ -515,16 +524,22 @@ function ReinoUnidoApp() {
     if (
       activeCitizen.email &&
       normalizePlayerEmail(activeCitizen.email) === ROYAL_ADMIN_EMAIL &&
-      !williamHealDoneRef.current
+      !playersHealDoneRef.current
     ) {
-      williamHealDoneRef.current = true;
-      void healWilliamWindsorAccountLink()
-        .then(async (healed) => {
-          if (!healed) return;
+      playersHealDoneRef.current = true;
+      void healAndReconstructMissingPlayers()
+        .then(async (res) => {
+          if (res.healedCount === 0 && res.reconstructedNames.length === 0) return;
           const refreshed = await fetchFirestoreSnapshotOnce(() => activeCitizen.userId).catch(() => null);
           if (refreshed) {
             setSnapshot(refreshed);
-            showToast('Perfil de William Windsor recuperado e reconectado com sucesso!');
+            if (res.reconstructedNames.length > 0) {
+              const shown = res.reconstructedNames.slice(0, 6).join(', ');
+              const suffix = res.reconstructedNames.length > 6 ? '...' : '';
+              showToast(`Perfis recuperados automaticamente: ${shown}${suffix}`);
+            } else {
+              showToast(`Contas sincronizadas automaticamente (${res.healedCount}).`);
+            }
           }
         })
         .catch(() => {});

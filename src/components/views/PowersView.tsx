@@ -120,6 +120,7 @@ import { InstitutionInternalElectionBanner } from '../InternalElectionPanel';
 import { LiveSessionPanel } from '../LiveSessionPanel';
 import { LegalDocumentEditor, LegalDocumentView } from '../LegalDocumentEditor';
 import { CitizenAvatar, CrownSvg, GiftBoxSvg, InstitutionBanner } from '../UkSymbols';
+import { CommonsNoConfidencePanel } from '../CommonsNoConfidencePanel';
 import { InstitutionLogo } from '../InstitutionLogo';
 import { GdpRegionsPanel } from '../GdpRegionsPanel';
 import { RoyalRevenuePanel } from '../RoyalRevenuePanel';
@@ -4219,6 +4220,15 @@ export function PowersView({
             internalElections={internalElections}
             isRoyalAdmin={isRoyalAdmin}
             sessionToken={sessionToken}
+            onSnapshot={onSnapshot}
+            onNotify={onNotify}
+          />
+
+          <CommonsNoConfidencePanel
+            world={world}
+            me={me}
+            citizens={citizens}
+            isRoyalAdmin={isRoyalAdmin}
             onSnapshot={onSnapshot}
             onNotify={onNotify}
           />

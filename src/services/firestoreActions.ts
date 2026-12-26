@@ -261,6 +261,29 @@ import {
   normalizeEmailForModeration,
   type BannedEmailRecord,
 } from '../utils/moderation';
+import {
+  COMMONS_ABSOLUTE_MAJORITY,
+  DOWNING_STREET_PROPERTY_ID,
+  DOWNING_STREET_PROPERTY_NAME,
+  PM_GOVERNMENT_FORMATION_DURATION_MS,
+  PM_LEADERSHIP_ELECTION_DURATION_MS,
+  PM_MOTION_DURATION_MS,
+  PM_SUCCESSION_COOLDOWN_MS,
+  buildExtraordinaryElectionSchedule,
+  getPartyCommonsSeats,
+  getPmSuccessionCooldownRemainingMs,
+  hasCommonsSeat,
+  isLordsOnlyMember,
+  isRulingMajorityParty,
+} from '../utils/pmSuccession';
+import type {
+  CommonsNoConfidenceMotion,
+  GovernmentFormationInvite,
+  GovernmentFormationWindow,
+  PartyHistoryEntry,
+  PartyLeadershipElection,
+  PartyRebellionMotion,
+} from '../types/game';
 
 function genId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -18112,4 +18135,1495 @@ export async function fsSignBarLicense(targetUserId: string): Promise<GameSnapsh
     currentUser: nextCurrentUser,
   });
 }
+
+// ============================================================================
+// QUEDA E SUCESSÃO DO PRIMEIRO-MINISTRO
+// Fluxo A: Rebelião Interna Partidária (Líder do Partido Governista / PM)
+// Fluxo B: Moção de Desconfiança na Câmara dos Comuns (Queda do Governo)
+// ============================================================================
+
+async function pushOfficialPoliticalFeedPost(params: {
+  authorId: string;
+  authorName: string;
+  authorParty?: string;
+  label: string;
+  badge: string;
+  content: string;
+  tag?: string;
+  now?: number;
+}): Promise<void> {
+  try {
+    const { firestoreMod, db } = getActiveBundleOrThrow();
+    const id = genId('post');
+    const createdAtMs = params.now || Date.now();
+    await firestoreMod.setDoc(firestoreMod.doc(db, 'posts', id), {
+      id,
+      authorId: params.authorId,
+      authorName: params.authorName,
+      authorParty: params.authorParty || 'IND',
+      authorVerified: true,
+      postAsType: 'downing_street',
+      postAsLabel: params.label,
+      postAsBadge: params.badge,
+      content: params.content.slice(0, 500),
+      imageUrl: '',
+      tag: params.tag || 'politica',
+      likesCount: 0,
+      likedBy: [],
+      comments: [],
+      createdAtMs,
+      createdAt: firestoreMod.serverTimestamp(),
+    });
+  } catch {
+    // non-fatal feed announcement
+  }
+}
+
+async function syncPmOfficialResidenceTransition(params: {
+  snap: GameSnapshot;
+  oldPmUserId?: string | null;
+  newPmUserId?: string | null;
+  now: number;
+}): Promise<{ citizens: Citizen[]; currentUser: Citizen | null }> {
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const { snap, oldPmUserId, newPmUserId, now } = params;
+  let nextCitizens = [...(snap.citizens || [])];
+  let nextCurrentUser = snap.currentUser;
+
+  // 1. Desvincula 10 Downing Street do antigo PM (sem tocar em imóveis privados)
+  if (oldPmUserId && oldPmUserId !== newPmUserId) {
+    const docId = getResolvedPlayerDocId(oldPmUserId);
+    const oldRef = firestoreMod.doc(db, 'jogadores', docId);
+    const oldSnap = await firestoreMod.getDoc(oldRef).catch(() => null);
+    const localOld = nextCitizens.find((c) => c.userId === oldPmUserId);
+    const oldData = oldSnap && oldSnap.exists() ? (oldSnap.data() as Record<string, unknown>) : null;
+    const currentResId = String(oldData?.residencePropertyId ?? localOld?.residencePropertyId ?? '');
+
+    if (currentResId === DOWNING_STREET_PROPERTY_ID) {
+      const origNation = ((oldData?.originalNation as NationId) ||
+        localOld?.originalNation ||
+        'england') as NationId;
+      const origConst = String(
+        oldData?.originalConstituency ||
+          localOld?.originalConstituency ||
+          getCitiesForNation(origNation)[0] ||
+          'Westminster & Londres'
+      );
+      await firestoreMod.updateDoc(oldRef, {
+        residencePropertyId: '',
+        residencePropertyName: '',
+        nation: origNation,
+        constituency: origConst,
+        originalNation: origNation,
+        originalConstituency: origConst,
+        updatedAtMs: now,
+        updatedAt: firestoreMod.serverTimestamp(),
+      }).catch(() => {});
+
+      nextCitizens = nextCitizens.map((c) =>
+        c.userId === oldPmUserId
+          ? {
+              ...c,
+              residencePropertyId: undefined,
+              residencePropertyName: undefined,
+              nation: origNation,
+              constituency: origConst,
+              originalNation: origNation,
+              originalConstituency: origConst,
+              updatedAt: now,
+            }
+          : c
+      );
+      if (nextCurrentUser?.userId === oldPmUserId) {
+        nextCurrentUser =
+          nextCitizens.find((c) => c.userId === oldPmUserId) || nextCurrentUser;
+      }
+    }
+  }
+
+  // 2. Vincula 10 Downing Street como residência oficial ativa do novo PM (preservando imóveis privados)
+  if (newPmUserId) {
+    const docId = getResolvedPlayerDocId(newPmUserId);
+    const newRef = firestoreMod.doc(db, 'jogadores', docId);
+    const newSnap = await firestoreMod.getDoc(newRef).catch(() => null);
+    const localNew = nextCitizens.find((c) => c.userId === newPmUserId);
+    const newData = newSnap && newSnap.exists() ? (newSnap.data() as Record<string, unknown>) : null;
+    const origNation = ((newData?.originalNation as NationId) ||
+      localNew?.originalNation ||
+      (newData?.nation as NationId) ||
+      localNew?.nation ||
+      'england') as NationId;
+    const origConst = String(
+      newData?.originalConstituency ||
+        localNew?.originalConstituency ||
+        newData?.constituency ||
+        localNew?.constituency ||
+        getCitiesForNation(origNation)[0] ||
+        'Westminster & Londres'
+    );
+
+    await firestoreMod.updateDoc(newRef, {
+      originalNation: origNation,
+      originalConstituency: origConst,
+      residencePropertyId: DOWNING_STREET_PROPERTY_ID,
+      residencePropertyName: DOWNING_STREET_PROPERTY_NAME,
+      nation: 'england',
+      constituency: 'Westminster & Londres',
+      updatedAtMs: now,
+      updatedAt: firestoreMod.serverTimestamp(),
+    }).catch(() => {});
+
+    nextCitizens = nextCitizens.map((c) =>
+      c.userId === newPmUserId
+        ? {
+            ...c,
+            originalNation: origNation,
+            originalConstituency: origConst,
+            residencePropertyId: DOWNING_STREET_PROPERTY_ID,
+            residencePropertyName: DOWNING_STREET_PROPERTY_NAME,
+            nation: 'england',
+            constituency: 'Westminster & Londres',
+            updatedAt: now,
+          }
+        : c
+    );
+    if (nextCurrentUser?.userId === newPmUserId) {
+      nextCurrentUser =
+        nextCitizens.find((c) => c.userId === newPmUserId) || nextCurrentUser;
+    }
+  }
+
+  return { citizens: nextCitizens, currentUser: nextCurrentUser };
+}
+
+function getOrInitPartyRecord(world: WorldState, code: string): PartyRecord {
+  const norm = code.trim().toUpperCase();
+  const existing = world.parties?.[norm];
+  if (existing) return existing;
+  return { code: norm, alliances: [] };
+}
+
+function appendPartyHistory(
+  rec: PartyRecord,
+  entry: Omit<PartyHistoryEntry, 'id'>
+): PartyHistoryEntry[] {
+  const next: PartyHistoryEntry = { id: genId('phist'), ...entry };
+  return [next, ...(rec.history || [])].slice(0, 40);
+}
+
+async function persistWorldAndCargosForSuccession(world: WorldState): Promise<void> {
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'cargos', 'westminster'),
+    { ...buildCargosDocFromWorld(world), updatedAt: firestoreMod.serverTimestamp() },
+    { merge: true }
+  );
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    { ...buildMundoDocFromWorld(world), updatedAt: firestoreMod.serverTimestamp() },
+    { merge: true }
+  );
+}
+
+async function installNewPrimeMinisterWithTransition(params: {
+  snap: GameSnapshot;
+  world: WorldState;
+  newPmUserId: string;
+  newPmName: string;
+  newPmParty?: string;
+  oldPmUserId?: string | null;
+  oldPmName?: string | null;
+  title: string;
+  body: string;
+  actorId: string;
+  actorName: string;
+  now: number;
+}): Promise<GameSnapshot> {
+  const {
+    snap,
+    newPmUserId,
+    newPmName,
+    newPmParty,
+    oldPmUserId,
+    oldPmName,
+    title,
+    body,
+    actorId,
+    actorName,
+    now,
+  } = params;
+  if (!hasCommonsSeat(params.world, newPmUserId) || isLordsOnlyMember(params.world, newPmUserId)) {
+    throw new Error(
+      'Apenas deputados com assento ativo na Câmara dos Comuns podem assumir o cargo de Primeiro-Ministro.'
+    );
+  }
+  const nextWorld = withRecordedMandate(
+    {
+      ...params.world,
+      pmUserId: newPmUserId,
+      pmName: newPmName,
+      pmNomination: null,
+      parliamentDissolved: false,
+    },
+    'pm',
+    newPmUserId,
+    newPmName,
+    'unionExecutiveDays',
+    now
+  );
+
+  await persistWorldAndCargosForSuccession(nextWorld);
+
+  const resTransition = await syncPmOfficialResidenceTransition({
+    snap,
+    oldPmUserId: oldPmUserId ?? snap.world.pmUserId,
+    newPmUserId,
+    now,
+  });
+
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: 'downing_street',
+    title,
+    body,
+    authorId: actorId,
+    authorName: actorName,
+    createdAt: now,
+  });
+
+  await pushOfficialPoliticalFeedPost({
+    authorId: newPmUserId,
+    authorName: newPmName,
+    authorParty: newPmParty,
+    label: '10 Downing Street · Transição de Governo',
+    badge: 'Anúncio Oficial',
+    content: `${title} — ${body}`,
+    tag: 'politica',
+    now,
+  });
+
+  if (oldPmUserId && oldPmUserId !== newPmUserId) {
+    await pushNotificationDoc(
+      oldPmUserId,
+      'Transição de Governo em 10 Downing Street',
+      `${newPmName} assumiu como Primeiro-Ministro(a). Seus poderes executivos e a residência oficial 10 Downing Street foram transferidos sem afetar seus bens privados.`,
+      'powers'
+    ).catch(() => {});
+  }
+  await pushNotificationDoc(
+    newPmUserId,
+    'Posse em 10 Downing Street',
+    `Você assumiu oficialmente como Primeiro-Ministro(a) do Reino Unido! As permissões do Gabinete, decretos executivos e a residência oficial 10 Downing Street já estão ativos.${oldPmName ? ` (Antecessor(a): ${oldPmName})` : ''}`,
+    'powers'
+  ).catch(() => {});
+
+  return buildUpdatedSnapshot({
+    world: nextWorld,
+    citizens: resTransition.citizens,
+    currentUser: resTransition.currentUser,
+  });
+}
+
+async function resolvePartyRebellionInternal(
+  snap: GameSnapshot,
+  partyCode: string,
+  now: number,
+  actorId: string,
+  actorName: string
+): Promise<GameSnapshot> {
+  const normCode = partyCode.trim().toUpperCase();
+  const partyRec = snap.world.parties?.[normCode] || getOrInitPartyRecord(snap.world, normCode);
+  const motion = partyRec.rebellionMotion;
+  if (!motion || motion.status !== 'open') {
+    return snap;
+  }
+
+  const yesCount = Object.values(motion.votes || {}).filter((v) => v === 'yes').length;
+  const noCount = Object.values(motion.votes || {}).filter((v) => v === 'no').length;
+  const totalEligible = Math.max(motion.eligibleMpIds.length, 1);
+  const approved = yesCount > totalEligible / 2;
+  const cooldownUntil = now + PM_SUCCESSION_COOLDOWN_MS;
+
+  const resolvedMotion: PartyRebellionMotion = {
+    ...motion,
+    status: approved ? 'approved' : 'rejected',
+    yesCount,
+    noCount,
+    resolvedAt: now,
+  };
+
+  let nextWorld: WorldState = {
+    ...snap.world,
+    pmSuccessionCooldownUntil: cooldownUntil,
+  };
+  let nextCitizens = snap.citizens || [];
+  let nextCurrentUser = snap.currentUser;
+
+  if (approved) {
+    const oldPmId = snap.world.pmUserId || motion.targetPmUserId;
+    const oldPmName = snap.world.pmName || motion.targetPmName;
+    const leadershipElection: PartyLeadershipElection = {
+      id: genId('plead'),
+      partyCode: normCode,
+      triggeredByMotionId: motion.id,
+      deposedPmUserId: oldPmId,
+      deposedPmName: oldPmName,
+      status: 'open',
+      startedAt: now,
+      endsAt: now + PM_LEADERSHIP_ELECTION_DURATION_MS,
+      candidates: [],
+      votes: {},
+    };
+
+    const nextPartyRec: PartyRecord = {
+      ...partyRec,
+      presidentId: null,
+      presidentName: null,
+      rebellionMotion: resolvedMotion,
+      leadershipElection,
+      history: appendPartyHistory(partyRec, {
+        type: 'rebellion',
+        text: `Rebelião Interna aprovada (${yesCount} Sim / ${noCount} Não): ${oldPmName} perdeu a Liderança de ${normCode} e o cargo de Primeiro-Ministro (manteve seu assento nos Comuns). Eleição Interna de Liderança aberta por 24h.`,
+        actorId,
+        actorName,
+        createdAt: now,
+      }),
+    };
+
+    nextWorld = {
+      ...nextWorld,
+      pmUserId: null,
+      pmName: null,
+      pmNomination: null,
+      parties: {
+        ...(nextWorld.parties || {}),
+        [normCode]: nextPartyRec,
+      },
+    };
+
+    await persistWorldAndCargosForSuccession(nextWorld);
+
+    const resTransition = await syncPmOfficialResidenceTransition({
+      snap,
+      oldPmUserId: oldPmId,
+      newPmUserId: null,
+      now,
+    });
+    nextCitizens = resTransition.citizens;
+    nextCurrentUser = resTransition.currentUser;
+
+    const title = `Queda do Líder de ${normCode} e do Primeiro-Ministro`;
+    const body = `Por ${yesCount} voto(s) a favor e ${noCount} contra na bancada de ${normCode} nos Comuns, a Moção de Desconfiança Interna foi APROVADA. ${oldPmName} deixou a liderança partidária e 10 Downing Street, mantendo seu assento parlamentar. A Eleição Interna de Liderança está aberta por 24 horas.`;
+
+    await pushGazetteDoc({
+      id: genId('gaz'),
+      type: 'downing_street',
+      title,
+      body,
+      authorId: actorId,
+      authorName: actorName,
+      createdAt: now,
+    });
+    await pushOfficialPoliticalFeedPost({
+      authorId: actorId,
+      authorName: actorName,
+      authorParty: normCode,
+      label: `${getParty(normCode).name} · Rebelião Interna`,
+      badge: 'Queda de Liderança',
+      content: `${title} — ${body}`,
+      tag: 'politica',
+      now,
+    });
+    await pushNotificationDoc(
+      oldPmId,
+      'Moção de Desconfiança Interna Aprovada',
+      `Sua bancada (${normCode}) aprovou sua saída da Liderança do Partido e de 10 Downing Street (${yesCount}x${noCount}). Seu assento nos Comuns e seus bens privados permanecem preservados.`,
+      'powers'
+    ).catch(() => {});
+  } else {
+    const nextPartyRec: PartyRecord = {
+      ...partyRec,
+      rebellionMotion: resolvedMotion,
+      history: appendPartyHistory(partyRec, {
+        type: 'rebellion',
+        text: `Moção de Desconfiança Interna rejeitada (${yesCount} Sim / ${noCount} Não): ${motion.targetPmName} permanece na Liderança de ${normCode} e como Primeiro-Ministro. Cooldown de 7 dias ativado.`,
+        actorId,
+        actorName,
+        createdAt: now,
+      }),
+    };
+    nextWorld = {
+      ...nextWorld,
+      parties: {
+        ...(nextWorld.parties || {}),
+        [normCode]: nextPartyRec,
+      },
+    };
+    await persistWorldAndCargosForSuccession(nextWorld);
+
+    const title = `Moção de Desconfiança Interna Rejeitada (${normCode})`;
+    const body = `Com ${yesCount} voto(s) Sim e ${noCount} Não, a rebelião interna em ${normCode} não atingiu mais de 50% da bancada nos Comuns. ${motion.targetPmName} permanece como Líder do Partido e Primeiro-Ministro. Nova moção só poderá ser aberta após 7 dias.`;
+    await pushGazetteDoc({
+      id: genId('gaz'),
+      type: 'downing_street',
+      title,
+      body,
+      authorId: actorId,
+      authorName: actorName,
+      createdAt: now,
+    });
+    await pushOfficialPoliticalFeedPost({
+      authorId: actorId,
+      authorName: actorName,
+      authorParty: normCode,
+      label: `${getParty(normCode).name} · Rebelião Interna`,
+      badge: 'Votação Encerrada',
+      content: `${title} — ${body}`,
+      tag: 'politica',
+      now,
+    });
+  }
+
+  return buildUpdatedSnapshot({
+    world: nextWorld,
+    citizens: nextCitizens,
+    currentUser: nextCurrentUser,
+  });
+}
+
+async function resolvePartyLeadershipElectionInternal(
+  snap: GameSnapshot,
+  partyCode: string,
+  now: number,
+  actorId: string,
+  actorName: string
+): Promise<GameSnapshot> {
+  const normCode = partyCode.trim().toUpperCase();
+  const partyRec = snap.world.parties?.[normCode] || getOrInitPartyRecord(snap.world, normCode);
+  const el = partyRec.leadershipElection;
+  if (!el || el.status !== 'open') return snap;
+
+  const eligibleCandidates = (el.candidates || []).filter(
+    (c) => hasCommonsSeat(snap.world, c.userId) && !isLordsOnlyMember(snap.world, c.userId)
+  );
+  let winnerUserId: string | null = null;
+  let winnerName: string | null = null;
+  let resolutionMethod: PartyLeadershipElection['resolutionMethod'] = 'vacant';
+
+  if (eligibleCandidates.length === 1) {
+    winnerUserId = eligibleCandidates[0].userId;
+    winnerName = eligibleCandidates[0].nome;
+    resolutionMethod = 'single_candidate';
+  } else if (eligibleCandidates.length > 1) {
+    const counts = new Map<string, number>();
+    for (const c of eligibleCandidates) counts.set(c.userId, 0);
+    for (const candId of Object.values(el.votes || {})) {
+      if (counts.has(candId)) {
+        counts.set(candId, (counts.get(candId) || 0) + 1);
+      }
+    }
+    const ranked = [...eligibleCandidates].sort((a, b) => {
+      const diff = (counts.get(b.userId) || 0) - (counts.get(a.userId) || 0);
+      if (diff !== 0) return diff;
+      if (a.userId === partyRec.vicePresidentId) return -1;
+      if (b.userId === partyRec.vicePresidentId) return 1;
+      return a.registeredAt - b.registeredAt;
+    });
+    winnerUserId = ranked[0].userId;
+    winnerName = ranked[0].nome;
+    resolutionMethod = 'votes';
+  } else {
+    // Ninguém se candidatou: vice-líder assume (se possuir assento nos Comuns)
+    if (
+      partyRec.vicePresidentId &&
+      hasCommonsSeat(snap.world, partyRec.vicePresidentId) &&
+      !isLordsOnlyMember(snap.world, partyRec.vicePresidentId)
+    ) {
+      winnerUserId = partyRec.vicePresidentId;
+      winnerName =
+        partyRec.vicePresidentName ||
+        (snap.citizens || []).find((c) => c.userId === partyRec.vicePresidentId)?.politicalName ||
+        'Vice-Líder';
+      resolutionMethod = 'vice_leader';
+    } else {
+      const partySeats = getPartyCommonsSeats(snap.world, normCode).filter(
+        (s) => !isLordsOnlyMember(snap.world, s.userId)
+      );
+      const fallbackSeat =
+        partySeats.find((s) => s.userId !== el.deposedPmUserId) || partySeats[0];
+      if (fallbackSeat) {
+        winnerUserId = fallbackSeat.userId;
+        winnerName = fallbackSeat.nome;
+        resolutionMethod = 'senior_mp';
+      }
+    }
+  }
+
+  const closedElection: PartyLeadershipElection = {
+    ...el,
+    status: 'closed',
+    closedAt: now,
+    winnerUserId,
+    winnerName,
+    resolutionMethod,
+  };
+
+  const methodLabel =
+    resolutionMethod === 'votes'
+      ? 'por eleição interna da legenda'
+      : resolutionMethod === 'single_candidate'
+      ? 'como candidato único após o prazo de 24h'
+      : resolutionMethod === 'vice_leader'
+      ? 'na condição de vice-líder (sem candidaturas inscritas)'
+      : 'como deputado(a) decano(a) da bancada (vice-líder sem assento nos Comuns)';
+
+  const nextPartyRec: PartyRecord = {
+    ...partyRec,
+    ...(winnerUserId ? { presidentId: winnerUserId, presidentName: winnerName } : {}),
+    leadershipElection: closedElection,
+    history: appendPartyHistory(partyRec, {
+      type: 'leadership_election',
+      text: winnerUserId
+        ? `${winnerName} foi proclamado(a) novo(a) Líder de ${normCode} e Primeiro-Ministro(a) ${methodLabel}.`
+        : `Eleição interna de ${normCode} encerrada sem deputado(a) elegível nos Comuns.`,
+      actorId,
+      actorName,
+      createdAt: now,
+    }),
+  };
+
+  const updatedWorld: WorldState = {
+    ...snap.world,
+    parties: {
+      ...(snap.world.parties || {}),
+      [normCode]: nextPartyRec,
+    },
+  };
+
+  if (!winnerUserId || !winnerName) {
+    await persistWorldAndCargosForSuccession(updatedWorld);
+    return buildUpdatedSnapshot({ world: updatedWorld });
+  }
+
+  return installNewPrimeMinisterWithTransition({
+    snap,
+    world: updatedWorld,
+    newPmUserId: winnerUserId,
+    newPmName: winnerName,
+    newPmParty: normCode,
+    oldPmUserId: el.deposedPmUserId,
+    oldPmName: el.deposedPmName,
+    title: `Novo(a) Líder de ${normCode} e Primeiro-Ministro(a): ${winnerName}`,
+    body: `${winnerName} (${normCode}) foi proclamado(a) ${methodLabel}, assumindo imediatamente a liderança partidária, o gabinete executivo e 10 Downing Street.`,
+    actorId,
+    actorName,
+    now,
+  });
+}
+
+export async function fsOpenPartyRebellion(
+  partyCode: string,
+  reason?: string
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  if (me.isRoyalty) throw new Error('A Monarca não participa de rebeliões partidárias.');
+  const normCode = partyCode.trim().toUpperCase();
+  if ((me.party || '').trim().toUpperCase() !== normCode) {
+    throw new Error('Somente filiados da legenda podem acessar esta ação.');
+  }
+  if (!hasCommonsSeat(snap.world, me.userId)) {
+    throw new Error(
+      'Apenas deputados com assento ativo na Câmara dos Comuns podem abrir uma Moção de Desconfiança Interna.'
+    );
+  }
+  if (!isRulingMajorityParty(snap.world, normCode, snap.citizens || [])) {
+    throw new Error(
+      'A Moção de Desconfiança Interna contra o Primeiro-Ministro só está disponível no partido governista.'
+    );
+  }
+  if (!snap.world.pmUserId) {
+    throw new Error('Não há Primeiro-Ministro em exercício no momento.');
+  }
+  const pmSeat = (snap.world.commonsSeats || []).find((s) => s.userId === snap.world.pmUserId);
+  const pmCit = (snap.citizens || []).find((c) => c.userId === snap.world.pmUserId);
+  const pmParty = (pmSeat?.party || pmCit?.party || '').trim().toUpperCase();
+  if (pmParty !== normCode) {
+    throw new Error('O Primeiro-Ministro atual não pertence a este partido.');
+  }
+  const now = Date.now();
+  const cooldownLeft = getPmSuccessionCooldownRemainingMs(snap.world, now);
+  if (cooldownLeft > 0) {
+    const daysLeft = Math.ceil(cooldownLeft / 86_400_000);
+    throw new Error(
+      `Há uma trava de resfriamento de 7 dias ativa. Aguarde mais ${daysLeft} dia(s) para abrir nova moção.`
+    );
+  }
+  const partyRec = snap.world.parties?.[normCode] || getOrInitPartyRecord(snap.world, normCode);
+  if (partyRec.rebellionMotion?.status === 'open') {
+    throw new Error('Já existe uma Moção de Desconfiança Interna aberta neste partido.');
+  }
+  if (partyRec.leadershipElection?.status === 'open') {
+    throw new Error('Já existe uma Eleição Interna de Liderança em andamento neste partido.');
+  }
+  const eligibleMpIds = getPartyCommonsSeats(snap.world, normCode).map((s) => s.userId);
+  if (eligibleMpIds.length === 0) {
+    throw new Error('Não há deputados deste partido na Câmara dos Comuns.');
+  }
+
+  const cleanReason = (reason || '').trim().slice(0, 320);
+  const motion: PartyRebellionMotion = {
+    id: genId('preb'),
+    partyCode: normCode,
+    targetPmUserId: snap.world.pmUserId,
+    targetPmName: snap.world.pmName || pmCit?.politicalName || 'Primeiro-Ministro',
+    openedById: me.userId,
+    openedByName: me.politicalName,
+    ...(cleanReason ? { reason: cleanReason } : {}),
+    status: 'open',
+    startedAt: now,
+    endsAt: now + PM_MOTION_DURATION_MS,
+    eligibleMpIds,
+    votes: {},
+    yesCount: 0,
+    noCount: 0,
+  };
+
+  const nextPartyRec: PartyRecord = {
+    ...partyRec,
+    rebellionMotion: motion,
+    history: appendPartyHistory(partyRec, {
+      type: 'rebellion',
+      text: `${me.politicalName} abriu uma Moção de Desconfiança Interna contra ${motion.targetPmName} (votação aberta por 24h na bancada de ${normCode} nos Comuns).`,
+      actorId: me.userId,
+      actorName: me.politicalName,
+      createdAt: now,
+    }),
+  };
+
+  const nextWorld: WorldState = {
+    ...snap.world,
+    parties: {
+      ...(snap.world.parties || {}),
+      [normCode]: nextPartyRec,
+    },
+  };
+  await persistWorldAndCargosForSuccession(nextWorld);
+
+  const title = `Rebelião Interna Aberta em ${normCode}`;
+  const body = `O deputado(a) ${me.politicalName} protocolou uma Moção de Desconfiança Interna contra o Líder do Partido e Primeiro-Ministro ${motion.targetPmName}.${cleanReason ? ` Motivo: "${cleanReason}".` : ''} Apenas os ${eligibleMpIds.length} deputado(s) de ${normCode} na Câmara dos Comuns votam nas próximas 24 horas.`;
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: 'downing_street',
+    title,
+    body,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: now,
+  });
+  await pushOfficialPoliticalFeedPost({
+    authorId: me.userId,
+    authorName: me.politicalName,
+    authorParty: normCode,
+    label: `${getParty(normCode).name} · Bancada nos Comuns`,
+    badge: 'Moção Interna (24h)',
+    content: `${title} — ${body}`,
+    tag: 'politica',
+    now,
+  });
+  for (const mpId of eligibleMpIds) {
+    if (mpId !== me.userId) {
+      await pushNotificationDoc(
+        mpId,
+        `Rebelião Interna em ${normCode}`,
+        `${me.politicalName} abriu votação de desconfiança contra ${motion.targetPmName}. Vote Sim/Não em Meu Partido nas próximas 24h.`,
+        'parties'
+      ).catch(() => {});
+    }
+  }
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+export async function fsVotePartyRebellion(
+  partyCode: string,
+  approve: boolean
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const normCode = partyCode.trim().toUpperCase();
+  const partyRec = snap.world.parties?.[normCode] || getOrInitPartyRecord(snap.world, normCode);
+  const motion = partyRec.rebellionMotion;
+  if (!motion || motion.status !== 'open') {
+    throw new Error('Não há Moção de Desconfiança Interna aberta neste partido.');
+  }
+  if (
+    !hasCommonsSeat(snap.world, me.userId) ||
+    !motion.eligibleMpIds.includes(me.userId)
+  ) {
+    throw new Error(
+      'Apenas deputados da Câmara dos Comuns pertencentes ao partido do Primeiro-Ministro podem votar.'
+    );
+  }
+  const now = Date.now();
+  const nextVotes: Record<string, 'yes' | 'no'> = {
+    ...(motion.votes || {}),
+    [me.userId]: approve ? 'yes' : 'no',
+  };
+  const yesCount = Object.values(nextVotes).filter((v) => v === 'yes').length;
+  const noCount = Object.values(nextVotes).filter((v) => v === 'no').length;
+
+  const updatedMotion: PartyRebellionMotion = {
+    ...motion,
+    votes: nextVotes,
+    yesCount,
+    noCount,
+  };
+  const nextWorld: WorldState = {
+    ...snap.world,
+    parties: {
+      ...(snap.world.parties || {}),
+      [normCode]: { ...partyRec, rebellionMotion: updatedMotion },
+    },
+  };
+  const updatedSnap = buildUpdatedSnapshot({ world: nextWorld });
+
+  const totalEligible = Math.max(motion.eligibleMpIds.length, 1);
+  const mathematicallyDecided =
+    yesCount > totalEligible / 2 ||
+    noCount >= Math.ceil(totalEligible / 2) ||
+    yesCount + noCount >= totalEligible ||
+    now >= motion.endsAt;
+
+  if (mathematicallyDecided) {
+    return resolvePartyRebellionInternal(updatedSnap, normCode, now, me.userId, me.politicalName);
+  }
+  await persistWorldAndCargosForSuccession(nextWorld);
+  return updatedSnap;
+}
+
+export async function fsCandidatePartyLeadership(partyCode: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  if (me.isRoyalty) throw new Error('A Monarca não pode se candidatar à liderança partidária.');
+  const normCode = partyCode.trim().toUpperCase();
+  if ((me.party || '').trim().toUpperCase() !== normCode) {
+    throw new Error('Somente deputados filiados a este partido podem se candidatar.');
+  }
+  if (!hasCommonsSeat(snap.world, me.userId) || isLordsOnlyMember(snap.world, me.userId)) {
+    throw new Error(
+      'Apenas deputados com assento ativo na Câmara dos Comuns são elegíveis para liderar o partido e assumir como Primeiro-Ministro.'
+    );
+  }
+  const partyRec = snap.world.parties?.[normCode] || getOrInitPartyRecord(snap.world, normCode);
+  const el = partyRec.leadershipElection;
+  if (!el || el.status !== 'open') {
+    throw new Error('Não há Eleição Interna de Liderança aberta neste partido.');
+  }
+  const now = Date.now();
+  if (now >= el.endsAt) {
+    return resolvePartyLeadershipElectionInternal(snap, normCode, now, me.userId, me.politicalName);
+  }
+  if (el.candidates.some((c) => c.userId === me.userId)) {
+    throw new Error('Você já está inscrito(a) como candidato(a) nesta eleição de liderança.');
+  }
+  const nextEl: PartyLeadershipElection = {
+    ...el,
+    candidates: [
+      ...el.candidates,
+      { userId: me.userId, nome: me.politicalName, party: normCode, registeredAt: now },
+    ],
+  };
+  const nextWorld: WorldState = {
+    ...snap.world,
+    parties: {
+      ...(snap.world.parties || {}),
+      [normCode]: { ...partyRec, leadershipElection: nextEl },
+    },
+  };
+  await persistWorldAndCargosForSuccession(nextWorld);
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+export async function fsVotePartyLeadership(
+  partyCode: string,
+  candidateUserId: string
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const normCode = partyCode.trim().toUpperCase();
+  if ((me.party || '').trim().toUpperCase() !== normCode) {
+    throw new Error('Apenas membros e deputados deste partido podem votar.');
+  }
+  const partyRec = snap.world.parties?.[normCode] || getOrInitPartyRecord(snap.world, normCode);
+  const el = partyRec.leadershipElection;
+  if (!el || el.status !== 'open') {
+    throw new Error('Não há Eleição Interna de Liderança aberta neste partido.');
+  }
+  const now = Date.now();
+  if (now >= el.endsAt) {
+    return resolvePartyLeadershipElectionInternal(snap, normCode, now, me.userId, me.politicalName);
+  }
+  if (!el.candidates.some((c) => c.userId === candidateUserId)) {
+    throw new Error('Candidato(a) inválido(a).');
+  }
+  const nextEl: PartyLeadershipElection = {
+    ...el,
+    votes: { ...(el.votes || {}), [me.userId]: candidateUserId },
+  };
+  const nextWorld: WorldState = {
+    ...snap.world,
+    parties: {
+      ...(snap.world.parties || {}),
+      [normCode]: { ...partyRec, leadershipElection: nextEl },
+    },
+  };
+  await persistWorldAndCargosForSuccession(nextWorld);
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+export async function fsFinalizePartyLeadershipElection(partyCode: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const normCode = partyCode.trim().toUpperCase();
+  const partyRec = snap.world.parties?.[normCode] || getOrInitPartyRecord(snap.world, normCode);
+  const el = partyRec.leadershipElection;
+  if (!el || el.status !== 'open') {
+    throw new Error('Não há Eleição Interna de Liderança aberta para apuração.');
+  }
+  if (Date.now() < el.endsAt && !me.isRoyalty) {
+    throw new Error('Aguarde o encerramento do prazo de 24 horas para apurar a eleição.');
+  }
+  return resolvePartyLeadershipElectionInternal(
+    snap,
+    normCode,
+    Date.now(),
+    me.userId,
+    me.politicalName
+  );
+}
+
+// ---------- FLUXO B: Moção de Desconfiança na Câmara dos Comuns ----------
+
+async function resolveCommonsNoConfidenceInternal(
+  snap: GameSnapshot,
+  now: number,
+  actorId: string,
+  actorName: string
+): Promise<GameSnapshot> {
+  const motion = snap.world.commonsNoConfidence;
+  if (!motion || motion.status !== 'open') return snap;
+
+  const yesCount = Object.values(motion.votes || {}).filter((v) => v === 'yes').length;
+  const noCount = Object.values(motion.votes || {}).filter((v) => v === 'no').length;
+  const approved = yesCount >= COMMONS_ABSOLUTE_MAJORITY;
+  const cooldownUntil = now + PM_SUCCESSION_COOLDOWN_MS;
+
+  const resolvedMotion: CommonsNoConfidenceMotion = {
+    ...motion,
+    status: approved ? 'approved' : 'rejected',
+    yesCount,
+    noCount,
+    resolvedAt: now,
+  };
+  const nextHistory = [resolvedMotion, ...(snap.world.commonsNoConfidenceHistory || [])].slice(0, 20);
+
+  if (approved) {
+    const oldPmId = snap.world.pmUserId || motion.targetPmUserId;
+    const oldPmName = snap.world.pmName || motion.targetPmName;
+    const deposedMinisters = Object.values(snap.world.cabinet || {})
+      .map((m) => m.userId)
+      .filter(Boolean);
+    const formation: GovernmentFormationWindow = {
+      id: genId('govform'),
+      triggeredByMotionId: motion.id,
+      previousPmUserId: oldPmId,
+      previousPmName: oldPmName,
+      status: 'open',
+      startedAt: now,
+      deadlineAt: now + PM_GOVERNMENT_FORMATION_DURATION_MS,
+      majorityNeeded: COMMONS_ABSOLUTE_MAJORITY,
+      eligibleMpIds: (snap.world.commonsSeats || []).map((s) => s.userId),
+      invites: [],
+      bids: {},
+    };
+
+    const nextWorld: WorldState = {
+      ...snap.world,
+      pmUserId: null,
+      pmName: null,
+      deputyPmUserId: null,
+      deputyPmName: null,
+      cabinet: {},
+      pmNomination: null,
+      pmSuccessionCooldownUntil: cooldownUntil,
+      commonsNoConfidence: resolvedMotion,
+      commonsNoConfidenceHistory: nextHistory,
+      governmentFormation: formation,
+    };
+
+    await persistWorldAndCargosForSuccession(nextWorld);
+
+    const resTransition = await syncPmOfficialResidenceTransition({
+      snap,
+      oldPmUserId: oldPmId,
+      newPmUserId: null,
+      now,
+    });
+
+    const title = 'Queda do Governo: Moção de Desconfiança Aprovada!';
+    const body = `Por ${yesCount} voto(s) Sim e ${noCount} Não na Câmara dos Comuns, a Moção de Desconfiança foi APROVADA. O Primeiro-Ministro ${oldPmName} e todos os Ministros perderam imediatamente seus cargos executivos e 10 Downing Street foi desocupada. Abre-se uma janela de 48 horas para formar novo governo (apoio de 4 de 7 deputados).`;
+    await pushGazetteDoc({
+      id: genId('gaz'),
+      type: 'act_of_parliament',
+      title,
+      body,
+      authorId: actorId,
+      authorName: actorName,
+      createdAt: now,
+    });
+    await pushOfficialPoliticalFeedPost({
+      authorId: actorId,
+      authorName: actorName,
+      label: 'Câmara dos Comuns · Queda do Gabinete',
+      badge: 'Moção Aprovada (48h)',
+      content: `${title} — ${body}`,
+      tag: 'politica',
+      now,
+    });
+    for (const uid of Array.from(new Set([oldPmId, ...deposedMinisters]))) {
+      await pushNotificationDoc(
+        uid,
+        'Queda do Gabinete nos Comuns',
+        `A Moção de Desconfiança foi aprovada (${yesCount}x${noCount}). Todos os cargos executivos foram encerrados sem afetar bens privados ou documentos.`,
+        'powers'
+      ).catch(() => {});
+    }
+    return buildUpdatedSnapshot({
+      world: nextWorld,
+      citizens: resTransition.citizens,
+      currentUser: resTransition.currentUser,
+    });
+  }
+
+  // Rejeitada
+  const nextWorld: WorldState = {
+    ...snap.world,
+    pmSuccessionCooldownUntil: cooldownUntil,
+    commonsNoConfidence: resolvedMotion,
+    commonsNoConfidenceHistory: nextHistory,
+  };
+  await persistWorldAndCargosForSuccession(nextWorld);
+  const title = 'Moção de Desconfiança Rejeitada nos Comuns';
+  const body = `Com ${yesCount} voto(s) Sim e ${noCount} Não, a Moção de Desconfiança contra o Governo ${motion.targetPmName} foi REJEITADA. O Gabinete permanece em funções e uma nova moção só poderá ser aberta após 7 dias.`;
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: 'act_of_parliament',
+    title,
+    body,
+    authorId: actorId,
+    authorName: actorName,
+    createdAt: now,
+  });
+  await pushOfficialPoliticalFeedPost({
+    authorId: actorId,
+    authorName: actorName,
+    label: 'Câmara dos Comuns · Plenário',
+    badge: 'Moção Rejeitada',
+    content: `${title} — ${body}`,
+    tag: 'politica',
+    now,
+  });
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+async function dissolveCommonsAndCallExtraordinaryElection(
+  snap: GameSnapshot,
+  now: number,
+  actorId: string,
+  actorName: string
+): Promise<GameSnapshot> {
+  const formation = snap.world.governmentFormation;
+  if (!formation || formation.status !== 'open') return snap;
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const schedule = buildExtraordinaryElectionSchedule(new Date(now));
+  const electionId = genId('elec');
+  const extraordinaryElection: Election = {
+    id: electionId,
+    title: 'Eleição Geral Extraordinária — Câmara dos Comuns',
+    office: 'commons_mps',
+    seatsCount: COMMONS_SEATS_CAPACITY,
+    nationScope: 'uk',
+    contestedHouses: ['commons'],
+    round: 1,
+    status: 'candidacy',
+    ...schedule,
+    createdBy: actorId,
+    candidates: [],
+    votesByHouse: {},
+    totalVotesByHouse: {},
+    votesByNation: {},
+    winnersByHouse: {},
+    hasVoted: false,
+    votedHouses: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  await firestoreMod.setDoc(firestoreMod.doc(db, 'eleicoes', electionId), {
+    ...extraordinaryElection,
+    createdAtMs: now,
+    updatedAtMs: now,
+    createdAt: firestoreMod.serverTimestamp(),
+    updatedAt: firestoreMod.serverTimestamp(),
+  });
+
+  const nextFormation: GovernmentFormationWindow = {
+    ...formation,
+    status: 'dissolved',
+    resolvedAt: now,
+    extraordinaryElectionId: electionId,
+  };
+  const nextWorld: WorldState = {
+    ...snap.world,
+    parliamentDissolved: true,
+    governmentFormation: nextFormation,
+  };
+  await persistWorldAndCargosForSuccession(nextWorld);
+
+  const title = 'Dissolução dos Comuns & Eleição Geral Extraordinária';
+  const body = `O prazo de 48 horas expirou sem que nenhum líder reunisse apoio de 4 dos 7 deputados da Câmara dos Comuns. A Casa dos Comuns foi automaticamente dissolvida e uma Eleição Geral Extraordinária foi convocada (horário de Brasília): Candidaturas de ${fmtStageDatePt(schedule.candidacyStart)} até ${fmtStageDatePt(schedule.candidacyEnd)} · Votação de ${fmtStageDatePt(schedule.votingStart)} até ${fmtStageDatePt(schedule.votingEnd)}.`;
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: 'electoral_commission',
+    title,
+    body,
+    authorId: actorId,
+    authorName: actorName,
+    createdAt: now,
+  });
+  await pushOfficialPoliticalFeedPost({
+    authorId: actorId,
+    authorName: actorName,
+    label: 'Parlamento & Comissão Eleitoral',
+    badge: 'Eleição Extraordinária',
+    content: `${title} — ${body}`,
+    tag: 'eleicoes',
+    now,
+  });
+
+  return buildUpdatedSnapshot({
+    world: nextWorld,
+    elections: [extraordinaryElection, ...(snap.elections || [])],
+  });
+}
+
+export async function fsOpenCommonsNoConfidence(reason?: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  if (me.isRoyalty) throw new Error('A Monarca não protocola moções partidárias nos Comuns.');
+  if (!hasCommonsSeat(snap.world, me.userId)) {
+    throw new Error(
+      'Apenas um dos 7 deputados da Câmara dos Comuns pode protocolar uma Moção de Desconfiança contra o Governo.'
+    );
+  }
+  if (snap.world.parliamentDissolved) {
+    throw new Error('A Câmara dos Comuns está dissolvida aguardando Eleição Geral Extraordinária.');
+  }
+  if (!snap.world.pmUserId) {
+    throw new Error('Não há Primeiro-Ministro em exercício para ser alvo de moção.');
+  }
+  const now = Date.now();
+  const cooldownLeft = getPmSuccessionCooldownRemainingMs(snap.world, now);
+  if (cooldownLeft > 0) {
+    const daysLeft = Math.ceil(cooldownLeft / 86_400_000);
+    throw new Error(
+      `Há uma trava de resfriamento de 7 dias ativa. Aguarde mais ${daysLeft} dia(s) para protocolar nova moção.`
+    );
+  }
+  if (snap.world.commonsNoConfidence?.status === 'open') {
+    throw new Error('Já existe uma Moção de Desconfiança aberta na Câmara dos Comuns.');
+  }
+  if (snap.world.governmentFormation?.status === 'open') {
+    throw new Error('Já há uma janela de formação de novo governo em andamento.');
+  }
+
+  const eligibleMpIds = (snap.world.commonsSeats || []).map((s) => s.userId);
+  if (eligibleMpIds.length === 0) {
+    throw new Error('A Câmara dos Comuns não possui deputados ativos.');
+  }
+  const pmCit = (snap.citizens || []).find((c) => c.userId === snap.world.pmUserId);
+  const cleanReason = (reason || '').trim().slice(0, 320);
+
+  const motion: CommonsNoConfidenceMotion = {
+    id: genId('noconf'),
+    targetPmUserId: snap.world.pmUserId,
+    targetPmName: snap.world.pmName || pmCit?.politicalName || 'Primeiro-Ministro',
+    targetPmParty: pmCit?.party,
+    openedById: me.userId,
+    openedByName: me.politicalName,
+    openedByParty: me.party,
+    ...(cleanReason ? { reason: cleanReason } : {}),
+    status: 'open',
+    startedAt: now,
+    endsAt: now + PM_MOTION_DURATION_MS,
+    eligibleMpIds,
+    votes: {},
+    yesCount: 0,
+    noCount: 0,
+  };
+
+  const nextWorld: WorldState = {
+    ...snap.world,
+    commonsNoConfidence: motion,
+  };
+  await persistWorldAndCargosForSuccession(nextWorld);
+
+  const title = 'Moção de Desconfiança Protocolada nos Comuns';
+  const body = `O deputado(a) ${me.politicalName} (${getPartyCodeOrLabel(me.party)}) protocolou uma Moção de Desconfiança contra o Governo ${motion.targetPmName}.${cleanReason ? ` Justificativa: "${cleanReason}".` : ''} Todos os 7 deputados têm 24 horas para votar (aprovação com 4 ou mais votos "Sim").`;
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: 'act_of_parliament',
+    title,
+    body,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: now,
+  });
+  await pushOfficialPoliticalFeedPost({
+    authorId: me.userId,
+    authorName: me.politicalName,
+    authorParty: me.party,
+    label: 'Câmara dos Comuns · Ordem do Dia',
+    badge: 'Desconfiança (24h)',
+    content: `${title} — ${body}`,
+    tag: 'politica',
+    now,
+  });
+  for (const mpId of eligibleMpIds) {
+    if (mpId !== me.userId) {
+      await pushNotificationDoc(
+        mpId,
+        'Moção de Desconfiança nos Comuns',
+        `${me.politicalName} abriu votação contra o Governo ${motion.targetPmName}. Vote Sim/Não na Câmara dos Comuns nas próximas 24h.`,
+        'powers'
+      ).catch(() => {});
+    }
+  }
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+export async function fsVoteCommonsNoConfidence(approve: boolean): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const motion = snap.world.commonsNoConfidence;
+  if (!motion || motion.status !== 'open') {
+    throw new Error('Não há Moção de Desconfiança aberta na Câmara dos Comuns.');
+  }
+  if (!hasCommonsSeat(snap.world, me.userId)) {
+    throw new Error(
+      'Apenas os 7 deputados com assento ativo na Câmara dos Comuns podem votar esta moção.'
+    );
+  }
+  const now = Date.now();
+  const nextVotes: Record<string, 'yes' | 'no'> = {
+    ...(motion.votes || {}),
+    [me.userId]: approve ? 'yes' : 'no',
+  };
+  const yesCount = Object.values(nextVotes).filter((v) => v === 'yes').length;
+  const noCount = Object.values(nextVotes).filter((v) => v === 'no').length;
+
+  const updatedMotion: CommonsNoConfidenceMotion = {
+    ...motion,
+    votes: nextVotes,
+    yesCount,
+    noCount,
+  };
+  const nextWorld: WorldState = {
+    ...snap.world,
+    commonsNoConfidence: updatedMotion,
+  };
+  const updatedSnap = buildUpdatedSnapshot({ world: nextWorld });
+
+  const totalEligible = Math.max(motion.eligibleMpIds.length, 1);
+  if (
+    yesCount >= COMMONS_ABSOLUTE_MAJORITY ||
+    noCount >= COMMONS_ABSOLUTE_MAJORITY ||
+    yesCount + noCount >= totalEligible ||
+    now >= motion.endsAt
+  ) {
+    return resolveCommonsNoConfidenceInternal(updatedSnap, now, me.userId, me.politicalName);
+  }
+  await persistWorldAndCargosForSuccession(nextWorld);
+  return updatedSnap;
+}
+
+async function applySupportToFormationLeader(
+  snap: GameSnapshot,
+  supporterId: string,
+  leaderUserId: string,
+  now: number,
+  updatedInvites?: GovernmentFormationInvite[]
+): Promise<GameSnapshot> {
+  const formation = snap.world.governmentFormation;
+  if (!formation || formation.status !== 'open') {
+    throw new Error('Não há janela de formação de governo aberta.');
+  }
+  if (!hasCommonsSeat(snap.world, supporterId)) {
+    throw new Error('Apenas deputados da Câmara dos Comuns podem declarar apoio.');
+  }
+  if (!hasCommonsSeat(snap.world, leaderUserId) || isLordsOnlyMember(snap.world, leaderUserId)) {
+    throw new Error('O(a) indicado(a) precisa ocupar assento ativo na Câmara dos Comuns.');
+  }
+  const leaderSeat = (snap.world.commonsSeats || []).find((s) => s.userId === leaderUserId);
+  const leaderCit = (snap.citizens || []).find((c) => c.userId === leaderUserId);
+  const leaderName = leaderCit?.politicalName || leaderSeat?.nome || 'Deputado(a)';
+  const leaderParty = leaderCit?.party || leaderSeat?.party || 'IND';
+
+  // Remove o apoiador de qualquer outro bloco anterior para garantir 1 apoio formal por deputado
+  const nextBids: GovernmentFormationWindow['bids'] = {};
+  for (const [lid, bid] of Object.entries(formation.bids || {})) {
+    const filtered = (bid.supporterIds || []).filter(
+      (id) => id !== supporterId && hasCommonsSeat(snap.world, id)
+    );
+    nextBids[lid] = { ...bid, supporterIds: filtered };
+  }
+  const existingTargetBid = nextBids[leaderUserId] || {
+    leaderUserId,
+    leaderName,
+    leaderParty,
+    supporterIds: [leaderUserId],
+    updatedAt: now,
+  };
+  const nextSupporters = Array.from(
+    new Set(
+      [...existingTargetBid.supporterIds, leaderUserId, supporterId].filter((id) =>
+        hasCommonsSeat(snap.world, id)
+      )
+    )
+  );
+  nextBids[leaderUserId] = {
+    ...existingTargetBid,
+    leaderName,
+    leaderParty,
+    supporterIds: nextSupporters,
+    updatedAt: now,
+  };
+
+  const formed = nextSupporters.length >= formation.majorityNeeded;
+  const nextFormation: GovernmentFormationWindow = {
+    ...formation,
+    invites: updatedInvites ?? formation.invites,
+    bids: nextBids,
+    ...(formed
+      ? {
+          status: 'formed' as const,
+          resolvedAt: now,
+          winnerUserId: leaderUserId,
+          winnerName: leaderName,
+        }
+      : {}),
+  };
+
+  const nextWorld: WorldState = {
+    ...snap.world,
+    governmentFormation: nextFormation,
+  };
+
+  if (formed) {
+    return installNewPrimeMinisterWithTransition({
+      snap,
+      world: nextWorld,
+      newPmUserId: leaderUserId,
+      newPmName: leaderName,
+      newPmParty: leaderParty,
+      oldPmUserId: formation.previousPmUserId,
+      oldPmName: formation.previousPmName,
+      title: `Novo Governo Formado: ${leaderName} é o(a) Primeiro-Ministro(a)!`,
+      body: `Dentro do prazo de 48 horas, ${leaderName} (${getPartyCodeOrLabel(leaderParty)}) reuniu o apoio formal de ${nextSupporters.length} dos 7 deputados da Câmara dos Comuns e assumiu imediatamente como Primeiro-Ministro(a) em 10 Downing Street.`,
+      actorId: supporterId,
+      actorName: (snap.citizens || []).find((c) => c.userId === supporterId)?.politicalName || leaderName,
+      now,
+    });
+  }
+
+  await persistWorldAndCargosForSuccession(nextWorld);
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+export async function fsSendGovernmentFormationInvite(
+  targetUserId: string
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const formation = snap.world.governmentFormation;
+  if (!formation || formation.status !== 'open') {
+    throw new Error('Não há janela de formação de governo aberta.');
+  }
+  const now = Date.now();
+  if (now >= formation.deadlineAt) {
+    return dissolveCommonsAndCallExtraordinaryElection(snap, now, me.userId, me.politicalName);
+  }
+  if (!hasCommonsSeat(snap.world, me.userId) || isLordsOnlyMember(snap.world, me.userId)) {
+    throw new Error('Apenas deputados da Câmara dos Comuns podem articular nova maioria.');
+  }
+  if (targetUserId === me.userId) {
+    return applySupportToFormationLeader(snap, me.userId, me.userId, now);
+  }
+  if (!hasCommonsSeat(snap.world, targetUserId)) {
+    throw new Error('O destinatário precisa ocupar um dos 7 assentos da Câmara dos Comuns.');
+  }
+  const targetSeat = (snap.world.commonsSeats || []).find((s) => s.userId === targetUserId);
+  const targetCit = (snap.citizens || []).find((c) => c.userId === targetUserId);
+  const targetName = targetCit?.politicalName || targetSeat?.nome || 'Deputado(a)';
+  const targetParty = targetCit?.party || targetSeat?.party || 'IND';
+
+  const existingPending = formation.invites.find(
+    (inv) =>
+      inv.fromUserId === me.userId && inv.toUserId === targetUserId && inv.status === 'pending'
+  );
+  if (existingPending) {
+    throw new Error(`Você já enviou um convite de coalizão pendente para ${targetName}.`);
+  }
+
+  const invite: GovernmentFormationInvite = {
+    id: genId('govinv'),
+    fromUserId: me.userId,
+    fromName: me.politicalName,
+    fromParty: me.party,
+    toUserId: targetUserId,
+    toName: targetName,
+    toParty: targetParty,
+    status: 'pending',
+    createdAt: now,
+  };
+  const nextInvites = [invite, ...formation.invites];
+  const myBid = formation.bids?.[me.userId] || {
+    leaderUserId: me.userId,
+    leaderName: me.politicalName,
+    leaderParty: me.party,
+    supporterIds: [me.userId],
+    updatedAt: now,
+  };
+  const nextFormation: GovernmentFormationWindow = {
+    ...formation,
+    invites: nextInvites,
+    bids: {
+      ...(formation.bids || {}),
+      [me.userId]: {
+        ...myBid,
+        supporterIds: Array.from(new Set([...(myBid.supporterIds || []), me.userId])),
+      },
+    },
+  };
+  const nextWorld: WorldState = {
+    ...snap.world,
+    governmentFormation: nextFormation,
+  };
+  await persistWorldAndCargosForSuccession(nextWorld);
+  await pushNotificationDoc(
+    targetUserId,
+    'Convite de Coalizão para Novo Governo',
+    `${me.politicalName} (${getPartyCodeOrLabel(me.party)}) convidou você para apoiar a formação de maioria na Câmara dos Comuns (meta: 4 de 7 deputados).`,
+    'powers'
+  ).catch(() => {});
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+export async function fsRespondGovernmentFormationInvite(
+  inviteId: string,
+  accept: boolean
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const formation = snap.world.governmentFormation;
+  if (!formation || formation.status !== 'open') {
+    throw new Error('Janela de formação de governo encerrada.');
+  }
+  const now = Date.now();
+  if (now >= formation.deadlineAt) {
+    return dissolveCommonsAndCallExtraordinaryElection(snap, now, me.userId, me.politicalName);
+  }
+  const inv = formation.invites.find((i) => i.id === inviteId && i.status === 'pending');
+  if (!inv) throw new Error('Convite de coalizão não encontrado.');
+  if (inv.toUserId !== me.userId) {
+    throw new Error('Somente o(a) deputado(a) convidado(a) pode responder.');
+  }
+
+  const nextInvites: GovernmentFormationInvite[] = formation.invites.map((i) =>
+    i.id === inviteId
+      ? { ...i, status: accept ? 'accepted' : 'rejected', respondedAt: now }
+      : i
+  );
+  if (accept) {
+    return applySupportToFormationLeader(snap, me.userId, inv.fromUserId, now, nextInvites);
+  }
+  const nextWorld: WorldState = {
+    ...snap.world,
+    governmentFormation: {
+      ...formation,
+      invites: nextInvites,
+    },
+  };
+  await persistWorldAndCargosForSuccession(nextWorld);
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+export async function fsDeclareGovernmentSupport(
+  leaderUserId: string
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  const formation = snap.world.governmentFormation;
+  if (!formation || formation.status !== 'open') {
+    throw new Error('Não há janela de formação de governo aberta.');
+  }
+  const now = Date.now();
+  if (now >= formation.deadlineAt) {
+    return dissolveCommonsAndCallExtraordinaryElection(snap, now, me.userId, me.politicalName);
+  }
+  return applySupportToFormationLeader(snap, me.userId, leaderUserId, now);
+}
+
+export async function fsCheckAutoResolvePmSuccession(): Promise<GameSnapshot | null> {
+  const snap = getLatestFirestoreSnapshot();
+  if (!snap || !snap.currentUser) return null;
+  const now = Date.now();
+  const actorId = snap.currentUser.userId;
+  const actorName = snap.currentUser.politicalName;
+  let current = snap;
+  let changed = false;
+
+  // 1. Checa rebeliões internas expiradas (24h)
+  for (const [code, rec] of Object.entries(current.world.parties || {})) {
+    if (rec?.rebellionMotion?.status === 'open' && now >= rec.rebellionMotion.endsAt) {
+      current = await resolvePartyRebellionInternal(current, code, now, actorId, actorName);
+      changed = true;
+    }
+    if (rec?.leadershipElection?.status === 'open' && now >= rec.leadershipElection.endsAt) {
+      current = await resolvePartyLeadershipElectionInternal(current, code, now, actorId, actorName);
+      changed = true;
+    }
+  }
+
+  // 2. Checa moção de desconfiança nos Comuns expirada (24h)
+  if (
+    current.world.commonsNoConfidence?.status === 'open' &&
+    now >= current.world.commonsNoConfidence.endsAt
+  ) {
+    current = await resolveCommonsNoConfidenceInternal(current, now, actorId, actorName);
+    changed = true;
+  }
+
+  // 3. Checa janela de formação de governo expirada (48h) -> Dissolução + Eleição Extraordinária
+  if (
+    current.world.governmentFormation?.status === 'open' &&
+    now >= current.world.governmentFormation.deadlineAt
+  ) {
+    current = await dissolveCommonsAndCallExtraordinaryElection(current, now, actorId, actorName);
+    changed = true;
+  }
+
+  return changed ? current : null;
+}
+
 

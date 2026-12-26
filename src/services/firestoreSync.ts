@@ -1246,6 +1246,12 @@ function splitWorldAndCargos(world: WorldState, adminMeta?: { adminClaimed: bool
     barNotes: world.barNotes || [],
     parties: world.parties || defaultWorldState().parties,
     hungParliament: world.hungParliament ?? null,
+    pmSuccessionCooldownUntil: world.pmSuccessionCooldownUntil ?? 0,
+    commonsNoConfidence: world.commonsNoConfidence ?? null,
+    commonsNoConfidenceHistory: Array.isArray(world.commonsNoConfidenceHistory)
+      ? world.commonsNoConfidenceHistory
+      : [],
+    governmentFormation: world.governmentFormation ?? null,
     christmasMode: world.christmasMode !== undefined ? Boolean(world.christmasMode) : true,
     mandateDurations: getMandateDurations(world.mandateDurations),
     officeMandates: world.officeMandates || {},
@@ -1484,6 +1490,15 @@ function assembleSnapshotFromSlices(
     barNotes: Array.isArray(m.barNotes) ? (m.barNotes as BarInstitutionalNote[]) : [],
     parties: (m.parties as WorldState['parties']) || baseWorld.parties,
     hungParliament: (m.hungParliament as WorldState['hungParliament']) ?? null,
+    pmSuccessionCooldownUntil:
+      typeof m.pmSuccessionCooldownUntil === 'number' ? m.pmSuccessionCooldownUntil : 0,
+    commonsNoConfidence:
+      (m.commonsNoConfidence as WorldState['commonsNoConfidence']) ?? null,
+    commonsNoConfidenceHistory: Array.isArray(m.commonsNoConfidenceHistory)
+      ? (m.commonsNoConfidenceHistory as WorldState['commonsNoConfidenceHistory'])
+      : [],
+    governmentFormation:
+      (m.governmentFormation as WorldState['governmentFormation']) ?? null,
     christmasMode: m.christmasMode !== undefined ? Boolean(m.christmasMode) : baseWorld.christmasMode,
     mandateDurations: getMandateDurations(m.mandateDurations as WorldState['mandateDurations']),
     officeMandates:

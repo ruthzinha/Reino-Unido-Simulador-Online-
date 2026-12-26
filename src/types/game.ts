@@ -525,6 +525,10 @@ export interface WorldState {
   barNotes?: BarInstitutionalNote[];
   parties?: Record<string, PartyRecord>;
   hungParliament?: HungParliamentState | null;
+  pmSuccessionCooldownUntil?: number;
+  commonsNoConfidence?: CommonsNoConfidenceMotion | null;
+  commonsNoConfidenceHistory?: CommonsNoConfidenceMotion[];
+  governmentFormation?: GovernmentFormationWindow | null;
   christmasMode: boolean;
   updatedAt?: number;
 }
@@ -613,11 +617,119 @@ export interface PartyEndorsement {
 
 export interface PartyHistoryEntry {
   id: string;
-  type: 'resignation' | 'vote_split' | 'board_election' | 'alliance' | 'endorsement';
+  type:
+    | 'resignation'
+    | 'vote_split'
+    | 'board_election'
+    | 'alliance'
+    | 'endorsement'
+    | 'rebellion'
+    | 'leadership_election';
   text: string;
   actorId: string;
   actorName: string;
   createdAt: number;
+}
+
+export interface PartyRebellionMotion {
+  id: string;
+  partyCode: string;
+  targetPmUserId: string;
+  targetPmName: string;
+  openedById: string;
+  openedByName: string;
+  reason?: string;
+  status: 'open' | 'approved' | 'rejected';
+  startedAt: number;
+  endsAt: number;
+  resolvedAt?: number;
+  eligibleMpIds: string[];
+  /** votes[mpUserId] = 'yes' | 'no' */
+  votes: Record<string, 'yes' | 'no'>;
+  yesCount: number;
+  noCount: number;
+}
+
+export interface PartyLeadershipElection {
+  id: string;
+  partyCode: string;
+  triggeredByMotionId?: string;
+  deposedPmUserId?: string;
+  deposedPmName?: string;
+  status: 'open' | 'closed';
+  startedAt: number;
+  endsAt: number;
+  closedAt?: number;
+  candidates: {
+    userId: string;
+    nome: string;
+    party: string;
+    registeredAt: number;
+  }[];
+  /** votes[voterUserId] = candidateUserId */
+  votes: Record<string, string>;
+  winnerUserId?: string | null;
+  winnerName?: string | null;
+  resolutionMethod?: 'votes' | 'single_candidate' | 'vice_leader' | 'senior_mp' | 'vacant';
+}
+
+export interface CommonsNoConfidenceMotion {
+  id: string;
+  targetPmUserId: string;
+  targetPmName: string;
+  targetPmParty?: string;
+  openedById: string;
+  openedByName: string;
+  openedByParty?: string;
+  reason?: string;
+  status: 'open' | 'approved' | 'rejected';
+  startedAt: number;
+  endsAt: number;
+  resolvedAt?: number;
+  eligibleMpIds: string[];
+  /** votes[mpUserId] = 'yes' | 'no' */
+  votes: Record<string, 'yes' | 'no'>;
+  yesCount: number;
+  noCount: number;
+}
+
+export interface GovernmentFormationInvite {
+  id: string;
+  fromUserId: string;
+  fromName: string;
+  fromParty: string;
+  toUserId: string;
+  toName: string;
+  toParty: string;
+  status: 'pending' | 'accepted' | 'rejected';
+  createdAt: number;
+  respondedAt?: number;
+}
+
+export interface GovernmentFormationBid {
+  leaderUserId: string;
+  leaderName: string;
+  leaderParty: string;
+  supporterIds: string[];
+  updatedAt: number;
+}
+
+export interface GovernmentFormationWindow {
+  id: string;
+  triggeredByMotionId?: string;
+  previousPmUserId?: string;
+  previousPmName?: string;
+  status: 'open' | 'formed' | 'dissolved';
+  startedAt: number;
+  deadlineAt: number;
+  resolvedAt?: number;
+  majorityNeeded: number;
+  eligibleMpIds: string[];
+  invites: GovernmentFormationInvite[];
+  bids: Record<string, GovernmentFormationBid>;
+  winnerUserId?: string | null;
+  winnerName?: string | null;
+  extraordinaryElectionId?: string | null;
 }
 
 export interface PartyChatMessage {
@@ -652,6 +764,8 @@ export interface PartyRecord {
   officialEndorsements?: Record<string, Record<string, PartyEndorsement>>;
   /** Recent institutional log of party resignations, vote splits, and governance events */
   history?: PartyHistoryEntry[];
+  rebellionMotion?: PartyRebellionMotion | null;
+  leadershipElection?: PartyLeadershipElection | null;
 }
 
 export interface GovernmentBudget {

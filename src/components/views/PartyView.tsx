@@ -58,6 +58,7 @@ import {
   sanitizeElectionTitlePt,
 } from '../../utils/electionCalendar';
 import { isCitizenCurrentlyImprisoned } from '../../utils/moderation';
+import { PartyRebellionPanel } from '../PartyRebellionPanel';
 import { PartyChatPanel } from '../PartyChatPanel';
 import { PartyLogoBadge } from '../PartyLogoBadge';
 import { PartyVoteSplitModal } from '../PartyVoteSplitModal';
@@ -674,7 +675,19 @@ export function PartyView({
 
       {/* 1. ABA VISÃO GERAL */}
       {activeTab === 'visao_geral' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="space-y-5">
+          <PartyRebellionPanel
+            partyCode={myParty.code}
+            partyName={myParty.name}
+            partyRec={myRec}
+            world={world}
+            me={me}
+            citizens={citizens}
+            onSnapshot={onSnapshot}
+            onNotify={onNotify}
+          />
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div className="lg:col-span-7 rounded-2xl border border-[#d4af37]/25 bg-[#121F46] p-5 space-y-4 text-xs">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-display text-lg font-bold text-white">Identidade Partidária</h3>
@@ -764,6 +777,7 @@ export function PartyView({
             </div>
           </div>
         </div>
+      </div>
       )}
 
       {/* 2. ABA FILIADOS (X) */}

@@ -217,6 +217,17 @@ import {
   fsRegisterInternalCandidate,
   fsCastInternalBallot,
   fsCloseInternalElection,
+  fsOpenPartyRebellion,
+  fsVotePartyRebellion,
+  fsCandidatePartyLeadership,
+  fsVotePartyLeadership,
+  fsFinalizePartyLeadershipElection,
+  fsOpenCommonsNoConfidence,
+  fsVoteCommonsNoConfidence,
+  fsSendGovernmentFormationInvite,
+  fsRespondGovernmentFormationInvite,
+  fsDeclareGovernmentSupport,
+  fsCheckAutoResolvePmSuccession,
   fsUpdateMandateDurations,
   fsCreateFictionalPerson,
   fsDeleteFictionalPerson,
@@ -2567,4 +2578,51 @@ export function releaseCitizen(
     targetUserId,
     releaseReason,
   });
+}
+
+export function openPartyRebellion(partyCode: string, reason?: string): Promise<GameSnapshot> {
+  return fsOpenPartyRebellion(partyCode, reason);
+}
+
+export function votePartyRebellion(partyCode: string, approve: boolean): Promise<GameSnapshot> {
+  return fsVotePartyRebellion(partyCode, approve);
+}
+
+export function candidatePartyLeadership(partyCode: string): Promise<GameSnapshot> {
+  return fsCandidatePartyLeadership(partyCode);
+}
+
+export function votePartyLeadership(partyCode: string, candidateUserId: string): Promise<GameSnapshot> {
+  return fsVotePartyLeadership(partyCode, candidateUserId);
+}
+
+export function finalizePartyLeadershipElection(partyCode: string): Promise<GameSnapshot> {
+  return fsFinalizePartyLeadershipElection(partyCode);
+}
+
+export function openCommonsNoConfidence(reason?: string): Promise<GameSnapshot> {
+  return fsOpenCommonsNoConfidence(reason);
+}
+
+export function voteCommonsNoConfidence(approve: boolean): Promise<GameSnapshot> {
+  return fsVoteCommonsNoConfidence(approve);
+}
+
+export function sendGovernmentFormationInvite(targetUserId: string): Promise<GameSnapshot> {
+  return fsSendGovernmentFormationInvite(targetUserId);
+}
+
+export function respondGovernmentFormationInvite(
+  inviteId: string,
+  accept: boolean
+): Promise<GameSnapshot> {
+  return fsRespondGovernmentFormationInvite(inviteId, accept);
+}
+
+export function declareGovernmentSupport(leaderUserId: string): Promise<GameSnapshot> {
+  return fsDeclareGovernmentSupport(leaderUserId);
+}
+
+export function checkAutoResolvePmSuccession(): Promise<GameSnapshot | null> {
+  return fsCheckAutoResolvePmSuccession();
 }
