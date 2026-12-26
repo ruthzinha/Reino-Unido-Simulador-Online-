@@ -228,6 +228,10 @@ interface StoredCitizen {
   creditScore: number;
   popularity: number;
   approvedBar: boolean;
+  barApprovedAt?: number;
+  barLicenseSignedBy?: string;
+  barLicenseSignedById?: string;
+  barLicenseSignedAt?: number;
   coursesCompleted: string[];
   universityDegree: string;
   universityDiplomas?: {
@@ -399,6 +403,7 @@ interface StoredGazette {
     | 'downing_street'
     | 'regional_gazette'
     | 'supreme_court'
+    | 'bar_association'
     | 'electoral_commission';
   title: string;
   body: string;
@@ -989,6 +994,7 @@ interface GameDatabase {
   lotteryTickets: StoredLotteryTicket[];
   christmasClaims: StoredChristmasClaim[];
   notifications?: StoredNotification[];
+  barExams?: any[];
 }
 
 function buildDefaultPublicUniversitiesServer(now = Date.now()): StoredCompany[] {
@@ -1399,6 +1405,7 @@ function createInitialDb(): GameDatabase {
     lotteryTickets: [],
     christmasClaims: [],
     notifications: [],
+    barExams: [],
   };
 }
 
@@ -1524,10 +1531,22 @@ function hydrateDb(parsed: Partial<GameDatabase>): GameDatabase {
       return { ...b, category: mappedCat };
     });
   const rawGazette = Array.isArray(parsed.gazette) ? parsed.gazette : base.gazette;
-  const gazetteHydrated: StoredGazette[] = rawGazette.map((g) => ({
-    ...g,
-    type: (g.type as string) === 'bbc_news' ? 'downing_street' : g.type,
-  }));
+  const gazetteHydrated: StoredGazette[] = rawGazette.map((g) => {
+    const mappedType = (g.type as string) === 'bbc_news' ? 'downing_street' : g.type;
+    const looksLikeBar =
+      mappedType === 'supreme_court' &&
+      (/^Edital do Exame da Ordem:/i.test(g.title || '') ||
+        /^Resultado Final do Exame da Ordem:/i.test(g.title || '') ||
+        /^Aprova[cç][aã]o na Ordem dos Advogados:/i.test(g.title || '') ||
+        /^Tribunal de [ÉE]tica da Ordem/i.test(g.title || '') ||
+        /^Nota Institucional da Ordem dos Advogados/i.test(g.title || '') ||
+        /Ordem dos Advogados/i.test(g.authorName || ''));
+    return {
+      ...g,
+      type: looksLikeBar ? 'bar_association' : mappedType,
+      authorName: looksLikeBar ? 'Ordem dos Advogados do Reino Unido' : g.authorName,
+    };
+  });
   return {
     ...base,
     ...parsed,
@@ -1623,6 +1642,7 @@ function hydrateDb(parsed: Partial<GameDatabase>): GameDatabase {
     approvals: Array.isArray(parsed.approvals) ? parsed.approvals : [],
     polls: Array.isArray(parsed.polls) ? parsed.polls : [],
     lotteryTickets: Array.isArray(parsed.lotteryTickets) ? parsed.lotteryTickets : [],
+    barExams: Array.isArray(parsed.barExams) ? parsed.barExams : [],
     notifications: Array.isArray(parsed.notifications)
       ? parsed.notifications.filter((n) => n && typeof n.createdAt === 'number' && Date.now() - n.createdAt <= 3 * 24 * 60 * 60 * 1000)
       : [],
@@ -1900,6 +1920,7 @@ function buildUserSnapshot(me: StoredCitizen | null) {
     approvals: dbState.approvals,
     polls: dbState.polls,
     lotteryTickets: dbState.lotteryTickets,
+    barExams: dbState.barExams || [],
     claims,
     notifications: (dbState.notifications || []).filter(
       (n) =>
@@ -2637,6 +2658,7 @@ async function startServer() {
         return;
       }
       me.approvedBar = true;
+      me.barApprovedAt = me.barApprovedAt || Date.now();
       me.popularity += 15;
     } else if (kind === 'course') {
       const courseId = cleanStr(req.body?.courseId, 24);
@@ -5734,11 +5756,11 @@ async function startServer() {
     dbState.world.barEthicsCases = [item, ...list];
     dbState.gazette.unshift({
       id: newId('gaz'),
-      type: 'supreme_court',
+      type: 'bar_association',
       title: `Tribunal de Ética da Ordem · ${item.number}`,
       body: `Advogado(a): ${targetCit.politicalName} (${targetRegCode}) · Infração: ${infractionTitle} · Decisão: ${decisionNote}`,
       authorId: me.userId,
-      authorName: `Ordem dos Advogados · ${me.politicalName}`,
+      authorName: 'Ordem dos Advogados do Reino Unido',
       createdAt: now,
     });
     commitAndBroadcast();
@@ -5774,14 +5796,196 @@ async function startServer() {
     dbState.world.barNotes = [note, ...list];
     dbState.gazette.unshift({
       id: newId('gaz'),
-      type: 'supreme_court',
+      type: 'bar_association',
       title: `Nota Institucional da Ordem dos Advogados · ${title}`,
       body: `${note.number} — ${body}`,
       authorId: me.userId,
-      authorName: `Presidência da Ordem · ${me.politicalName}`,
+      authorName: 'Ordem dos Advogados do Reino Unido',
       ...att,
       createdAt: now,
     });
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
+  app.post('/api/bar-exams', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    if (!me.isRoyalty && dbState.world.barPresidentId !== me.userId) {
+      res.status(403).json({ error: 'Apenas o Presidente da Ordem dos Advogados ou a Coroa pode publicar um Exame da Ordem.' });
+      return;
+    }
+    const title = cleanStr(req.body?.title, 120);
+    const description = cleanStr(req.body?.description, 400);
+    const minScorePct = Math.max(1, Math.min(100, Math.round(Number(req.body?.minScorePct) || 70)));
+    const deadlineAt = typeof req.body?.deadlineAt === 'number' && Number.isFinite(req.body.deadlineAt) ? req.body.deadlineAt : null;
+    const rawQuestions = Array.isArray(req.body?.questions) ? req.body.questions : [];
+    if (!title || rawQuestions.length === 0) {
+      res.status(400).json({ error: 'Informe título e ao menos uma questão para o Exame da Ordem.' });
+      return;
+    }
+    const questions = rawQuestions.map((q: any) => ({
+      id: cleanStr(q?.id, 40) || newId('q'),
+      prompt: cleanStr(q?.prompt, 500),
+      options: Array.isArray(q?.options) ? q.options.map((o: any) => cleanStr(o, 240)).filter(Boolean) : [],
+      correctIndex: Math.max(0, Number(q?.correctIndex) || 0),
+    }));
+    const now = Date.now();
+    const prev = (dbState.barExams || []).map((ex: any) =>
+      ex.status === 'open' ? { ...ex, status: 'closed', closedAt: now } : ex
+    );
+    const newExam = {
+      id: newId('bar'),
+      title,
+      description,
+      minScorePct,
+      deadlineAt,
+      status: 'open',
+      questions,
+      attempts: [],
+      createdBy: me.userId,
+      createdByName: me.politicalName,
+      createdAt: now,
+      closedAt: null,
+    };
+    dbState.barExams = [newExam, ...prev];
+    dbState.gazette.unshift({
+      id: newId('gaz'),
+      type: 'bar_association',
+      title: `Edital do Exame da Ordem: ${title}`,
+      body: `A Presidência da Ordem dos Advogados do Reino Unido (${me.politicalName}) convocou novo exame oficial (${questions.length} questões, nota mínima ${minScorePct}%).`,
+      authorId: me.userId,
+      authorName: 'Ordem dos Advogados do Reino Unido',
+      createdAt: now,
+    });
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
+  app.post('/api/bar-exams/:examId/close', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    if (!me.isRoyalty && dbState.world.barPresidentId !== me.userId) {
+      res.status(403).json({ error: 'Apenas o Presidente da Ordem dos Advogados ou a Coroa pode encerrar o Exame da Ordem.' });
+      return;
+    }
+    const exams = dbState.barExams || [];
+    const exam = exams.find((ex: any) => ex.id === req.params.examId);
+    if (!exam) {
+      res.status(404).json({ error: 'Exame não encontrado.' });
+      return;
+    }
+    const now = Date.now();
+    exam.status = 'closed';
+    exam.closedAt = now;
+    const approvedNames: string[] = [];
+    for (const att of exam.attempts || []) {
+      if (att.passed && att.userId) {
+        const cit = dbState.citizens[att.userId];
+        if (cit && !cit.isRoyalty) {
+          cit.approvedBar = true;
+          cit.barApprovedAt = cit.barApprovedAt || att.submittedAt || now;
+          cit.updatedAt = now;
+        }
+        if (att.politicalName && !approvedNames.includes(att.politicalName)) {
+          approvedNames.push(att.politicalName);
+        }
+      }
+    }
+    if (approvedNames.length > 0) {
+      dbState.gazette.unshift({
+        id: newId('gaz'),
+        type: 'bar_association',
+        title: `Resultado Final do Exame da Ordem: ${exam.title}`,
+        body: `Exame encerrado pela Ordem dos Advogados do Reino Unido. Aprovado(s) e inscrito(s) no Quadro Oficial (${approvedNames.length}): ${approvedNames.join(', ')}.`,
+        authorId: me.userId,
+        authorName: 'Ordem dos Advogados do Reino Unido',
+        createdAt: now,
+      });
+    }
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
+  app.post('/api/bar-exams/submit', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me || !requireNotImprisoned(me, res)) return;
+    const examId = cleanStr(req.body?.examId, 80);
+    const answers = Array.isArray(req.body?.answers) ? req.body.answers : [];
+    const exam = (dbState.barExams || []).find((ex: any) => ex.id === examId);
+    if (!exam) {
+      res.status(404).json({ error: 'Exame da Ordem não encontrado.' });
+      return;
+    }
+    if (exam.status !== 'open') {
+      res.status(400).json({ error: 'Este Exame da Ordem já foi encerrado.' });
+      return;
+    }
+    if (exam.deadlineAt && Date.now() > exam.deadlineAt) {
+      res.status(400).json({ error: 'O prazo deste Exame da Ordem já encerrou.' });
+      return;
+    }
+    if ((exam.attempts || []).some((a: any) => a.userId === me.userId)) {
+      res.status(400).json({ error: 'Você já enviou sua prova para este Exame da Ordem.' });
+      return;
+    }
+    const totalQuestions = exam.questions.length;
+    let correctCount = 0;
+    const normalizedAnswers = exam.questions.map((q: any, qIdx: number) => {
+      const choice = Number(answers[qIdx]);
+      if (choice === q.correctIndex) correctCount += 1;
+      return Number.isFinite(choice) ? choice : -1;
+    });
+    const scorePct = totalQuestions > 0 ? Math.round((correctCount / totalQuestions) * 100) : 0;
+    const passed = scorePct >= exam.minScorePct;
+    const now = Date.now();
+    const attempt = {
+      userId: me.userId,
+      politicalName: me.politicalName,
+      answers: normalizedAnswers,
+      correctCount,
+      totalQuestions,
+      scorePct,
+      passed,
+      submittedAt: now,
+    };
+    exam.attempts = [attempt, ...(exam.attempts || [])];
+    if (passed) {
+      me.approvedBar = true;
+      me.barApprovedAt = me.barApprovedAt || now;
+      me.updatedAt = now;
+      dbState.gazette.unshift({
+        id: newId('gaz'),
+        type: 'bar_association',
+        title: `Aprovação na Ordem dos Advogados: ${me.politicalName}`,
+        body: `Certifica-se que ${me.politicalName} foi aprovado(a) no "${exam.title}" com aproveitamento de ${scorePct}% (${correctCount}/${totalQuestions}), recebendo habilitação profissional e Carteira Oficial da Ordem dos Advogados do Reino Unido.`,
+        authorId: me.userId,
+        authorName: 'Ordem dos Advogados do Reino Unido',
+        createdAt: now,
+      });
+    }
+    commitAndBroadcast();
+    res.json({ snapshot: buildUserSnapshot(me), passed, scorePct, correctCount, totalQuestions });
+  });
+
+  app.post('/api/bar/sign-license', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    if (dbState.world.barPresidentId !== me.userId) {
+      res.status(403).json({ error: 'Somente o Presidente da Ordem dos Advogados pode assinar carteiras profissionais.' });
+      return;
+    }
+    const targetUserId = cleanStr(req.body?.targetUserId, 80);
+    const targetCit = dbState.citizens[targetUserId];
+    if (!targetCit || targetCit.isRoyalty || !targetCit.approvedBar) {
+      res.status(400).json({ error: 'Advogado(a) habilitado(a) não encontrado(a) para assinatura da carteira.' });
+      return;
+    }
+    const now = Date.now();
+    targetCit.barLicenseSignedBy = me.politicalName;
+    targetCit.barLicenseSignedById = me.userId;
+    targetCit.barLicenseSignedAt = now;
+    targetCit.updatedAt = now;
     commitAndBroadcast();
     res.json(buildUserSnapshot(me));
   });
@@ -6220,6 +6424,7 @@ async function startServer() {
       'downing_street',
       'regional_gazette',
       'supreme_court',
+      'bar_association',
       'electoral_commission',
     ];
     const type = validTypes.includes(req.body?.type) ? req.body.type : 'downing_street';
@@ -6238,6 +6443,11 @@ async function startServer() {
         (dbState.world.devolvedSeats?.[nat] || []).some((s) => s.userId === me.userId)
     );
     const isJudge = isSupremeJudge(me.userId);
+    const isBarLeader = Boolean(
+      me.isRoyalty ||
+        dbState.world.barPresidentId === me.userId ||
+        dbState.world.barVicePresidentId === me.userId
+    );
     const isComm = isElectoralCommissioner(me.userId) || Boolean(me.isRoyalty);
 
     if ((type === 'royal_proclamation' || type === 'royal_assent') && !isCrown) {
@@ -6260,6 +6470,10 @@ async function startServer() {
       res.status(403).json({ error: 'Apenas Juízes da Suprema Corte publicam na seção da Suprema Corte da Gazeta Oficial do Reino Unido.' });
       return;
     }
+    if (type === 'bar_association' && !isBarLeader) {
+      res.status(403).json({ error: 'Apenas a Diretoria da Ordem dos Advogados do Reino Unido publica nesta seção da Gazeta Oficial.' });
+      return;
+    }
     if (type === 'electoral_commission' && !isComm) {
       res.status(403).json({ error: 'Apenas membros da Comissão Eleitoral publicam nesta seção da Gazeta Oficial do Reino Unido.' });
       return;
@@ -6278,7 +6492,7 @@ async function startServer() {
       title,
       body,
       authorId: me.userId,
-      authorName: me.politicalName,
+      authorName: type === 'bar_association' ? 'Ordem dos Advogados do Reino Unido' : me.politicalName,
       nationScope: VALID_NATIONS.has(req.body?.nationScope) ? req.body.nationScope : 'uk',
       ...att,
       createdAt: Date.now(),
@@ -8991,6 +9205,37 @@ async function startServer() {
     for (const cit of Object.values(dbState.citizens)) {
       if (!formalIdHolders.has(cit.userId)) {
         cit.ukIdNumber = '';
+      }
+    }
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
+  app.post('/api/admin/purge-test-bar', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    if (!me.isRoyalty) {
+      res.status(403).json({ error: 'Somente a Administradora / Casa Real pode limpar registros de teste da Ordem.' });
+      return;
+    }
+    dbState.barExams = (dbState.barExams || []).filter((ex: any) => {
+      const t = String(ex?.title || '').trim();
+      return !(/^teste$/i.test(t) || /^exame\s+da\s+ordem\s*[-:]\s*teste$/i.test(t));
+    });
+    dbState.gazette = (dbState.gazette || []).filter((g) => {
+      const t = String(g?.title || '').trim();
+      if (/^Edital do Exame da Ordem:\s*Teste$/i.test(t)) return false;
+      if (/^Aprova[cç][aã]o na Ordem dos Advogados:/i.test(t) && /\bno\s+"Teste"\s+com\b/i.test(g?.body || '')) {
+        return false;
+      }
+      return true;
+    });
+    for (const ex of dbState.barExams || []) {
+      for (const att of ex.attempts || []) {
+        if (att.passed && att.userId && dbState.citizens[att.userId] && !dbState.citizens[att.userId].isRoyalty) {
+          dbState.citizens[att.userId].approvedBar = true;
+          dbState.citizens[att.userId].barApprovedAt = dbState.citizens[att.userId].barApprovedAt || att.submittedAt || Date.now();
+        }
       }
     }
     commitAndBroadcast();

@@ -59,6 +59,7 @@ import {
   adminDeleteLegacyCourse,
   adminDeleteNotaryDoc,
   adminDeleteSessionMinute,
+  adminPurgeTestBarRecords,
   authorizeCompany,
   createFictionalPerson,
   crownInvitePrimeMinister,
@@ -655,6 +656,19 @@ export function RoyalAdminView({
       onNotify(`${label} apagado definitivamente do Firebase.`);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao excluir certificado/diploma.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handlePurgeTestBarRecords() {
+    setBusy(true);
+    try {
+      const next = await adminPurgeTestBarRecords(sessionToken);
+      onSnapshot(next);
+      onNotify('Registros de teste da Ordem dos Advogados removidos! Advogados aprovados válidos foram preservados.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao limpar registros de teste da Ordem.');
     } finally {
       setBusy(false);
     }
@@ -2009,6 +2023,14 @@ export function RoyalAdminView({
                   {f.label}
                 </button>
               ))}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handlePurgeTestBarRecords}
+                className="ml-auto px-3 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-[11px] font-bold transition-colors disabled:opacity-50"
+              >
+                Limpar Testes da Ordem (Preservar Advogados)
+              </button>
             </div>
 
             {visibleMinutes.length === 0 && visibleGazetteHistory.length === 0 ? (

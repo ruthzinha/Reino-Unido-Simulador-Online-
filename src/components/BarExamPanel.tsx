@@ -61,7 +61,13 @@ export function BarExamPanel({
 }: BarExamPanelProps) {
   const isBarPresident = world.barPresidentId === me.userId;
   const canManageExams = isBarPresident || isRoyalAdmin;
-  const myBarStatus = getCitizenBarStatus(me, world);
+  const myBarStatus = getCitizenBarStatus(me, world, undefined, barExams);
+  const isMeBarApproved = Boolean(!me.isRoyalty && (me.approvedBar || myBarStatus.isRegistered));
+
+  const openStatusExam = useMemo(
+    () => barExams.find((ex) => ex.status === 'open') || null,
+    [barExams]
+  );
 
   const openExam = useMemo(
     () =>
@@ -396,20 +402,21 @@ export function BarExamPanel({
         )}
 
         {/* Active Exam Management Banner for President */}
-        {canManageExams && openExam && (
+        {canManageExams && openStatusExam && (
           <div className="p-3.5 rounded-xl bg-[#121F46] border border-[#D4AF37]/30 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div>
               <div className="font-bold text-[#F5D77A]">
-                Exame Vigente: {openExam.title}
+                Exame Vigente: {openStatusExam.title}
               </div>
               <div className="text-slate-400 mt-0.5">
-                {openExam.questions.length} questão(ões) · Mínimo {openExam.minScorePct}% · {(openExam.attempts || []).length} submissão(ões)
+                {openStatusExam.questions.length} questão(ões) · Mínimo {openStatusExam.minScorePct}% · {(openStatusExam.attempts || []).length} submissão(ões)
+                {openStatusExam.deadlineAt && Date.now() > openStatusExam.deadlineAt ? ' · Prazo expirado (aguardando encerramento)' : ''}
               </div>
             </div>
             <button
               type="button"
               disabled={busy}
-              onClick={() => handleCloseExam(openExam.id)}
+              onClick={() => handleCloseExam(openStatusExam.id)}
               className="px-3 py-1.5 rounded-lg bg-rose-600/80 hover:bg-rose-600 text-white font-bold"
             >
               Encerrar Exame
@@ -418,7 +425,7 @@ export function BarExamPanel({
         )}
 
         {/* Candidate Flow */}
-        {me.approvedBar ? (
+        {isMeBarApproved ? (
           <div className="space-y-3">
             <BarLicenseCard
               citizen={me}

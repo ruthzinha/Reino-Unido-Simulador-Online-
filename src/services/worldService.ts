@@ -222,6 +222,7 @@ import {
   fsAdminDeleteBill,
   fsAdminDeleteDecree,
   fsAdminDeleteGazetteEntry,
+  fsAdminPurgeTestBarRecords,
   fsAdminDeleteSessionMinute,
   fsAdminDeleteDiploma,
   fsAdminDeleteLegacyCourse,
@@ -2379,6 +2380,11 @@ export function adminDeleteGazetteEntry(
 ): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsAdminDeleteGazetteEntry(entryId);
   return apiRequest<GameSnapshot>(`/api/admin/gazette/${entryId}`, 'DELETE', token);
+}
+
+export function adminPurgeTestBarRecords(token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsAdminPurgeTestBarRecords();
+  return apiRequest<GameSnapshot>('/api/admin/purge-test-bar', 'POST', token, {});
 }
 
 export function adminDeleteSessionMinute(

@@ -180,7 +180,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "type": { "type": "string", "enum": ["royal_proclamation", "royal_assent", "act_of_parliament", "downing_street", "regional_gazette", "supreme_court", "electoral_commission"] },
+        "type": { "type": "string", "enum": ["royal_proclamation", "royal_assent", "act_of_parliament", "downing_street", "regional_gazette", "supreme_court", "bar_association", "electoral_commission"] },
         "title": { "type": "string", "minLength": 3, "maxLength": 140 },
         "body": { "type": "string", "minLength": 3, "maxLength": 1000 },
         "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },

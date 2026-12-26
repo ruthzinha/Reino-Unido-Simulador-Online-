@@ -29,7 +29,7 @@ import type {
   WorldState,
 } from '../types/game';
 import { notarySignDoc, royalSignNotaryDoc, signBarLicense } from '../services/worldService';
-import { getCitizenBarStatus } from '../utils/barAssociation';
+import { getCitizenBarStatus, getRegisteredBarLawyers, hasPassedAnyBarExam } from '../utils/barAssociation';
 import { BarLicenseCard } from './BarLicenseCard';
 import { BirthCertificateModal } from './BirthCertificateModal';
 import {
@@ -296,10 +296,18 @@ export function ProfileDocumentsSection({
   }, [diplomas, citizen.coursesCompleted, citizen.universityDegree]);
 
   const docsCount = linkedNotaryDocs.length;
+  const isBarApproved = Boolean(
+    !citizen.isRoyalty &&
+      (citizen.approvedBar || hasPassedAnyBarExam(citizen.userId, barExams))
+  );
+  const registeredBarLawyersList = useMemo(
+    () => getRegisteredBarLawyers(citizens, world, undefined, barExams),
+    [citizens, world, barExams]
+  );
 
   const credentialsCount =
     diplomas.length +
-    (citizen.approvedBar ? 1 : 0) +
+    (isBarApproved ? 1 : 0) +
     legacyCourses.length;
 
   const twoColGrid = 'grid-cols-1 sm:grid-cols-2';
@@ -541,21 +549,21 @@ export function ProfileDocumentsSection({
           <div className="space-y-2.5">
             <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
               <Award className="w-3.5 h-3.5" />
-              <span>Certificados ({(citizen.approvedBar ? 1 : 0) + legacyCourses.length})</span>
+              <span>Certificados ({(isBarApproved ? 1 : 0) + legacyCourses.length})</span>
             </h4>
 
-            {!citizen.approvedBar && legacyCourses.length === 0 ? (
+            {!isBarApproved && legacyCourses.length === 0 ? (
               <div className="p-4 rounded-2xl bg-[#121F46]/40 border border-white/10 text-xs text-blue-100/75">
                 Nenhum certificado profissional ou acadêmico registrado.
               </div>
             ) : (
               <div className="space-y-3">
-                {citizen.approvedBar && (
+                {isBarApproved && (
                   <div className="max-w-[500px]">
                     <BarLicenseCard
                       citizen={citizen}
-                      registeredLawyers={citizens.filter((c) => !c.isRoyalty && Boolean(c.approvedBar))}
-                      barStatus={getCitizenBarStatus(citizen, world)}
+                      registeredLawyers={registeredBarLawyersList}
+                      barStatus={getCitizenBarStatus(citizen, world, undefined, barExams)}
                       barExams={barExams}
                       notaryDocs={notaryDocs}
                       canSign={canSignBarCard}

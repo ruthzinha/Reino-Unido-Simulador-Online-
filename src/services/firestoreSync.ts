@@ -68,6 +68,8 @@ let notifCleanupLastAttemptAt = 0;
 let courtCaseCleanupLastAttemptAt = 0;
 let legacyElectionCleanupLastAttemptAt = 0;
 let legacyAuditCleanupLastAttemptAt = 0;
+let legacyBarCleanupLastAttemptAt = 0;
+let barApprovalBackfillLastAttemptAt = 0;
 
 // Corte fixo para expurgo definitivo dos pleitos encerrados de teste e pleitos legados para PM direto
 const LEGACY_FINISHED_ELECTIONS_CUTOFF_MS = Date.UTC(2026, 11, 24, 23, 56, 0);
@@ -102,6 +104,39 @@ function isLegacyPurgedAuditReport(r: AuditReport): boolean {
   const ts = r.createdAt || 0;
   if (ts === 0 || ts <= LEGACY_AUDIT_CUTOFF_MS) return true;
   return false;
+}
+
+function isLegacyPurgedBarExam(ex: BarExam): boolean {
+  if (!ex) return false;
+  const t = (ex.title || '').trim();
+  return /^teste$/i.test(t) || /^exame\s+da\s+ordem\s*[-:]\s*teste$/i.test(t);
+}
+
+function isLegacyPurgedBarGazetteEntry(g: GazetteEntry): boolean {
+  if (!g) return false;
+  const t = (g.title || '').trim();
+  if (/^Edital do Exame da Ordem:\s*Teste$/i.test(t)) return true;
+  if (/^Aprova[cç][aã]o na Ordem dos Advogados:/i.test(t) && /\bno\s+"Teste"\s+com\b/i.test(g.body || '')) {
+    return true;
+  }
+  return false;
+}
+
+function isBarAssociationGazetteEntry(g: GazetteEntry): boolean {
+  const title = (g.title || '').trim();
+  const author = (g.authorName || '').trim();
+  return (
+    g.type === 'bar_association' ||
+    /^Edital do Exame da Ordem\s*:/i.test(title) ||
+    /^Resultado Final do Exame da Ordem\s*:/i.test(title) ||
+    /^Aprova[cç][aã]o na Ordem dos Advogados\s*:/i.test(title) ||
+    /^Tribunal de [ÉE]tica da Ordem\b/i.test(title) ||
+    /^Nota Institucional da Ordem dos Advogados\b/i.test(title) ||
+    /Elei[cç][aã]o Interna\s*·\s*Ordem dos Advogados/i.test(title) ||
+    /Posse\s*·\s*Ordem dos Advogados/i.test(title) ||
+    /^Ordem dos Advogados/i.test(author) ||
+    /^Presid[êe]ncia da Ordem/i.test(author)
+  );
 }
 
 function hasRealAwardedConcession(companyId: string, worldTenders: WorldState['tenders']): boolean {
@@ -300,6 +335,64 @@ function persistLegacyAuditCleanupIfNeeded(
       { merge: true }
     )
     .catch(() => {});
+}
+
+function persistLegacyBarCleanupIfNeeded(
+  purgedGazetteIds: string[],
+  cleanedBarExams: BarExam[],
+  shouldUpdateBarExams: boolean,
+  isAdminUser: boolean
+): void {
+  if (!isAdminUser || (purgedGazetteIds.length === 0 && !shouldUpdateBarExams)) return;
+  const now = Date.now();
+  if (now - legacyBarCleanupLastAttemptAt < 15000) return;
+  const bundle = getFirebaseBundle();
+  if (!bundle?.auth?.currentUser) return;
+  legacyBarCleanupLastAttemptAt = now;
+  const { firestoreMod, db } = bundle;
+  for (const gid of purgedGazetteIds) {
+    firestoreMod.deleteDoc(firestoreMod.doc(db, 'noticias', gid)).catch(() => {});
+  }
+  if (shouldUpdateBarExams) {
+    firestoreMod
+      .setDoc(
+        firestoreMod.doc(db, 'extras', 'bar_exams'),
+        { items: cleanedBarExams, updatedAt: firestoreMod.serverTimestamp() },
+        { merge: true }
+      )
+      .catch(() => {});
+  }
+}
+
+function persistBarApprovalsHealIfNeeded(
+  healTargets: { userId: string; approvedAt: number }[],
+  currentUid: string | null,
+  isAdminUser: boolean
+): void {
+  const actionable = healTargets.filter(
+    (t) => isAdminUser || (currentUid && t.userId === currentUid)
+  );
+  if (actionable.length === 0) return;
+  const now = Date.now();
+  if (now - barApprovalBackfillLastAttemptAt < 15000) return;
+  const bundle = getFirebaseBundle();
+  if (!bundle?.auth?.currentUser) return;
+  barApprovalBackfillLastAttemptAt = now;
+  const { firestoreMod, db } = bundle;
+  for (const target of actionable) {
+    firestoreMod
+      .setDoc(
+        firestoreMod.doc(db, 'jogadores', target.userId),
+        {
+          approvedBar: true,
+          barApprovedAt: target.approvedAt,
+          updatedAtMs: now,
+          updatedAt: firestoreMod.serverTimestamp(),
+        },
+        { merge: true }
+      )
+      .catch(() => {});
+  }
 }
 
 export const PLAYER_UID_STORAGE_KEY = 'reino_unido_firestore_uid';
@@ -1355,12 +1448,42 @@ function assembleSnapshotFromSlices(
     updatedAt: tsToMillis(m.updatedAtMs ?? m.updatedAt),
   };
 
-  const citizens = Array.from(slices.jogadores.values()).sort(
-    (a, b) => (a.createdAt || 0) - (b.createdAt || 0)
-  );
+  const rawBarExamsDoc = slices.extras.get('bar_exams') as { items?: BarExam[] } | undefined;
+  const rawBarExamsList = Array.isArray(rawBarExamsDoc?.items) ? rawBarExamsDoc.items : [];
+  const barExams = rawBarExamsList.filter((ex) => !isLegacyPurgedBarExam(ex));
+  const passedBarAttemptByUser = new Map<string, number>();
+  for (const ex of barExams) {
+    for (const att of ex.attempts || []) {
+      if (att.passed && att.userId) {
+        const prev = passedBarAttemptByUser.get(att.userId);
+        const attTime = typeof att.submittedAt === 'number' && att.submittedAt > 0 ? att.submittedAt : Date.now();
+        if (!prev || attTime < prev) {
+          passedBarAttemptByUser.set(att.userId, attTime);
+        }
+      }
+    }
+  }
+
+  const barHealTargets: { userId: string; approvedAt: number }[] = [];
+  const citizens = Array.from(slices.jogadores.values())
+    .map((c) => {
+      if (c.isRoyalty) return c;
+      const passedAt = passedBarAttemptByUser.get(c.userId);
+      if (passedAt && !c.approvedBar) {
+        const resolvedAt = c.barApprovedAt || passedAt;
+        barHealTargets.push({ userId: c.userId, approvedAt: resolvedAt });
+        return {
+          ...c,
+          approvedBar: true,
+          barApprovedAt: resolvedAt,
+        };
+      }
+      return c;
+    })
+    .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
 
   const bundleAuthUser = getFirebaseBundle()?.auth?.currentUser;
-  let currentUser = playerUid ? slices.jogadores.get(playerUid) || null : null;
+  let currentUser = playerUid ? citizens.find((c) => c.userId === playerUid) || null : null;
   if (!currentUser && playerUid) {
     currentUser = citizens.find((c) => c.userId === playerUid || c.uid === playerUid) || null;
   }
@@ -1370,6 +1493,13 @@ function assembleSnapshotFromSlices(
       citizens.find((c) => c.uid === bundleAuthUser.uid || c.userId === bundleAuthUser.uid) ||
       (authEmail ? citizens.find((c) => (c.email || '').trim().toLowerCase() === authEmail) : undefined) ||
       null;
+  }
+  if (barHealTargets.length > 0) {
+    persistBarApprovalsHealIfNeeded(
+      barHealTargets,
+      currentUser?.userId || playerUid || null,
+      Boolean(currentUser?.isRoyalty)
+    );
   }
   const adminEmailNorm = typeof m.adminEmail === 'string' && m.adminEmail ? m.adminEmail.trim().toLowerCase() : 'ruthzinha2002@gmail.com';
   const adminExists =
@@ -1517,11 +1647,39 @@ function assembleSnapshotFromSlices(
     );
   }
 
-  const gazette: GazetteEntry[] = Array.from(slices.noticias.values())
-    .map((g) => ({
-      ...g,
-      type: (g.type as string) === 'bbc_news' ? 'downing_street' : g.type,
-    }))
+  const allRawGazette = Array.from(slices.noticias.values());
+  const purgedBarGazetteIds = allRawGazette
+    .filter((g) => isLegacyPurgedBarGazetteEntry(g))
+    .map((g) => g.id);
+
+  if (purgedBarGazetteIds.length > 0 || barExams.length !== rawBarExamsList.length) {
+    persistLegacyBarCleanupIfNeeded(
+      purgedBarGazetteIds,
+      barExams,
+      barExams.length !== rawBarExamsList.length,
+      Boolean(currentUser?.isRoyalty)
+    );
+  }
+
+  const gazette: GazetteEntry[] = allRawGazette
+    .filter((g) => !isLegacyPurgedBarGazetteEntry(g))
+    .map((g) => {
+      const baseType = (g.type as string) === 'bbc_news' ? 'downing_street' : g.type;
+      if (isBarAssociationGazetteEntry({ ...g, type: baseType })) {
+        return {
+          ...g,
+          type: 'bar_association' as const,
+          authorName:
+            !g.authorName || g.authorName.trim() === '' || !/Ordem dos Advogados/i.test(g.authorName)
+              ? 'Ordem dos Advogados do Reino Unido'
+              : g.authorName,
+        };
+      }
+      return {
+        ...g,
+        type: baseType,
+      };
+    })
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
   const postBodiesDoc = slices.extras.get('post_bodies') as
@@ -1682,7 +1840,7 @@ function assembleSnapshotFromSlices(
     notifications: currentUser
       ? freshNotifs.filter((n) => n.toUserId === 'all' || n.toUserId === currentUser.userId)
       : [],
-    barExams: getExtra<BarExam>('bar_exams'),
+    barExams,
     livePlenarySessions,
   };
 }

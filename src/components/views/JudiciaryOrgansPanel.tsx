@@ -404,9 +404,9 @@ export function JudiciaryOrgansPanel({
   const canExecuteAuditActions = isAuditMember || isRoyalAdmin;
   const isBarPresident = world.barPresidentId === me.userId && !isRoyalAdmin;
   const canManageBarExamsOrEthics = isBarPresident || isRoyalAdmin;
-  const meHasActiveBar = isActiveBarLawyer(me, world);
-  const registeredBarLawyers = getRegisteredBarLawyers(citizens, world);
-  const activeBarLawyers = registeredBarLawyers.filter((c) => isActiveBarLawyer(c, world));
+  const meHasActiveBar = isActiveBarLawyer(me, world, undefined, barExams);
+  const registeredBarLawyers = getRegisteredBarLawyers(citizens, world, undefined, barExams);
+  const activeBarLawyers = registeredBarLawyers.filter((c) => isActiveBarLawyer(c, world, undefined, barExams));
   const barEthicsCases = world.barEthicsCases || [];
   const barNotes = world.barNotes || [];
   const commissionMembers = world.electoralCommission || [];
@@ -5036,7 +5036,7 @@ export function JudiciaryOrgansPanel({
                         : world.barVicePresidentId === law.userId
                         ? 'Vice-Presidente da Ordem dos Advogados'
                         : 'Advogado(a) Habilitado(a)';
-                    const barStatus = getCitizenBarStatus(law, world);
+                    const barStatus = getCitizenBarStatus(law, world, undefined, barExams);
                     const openEthicsForLawyer = (penalty: BarEthicsPenalty) => {
                       setEthicsTargetUid(law.userId);
                       setEthicsPenalty(penalty);

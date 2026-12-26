@@ -89,7 +89,7 @@ export function matchesGazetteFilter(entry: GazetteEntry, filter: GazetteFilterI
   }
 
   if (filter === 'nomeacoes') {
-    return /(nomea|posse|empossad|eleit[oa]|eleição interna|sabatina|gabinete|ministro|secretári[oa]|chanceler|tabeli[ãa]|juiz|primeiro-ministro|vice-primeiro-ministro|lorde presidente|vice-presidente|presidente d[ao]|mandato|comiss[aã]o eleitoral)/i.test(
+    return /(nomea|posse|empossad|eleit[oa]|eleição interna|sabatina|gabinete|ministro|secretári[oa]|chanceler|tabeli[ãa]|juiz|primeiro-ministro|vice-primeiro-ministro|lorde presidente|vice-presidente|presidente d[ao]|mandato|comiss[aã]o eleitoral|aprova[cç][aã]o na ordem|ordem dos advogados)/i.test(
       text
     );
   }
@@ -162,6 +162,13 @@ export function GazetteView({
         world.supremeCourtPresidentId === me.userId)
     ) {
       allowed.push('supreme_court');
+    }
+    if (
+      isRoyalAdmin ||
+      world.barPresidentId === me.userId ||
+      world.barVicePresidentId === me.userId
+    ) {
+      allowed.push('bar_association');
     }
     if (
       (!isRoyalAdmin && (world.electoralCommission || []).some((s) => s.userId === me.userId)) ||
@@ -611,6 +618,8 @@ export function GazetteView({
                 const badgeLabel =
                   g.type === 'royal_assent'
                     ? 'Sanção Real · Coroa Britânica'
+                    : g.type === 'bar_association'
+                    ? 'Ordem dos Advogados'
                     : matched?.label || 'Gazeta Oficial do Reino Unido';
                 return (
                   <article
@@ -669,7 +678,7 @@ export function GazetteView({
             <div className="p-3.5 rounded-xl bg-[var(--paper-2)] border border-[var(--line)] text-xs text-[var(--ink-soft)] space-y-2">
               <p className="text-white font-semibold">Acesso exclusivo de autoridades oficiais</p>
               <p>
-                Apenas integrantes da Família Real, Primeiro-Ministro/Ministros, Parlamento Nacional, Parlamentos e Executivos Regionais, Suprema Corte ou Comissão Eleitoral podem publicar diretamente na Gazeta Oficial.
+                Apenas integrantes da Família Real, Primeiro-Ministro/Ministros, Parlamento Nacional, Parlamentos e Executivos Regionais, Suprema Corte, Ordem dos Advogados ou Comissão Eleitoral podem publicar diretamente na Gazeta Oficial.
               </p>
             </div>
           ) : (

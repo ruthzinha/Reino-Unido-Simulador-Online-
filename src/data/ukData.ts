@@ -1084,6 +1084,7 @@ export const OFFICIAL_JOURNAL_POWERS = [
   { id: 'act_of_parliament', label: 'Gazeta Oficial · Parlamento (Westminster)', short: 'Parlamento', badge: 'Legislativo da União' },
   { id: 'regional_gazette', label: 'Gazeta Oficial · Parlamentos Regionais', short: 'Parlamentos Regionais', badge: 'Poder Regional' },
   { id: 'supreme_court', label: 'Gazeta Oficial · Suprema Corte', short: 'Suprema Corte', badge: 'Judiciário' },
+  { id: 'bar_association', label: 'Gazeta Oficial · Ordem dos Advogados', short: 'Ordem dos Advogados', badge: 'Ordem dos Advogados' },
   { id: 'electoral_commission', label: 'Gazeta Oficial · Comissão Eleitoral', short: 'Comissão Eleitoral', badge: 'Comissão Eleitoral' },
 ] as const;
 

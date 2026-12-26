@@ -2953,6 +2953,7 @@ export async function fsPublishGazette(
       (w.devolvedSeats?.[nat] || []).some((s) => s.userId === me.userId)
   );
   const isJudge = isSupremeJudge(w, me.userId);
+  const isBarLeadership = w.barPresidentId === me.userId || w.barVicePresidentId === me.userId;
   const isComm = isElectoralCommissioner(w, me.userId) || Boolean(me.isRoyalty);
 
   if ((type === 'royal_proclamation' || type === 'royal_assent') && !isCrown) {
@@ -2970,6 +2971,9 @@ export async function fsPublishGazette(
   if (type === 'supreme_court' && !isJudge) {
     throw new Error('Apenas Juízes da Suprema Corte publicam na seção da Suprema Corte da Gazeta Oficial do Reino Unido.');
   }
+  if (type === 'bar_association' && !isBarLeadership && !isCrown) {
+    throw new Error('Apenas a Presidência da Ordem dos Advogados ou a Coroa publicam na seção da Ordem dos Advogados da Gazeta Oficial.');
+  }
   if (type === 'electoral_commission' && !isComm) {
     throw new Error('Apenas membros da Comissão Eleitoral publicam nesta seção da Gazeta Oficial do Reino Unido.');
   }
@@ -2981,7 +2985,8 @@ export async function fsPublishGazette(
     title: title.trim().slice(0, 140),
     body: body.trim().slice(0, 1000),
     authorId: me.userId,
-    authorName: me.politicalName,
+    authorName:
+      type === 'bar_association' ? 'Ordem dos Advogados do Reino Unido' : me.politicalName,
     ...(opts?.nationScope ? { nationScope: opts.nationScope } : {}),
     ...att,
     createdAt: Date.now(),
@@ -5885,8 +5890,9 @@ export async function fsCleanupExpiredNotifications(): Promise<GameSnapshot | nu
 }
 
 export async function fsCompleteCourseOrBar(kind: 'course' | 'bar', courseId?: string): Promise<GameSnapshot> {
-  const { me } = requireSnapshotAndMe();
+  const { snap, me } = requireSnapshotAndMe();
   const { firestoreMod, db } = getActiveBundleOrThrow();
+  const now = Date.now();
   let updated = { ...me };
   if (kind === 'course' && courseId) {
     const course = OXFORD_COURSES.find((c) => c.id === courseId);
@@ -5899,7 +5905,7 @@ export async function fsCompleteCourseOrBar(kind: 'course' | 'bar', courseId?: s
       universityName: course.universityName,
       courseId: course.id,
       courseTitle: course.title,
-      graduatedAt: Date.now(),
+      graduatedAt: now,
     };
     updated = {
       ...updated,
@@ -5908,16 +5914,36 @@ export async function fsCompleteCourseOrBar(kind: 'course' | 'bar', courseId?: s
       coursesCompleted: [...me.coursesCompleted, courseId],
       universityDegree: course.title,
       universityDiplomas: [diploma, ...(me.universityDiplomas || [])],
+      updatedAt: now,
     };
+    await firestoreMod.setDoc(
+      firestoreMod.doc(db, 'jogadores', me.userId),
+      {
+        balanceGBP: updated.balanceGBP,
+        popularity: updated.popularity,
+        coursesCompleted: updated.coursesCompleted,
+        universityDegree: updated.universityDegree,
+        universityDiplomas: updated.universityDiplomas,
+        updatedAtMs: now,
+        updatedAt: firestoreMod.serverTimestamp(),
+      },
+      { merge: true }
+    );
   } else {
-    updated = { ...updated, approvedBar: true };
+    updated = { ...updated, approvedBar: true, barApprovedAt: me.barApprovedAt || now, updatedAt: now };
+    await firestoreMod.setDoc(
+      firestoreMod.doc(db, 'jogadores', me.userId),
+      {
+        approvedBar: true,
+        barApprovedAt: updated.barApprovedAt,
+        updatedAtMs: now,
+        updatedAt: firestoreMod.serverTimestamp(),
+      },
+      { merge: true }
+    );
   }
-  await firestoreMod.setDoc(
-    firestoreMod.doc(db, 'jogadores', me.userId),
-    citizenToFirestoreDoc(updated, firestoreMod.serverTimestamp()),
-    { merge: true }
-  );
-  return buildUpdatedSnapshot({ currentUser: updated });
+  const nextCitizens = (snap.citizens || []).map((c) => (c.userId === me.userId ? updated : c));
+  return buildUpdatedSnapshot({ currentUser: updated, citizens: nextCitizens });
 }
 
 export async function fsBuyProperty(propertyId: string): Promise<GameSnapshot> {
@@ -14299,11 +14325,19 @@ export async function fsOpenInternalElection(payload: {
 
   await pushGazetteDoc({
     id: genId('gaz'),
-    type: meta.key === 'supreme_court_leadership' ? 'supreme_court' : 'electoral_commission',
+    type:
+      meta.key === 'supreme_court_leadership'
+        ? 'supreme_court'
+        : meta.key === 'bar_association_leadership'
+        ? 'bar_association'
+        : 'electoral_commission',
     title: `Edital de Eleição Interna · ${meta.institutionName}`,
     body: `${me.politicalName} declarou aberta a ${entry.title} (${entry.phase === 'simultaneous' ? 'Candidaturas e Votação abertas simultaneamente' : 'Etapa de Candidaturas aberta'}). ${meta.voterRequirementLabel}.`,
     authorId: me.userId,
-    authorName: me.politicalName,
+    authorName:
+      meta.key === 'bar_association_leadership'
+        ? 'Ordem dos Advogados do Reino Unido'
+        : me.politicalName,
     nationScope: meta.nationId || 'uk',
     createdAt: now,
   });
@@ -14653,15 +14687,20 @@ export async function fsCloseInternalElection(electionId: string): Promise<GameS
     id: genId('gaz'),
     type: meta.nationId
       ? 'regional_gazette'
-      : key === 'supreme_court_leadership' || key === 'bar_association_leadership'
+      : key === 'supreme_court_leadership'
       ? 'supreme_court'
+      : key === 'bar_association_leadership'
+      ? 'bar_association'
       : key === 'union_pm'
       ? 'downing_street'
       : 'electoral_commission',
     title: `Resultado Oficial & Posse · ${current.institutionName}`,
     body: `Encerrada a ${current.title} (${(current.ballots || []).length} voto(s) apurado(s)). Posse automática conferida: ${resultLines.join(' · ')}.`,
     authorId: me.userId,
-    authorName: me.politicalName,
+    authorName:
+      key === 'bar_association_leadership'
+        ? 'Ordem dos Advogados do Reino Unido'
+        : me.politicalName,
     nationScope: meta.nationId || 'uk',
     createdAt: now,
   });
@@ -14841,6 +14880,96 @@ export async function fsAdminDeleteGazetteEntry(entryId: string): Promise<GameSn
   await firestoreMod.deleteDoc(firestoreMod.doc(db, 'noticias', entryId));
   const nextGazette = (snap.gazette || []).filter((g) => g.id !== entryId);
   return buildUpdatedSnapshot({ gazette: nextGazette });
+}
+
+export async function fsAdminPurgeTestBarRecords(): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  if (!me.isRoyalty) {
+    throw new Error('Somente a Administradora / Casa Real pode limpar registros de teste da Ordem.');
+  }
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const isTestBarExam = (ex: import('../types/game').BarExam) => {
+    const t = (ex?.title || '').trim();
+    return /^teste$/i.test(t) || /^exame\s+da\s+ordem\s*[-:]\s*teste$/i.test(t);
+  };
+  const isTestBarGazette = (g: GazetteEntry) => {
+    const t = (g?.title || '').trim();
+    if (/^Edital do Exame da Ordem:\s*Teste$/i.test(t)) return true;
+    if (/^Aprova[cç][aã]o na Ordem dos Advogados:/i.test(t) && /\bno\s+"Teste"\s+com\b/i.test(g?.body || '')) {
+      return true;
+    }
+    return false;
+  };
+
+  const currentBarExams = await getExtrasArray<import('../types/game').BarExam>('bar_exams');
+  const cleanedBarExams = currentBarExams.filter((ex) => !isTestBarExam(ex));
+  if (cleanedBarExams.length !== currentBarExams.length) {
+    await setExtrasArray('bar_exams', cleanedBarExams);
+  }
+
+  const noticiasSnap = await firestoreMod.getDocs(
+    firestoreMod.query(firestoreMod.collection(db, 'noticias'), firestoreMod.limit(120))
+  );
+  const toDeleteIds: string[] = [];
+  for (const d of noticiasSnap.docs) {
+    const raw = d.data() as Record<string, unknown>;
+    const entry = {
+      id: d.id,
+      title: String(raw.title || ''),
+      body: String(raw.body || ''),
+      type: String(raw.type || '') as GazetteEntry['type'],
+      authorId: String(raw.authorId || ''),
+      authorName: String(raw.authorName || ''),
+    };
+    if (isTestBarGazette(entry)) {
+      toDeleteIds.push(d.id);
+    }
+  }
+  for (const id of toDeleteIds) {
+    await firestoreMod.deleteDoc(firestoreMod.doc(db, 'noticias', id)).catch(() => {});
+  }
+
+  // Preservar e consolidar todos os advogados válidos aprovados em exames não-teste
+  const passedByUser = new Map<string, number>();
+  for (const ex of cleanedBarExams) {
+    for (const att of ex.attempts || []) {
+      if (att.passed && att.userId) {
+        const prev = passedByUser.get(att.userId);
+        if (!prev || (att.submittedAt && att.submittedAt < prev)) {
+          passedByUser.set(att.userId, att.submittedAt || Date.now());
+        }
+      }
+    }
+  }
+  const nextCitizens = (snap.citizens || []).map((c) => {
+    if (c.isRoyalty) return c;
+    const passedAt = passedByUser.get(c.userId);
+    if (passedAt && !c.approvedBar) {
+      firestoreMod
+        .setDoc(
+          firestoreMod.doc(db, 'jogadores', c.userId),
+          {
+            approvedBar: true,
+            barApprovedAt: c.barApprovedAt || passedAt,
+            updatedAtMs: Date.now(),
+            updatedAt: firestoreMod.serverTimestamp(),
+          },
+          { merge: true }
+        )
+        .catch(() => {});
+      return { ...c, approvedBar: true, barApprovedAt: c.barApprovedAt || passedAt };
+    }
+    return c;
+  });
+
+  const nextGazette = (snap.gazette || []).filter(
+    (g) => !toDeleteIds.includes(g.id) && !isTestBarGazette(g)
+  );
+  return buildUpdatedSnapshot({
+    barExams: cleanedBarExams,
+    gazette: nextGazette,
+    citizens: nextCitizens,
+  });
 }
 
 export async function fsAdminDeleteSessionMinute(minuteId: string): Promise<GameSnapshot> {
@@ -16049,13 +16178,13 @@ export async function fsCreateBarExam(payload: {
 
   const gazEntry: GazetteEntry = {
     id: genId('gaz'),
-    type: 'supreme_court',
+    type: 'bar_association',
     title: `Edital do Exame da Ordem: ${title}`,
-    body: `A Presidência da Ordem dos Advogados do Reino Unido convocou novo exame oficial (${sanitizedQuestions.length} questões, nota mínima ${minScorePct}%${
+    body: `A Presidência da Ordem dos Advogados do Reino Unido (${me.politicalName}) convocou novo exame oficial (${sanitizedQuestions.length} questões, nota mínima ${minScorePct}%${
       newExam.deadlineAt ? `, prazo até ${new Date(newExam.deadlineAt).toLocaleString('pt-BR')}` : ''
     }).`,
     authorId: me.userId,
-    authorName: me.politicalName,
+    authorName: 'Ordem dos Advogados do Reino Unido',
     createdAt: Date.now(),
   };
   await pushGazetteDoc(gazEntry);
@@ -16075,10 +16204,75 @@ export async function fsCloseBarExam(examId: string): Promise<GameSnapshot> {
   const currentList = await getExtrasArray<import('../types/game').BarExam>('bar_exams');
   const idx = currentList.findIndex((e) => e.id === examId);
   if (idx === -1) throw new Error('Exame não encontrado.');
+  const now = Date.now();
+  const closedExam = { ...currentList[idx], status: 'closed' as const, closedAt: now };
   const nextList = [...currentList];
-  nextList[idx] = { ...nextList[idx], status: 'closed', closedAt: Date.now() };
+  nextList[idx] = closedExam;
   await setExtrasArray('bar_exams', nextList);
-  return buildUpdatedSnapshot({ barExams: nextList });
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const passedByUser = new Map<string, import('../types/game').BarExamAttempt>();
+  for (const att of closedExam.attempts || []) {
+    if (att.passed && att.userId) {
+      passedByUser.set(att.userId, att);
+    }
+  }
+
+  let nextCitizens = [...(snap.citizens || [])];
+  let nextMe = me;
+
+  for (const [uid, att] of passedByUser.entries()) {
+    const existingCit = nextCitizens.find((c) => c.userId === uid);
+    if (existingCit && existingCit.isRoyalty) continue;
+    if (!existingCit || !existingCit.approvedBar) {
+      const approvedAt = existingCit?.barApprovedAt || att.submittedAt || now;
+      await firestoreMod
+        .setDoc(
+          firestoreMod.doc(db, 'jogadores', uid),
+          {
+            approvedBar: true,
+            barApprovedAt: approvedAt,
+            updatedAtMs: now,
+            updatedAt: firestoreMod.serverTimestamp(),
+          },
+          { merge: true }
+        )
+        .catch(() => {});
+      if (existingCit) {
+        const updatedCit: Citizen = {
+          ...existingCit,
+          approvedBar: true,
+          barApprovedAt: approvedAt,
+          updatedAt: now,
+        };
+        nextCitizens = nextCitizens.map((c) => (c.userId === uid ? updatedCit : c));
+        if (uid === me.userId) nextMe = updatedCit;
+      }
+    }
+  }
+
+  const nextGazette = [...(snap.gazette || [])];
+  if (passedByUser.size > 0) {
+    const approvedNames = Array.from(passedByUser.values()).map((a) => a.politicalName);
+    const closeGaz: GazetteEntry = {
+      id: genId('gaz'),
+      type: 'bar_association',
+      title: `Resultado Final do Exame da Ordem: ${closedExam.title}`,
+      body: `Exame encerrado pela Ordem dos Advogados do Reino Unido. Aprovado(s) e inscrito(s) no Quadro Oficial (${approvedNames.length}): ${approvedNames.join(', ')}.`,
+      authorId: me.userId,
+      authorName: 'Ordem dos Advogados do Reino Unido',
+      createdAt: now,
+    };
+    await pushGazetteDoc(closeGaz);
+    nextGazette.unshift(closeGaz);
+  }
+
+  return buildUpdatedSnapshot({
+    barExams: nextList,
+    citizens: nextCitizens,
+    currentUser: nextMe,
+    gazette: nextGazette,
+  });
 }
 
 export async function fsSubmitBarExamAttempt(
@@ -16129,25 +16323,35 @@ export async function fsSubmitBarExamAttempt(
 
   if (passed) {
     const { firestoreMod, db } = getActiveBundleOrThrow();
+    const approvedAt = me.barApprovedAt || attempt.submittedAt;
     nextMe = {
       ...me,
       approvedBar: true,
-      barApprovedAt: attempt.submittedAt,
-      barLicenseSignedBy: undefined,
-      barLicenseSignedById: undefined,
-      barLicenseSignedAt: undefined,
+      barApprovedAt: approvedAt,
+      barLicenseSignedBy: me.barLicenseSignedBy || undefined,
+      barLicenseSignedById: me.barLicenseSignedById || undefined,
+      barLicenseSignedAt: me.barLicenseSignedAt || undefined,
       updatedAt: attempt.submittedAt,
     };
+    // Escrita cirúrgica em jogadores/{userId} para respeitar estritamente as Firestore Rules (sem tocar status/preso/isRoyalty)
     await firestoreMod.setDoc(
       firestoreMod.doc(db, 'jogadores', me.userId),
-      citizenToFirestoreDoc(nextMe, firestoreMod.serverTimestamp()),
+      {
+        approvedBar: true,
+        barApprovedAt: approvedAt,
+        updatedAtMs: attempt.submittedAt,
+        updatedAt: firestoreMod.serverTimestamp(),
+      },
       { merge: true }
     );
-    nextCitizens = nextCitizens.map((c) => (c.userId === me.userId ? nextMe : c));
+    const hasMeInList = nextCitizens.some((c) => c.userId === me.userId);
+    nextCitizens = hasMeInList
+      ? nextCitizens.map((c) => (c.userId === me.userId ? nextMe : c))
+      : [...nextCitizens, nextMe];
 
     const gazEntry: GazetteEntry = {
       id: genId('gaz'),
-      type: 'supreme_court',
+      type: 'bar_association',
       title: `Aprovação na Ordem dos Advogados: ${me.politicalName}`,
       body: `Certifica-se que ${me.politicalName} foi aprovado(a) no "${exam.title}" com aproveitamento de ${scorePct}% (${correctCount}/${totalQuestions}), recebendo habilitação profissional e Carteira Oficial da Ordem dos Advogados do Reino Unido.`,
       authorId: me.userId,
@@ -16950,7 +17154,13 @@ export async function fsJudgeBarEthics(payload: {
     throw new Error('Apenas a Presidência da Ordem dos Advogados ou a Administradora podem julgar processos no Tribunal de Ética.');
   }
   const targetCit = (snap.citizens || []).find(
-    (c) => c.userId === payload.targetUserId && !c.isRoyalty && Boolean(c.approvedBar)
+    (c) =>
+      c.userId === payload.targetUserId &&
+      !c.isRoyalty &&
+      (Boolean(c.approvedBar) ||
+        (snap.barExams || []).some((ex) =>
+          (ex.attempts || []).some((a) => a.userId === c.userId && a.passed)
+        ))
   );
   if (!targetCit) {
     throw new Error('Selecione um(a) advogado(a) inscrito(a) no Quadro Oficial da Ordem.');
@@ -17010,11 +17220,11 @@ export async function fsJudgeBarEthics(payload: {
 
   await pushGazetteDoc({
     id: genId('gaz'),
-    type: 'supreme_court',
+    type: 'bar_association',
     title: `Tribunal de Ética da Ordem · ${item.number} (${penaltyLabel})`,
     body: `Advogado(a): ${targetCit.politicalName} (${item.targetRegCode}) · Infração: ${infractionTitle} · Decisão (${me.politicalName}): ${decisionNote}`,
     authorId: me.userId,
-    authorName: `Ordem dos Advogados · ${me.politicalName}`,
+    authorName: 'Ordem dos Advogados do Reino Unido',
     createdAt: now,
   });
 
@@ -17073,11 +17283,11 @@ export async function fsPublishBarNote(payload: {
 
   await pushGazetteDoc({
     id: genId('gaz'),
-    type: 'supreme_court',
+    type: 'bar_association',
     title: `Nota Institucional da Ordem dos Advogados · ${cleanTitle}`,
-    body: `${note.number} — ${cleanBody}`,
+    body: `${note.number} (${me.politicalName}) — ${cleanBody}`,
     authorId: me.userId,
-    authorName: `Presidência da Ordem · ${me.politicalName}`,
+    authorName: 'Ordem dos Advogados do Reino Unido',
     ...att,
     createdAt: now,
   });
@@ -17260,7 +17470,13 @@ export async function fsSignBarLicense(targetUserId: string): Promise<GameSnapsh
     throw new Error('Somente o Presidente da Ordem dos Advogados pode assinar carteiras profissionais.');
   }
   const targetCit = (snap.citizens || []).find(
-    (c) => c.userId === targetUserId && !c.isRoyalty && Boolean(c.approvedBar)
+    (c) =>
+      c.userId === targetUserId &&
+      !c.isRoyalty &&
+      (Boolean(c.approvedBar) ||
+        (snap.barExams || []).some((ex) =>
+          (ex.attempts || []).some((a) => a.userId === c.userId && a.passed)
+        ))
   );
   if (!targetCit) {
     throw new Error('Advogado(a) habilitado(a) não encontrado(a) para assinatura da carteira.');

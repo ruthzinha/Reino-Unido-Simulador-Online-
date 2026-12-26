@@ -249,7 +249,7 @@ service cloud.firestore {
         && d.keys().hasOnly(['id', 'type', 'title', 'body', 'authorId', 'authorName', 'nationScope', 'docUrl', 'pdfName', 'pdfDataUrl', 'createdAtMs', 'createdAt'])
         && d.id == entryId
         && isValidId(d.id)
-        && d.type in ['royal_proclamation', 'royal_assent', 'act_of_parliament', 'downing_street', 'regional_gazette', 'supreme_court', 'electoral_commission']
+        && d.type in ['royal_proclamation', 'royal_assent', 'act_of_parliament', 'downing_street', 'regional_gazette', 'supreme_court', 'bar_association', 'electoral_commission']
         && d.title is string && d.title.size() >= 3 && d.title.size() <= 140
         && d.body is string && d.body.size() >= 3 && d.body.size() <= 1500
         && isValidId(d.authorId)

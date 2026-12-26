@@ -1188,6 +1188,7 @@ export interface GazetteEntry {
     | 'downing_street'
     | 'regional_gazette'
     | 'supreme_court'
+    | 'bar_association'
     | 'electoral_commission';
   title: string;
   body: string;

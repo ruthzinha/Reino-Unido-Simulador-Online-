@@ -26,6 +26,28 @@ export function getBarShortRegSuffix(regCode: string): string {
   return cleaned || '000001';
 }
 
+export function getEarliestPassedBarExamAt(
+  userId: string,
+  barExams?: BarExam[] | null
+): number | undefined {
+  if (!userId || !Array.isArray(barExams) || barExams.length === 0) return undefined;
+  const passedAttempts = barExams
+    .flatMap((exam) => exam.attempts || [])
+    .filter((a) => a.userId === userId && a.passed && typeof a.submittedAt === 'number' && a.submittedAt > 0)
+    .sort((a, b) => a.submittedAt - b.submittedAt);
+  return passedAttempts[0]?.submittedAt;
+}
+
+export function hasPassedAnyBarExam(
+  userId: string,
+  barExams?: BarExam[] | null
+): boolean {
+  if (!userId || !Array.isArray(barExams) || barExams.length === 0) return false;
+  return barExams.some((exam) =>
+    (exam.attempts || []).some((a) => a.userId === userId && a.passed)
+  );
+}
+
 /**
  * Retorna a data exata de aprovação/emissão na Ordem dos Advogados:
  * 1) citizen.barApprovedAt
@@ -39,14 +61,9 @@ export function getBarIssueTimestamp(
   if (typeof citizen.barApprovedAt === 'number' && citizen.barApprovedAt > 0) {
     return citizen.barApprovedAt;
   }
-  if (Array.isArray(barExams) && barExams.length > 0) {
-    const passedAttempts = barExams
-      .flatMap((exam) => exam.attempts || [])
-      .filter((a) => a.userId === citizen.userId && a.passed && typeof a.submittedAt === 'number' && a.submittedAt > 0)
-      .sort((a, b) => a.submittedAt - b.submittedAt);
-    if (passedAttempts.length > 0) {
-      return passedAttempts[0].submittedAt;
-    }
+  const passedAt = getEarliestPassedBarExamAt(citizen.userId, barExams);
+  if (passedAt) {
+    return passedAt;
   }
   return citizen.updatedAt || citizen.createdAt || Date.now();
 }
@@ -118,7 +135,8 @@ export function buildBarMrzCode(
 export function getCitizenBarStatus(
   citizen: Pick<Citizen, 'userId' | 'ukIdNumber' | 'approvedBar' | 'isRoyalty'> | null | undefined,
   world: Pick<WorldState, 'barEthicsCases'> | null | undefined,
-  now = Date.now()
+  now = Date.now(),
+  barExams?: BarExam[] | null
 ): CitizenBarStatus {
   if (!citizen) {
     return {
@@ -132,7 +150,8 @@ export function getCitizenBarStatus(
   }
 
   const regCode = getBarRegCode(citizen);
-  if (!citizen.approvedBar || citizen.isRoyalty) {
+  const isApproved = Boolean(citizen.approvedBar || hasPassedAnyBarExam(citizen.userId, barExams));
+  if (!isApproved || citizen.isRoyalty) {
     return {
       isRegistered: false,
       isActive: false,
@@ -208,21 +227,36 @@ export function getCitizenBarStatus(
 export function isActiveBarLawyer(
   citizen: Pick<Citizen, 'userId' | 'ukIdNumber' | 'approvedBar' | 'isRoyalty'> | null | undefined,
   world: Pick<WorldState, 'barEthicsCases'> | null | undefined,
-  now = Date.now()
+  now = Date.now(),
+  barExams?: BarExam[] | null
 ): boolean {
-  return getCitizenBarStatus(citizen, world, now).isActive;
+  return getCitizenBarStatus(citizen, world, now, barExams).isActive;
 }
 
 export function getRegisteredBarLawyers(
   citizens: Citizen[],
   world: Pick<WorldState, 'barEthicsCases'> | null | undefined,
-  now = Date.now()
+  now = Date.now(),
+  barExams?: BarExam[] | null
 ): Citizen[] {
   return citizens
-    .filter((c) => !c.isRoyalty && Boolean(c.approvedBar))
+    .filter(
+      (c) =>
+        !c.isRoyalty &&
+        (Boolean(c.approvedBar) || hasPassedAnyBarExam(c.userId, barExams))
+    )
+    .map((c) =>
+      c.approvedBar
+        ? c
+        : {
+            ...c,
+            approvedBar: true,
+            barApprovedAt: c.barApprovedAt || getEarliestPassedBarExamAt(c.userId, barExams),
+          }
+    )
     .sort((a, b) => {
-      const aActive = isActiveBarLawyer(a, world, now) ? 0 : 1;
-      const bActive = isActiveBarLawyer(b, world, now) ? 0 : 1;
+      const aActive = isActiveBarLawyer(a, world, now, barExams) ? 0 : 1;
+      const bActive = isActiveBarLawyer(b, world, now, barExams) ? 0 : 1;
       if (aActive !== bActive) return aActive - bActive;
       return (a.politicalName || '').localeCompare(b.politicalName || '', 'pt-BR');
     });
