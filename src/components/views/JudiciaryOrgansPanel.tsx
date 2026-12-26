@@ -66,11 +66,14 @@ import {
   CONTESTED_HOUSE_OPTIONS,
   REGIONAL_HOUSE_IDS,
   UNION_HOUSE_IDS,
+  buildElectionTimelineStages,
+  getBrasiliaClockFormatted,
   getContestedHouseLabel,
   getElectionContestedHouseIds,
   getHouseIdFromOffice,
   getScopeBadgeFromHouseIds,
   sanitizeElectionTitlePt,
+  toDatetimeLocalInputValue,
 } from '../../utils/electionCalendar';
 import {
   addPoliceInquiryNote,
@@ -1194,14 +1197,14 @@ export function JudiciaryOrgansPanel({
 
   function startEditCalendar(el: Election) {
     setEditTitle(el.title);
-    setEditCandStart(el.candidacyStart || '');
-    setEditCandEnd(el.candidacyEnd || '');
-    setEditJudgStart(el.judgmentStart || '');
-    setEditJudgEnd(el.judgmentEnd || '');
-    setEditCampStart(el.campaignStart || '');
-    setEditCampEnd(el.campaignEnd || '');
-    setEditVoteStart(el.votingStart || '');
-    setEditVoteEnd(el.votingEnd || '');
+    setEditCandStart(toDatetimeLocalInputValue(el.candidacyStart));
+    setEditCandEnd(toDatetimeLocalInputValue(el.candidacyEnd));
+    setEditJudgStart(toDatetimeLocalInputValue(el.judgmentStart));
+    setEditJudgEnd(toDatetimeLocalInputValue(el.judgmentEnd));
+    setEditCampStart(toDatetimeLocalInputValue(el.campaignStart));
+    setEditCampEnd(toDatetimeLocalInputValue(el.campaignEnd));
+    setEditVoteStart(toDatetimeLocalInputValue(el.votingStart));
+    setEditVoteEnd(toDatetimeLocalInputValue(el.votingEnd));
     setEditingCal(true);
   }
 
@@ -1266,7 +1269,7 @@ export function JudiciaryOrgansPanel({
       );
       onSnapshot(next);
       setEditingCal(false);
-      onNotify('Calendário atualizado no Boletim Oficial!');
+      onNotify('Calendário atualizado no sistema e publicado no Boletim Oficial!');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao salvar calendário.');
     } finally {
@@ -3558,8 +3561,44 @@ export function JudiciaryOrgansPanel({
                           )}
                         </div>
 
+                        {!editingCal && (
+                          <div className="space-y-2 pt-2 border-t border-[var(--line)]">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                              <span className="font-bold text-[#f5d77a]">
+                                Cronograma Vigente (Horário de Brasília)
+                              </span>
+                              <span className="font-mono-num text-slate-300">
+                                Brasília: {getBrasiliaClockFormatted()}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                              {buildElectionTimelineStages(activeElection).map((st) => (
+                                <div
+                                  key={st.key}
+                                  className="p-2.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-1"
+                                >
+                                  <div className="flex items-center justify-between gap-1.5">
+                                    <span className="font-bold text-white truncate">
+                                      {st.number}. {st.title}
+                                    </span>
+                                    <span className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold shrink-0 ${st.badgeClass}`}>
+                                      {st.status}
+                                    </span>
+                                  </div>
+                                  <div className="text-[10px] text-slate-300 font-mono-num">
+                                    {st.startLabel} — {st.endLabel}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
                         {editingCal && canManageElections && (
                           <form onSubmit={handleSaveCal} className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2.5 text-xs">
+                            <div className="text-[11px] font-bold text-[#f5d77a]">
+                              Editar Cronograma Oficial (Horário de Brasília)
+                            </div>
                             <input
                               type="text"
                               required
@@ -3885,7 +3924,7 @@ export function JudiciaryOrgansPanel({
 
                         <div className="space-y-2 pt-2 border-t border-white/10">
                           <div className="font-bold text-[#f5d77a]">
-                            Calendário Oficial (4 Etapas · Horário de Londres)
+                            Calendário Oficial (4 Etapas · Horário de Brasília)
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
                             <label className="space-y-1">

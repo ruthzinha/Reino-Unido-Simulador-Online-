@@ -49,6 +49,7 @@ import { claimDailyIncome, resignOffice } from '../../services/worldService';
 import { getCitizenCommercialAccounts } from '../../utils/banking';
 import { getCitizenOffices, getResignableOffices } from '../../utils/citizenOffices';
 import { getGenderedCitizenNoun } from '../../utils/gender';
+import { getElectionStageGate } from '../../utils/electionCalendar';
 import { hasPendingVoteInInternalElection } from '../../utils/internalElections';
 import { ArtDecoGoldFrame, CitizenAvatar, CrownSvg } from '../UkSymbols';
 
@@ -246,17 +247,22 @@ export function HomeView({
   const isMonarchOrCrown = isRoyalAdmin || isMonarchCitizen(me) || Boolean(me.isRoyalty);
   for (const el of openElections.slice(0, 2)) {
     const isJoined = el.candidates?.some((c) => c.userId === me.userId);
-    if (el.status === 'voting' && !el.hasVoted && !isMonarchOrCrown) {
+    const gate = getElectionStageGate(el);
+    if (el.status === 'voting' && gate.voting.allowed && !el.hasVoted && !isMonarchOrCrown) {
       urgentTasks.push({
         id: `task_vote_${el.id}`,
         badge: 'Urna',
         colorClass: 'bg-rose-500 text-white',
         title: el.title,
-        subtitle: 'Votação aberta agora.',
+        subtitle: 'Votação aberta agora (Horário de Brasília).',
         actionLabel: 'Votar',
         onClick: () => onNavigate('elections'),
       });
-    } else if ((el.status === 'candidacy' || el.status === 'campaign') && !isJoined && !isMonarchOrCrown) {
+    } else if (
+      (el.status === 'campaign' || (el.status === 'candidacy' && gate.candidacy.allowed)) &&
+      !isJoined &&
+      !isMonarchOrCrown
+    ) {
       urgentTasks.push({
         id: `task_cand_${el.id}`,
         badge: el.status === 'campaign' ? 'Campanha' : 'Eleição',

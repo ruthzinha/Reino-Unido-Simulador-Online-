@@ -54,6 +54,7 @@ import {
   generateAccountDigits,
   resolveAccountDisplay,
 } from '../utils/banking';
+import { toDatetimeLocalInputValue } from '../utils/electionCalendar';
 import {
   OperationType,
   getFirebaseBundle,
@@ -846,6 +847,84 @@ let liveSnapshotCache: GameSnapshot | null = null;
 
 export function getLatestFirestoreSnapshot(): GameSnapshot | null {
   return liveSnapshotCache;
+}
+
+export function updateLiveSnapshotCache(next: GameSnapshot): void {
+  liveSnapshotCache = next;
+}
+
+export function patchLiveElectionInCache(updated: Election): void {
+  if (!liveSnapshotCache) return;
+  const existing = liveSnapshotCache.elections || [];
+  const exists = existing.some((e) => e.id === updated.id);
+  liveSnapshotCache = {
+    ...liveSnapshotCache,
+    elections: exists
+      ? existing.map((e) => (e.id === updated.id ? { ...e, ...updated } : e))
+      : [updated, ...existing],
+  };
+}
+
+function normalizeElectionDateField(val: unknown): string {
+  if (typeof val === 'string') return val.trim();
+  if (val && typeof val === 'object' && 'toMillis' in val && typeof (val as { toMillis?: unknown }).toMillis === 'function') {
+    try {
+      const ms = (val as { toMillis: () => number }).toMillis();
+      return toDatetimeLocalInputValue(new Date(ms).toISOString());
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
+export function docToElection(id: string, raw: Record<string, unknown>): Election {
+  const rawOffice = String(raw.office || '');
+  const rawSeats = Number(raw.seatsCount || 1);
+  const rawTitle = String(raw.title || '')
+    .replace(/Casa dos Comuns/gi, 'Câmara dos Comuns')
+    .replace(/Câmara dos Lordes\s*\(\s*Casa Alta\s*\)/gi, 'Casa dos Lordes')
+    .replace(/Casa dos Lordes\s*\(\s*Casa Alta\s*\)/gi, 'Casa dos Lordes')
+    .replace(/Câmara dos Lordes/gi, 'Casa dos Lordes')
+    .replace(/\(\s*(?:11|9)\s*(?:Assentos?|Cadeiras?)\s*\)/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  const normalizedSeats =
+    rawOffice === 'commons_mps' || rawOffice === 'lords_peers' || rawSeats === 11 || rawSeats === 9
+      ? 7
+      : rawSeats;
+
+  const nestedSchedule =
+    raw.schedule && typeof raw.schedule === 'object'
+      ? (raw.schedule as Record<string, unknown>)
+      : undefined;
+
+  const pickDate = (field: string): string => {
+    if (raw[field] !== undefined && raw[field] !== null) {
+      return normalizeElectionDateField(raw[field]);
+    }
+    if (nestedSchedule && nestedSchedule[field] !== undefined && nestedSchedule[field] !== null) {
+      return normalizeElectionDateField(nestedSchedule[field]);
+    }
+    return '';
+  };
+
+  return {
+    ...(raw as unknown as Election),
+    id,
+    title: rawTitle || String(raw.title || ''),
+    seatsCount: normalizedSeats,
+    candidacyStart: pickDate('candidacyStart'),
+    candidacyEnd: pickDate('candidacyEnd'),
+    judgmentStart: pickDate('judgmentStart'),
+    judgmentEnd: pickDate('judgmentEnd'),
+    campaignStart: pickDate('campaignStart'),
+    campaignEnd: pickDate('campaignEnd'),
+    votingStart: pickDate('votingStart'),
+    votingEnd: pickDate('votingEnd'),
+    createdAt: tsToMillis(raw.createdAtMs ?? raw.createdAt),
+    updatedAt: tsToMillis(raw.updatedAtMs ?? raw.updatedAt),
+  };
 }
 
 function sanitizeCabinet(rawCab?: WorldState['cabinet']): NonNullable<WorldState['cabinet']> {
@@ -1668,29 +1747,7 @@ export async function fetchFirestoreSnapshotOnce(
   }
   if (eleicoesSnap) {
     for (const d of eleicoesSnap.docs) {
-      const raw = d.data() as Record<string, unknown>;
-      const rawOffice = String(raw.office || '');
-      const rawSeats = Number(raw.seatsCount || 1);
-      const rawTitle = String(raw.title || '')
-        .replace(/Casa dos Comuns/gi, 'Câmara dos Comuns')
-        .replace(/Câmara dos Lordes\s*\(\s*Casa Alta\s*\)/gi, 'Casa dos Lordes')
-        .replace(/Casa dos Lordes\s*\(\s*Casa Alta\s*\)/gi, 'Casa dos Lordes')
-        .replace(/Câmara dos Lordes/gi, 'Casa dos Lordes')
-        .replace(/\(\s*(?:11|9)\s*(?:Assentos?|Cadeiras?)\s*\)/gi, '')
-        .replace(/\s{2,}/g, ' ')
-        .trim();
-      const normalizedSeats =
-        rawOffice === 'commons_mps' || rawOffice === 'lords_peers' || rawSeats === 11 || rawSeats === 9
-          ? 7
-          : rawSeats;
-      slices.eleicoes.set(d.id, {
-        ...(raw as unknown as Election),
-        id: d.id,
-        title: rawTitle || String(raw.title || ''),
-        seatsCount: normalizedSeats,
-        createdAt: tsToMillis(raw.createdAtMs ?? raw.createdAt),
-        updatedAt: tsToMillis(raw.updatedAtMs ?? raw.updatedAt),
-      });
+      slices.eleicoes.set(d.id, docToElection(d.id, d.data() as Record<string, unknown>));
     }
   }
   if (candidatosSnap) {
@@ -1862,28 +1919,7 @@ export function subscribeToFirestoreWorld(
       (snap) => {
         slices.eleicoes.clear();
         for (const d of snap.docs) {
-          const raw = d.data() as Record<string, unknown>;
-          const rawOffice = String(raw.office || '');
-          const rawSeats = Number(raw.seatsCount || 1);
-          const rawTitle = String(raw.title || '')
-            .replace(/Câmara dos Lordes\s*\(\s*Casa Alta\s*\)/gi, 'Casa dos Lordes')
-            .replace(/Casa dos Lordes\s*\(\s*Casa Alta\s*\)/gi, 'Casa dos Lordes')
-            .replace(/Câmara dos Lordes/gi, 'Casa dos Lordes')
-            .replace(/\(\s*(?:11|9)\s*(?:Assentos?|Cadeiras?)\s*\)/gi, '')
-            .replace(/\s{2,}/g, ' ')
-            .trim();
-          const normalizedSeats =
-            rawOffice === 'commons_mps' || rawOffice === 'lords_peers' || rawSeats === 11 || rawSeats === 9
-              ? 7
-              : rawSeats;
-          slices.eleicoes.set(d.id, {
-            ...(raw as unknown as Election),
-            id: d.id,
-            title: rawTitle || String(raw.title || ''),
-            seatsCount: normalizedSeats,
-            createdAt: tsToMillis(raw.createdAtMs ?? raw.createdAt),
-            updatedAt: tsToMillis(raw.updatedAtMs ?? raw.updatedAt),
-          });
+          slices.eleicoes.set(d.id, docToElection(d.id, d.data() as Record<string, unknown>));
         }
         emitMergedSnapshot();
       },
@@ -2031,6 +2067,194 @@ export function subscribeToFirestoreWorld(
 
   return () => {
     if (emitTimer) clearTimeout(emitTimer);
+    for (const unsub of unsubs) {
+      try {
+        unsub();
+      } catch {
+        // ignore unsubscribe error
+      }
+    }
+  };
+}
+
+/**
+ * Direct real-time onSnapshot listener for `eleicoes`, `candidatos`, and current user's `votos`.
+ * Used directly in the public "Eleições" tab so calendar edits, phase updates, and new candidates
+ * reflect immediately with zero stale cache delay.
+ */
+export function subscribeToLiveElections(
+  getPlayerUid: () => string | null,
+  onElectionsUpdate: (elections: Election[]) => void,
+  onSyncError?: (err: Error) => void
+): () => void {
+  const bundle = getFirebaseBundle();
+  if (!bundle) return () => {};
+  const { firestoreMod, db } = bundle;
+  const { collection, query, limit, where, onSnapshot } = firestoreMod;
+  const authUid = bundle.auth?.currentUser?.uid || getPlayerUid();
+
+  const eleicoesMap = new Map<string, Election>();
+  const candidatosMap = new Map<string, ElectionCandidate & { electionId: string }>();
+  const votosMap = new Map<
+    string,
+    { kind: 'lei' | 'eleicao'; targetId: string; userId: string; houseId?: string; round?: number }
+  >();
+
+  let hasEleicoes = false;
+
+  const inferPrimary = (el: Election) => {
+    if (Array.isArray(el.contestedHouses) && el.contestedHouses.length > 0) return el.contestedHouses[0];
+    if (el.office === 'lords_peers') return 'lords' as const;
+    if (el.office === 'fm_england') return 'england' as const;
+    if (el.office === 'fm_scotland') return 'scotland' as const;
+    if (el.office === 'fm_wales') return 'wales' as const;
+    if (el.office === 'fm_ni') return 'northern_ireland' as const;
+    return 'commons' as const;
+  };
+
+  function emit() {
+    if (!hasEleicoes) return;
+    const playerUid = getPlayerUid();
+    const candidatesByElec = new Map<string, ElectionCandidate[]>();
+    for (const cand of candidatosMap.values()) {
+      if (!candidatesByElec.has(cand.electionId)) candidatesByElec.set(cand.electionId, []);
+      candidatesByElec.get(cand.electionId)!.push(cand);
+    }
+
+    const votedHousesMap = new Map<string, Set<string>>();
+    const votersMap = new Map<string, Set<string>>();
+    for (const v of votosMap.values()) {
+      if (v.kind !== 'eleicao') continue;
+      const roundKey = `${v.targetId}__r${v.round || 1}`;
+      if (!votersMap.has(roundKey)) votersMap.set(roundKey, new Set());
+      votersMap.get(roundKey)!.add(v.userId);
+      if (playerUid && v.userId === playerUid) {
+        if (!votedHousesMap.has(roundKey)) votedHousesMap.set(roundKey, new Set());
+        votedHousesMap.get(roundKey)!.add(v.houseId || '__legacy__');
+      }
+    }
+
+    const list: Election[] = Array.from(eleicoesMap.values())
+      .filter((el) => !isLegacyPurgedTestElection(el))
+      .map((el) => {
+        const round = el.round || 1;
+        const roundKey = `${el.id}__r${round}`;
+        const primaryHouse = inferPrimary(el);
+        const liveCands = candidatesByElec.get(el.id);
+        const rawCands = liveCands && liveCands.length > 0 ? liveCands : el.candidates || [];
+        const mergedCands: ElectionCandidate[] = rawCands.map((c) => ({
+          ...c,
+          houseId: c.houseId || primaryHouse,
+        }));
+        const contested =
+          Array.isArray(el.contestedHouses) && el.contestedHouses.length > 0
+            ? el.contestedHouses
+            : [primaryHouse];
+        const votedHouseSet = votedHousesMap.get(roundKey);
+        const votedHouses = votedHouseSet
+          ? Array.from(votedHouseSet).includes('__legacy__')
+            ? contested
+            : contested.filter((h) => votedHouseSet.has(h))
+          : [];
+        const hasVoted = Boolean(
+          playerUid &&
+            ((votedHouses.length > 0 && votedHouses.length >= contested.length) ||
+              (contested.length === 1 && (el.hasVoted || votersMap.get(roundKey)?.has(playerUid))))
+        );
+
+        return {
+          ...el,
+          title: (el.title || '').replace(/Casa dos Comuns/gi, 'Câmara dos Comuns'),
+          round,
+          candidates: mergedCands,
+          votedHouses,
+          hasVoted,
+        };
+      })
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+    if (liveSnapshotCache) {
+      liveSnapshotCache = {
+        ...liveSnapshotCache,
+        elections: list,
+      };
+    }
+
+    onElectionsUpdate(list);
+  }
+
+  function handleErr(op: OperationType, path: string, err: unknown) {
+    try {
+      handleFirestoreError(err, op, path);
+    } catch (wrapped) {
+      if (onSyncError && wrapped instanceof Error) {
+        onSyncError(wrapped);
+      }
+    }
+  }
+
+  const unsubs: (() => void)[] = [];
+
+  unsubs.push(
+    onSnapshot(
+      query(collection(db, 'eleicoes'), limit(60)),
+      (snap) => {
+        eleicoesMap.clear();
+        for (const d of snap.docs) {
+          eleicoesMap.set(d.id, docToElection(d.id, d.data() as Record<string, unknown>));
+        }
+        hasEleicoes = true;
+        emit();
+      },
+      (err) => handleErr(OperationType.LIST, 'eleicoes', err)
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      query(collection(db, 'candidatos'), limit(200)),
+      (snap) => {
+        candidatosMap.clear();
+        for (const d of snap.docs) {
+          const raw = d.data() as Record<string, unknown>;
+          candidatosMap.set(d.id, {
+            ...(raw as unknown as ElectionCandidate),
+            id: d.id,
+            houseId: typeof raw.houseId === 'string' ? (raw.houseId as ElectionCandidate['houseId']) : undefined,
+            electionId: String(raw.electionId || ''),
+            createdAt: tsToMillis(raw.createdAtMs ?? raw.createdAt),
+          });
+        }
+        emit();
+      },
+      (err) => handleErr(OperationType.LIST, 'candidatos', err)
+    )
+  );
+
+  if (authUid) {
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'votos'), where('userId', '==', authUid), limit(300)),
+        (snap) => {
+          votosMap.clear();
+          for (const d of snap.docs) {
+            const raw = d.data() as Record<string, unknown>;
+            votosMap.set(d.id, {
+              kind: raw.kind === 'eleicao' ? 'eleicao' : 'lei',
+              targetId: String(raw.targetId || ''),
+              userId: String(raw.userId || ''),
+              houseId: typeof raw.houseId === 'string' ? raw.houseId : undefined,
+              round: typeof raw.round === 'number' ? raw.round : 1,
+            });
+          }
+          emit();
+        },
+        (err) => handleErr(OperationType.LIST, 'votos', err)
+      )
+    );
+  }
+
+  return () => {
     for (const unsub of unsubs) {
       try {
         unsub();

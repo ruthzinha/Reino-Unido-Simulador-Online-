@@ -6,6 +6,7 @@ import dotenv from 'dotenv';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
+import { getElectionStageGate } from './src/utils/electionCalendar';
 
 dotenv.config();
 
@@ -3906,7 +3907,7 @@ async function startServer() {
       id: newId('gaz'),
       type: 'electoral_commission',
       title: `Calendário & Convocação Eleitoral: ${title}`,
-      body: `A Comissão Eleitoral do Reino Unido convocou o pleito "${title}" para: ${housesText}. Cronograma oficial (horário de Londres) — ${calendarText}.`,
+      body: `A Comissão Eleitoral do Reino Unido convocou o pleito "${title}" para: ${housesText}. Cronograma oficial (horário de Brasília) — ${calendarText}.`,
       authorId: me.userId,
       authorName: me.politicalName,
       createdAt: now,
@@ -3949,7 +3950,7 @@ async function startServer() {
       id: newId('gaz'),
       type: 'electoral_commission',
       title: `Calendário Eleitoral Atualizado: ${el.title}`,
-      body: `A Comissão Eleitoral atualizou o calendário oficial de ${el.title}. ${calendarText}.`,
+      body: `A Comissão Eleitoral atualizou o calendário oficial de ${el.title} (horário de Brasília). ${calendarText}.`,
       authorId: me.userId,
       authorName: me.politicalName,
       createdAt: Date.now(),
@@ -4016,6 +4017,11 @@ async function startServer() {
       res.status(400).json({ error: 'Inscrições encerradas.' });
       return;
     }
+    const candGate = getElectionStageGate(el as never);
+    if (!candGate.candidacy.allowed) {
+      res.status(400).json({ error: candGate.candidacy.reason || 'Período de candidaturas fechado (Horário de Brasília).' });
+      return;
+    }
     if (el.office === 'lords_peers' && !isPeerageTitleServer(me.royalTitle)) {
       res.status(403).json({
         error: 'Apenas cidadãos com Título de Nobreza concedido pela Família Real podem disputar ou ocupar assento na Casa dos Lordes.',
@@ -4062,6 +4068,11 @@ async function startServer() {
     const el = dbState.elections.find((x) => x.id === req.params.electionId);
     if (!el || el.status !== 'voting') {
       res.status(400).json({ error: 'Urna fechada.' });
+      return;
+    }
+    const voteGate = getElectionStageGate(el as never);
+    if (!voteGate.voting.allowed) {
+      res.status(400).json({ error: voteGate.voting.reason || 'Urna fechada conforme calendário oficial (Horário de Brasília).' });
       return;
     }
     if (el.ballots[me.userId]) {

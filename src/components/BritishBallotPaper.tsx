@@ -30,7 +30,7 @@ import {
   getVisibleCandidatesForVoterHouse,
 } from '../utils/ballotPaper';
 import {
-  getLondonClockFormatted,
+  getBrasiliaClockFormatted,
   sanitizeElectionTitlePt,
 } from '../utils/electionCalendar';
 import {
@@ -260,7 +260,7 @@ export function BritishBallotPaper({
 
   // Case: voter already completed all eligible houses and no fresh receipt is open
   if (stage === 'receipt' && receipt) {
-    const londonStamp = getLondonClockFormatted(new Date(receipt.castAtMs));
+    const brasiliaStamp = getBrasiliaClockFormatted(new Date(receipt.castAtMs));
     return (
       <div className="rounded-3xl bg-[#121F46] border border-[#d4af37]/40 p-4 sm:p-6 shadow-xl">
         <div
@@ -304,10 +304,10 @@ export function BritishBallotPaper({
               </div>
               <div className="p-3 rounded-lg bg-[#F4EEDB] border border-[#C5A059]/50">
                 <div className="text-[10px] uppercase tracking-wider text-[#64748B] font-bold">
-                  Data &amp; Horário de Londres
+                  Data &amp; Horário de Brasília
                 </div>
                 <div className="font-mono-num text-sm font-bold text-[#112240] mt-0.5">
-                  {londonStamp}
+                  {brasiliaStamp}
                 </div>
               </div>
               <div className="p-3 rounded-lg bg-[#F4EEDB] border border-[#C5A059]/50">

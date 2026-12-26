@@ -224,11 +224,18 @@ import {
   citizenToFirestoreDoc,
   defaultWorldState,
   docToCitizen,
+  docToElection,
   getActiveBundleOrThrow,
   getLatestFirestoreSnapshot,
+  patchLiveElectionInCache,
   readStoredPlayerUid,
+  updateLiveSnapshotCache,
   writeStoredPlayerUid,
 } from './firestoreSync';
+import {
+  getElectionStageGate,
+  toDatetimeLocalInputValue,
+} from '../utils/electionCalendar';
 import { recoverAndDeduplicatePlayer } from './playerRecovery';
 import {
   emailToBanDocId,
@@ -536,7 +543,9 @@ function buildUpdatedSnapshot(patch: Partial<GameSnapshot>): GameSnapshot {
     claims: [],
     notifications: [],
   };
-  return { ...base, ...patch };
+  const next = { ...base, ...patch };
+  updateLiveSnapshotCache(next);
+  return next;
 }
 
 export async function fsRegisterCitizen(payload: {
@@ -1721,14 +1730,14 @@ export async function fsCreateElection(payload: {
     contestedHouses,
     round: 1,
     status: 'candidacy',
-    candidacyStart: payload.candidacyStart || '',
-    candidacyEnd: payload.candidacyEnd || '',
-    judgmentStart: payload.judgmentStart || '',
-    judgmentEnd: payload.judgmentEnd || '',
-    campaignStart: payload.campaignStart || '',
-    campaignEnd: payload.campaignEnd || '',
-    votingStart: payload.votingStart || '',
-    votingEnd: payload.votingEnd || '',
+    candidacyStart: toDatetimeLocalInputValue(payload.candidacyStart) || payload.candidacyStart || '',
+    candidacyEnd: toDatetimeLocalInputValue(payload.candidacyEnd) || payload.candidacyEnd || '',
+    judgmentStart: toDatetimeLocalInputValue(payload.judgmentStart) || payload.judgmentStart || '',
+    judgmentEnd: toDatetimeLocalInputValue(payload.judgmentEnd) || payload.judgmentEnd || '',
+    campaignStart: toDatetimeLocalInputValue(payload.campaignStart) || payload.campaignStart || '',
+    campaignEnd: toDatetimeLocalInputValue(payload.campaignEnd) || payload.campaignEnd || '',
+    votingStart: toDatetimeLocalInputValue(payload.votingStart) || payload.votingStart || '',
+    votingEnd: toDatetimeLocalInputValue(payload.votingEnd) || payload.votingEnd || '',
     createdBy: me.userId,
     candidates: [],
     votesByHouse: {},
@@ -1766,7 +1775,7 @@ export async function fsCreateElection(payload: {
     id: genId('gaz'),
     type: 'electoral_commission',
     title: `Calendário & Convocação Eleitoral: ${elec.title}`,
-    body: `A Comissão Eleitoral do Reino Unido convocou o pleito "${elec.title}" para: ${housesText}. Cronograma oficial (horário de Londres) — ${calendarText}.`,
+    body: `A Comissão Eleitoral do Reino Unido convocou o pleito "${elec.title}" para: ${housesText}. Cronograma oficial (horário de Brasília) — ${calendarText}.`,
     authorId: me.userId,
     authorName: me.politicalName,
     createdAt: now,
@@ -1804,32 +1813,68 @@ export async function fsUpdateElectionCalendar(
 ): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
   assertCanManageElections(snap.world, me);
-  const elec = snap.elections?.find((e) => e.id === electionId);
-  if (!elec) throw new Error('Eleição não encontrada.');
-
-  const patch = {
-    title: (payload.title || elec.title).trim().slice(0, 120) || elec.title,
-    candidacyStart: payload.candidacyStart ?? elec.candidacyStart ?? '',
-    candidacyEnd: payload.candidacyEnd ?? elec.candidacyEnd ?? '',
-    judgmentStart: payload.judgmentStart ?? elec.judgmentStart ?? '',
-    judgmentEnd: payload.judgmentEnd ?? elec.judgmentEnd ?? '',
-    campaignStart: payload.campaignStart ?? elec.campaignStart ?? '',
-    campaignEnd: payload.campaignEnd ?? elec.campaignEnd ?? '',
-    votingStart: payload.votingStart ?? elec.votingStart ?? '',
-    votingEnd: payload.votingEnd ?? elec.votingEnd ?? '',
-    updatedAt: Date.now(),
-  };
 
   const { firestoreMod, db } = getActiveBundleOrThrow();
+  const elecRef = firestoreMod.doc(db, 'eleicoes', electionId);
+  let liveDocElection: Election | undefined;
   try {
-    await firestoreMod.updateDoc(firestoreMod.doc(db, 'eleicoes', electionId), {
-      ...patch,
-      updatedAtMs: patch.updatedAt,
+    const liveSnap = await firestoreMod.getDoc(elecRef);
+    if (liveSnap.exists()) {
+      liveDocElection = docToElection(liveSnap.id, liveSnap.data() as Record<string, unknown>);
+    }
+  } catch {
+    // fallback to snapshot copy if offline
+  }
+
+  const cachedElec = snap.elections?.find((e) => e.id === electionId);
+  const elec = liveDocElection || cachedElec;
+  if (!elec) throw new Error('Eleição não encontrada.');
+
+  const resolveField = (incoming: string | undefined, fallback: string | undefined): string => {
+    if (incoming === undefined) return fallback ?? '';
+    const trimmed = incoming.trim();
+    if (!trimmed) return '';
+    return toDatetimeLocalInputValue(trimmed) || trimmed;
+  };
+
+  const now = Date.now();
+  const patch = {
+    title: (payload.title || elec.title).trim().slice(0, 120) || elec.title,
+    candidacyStart: resolveField(payload.candidacyStart, elec.candidacyStart),
+    candidacyEnd: resolveField(payload.candidacyEnd, elec.candidacyEnd),
+    judgmentStart: resolveField(payload.judgmentStart, elec.judgmentStart),
+    judgmentEnd: resolveField(payload.judgmentEnd, elec.judgmentEnd),
+    campaignStart: resolveField(payload.campaignStart, elec.campaignStart),
+    campaignEnd: resolveField(payload.campaignEnd, elec.campaignEnd),
+    votingStart: resolveField(payload.votingStart, elec.votingStart),
+    votingEnd: resolveField(payload.votingEnd, elec.votingEnd),
+    updatedAt: now,
+  };
+
+  try {
+    await firestoreMod.updateDoc(elecRef, {
+      title: patch.title,
+      candidacyStart: patch.candidacyStart,
+      candidacyEnd: patch.candidacyEnd,
+      judgmentStart: patch.judgmentStart,
+      judgmentEnd: patch.judgmentEnd,
+      campaignStart: patch.campaignStart,
+      campaignEnd: patch.campaignEnd,
+      votingStart: patch.votingStart,
+      votingEnd: patch.votingEnd,
+      updatedAtMs: now,
+      calendarUpdatedAtMs: now,
       updatedAt: firestoreMod.serverTimestamp(),
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `eleicoes/${electionId}`);
   }
+
+  const mergedUpdatedElec: Election = {
+    ...(cachedElec || elec),
+    ...patch,
+  };
+  patchLiveElectionInCache(mergedUpdatedElec);
 
   const calendarText = [
     `1. Registro de Candidaturas: ${fmtStageDatePt(patch.candidacyStart)} até ${fmtStageDatePt(patch.candidacyEnd)}`,
@@ -1842,15 +1887,21 @@ export async function fsUpdateElectionCalendar(
     id: genId('gaz'),
     type: 'electoral_commission',
     title: `Calendário Eleitoral Atualizado: ${patch.title}`,
-    body: `A Comissão Eleitoral atualizou o calendário oficial de "${patch.title}" (horário de Londres) — ${calendarText}.`,
+    body: `A Comissão Eleitoral atualizou o calendário oficial de "${patch.title}" (horário de Brasília) — ${calendarText}.`,
     authorId: me.userId,
     authorName: me.politicalName,
-    createdAt: Date.now(),
+    createdAt: now,
   };
   await pushGazetteDoc(gazetteEntry);
 
+  const prevElections = snap.elections || [];
+  const existsInSnap = prevElections.some((e) => e.id === electionId);
+  const nextElections = existsInSnap
+    ? prevElections.map((e) => (e.id === electionId ? { ...e, ...patch } : e))
+    : [mergedUpdatedElec, ...prevElections];
+
   return buildUpdatedSnapshot({
-    elections: (snap.elections || []).map((e) => (e.id === electionId ? { ...e, ...patch } : e)),
+    elections: nextElections,
     gazette: [gazetteEntry, ...(snap.gazette || [])],
   });
 }
@@ -1981,10 +2032,25 @@ export async function fsRegisterAsCandidate(
       `Você está temporariamente inelegível por decisão da Comissão Eleitoral (${activeIneligible.number}).`
     );
   }
-  const elec = snap.elections?.find((e) => e.id === electionId);
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  let liveDocElection: Election | undefined;
+  try {
+    const liveSnap = await firestoreMod.getDoc(firestoreMod.doc(db, 'eleicoes', electionId));
+    if (liveSnap.exists()) {
+      liveDocElection = docToElection(liveSnap.id, liveSnap.data() as Record<string, unknown>);
+    }
+  } catch {
+    // fallback to snapshot copy if transient read error
+  }
+  const cachedElec = snap.elections?.find((e) => e.id === electionId);
+  const elec = liveDocElection
+    ? { ...(cachedElec || {}), ...liveDocElection }
+    : cachedElec;
   if (!elec) throw new Error('Eleição não encontrada.');
-  if (elec.status !== 'candidacy') {
-    throw new Error('Período de candidaturas encerrado.');
+
+  const stageGate = getElectionStageGate(elec);
+  if (!stageGate.candidacy.allowed) {
+    throw new Error(stageGate.candidacy.reason || 'Período de candidaturas encerrado.');
   }
 
   const contested = getNormalizedContestedHouses(elec);
@@ -2048,7 +2114,6 @@ export async function fsRegisterAsCandidate(
     createdAt: now,
   };
 
-  const { firestoreMod, db } = getActiveBundleOrThrow();
   try {
     await firestoreMod.setDoc(firestoreMod.doc(db, 'candidatos', candId), {
       ...candidate,
@@ -2092,10 +2157,23 @@ export async function fsCastUnifiedBallotPaper(
   if (me.isRoyalty || isMonarchCitizen(me)) {
     throw new Error('A Coroa mantém neutralidade política e não participa de votações.');
   }
-  const elec = snap.elections?.find((e) => e.id === electionId);
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  let liveDocElection: Election | undefined;
+  try {
+    const preSnap = await firestoreMod.getDoc(firestoreMod.doc(db, 'eleicoes', electionId));
+    if (preSnap.exists()) {
+      liveDocElection = docToElection(preSnap.id, preSnap.data() as Record<string, unknown>);
+    }
+  } catch {
+    // fallback to snapshot copy
+  }
+  const cachedElec = snap.elections?.find((e) => e.id === electionId);
+  const elec = liveDocElection ? { ...(cachedElec || {}), ...liveDocElection } : cachedElec;
   if (!elec) throw new Error('Eleição não encontrada.');
-  if (elec.status !== 'voting') {
-    throw new Error('As urnas ainda não estão abertas para votação.');
+
+  const preVoteGate = getElectionStageGate(elec);
+  if (!preVoteGate.voting.allowed) {
+    throw new Error(preVoteGate.voting.reason || 'As urnas ainda não estão abertas para votação.');
   }
   const activeNotaryDocs = (await getExtrasArray<NotaryDocument>('notaryDocs')).filter(
     (d) => !isLegacyRemovedNotaryDoc(d)
@@ -2126,7 +2204,6 @@ export async function fsCastUnifiedBallotPaper(
     }
   }
 
-  const { firestoreMod, db } = getActiveBundleOrThrow();
   const elecRef = firestoreMod.doc(db, 'eleicoes', electionId);
   const now = Date.now();
   const protocol = generateBallotProtocol(now);
@@ -2137,8 +2214,12 @@ export async function fsCastUnifiedBallotPaper(
       const elecSnap = await tx.get(elecRef);
       if (!elecSnap.exists()) throw new Error('Eleição não encontrada.');
       const elecData = elecSnap.data() as Record<string, unknown>;
-      if (elecData.status !== 'voting') {
-        throw new Error('As urnas não estão abertas para votação neste momento.');
+      const liveTxElection = docToElection(electionId, elecData);
+      const txVoteGate = getElectionStageGate(liveTxElection);
+      if (!txVoteGate.voting.allowed) {
+        throw new Error(
+          txVoteGate.voting.reason || 'As urnas não estão abertas para votação neste momento.'
+        );
       }
 
       committedRound = Number(elecData.round || 1);
