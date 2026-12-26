@@ -589,7 +589,7 @@ export function CommsView({
               Nenhuma publicação encontrada por aqui ainda.
             </p>
             <p className="text-xs text-slate-400">
-              Use o botão <strong className="text-[#F5D77A]">+</strong> para publicar. As postagens ficam disponíveis por 7 dias.
+              Use o botão <strong className="text-[#F5D77A]">+</strong> para publicar. As postagens ficam disponíveis por 14 dias.
             </p>
           </div>
         ) : (

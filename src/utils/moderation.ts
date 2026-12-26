@@ -24,12 +24,22 @@ export function getCitizenPrisonUntilMs(c?: Partial<Citizen> | null): number {
   return Number.isFinite(val) && val > 0 ? val : 0;
 }
 
+function parseStrictModerationFlag(val: unknown): boolean {
+  if (typeof val === 'boolean') return val;
+  if (typeof val === 'number') return val !== 0 && !Number.isNaN(val);
+  if (typeof val === 'string') {
+    const norm = val.trim().toLowerCase();
+    return norm === 'true' || norm === '1' || norm === 'sim' || norm === 'yes';
+  }
+  return false;
+}
+
 export function isCitizenCurrentlyImprisoned(
   c?: Partial<Citizen> | null,
   nowMs: number = Date.now()
 ): boolean {
   if (!c || c.isRoyalty) return false;
-  const flag = Boolean(c.preso || c.imprisoned);
+  const flag = parseStrictModerationFlag(c.preso) || parseStrictModerationFlag(c.imprisoned);
   if (!flag) return false;
   const untilMs = getCitizenPrisonUntilMs(c);
   if (untilMs > 0 && nowMs >= untilMs) return false;
@@ -41,7 +51,7 @@ export function isCitizenPrisonExpired(
   nowMs: number = Date.now()
 ): boolean {
   if (!c) return false;
-  const flag = Boolean(c.preso || c.imprisoned);
+  const flag = parseStrictModerationFlag(c.preso) || parseStrictModerationFlag(c.imprisoned);
   const untilMs = getCitizenPrisonUntilMs(c);
   return flag && untilMs > 0 && nowMs >= untilMs;
 }
@@ -57,7 +67,7 @@ export function isCitizenCurrentlySuspended(
   nowMs: number = Date.now()
 ): boolean {
   if (!c || c.isRoyalty) return false;
-  const flag = Boolean(c.suspenso || c.suspended);
+  const flag = parseStrictModerationFlag(c.suspenso) || parseStrictModerationFlag(c.suspended);
   if (!flag) return false;
   const untilMs = getCitizenSuspendedUntilMs(c);
   if (untilMs > 0 && nowMs >= untilMs) return false;
@@ -69,7 +79,7 @@ export function isCitizenSuspensionExpired(
   nowMs: number = Date.now()
 ): boolean {
   if (!c) return false;
-  const flag = Boolean(c.suspenso || c.suspended);
+  const flag = parseStrictModerationFlag(c.suspenso) || parseStrictModerationFlag(c.suspended);
   const untilMs = getCitizenSuspendedUntilMs(c);
   return flag && untilMs > 0 && nowMs >= untilMs;
 }

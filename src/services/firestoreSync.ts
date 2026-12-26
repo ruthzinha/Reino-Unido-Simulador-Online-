@@ -56,11 +56,40 @@ import {
 } from '../utils/banking';
 import { toDatetimeLocalInputValue } from '../utils/electionCalendar';
 import {
+  extractLegacyProfileImages,
+  isValidProfileImageUrl,
+} from '../utils/profileMedia';
+import {
   OperationType,
   getFirebaseBundle,
   handleFirestoreError,
   type FirebaseBundle,
 } from './firebaseCdn';
+
+const resolvedPlayerDocIdMap = new Map<string, string>();
+const legacyMediaHealDoneIds = new Set<string>();
+
+export function registerResolvedPlayerDocId(userId: string, docId: string): void {
+  if (!userId || !docId) return;
+  const prev = resolvedPlayerDocIdMap.get(userId);
+  // Prefer canonical docId === userId if already present
+  if (prev && prev === userId && docId !== userId) return;
+  resolvedPlayerDocIdMap.set(userId, docId);
+}
+
+export function getResolvedPlayerDocId(userId: string): string {
+  return resolvedPlayerDocIdMap.get(userId) || userId;
+}
+
+function parseStrictBool(val: unknown): boolean {
+  if (typeof val === 'boolean') return val;
+  if (typeof val === 'number') return val !== 0 && !Number.isNaN(val);
+  if (typeof val === 'string') {
+    const norm = val.trim().toLowerCase();
+    return norm === 'true' || norm === '1' || norm === 'sim' || norm === 'yes';
+  }
+  return false;
+}
 
 let windsorCashMigrationInFlight = false;
 let windsorCashMigrationDone = false;
@@ -106,20 +135,46 @@ function isLegacyPurgedAuditReport(r: AuditReport): boolean {
   return false;
 }
 
+// Corte fixo para expurgo apenas de registros antigos de "Teste" anteriores a 26/12/2026 11:30 UTC
+const LEGACY_BAR_TEST_CUTOFF_MS = Date.UTC(2026, 11, 26, 11, 30, 0);
+const BAR_EXAMS_CACHE_KEY = 'reino_unido_bar_exams_cache_v1';
+
+export function saveLocalBarExamsCache(exams: BarExam[]): void {
+  try {
+    window.localStorage.setItem(BAR_EXAMS_CACHE_KEY, JSON.stringify(exams));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function readLocalBarExamsCache(): BarExam[] {
+  try {
+    const raw = window.localStorage.getItem(BAR_EXAMS_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as BarExam[]) : [];
+  } catch {
+    return [];
+  }
+}
+
 function isLegacyPurgedBarExam(ex: BarExam): boolean {
   if (!ex) return false;
   const t = (ex.title || '').trim();
-  return /^teste$/i.test(t) || /^exame\s+da\s+ordem\s*[-:]\s*teste$/i.test(t);
+  if (!(/^teste$/i.test(t) || /^exame\s+da\s+ordem\s*[-:]\s*teste$/i.test(t))) return false;
+  const ts = Math.max(ex.createdAt || 0, ex.closedAt || 0);
+  return ts === 0 || ts <= LEGACY_BAR_TEST_CUTOFF_MS;
 }
 
 function isLegacyPurgedBarGazetteEntry(g: GazetteEntry): boolean {
   if (!g) return false;
   const t = (g.title || '').trim();
-  if (/^Edital do Exame da Ordem:\s*Teste$/i.test(t)) return true;
-  if (/^Aprova[cç][aã]o na Ordem dos Advogados:/i.test(t) && /\bno\s+"Teste"\s+com\b/i.test(g.body || '')) {
-    return true;
-  }
-  return false;
+  const isLegacyTitle =
+    /^Edital do Exame da Ordem:\s*Teste$/i.test(t) ||
+    (/^Aprova[cç][aã]o na Ordem dos Advogados:/i.test(t) && /\bno\s+"Teste"\s+com\b/i.test(g.body || ''));
+  if (!isLegacyTitle) return false;
+  const ts = g.createdAt || 0;
+  return ts === 0 || ts <= LEGACY_BAR_TEST_CUTOFF_MS;
 }
 
 function isBarAssociationGazetteEntry(g: GazetteEntry): boolean {
@@ -449,7 +504,14 @@ export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen 
     typeof raw.status === 'string' ? raw.status : typeof raw.Status === 'string' ? raw.Status : undefined,
     typeof raw.approvalStatus === 'string' ? (raw.approvalStatus as Citizen['approvalStatus']) : 'pending'
   );
-  const isRoyalty = Boolean(raw.isRoyalty);
+  const imgs = extractLegacyProfileImages(raw);
+  const rawAvatarStr = typeof raw.avatar === 'string' ? raw.avatar.trim() : '';
+  const avatarIcon =
+    rawAvatarStr && !isValidProfileImageUrl(raw.avatar)
+      ? rawAvatarStr
+      : 'user';
+
+  const isRoyalty = parseStrictBool(raw.isRoyalty);
   const createdAt = tsToMillis(raw.createdAtMs ?? raw.createdAt);
   const uid = typeof raw.userId === 'string' && raw.userId ? raw.userId : id;
   const authUid = typeof raw.uid === 'string' && raw.uid ? raw.uid : undefined;
@@ -460,19 +522,32 @@ export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen 
       : typeof rawBalanceVal === 'string' && rawBalanceVal.trim() !== '' && !Number.isNaN(Number(rawBalanceVal))
       ? Number(rawBalanceVal)
       : 1500;
-  const parsedEmail =
-    typeof raw.email === 'string'
-      ? raw.email.trim().toLowerCase()
-      : typeof raw.Email === 'string'
-      ? raw.Email.trim().toLowerCase()
-      : typeof raw['e-mail'] === 'string'
-      ? String(raw['e-mail']).trim().toLowerCase()
-      : undefined;
+  const rawEmailCandidates = [
+    raw.email,
+    raw.Email,
+    raw['e-mail'],
+    raw.realEmail,
+    raw.userEmail,
+    raw.emailAddress,
+    raw.mail,
+  ];
+  const parsedEmail = rawEmailCandidates
+    .map((e) => (typeof e === 'string' ? e.trim().toLowerCase() : ''))
+    .find((e) => e.includes('@'));
 
   return {
     userId: uid,
     uid: authUid,
-    politicalName: String(raw.politicalName || raw.nome || raw.Nome || raw.name || raw.Name || 'Cidadão'),
+    politicalName: String(
+      raw.politicalName ||
+        raw.nome ||
+        raw.Nome ||
+        raw.name ||
+        raw.Name ||
+        raw.displayName ||
+        raw.fullName ||
+        'Cidadão'
+    ),
     gender: normalizeGender(typeof raw.gender === 'string' ? raw.gender : undefined),
     ukIdNumber: typeof raw.ukIdNumber === 'string' && raw.ukIdNumber.trim() ? raw.ukIdNumber.trim() : '',
     handle: typeof raw.handle === 'string' ? raw.handle : undefined,
@@ -480,17 +555,17 @@ export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen 
     party: String(raw.party || raw.partido || 'IND'),
     nation: (raw.nation as NationId) || 'england',
     constituency: typeof raw.constituency === 'string' ? raw.constituency : 'Westminster & Londres',
-    avatar: typeof raw.avatar === 'string' ? raw.avatar : 'user',
-    avatarUrl: typeof raw.avatarUrl === 'string' ? raw.avatarUrl : '',
-    coverUrl: typeof raw.coverUrl === 'string' ? raw.coverUrl : '',
+    avatar: avatarIcon,
+    avatarUrl: imgs.avatarUrl,
+    coverUrl: imgs.coverUrl,
     slogan: typeof raw.slogan === 'string' ? raw.slogan : '',
     bio: typeof raw.bio === 'string' ? raw.bio : '',
     royalTitle: typeof raw.royalTitle === 'string' ? raw.royalTitle : '',
     royalHouseRole: typeof raw.royalHouseRole === 'string' ? raw.royalHouseRole : '',
     roleBadge: typeof raw.roleBadge === 'string' ? raw.roleBadge : 'Cidadão Eleitor',
-    verified: Boolean(raw.verified),
+    verified: parseStrictBool(raw.verified),
     isRoyalty,
-    isRoyalMember: Boolean(raw.isRoyalMember),
+    isRoyalMember: parseStrictBool(raw.isRoyalMember),
     approvalStatus: isRoyalty ? 'approved' : approvalStatus,
     followingIds: Array.isArray(raw.followingIds) ? (raw.followingIds as string[]) : [],
     pinnedPostId: typeof raw.pinnedPostId === 'string' ? raw.pinnedPostId : undefined,
@@ -637,8 +712,11 @@ export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen 
       }
       return undefined;
     })(),
-    suspended: Boolean(raw.suspended || raw.suspenso),
-    suspenso: Boolean(raw.suspenso ?? raw.suspended),
+    suspended: parseStrictBool(raw.suspended) || parseStrictBool(raw.suspenso),
+    suspenso:
+      raw.suspenso !== undefined
+        ? parseStrictBool(raw.suspenso)
+        : parseStrictBool(raw.suspended),
     motivoSuspensao: typeof raw.motivoSuspensao === 'string' ? raw.motivoSuspensao : '',
     suspensoAte: (() => {
       const v = raw.suspensoAte;
@@ -653,8 +731,11 @@ export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen 
     familyLinks: Array.isArray(raw.familyLinks) ? (raw.familyLinks as Citizen['familyLinks']) : [],
     marriageProposals: Array.isArray(raw.marriageProposals) ? (raw.marriageProposals as Citizen['marriageProposals']) : [],
     siblingRequests: Array.isArray(raw.siblingRequests) ? (raw.siblingRequests as Citizen['siblingRequests']) : [],
-    imprisoned: Boolean(raw.imprisoned || raw.preso),
-    preso: Boolean(raw.preso ?? raw.imprisoned),
+    imprisoned: parseStrictBool(raw.imprisoned) || parseStrictBool(raw.preso),
+    preso:
+      raw.preso !== undefined
+        ? parseStrictBool(raw.preso)
+        : parseStrictBool(raw.imprisoned),
     motivoPrisao: typeof raw.motivoPrisao === 'string' ? raw.motivoPrisao : typeof raw.prisonReason === 'string' ? raw.prisonReason : '',
     presoAte: (() => {
       const v = raw.presoAte;
@@ -926,6 +1007,8 @@ interface FirestoreLiveSlices {
   mundoEstado: Record<string, unknown> | null;
   cargos: Record<string, unknown> | null;
   jogadores: Map<string, Citizen>;
+  citizensLegacy?: Map<string, Citizen>;
+  legacyMediaHealTargets?: Map<string, { docId: string; avatarUrl?: string; coverUrl?: string }>;
   eleicoes: Map<string, Election>;
   candidatos: Map<string, ElectionCandidate & { electionId: string }>;
   votos: Map<string, { kind: 'lei' | 'eleicao'; targetId: string; userId: string; candidateId?: string; choice?: string; houseId?: string; round?: number; nation?: NationId }>;
@@ -1190,22 +1273,30 @@ export async function seedFirestoreFromSnapshot(snapshot: GameSnapshot, adminEma
       batch.set(mundoRef, { ...mundoDoc, updatedAt: ts });
       batch.set(doc(db, 'cargos', 'westminster'), { ...cargosDoc, updatedAt: ts });
 
-      // Seed partidos
+      // Blindagem: nunca sobrescrever documentos já existentes (partidos ou jogadores)
       for (const p of UK_PARTIES) {
-        batch.set(doc(db, 'partidos', p.code), {
-          code: p.code,
-          name: p.name,
-          shortName: p.shortName,
-          color: p.color,
-          ideology: p.ideology,
-          membersCount: (snapshot.citizens || []).filter((c) => c.party === p.code).length,
-          updatedAt: ts,
-        });
+        const pRef = doc(db, 'partidos', p.code);
+        const pSnap = await getDoc(pRef).catch(() => null);
+        if (!pSnap?.exists()) {
+          batch.set(pRef, {
+            code: p.code,
+            name: p.name,
+            shortName: p.shortName,
+            color: p.color,
+            ideology: p.ideology,
+            membersCount: (snapshot.citizens || []).filter((c) => c.party === p.code).length,
+            updatedAt: ts,
+          }, { merge: true });
+        }
       }
 
-      // Seed jogadores
+      // Seed jogadores apenas se o documento ainda NÃO existir (modo 100% não-destrutivo)
       for (const c of snapshot.citizens || []) {
-        batch.set(doc(db, 'jogadores', c.userId), citizenToFirestoreDoc(c, ts));
+        const cRef = doc(db, 'jogadores', c.userId);
+        const cSnap = await getDoc(cRef).catch(() => null);
+        if (!cSnap?.exists()) {
+          batch.set(cRef, citizenToFirestoreDoc(c, ts), { merge: true });
+        }
       }
 
       // Seed leis
@@ -1216,7 +1307,7 @@ export async function seedFirestoreFromSnapshot(snapshot: GameSnapshot, adminEma
           updatedAtMs: b.updatedAt || Date.now(),
           createdAt: ts,
           updatedAt: ts,
-        });
+        }, { merge: true });
       }
 
       // Seed eleicoes & candidatos
@@ -1228,14 +1319,14 @@ export async function seedFirestoreFromSnapshot(snapshot: GameSnapshot, adminEma
           updatedAtMs: el.updatedAt || Date.now(),
           createdAt: ts,
           updatedAt: ts,
-        });
+        }, { merge: true });
         for (const cand of el.candidates || []) {
           batch.set(doc(db, 'candidatos', `${el.id}__${cand.userId}`), {
             ...cand,
             electionId: el.id,
             createdAtMs: cand.createdAt || Date.now(),
             createdAt: ts,
-          });
+          }, { merge: true });
         }
       }
 
@@ -1245,7 +1336,7 @@ export async function seedFirestoreFromSnapshot(snapshot: GameSnapshot, adminEma
           ...g,
           createdAtMs: g.createdAt || Date.now(),
           createdAt: ts,
-        });
+        }, { merge: true });
       }
 
       // Seed posts (Rede Britânia)
@@ -1254,7 +1345,7 @@ export async function seedFirestoreFromSnapshot(snapshot: GameSnapshot, adminEma
           ...post,
           createdAtMs: post.createdAt || Date.now(),
           createdAt: ts,
-        });
+        }, { merge: true });
       }
 
       // Seed mensagens
@@ -1265,7 +1356,7 @@ export async function seedFirestoreFromSnapshot(snapshot: GameSnapshot, adminEma
             channelId,
             createdAtMs: m.createdAt || Date.now(),
             createdAt: ts,
-          });
+          }, { merge: true });
         }
       }
 
@@ -1284,16 +1375,16 @@ export async function seedFirestoreFromSnapshot(snapshot: GameSnapshot, adminEma
         notifications: { items: snapshot.notifications || [] },
       };
       for (const [k, v] of Object.entries(extrasMap)) {
-        batch.set(doc(db, 'extras', k), { ...(v as Record<string, unknown>), updatedAt: ts });
+        batch.set(doc(db, 'extras', k), { ...(v as Record<string, unknown>), updatedAt: ts }, { merge: true });
       }
 
       await batch.commit();
     } else if (snapshot.currentUser) {
-      // Ensure current Admin / user exists in jogadores if not present yet
-      const myRef = doc(db, 'jogadores', snapshot.currentUser.userId);
+      // Ensure current Admin / user exists in jogadores if not present yet (never overwrite existing doc)
+      const myRef = doc(db, 'jogadores', getResolvedPlayerDocId(snapshot.currentUser.userId));
       const mySnap = await getDoc(myRef);
       if (!mySnap.exists()) {
-        await firestoreMod.setDoc(myRef, citizenToFirestoreDoc(snapshot.currentUser, ts));
+        await firestoreMod.setDoc(myRef, citizenToFirestoreDoc(snapshot.currentUser, ts), { merge: true });
       }
     }
   } catch (error) {
@@ -1448,9 +1539,17 @@ function assembleSnapshotFromSlices(
     updatedAt: tsToMillis(m.updatedAtMs ?? m.updatedAt),
   };
 
+  const hasRemoteBarExams = slices.extras.has('bar_exams');
   const rawBarExamsDoc = slices.extras.get('bar_exams') as { items?: BarExam[] } | undefined;
-  const rawBarExamsList = Array.isArray(rawBarExamsDoc?.items) ? rawBarExamsDoc.items : [];
+  const rawBarExamsList = hasRemoteBarExams
+    ? Array.isArray(rawBarExamsDoc?.items)
+      ? rawBarExamsDoc.items
+      : []
+    : readLocalBarExamsCache();
   const barExams = rawBarExamsList.filter((ex) => !isLegacyPurgedBarExam(ex));
+  if (hasRemoteBarExams) {
+    saveLocalBarExamsCache(barExams);
+  }
   const passedBarAttemptByUser = new Map<string, number>();
   for (const ex of barExams) {
     for (const att of ex.attempts || []) {
@@ -1465,7 +1564,67 @@ function assembleSnapshotFromSlices(
   }
 
   const barHealTargets: { userId: string; approvedAt: number }[] = [];
-  const citizens = Array.from(slices.jogadores.values())
+  const mergedCitizensMap = new Map<string, Citizen>();
+
+  // 1. Mescla todos os documentos de `jogadores` sem descartar perfis com docId diferente
+  for (const [docId, rawCit] of slices.jogadores.entries()) {
+    registerResolvedPlayerDocId(rawCit.userId, docId);
+    const prev = mergedCitizensMap.get(rawCit.userId);
+    if (!prev) {
+      mergedCitizensMap.set(rawCit.userId, rawCit);
+    } else {
+      mergedCitizensMap.set(rawCit.userId, {
+        ...prev,
+        ...rawCit,
+        avatarUrl: isValidProfileImageUrl(rawCit.avatarUrl) ? rawCit.avatarUrl : prev.avatarUrl || '',
+        coverUrl: isValidProfileImageUrl(rawCit.coverUrl) ? rawCit.coverUrl : prev.coverUrl || '',
+        balanceGBP: Math.max(prev.balanceGBP || 0, rawCit.balanceGBP || 0),
+        ukIdNumber: rawCit.ukIdNumber || prev.ukIdNumber || '',
+        approvedBar: Boolean(prev.approvedBar || rawCit.approvedBar),
+      });
+    }
+  }
+
+  // 2. Recupera jogadores reais da coleção legada `citizens` que ainda não estavam vinculados em `jogadores`
+  //    e resgata fotos de avatar/capa de lá se faltarem em `jogadores`.
+  const legacyLinksToRestore: Citizen[] = [];
+  if (slices.citizensLegacy && slices.citizensLegacy.size > 0) {
+    for (const [legacyDocId, legCit] of slices.citizensLegacy.entries()) {
+      const existing =
+        mergedCitizensMap.get(legCit.userId) ||
+        Array.from(mergedCitizensMap.values()).find(
+          (c) =>
+            (legCit.uid && c.uid === legCit.uid) ||
+            (legCit.email && c.email && legCit.email.toLowerCase() === c.email.toLowerCase())
+        );
+      if (!existing) {
+        registerResolvedPlayerDocId(legCit.userId, legacyDocId);
+        mergedCitizensMap.set(legCit.userId, legCit);
+        legacyLinksToRestore.push(legCit);
+      } else {
+        const rescuedAvatar = !isValidProfileImageUrl(existing.avatarUrl) && isValidProfileImageUrl(legCit.avatarUrl)
+          ? legCit.avatarUrl
+          : '';
+        const rescuedCover = !isValidProfileImageUrl(existing.coverUrl) && isValidProfileImageUrl(legCit.coverUrl)
+          ? legCit.coverUrl
+          : '';
+        if (rescuedAvatar || rescuedCover) {
+          mergedCitizensMap.set(existing.userId, {
+            ...existing,
+            ...(rescuedAvatar ? { avatarUrl: rescuedAvatar } : {}),
+            ...(rescuedCover ? { coverUrl: rescuedCover } : {}),
+          });
+          slices.legacyMediaHealTargets?.set(existing.userId, {
+            docId: getResolvedPlayerDocId(existing.userId),
+            ...(rescuedAvatar ? { avatarUrl: rescuedAvatar } : {}),
+            ...(rescuedCover ? { coverUrl: rescuedCover } : {}),
+          });
+        }
+      }
+    }
+  }
+
+  const citizens = Array.from(mergedCitizensMap.values())
     .map((c) => {
       if (c.isRoyalty) return c;
       const passedAt = passedBarAttemptByUser.get(c.userId);
@@ -1500,6 +1659,53 @@ function assembleSnapshotFromSlices(
       currentUser?.userId || playerUid || null,
       Boolean(currentUser?.isRoyalty)
     );
+  }
+  // Persist rescued legacy media fields (`photo`, `foto`, `cover`, `banner`, `capa`, etc.) & unlinked `citizens` docs into `jogadores`
+  {
+    const bundle = getFirebaseBundle();
+    if (bundle?.auth?.currentUser) {
+      const { firestoreMod, db } = bundle;
+      const activeUid = currentUser?.userId || playerUid || null;
+      const isAdmin = Boolean(currentUser?.isRoyalty);
+      if (slices.legacyMediaHealTargets) {
+        for (const [targetUid, patch] of slices.legacyMediaHealTargets.entries()) {
+          if (legacyMediaHealDoneIds.has(targetUid)) continue;
+          if (!isAdmin && targetUid !== activeUid) continue;
+          if (!patch.avatarUrl && !patch.coverUrl) continue;
+          legacyMediaHealDoneIds.add(targetUid);
+          firestoreMod
+            .setDoc(
+              firestoreMod.doc(db, 'jogadores', patch.docId || targetUid),
+              {
+                ...(patch.avatarUrl ? { avatarUrl: patch.avatarUrl } : {}),
+                ...(patch.coverUrl ? { coverUrl: patch.coverUrl } : {}),
+                updatedAtMs: Date.now(),
+                updatedAt: firestoreMod.serverTimestamp(),
+              },
+              { merge: true }
+            )
+            .catch(() => {
+              legacyMediaHealDoneIds.delete(targetUid);
+            });
+        }
+      }
+      for (const legCit of legacyLinksToRestore) {
+        const healKey = `link:${legCit.userId}`;
+        if (legacyMediaHealDoneIds.has(healKey)) continue;
+        if (!isAdmin && legCit.userId !== activeUid) continue;
+        legacyMediaHealDoneIds.add(healKey);
+        const ts = firestoreMod.serverTimestamp();
+        firestoreMod
+          .setDoc(
+            firestoreMod.doc(db, 'jogadores', legCit.userId),
+            citizenToFirestoreDoc(legCit, ts),
+            { merge: true }
+          )
+          .catch(() => {
+            legacyMediaHealDoneIds.delete(healKey);
+          });
+      }
+    }
   }
   const adminEmailNorm = typeof m.adminEmail === 'string' && m.adminEmail ? m.adminEmail.trim().toLowerCase() : 'ruthzinha2002@gmail.com';
   const adminExists =
@@ -1857,6 +2063,8 @@ export async function fetchFirestoreSnapshotOnce(
     mundoEstado: null,
     cargos: null,
     jogadores: new Map(),
+    citizensLegacy: new Map(),
+    legacyMediaHealTargets: new Map(),
     eleicoes: new Map(),
     candidatos: new Map(),
     votos: new Map(),
@@ -1871,6 +2079,7 @@ export async function fetchFirestoreSnapshotOnce(
     mundoSnap,
     cargosSnap,
     jogadoresSnap,
+    citizensLegacySnap,
     eleicoesSnap,
     candidatosSnap,
     votosSnap,
@@ -1882,15 +2091,16 @@ export async function fetchFirestoreSnapshotOnce(
   ] = await Promise.all([
     getDoc(doc(db, 'mundo_estado', 'reino_unido')).catch(() => null),
     getDoc(doc(db, 'cargos', 'westminster')).catch(() => null),
-    getDocs(query(collection(db, 'jogadores'), limit(200))).catch(() => null),
+    getDocs(collection(db, 'jogadores')).catch(() => null),
+    getDocs(collection(db, 'citizens')).catch(() => null),
     getDocs(query(collection(db, 'eleicoes'), limit(60))).catch(() => null),
     getDocs(query(collection(db, 'candidatos'), limit(200))).catch(() => null),
     authUid
       ? getDocs(query(collection(db, 'votos'), where('userId', '==', authUid), limit(300))).catch(() => null)
       : Promise.resolve(null),
     getDocs(query(collection(db, 'leis'), limit(120))).catch(() => null),
-    getDocs(query(collection(db, 'noticias'), limit(100))).catch(() => null),
-    getDocs(query(collection(db, 'posts'), limit(120))).catch(() => null),
+    getDocs(query(collection(db, 'noticias'), orderBy('createdAt', 'desc'), limit(120))).catch(() => null),
+    getDocs(query(collection(db, 'posts'), limit(400))).catch(() => null),
     getDocs(query(collection(db, 'mensagens'), orderBy('createdAt', 'desc'), limit(50))).catch(() => null),
     getDocs(query(collection(db, 'extras'), limit(100))).catch(() => null),
   ]);
@@ -1900,7 +2110,23 @@ export async function fetchFirestoreSnapshotOnce(
 
   if (jogadoresSnap) {
     for (const d of jogadoresSnap.docs) {
-      slices.jogadores.set(d.id, docToCitizen(d.id, d.data() as Record<string, unknown>));
+      const raw = d.data() as Record<string, unknown>;
+      const cit = docToCitizen(d.id, raw);
+      slices.jogadores.set(d.id, cit);
+      const imgs = extractLegacyProfileImages(raw);
+      if (imgs.hadLegacyAvatarField || imgs.hadLegacyCoverField) {
+        slices.legacyMediaHealTargets?.set(cit.userId, {
+          docId: d.id,
+          ...(imgs.hadLegacyAvatarField && imgs.avatarUrl ? { avatarUrl: imgs.avatarUrl } : {}),
+          ...(imgs.hadLegacyCoverField && imgs.coverUrl ? { coverUrl: imgs.coverUrl } : {}),
+        });
+      }
+    }
+  }
+  if (citizensLegacySnap) {
+    for (const d of citizensLegacySnap.docs) {
+      const raw = d.data() as Record<string, unknown>;
+      slices.citizensLegacy?.set(d.id, docToCitizen(d.id, raw));
     }
   }
   if (eleicoesSnap) {
@@ -2002,6 +2228,8 @@ export function subscribeToFirestoreWorld(
     mundoEstado: null,
     cargos: null,
     jogadores: new Map(),
+    citizensLegacy: new Map(),
+    legacyMediaHealTargets: new Map(),
     eleicoes: new Map(),
     candidatos: new Map(),
     votos: new Map(),
@@ -2059,15 +2287,42 @@ export function subscribeToFirestoreWorld(
 
   unsubs.push(
     onSnapshot(
-      query(collection(db, 'jogadores'), limit(200)),
+      collection(db, 'jogadores'),
       (snap) => {
         slices.jogadores.clear();
+        slices.legacyMediaHealTargets?.clear();
         for (const d of snap.docs) {
-          slices.jogadores.set(d.id, docToCitizen(d.id, d.data() as Record<string, unknown>));
+          const raw = d.data() as Record<string, unknown>;
+          const cit = docToCitizen(d.id, raw);
+          slices.jogadores.set(d.id, cit);
+          const imgs = extractLegacyProfileImages(raw);
+          if (imgs.hadLegacyAvatarField || imgs.hadLegacyCoverField) {
+            slices.legacyMediaHealTargets?.set(cit.userId, {
+              docId: d.id,
+              ...(imgs.hadLegacyAvatarField && imgs.avatarUrl ? { avatarUrl: imgs.avatarUrl } : {}),
+              ...(imgs.hadLegacyCoverField && imgs.coverUrl ? { coverUrl: imgs.coverUrl } : {}),
+            });
+          }
         }
         emitMergedSnapshot();
       },
       (err) => handleErr(OperationType.LIST, 'jogadores', err)
+    )
+  );
+
+  unsubs.push(
+    onSnapshot(
+      collection(db, 'citizens'),
+      (snap) => {
+        slices.citizensLegacy?.clear();
+        for (const d of snap.docs) {
+          slices.citizensLegacy?.set(d.id, docToCitizen(d.id, d.data() as Record<string, unknown>));
+        }
+        emitMergedSnapshot();
+      },
+      () => {
+        // Coleção legada opcional — ignora se vazia ou indisponível
+      }
     )
   );
 
@@ -2154,7 +2409,7 @@ export function subscribeToFirestoreWorld(
 
   unsubs.push(
     onSnapshot(
-      query(collection(db, 'noticias'), limit(100)),
+      query(collection(db, 'noticias'), orderBy('createdAt', 'desc'), limit(100)),
       (snap) => {
         slices.noticias.clear();
         for (const d of snap.docs) {
@@ -2173,7 +2428,7 @@ export function subscribeToFirestoreWorld(
 
   unsubs.push(
     onSnapshot(
-      query(collection(db, 'posts'), limit(120)),
+      query(collection(db, 'posts'), limit(400)),
       (snap) => {
         slices.posts.clear();
         for (const d of snap.docs) {
@@ -2491,7 +2746,7 @@ export function recordUserLastAccess(
     if (now - prevWriteAt < LAST_ACCESS_HEARTBEAT_INTERVAL_MS) return;
     writeLastAccessCache(userId, now);
     const { firestoreMod, db } = bundle;
-    const userRef = firestoreMod.doc(db, 'jogadores', userId);
+    const userRef = firestoreMod.doc(db, 'jogadores', getResolvedPlayerDocId(userId));
     firestoreMod
       .updateDoc(userRef, {
         is_online: true,
@@ -2516,7 +2771,7 @@ export function recordUserLastAccess(
   }
 
   const { firestoreMod, db } = bundle;
-  const userRef = firestoreMod.doc(db, 'jogadores', userId);
+  const userRef = firestoreMod.doc(db, 'jogadores', getResolvedPlayerDocId(userId));
   firestoreMod
     .updateDoc(userRef, {
       is_online: isOnline,

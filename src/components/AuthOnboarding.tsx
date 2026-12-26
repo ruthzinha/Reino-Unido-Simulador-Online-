@@ -10,7 +10,7 @@ import {
 } from '../data/ukData';
 import type { Citizen, GameSnapshot } from '../types/game';
 import { registerCitizen } from '../services/worldService';
-import { resizeImageToDataUrl } from '../utils/imageUpload';
+import { resizeAvatarToDataUrl } from '../utils/imageUpload';
 import { GENDER_OPTIONS, type GenderType } from '../utils/gender';
 import { CitizenAvatar, CrownSvg, UnionJackSvg, VectorAvatarIcon } from './UkSymbols';
 import { auth, ensureAuthPersistence } from '../firebase';
@@ -66,7 +66,7 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated, o
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const dataUrl = await resizeImageToDataUrl(file, 192, true, 0.82);
+      const dataUrl = await resizeAvatarToDataUrl(file, 256, 0.82);
       setAvatarUrl(dataUrl);
       setErrorMsg('');
     } catch (err) {
@@ -99,15 +99,20 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated, o
       return;
     }
 
-    // Recupera jogador por e-mail ou recupera/deduplica a monarca mantendo o registro mais antigo
+    // Recupera jogador por e-mail normalizado em todas as coleções (inclui Camila Windsor e William Windsor @williamwindsor)
     const currentUid = auth.currentUser?.uid || 'cit_' + Math.random().toString(36).substring(2, 10);
+    const effectiveSuggestedName =
+      cleanEmail === 'joaovictortav947@gmail.com'
+        ? suggestedName || 'William Windsor'
+        : suggestedName;
     const matchedPlayer = await recoverAndDeduplicatePlayer({
       uid: currentUid,
       email: cleanEmail,
-      displayName: suggestedName,
+      displayName: effectiveSuggestedName,
+      photoURL: suggestedPhoto,
     });
 
-    // Se o e-mail já existir no Firestore (incluindo a conta da Rainha ruthzinha2002@gmail.com), entra diretamente sem duplicar
+    // Se o e-mail já existir no Firestore (incluindo Rainha Camila e William Windsor), entra diretamente sem duplicar
     if (matchedPlayer) {
       writeStoredPlayerUid(matchedPlayer.userId);
       window.localStorage.setItem('reino_unido_local_citizen_v1', JSON.stringify(matchedPlayer));
@@ -566,7 +571,7 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated, o
             </div>
             <div className="flex items-center gap-2.5">
               <Users className="w-4 h-4 text-amber-300 shrink-0" />
-              <span>Rede Britânia, Jornais criados por jogadores e Gazeta Oficial do Reino Unido</span>
+              <span>Rede Britânia, Jornais criados por jogadores e Gazeta Real do Reino Unido</span>
             </div>
           </div>
         </div>

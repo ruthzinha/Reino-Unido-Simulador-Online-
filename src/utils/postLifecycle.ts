@@ -3,8 +3,8 @@ import type { JournalCategory } from '../types/game';
 /** Limite oficial de caracteres para todos os modos de publicação. */
 export const POST_MAX_LENGTH = 8000;
 
-/** Tempo de vida das publicações: 7 dias exatos (168 horas). */
-export const POST_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+/** Tempo de vida das publicações: 14 dias exatos (336 horas). */
+export const POST_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
 export function isPostExpired(
   post: { createdAt?: number } | null | undefined,

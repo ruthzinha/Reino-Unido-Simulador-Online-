@@ -95,6 +95,7 @@ export function BarExamPanel({
   const [busy, setBusy] = useState(false);
 
   // Candidate exam answers
+  const [startedExamId, setStartedExamId] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [lastResult, setLastResult] = useState<{
     passed: boolean;
@@ -143,12 +144,18 @@ export function BarExamPanel({
     }
     setBusy(true);
     try {
-      const payloadQuestions: BarExamQuestion[] = questions.map((q) => ({
-        id: q.id,
-        prompt: q.prompt,
-        options: q.options.filter((o) => o.trim().length > 0),
-        correctIndex: q.correctIndex,
-      }));
+      const payloadQuestions: BarExamQuestion[] = questions.map((q) => {
+        const indexed = q.options
+          .map((o, idx) => ({ text: o.trim(), idx }))
+          .filter((item) => item.text.length > 0);
+        const mappedCorrect = indexed.findIndex((item) => item.idx === q.correctIndex);
+        return {
+          id: q.id,
+          prompt: q.prompt,
+          options: indexed.map((item) => item.text),
+          correctIndex: mappedCorrect >= 0 ? mappedCorrect : 0,
+        };
+      });
       const deadlineAt = deadlineLocal ? new Date(deadlineLocal).getTime() : null;
       const next = await createBarExam(
         {
@@ -166,8 +173,11 @@ export function BarExamPanel({
       setMinScorePct('70');
       setDeadlineLocal('');
       setQuestions([makeEmptyQuestion(0)]);
+      setAnswers({});
+      setStartedExamId(null);
+      setLastResult(null);
       setShowBuilder(false);
-      onNotify('Exame da Ordem publicado e divulgado na Gazeta Oficial!');
+      onNotify('Exame da Ordem publicado e divulgado na Gazeta Real!');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao publicar Exame da Ordem.');
     } finally {
@@ -425,7 +435,7 @@ export function BarExamPanel({
         )}
 
         {/* Candidate Flow */}
-        {isMeBarApproved ? (
+        {isMeBarApproved && (
           <div className="space-y-3">
             <BarLicenseCard
               citizen={me}
@@ -458,20 +468,24 @@ export function BarExamPanel({
               }`}
             >
               {myBarStatus.status === 'active'
-                ? 'Seu registro na Ordem dos Advogados do Reino Unido está ativo e averbado na Gazeta Oficial.'
+                ? 'Seu registro na Ordem dos Advogados do Reino Unido está ativo e averbado na Gazeta Real.'
                 : myBarStatus.status === 'suspended'
                 ? `Sua Carteira da Ordem encontra-se temporariamente suspensa pelo Tribunal de Ética.${myBarStatus.reason ? ` Motivo: ${myBarStatus.reason}` : ''}`
                 : `Sua Carteira da Ordem foi cassada pelo Tribunal de Ética.${myBarStatus.reason ? ` Motivo: ${myBarStatus.reason}` : ''}`}
             </p>
           </div>
-        ) : !openExam ? (
-          <div className="p-5 rounded-2xl bg-[#121F46] border border-white/10 text-center space-y-2">
-            <ScrollText className="w-7 h-7 text-[#D4AF37]/60 mx-auto" />
-            <p className="text-xs sm:text-sm font-semibold text-slate-200 leading-relaxed">
-              Nenhum Exame da Ordem aberto no momento. Aguarde convocação da Presidência da Ordem
-            </p>
-          </div>
-        ) : myAttempt || lastResult ? (
+        )}
+
+        {!openExam ? (
+          !isMeBarApproved ? (
+            <div className="p-5 rounded-2xl bg-[#121F46] border border-white/10 text-center space-y-2">
+              <ScrollText className="w-7 h-7 text-[#D4AF37]/60 mx-auto" />
+              <p className="text-xs sm:text-sm font-semibold text-slate-200 leading-relaxed">
+                Nenhum Exame da Ordem aberto no momento. Aguarde convocação da Presidência da Ordem
+              </p>
+            </div>
+          ) : null
+        ) : !isMeBarApproved && (myAttempt || lastResult) ? (
           (() => {
             const res = myAttempt || lastResult!;
             return (
@@ -496,22 +510,42 @@ export function BarExamPanel({
                 </div>
                 <p className="text-[11px] opacity-90">
                   {res.passed
-                    ? 'Sua habilitação profissional foi emitida e publicada na Gazeta Oficial.'
+                    ? 'Sua habilitação profissional foi emitida e publicada na Gazeta Real.'
                     : `A nota mínima exigida pela Presidência neste exame é ${openExam.minScorePct}%. Aguarde nova convocação oficial.`}
                 </p>
               </div>
             );
           })()
         ) : (
-          <form onSubmit={handleSubmitCandidate} className="space-y-3.5 text-xs">
-            <div className="p-3.5 rounded-xl bg-[#121F46] border border-[#D4AF37]/30 space-y-1">
-              <div className="font-bold text-white text-sm">{openExam.title}</div>
+          <div className="space-y-3.5 text-xs">
+            {/* Card Principal do Exame Aberto */}
+            <div className="p-4 rounded-2xl bg-[#121F46] border border-[#D4AF37]/45 space-y-3">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="space-y-1 min-w-0">
+                  <div className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                    <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                    <span>Exame da Ordem Aberto · Inscrições Ativas</span>
+                  </div>
+                  <div className="font-display font-bold text-white text-base leading-snug">
+                    {openExam.title}
+                  </div>
+                </div>
+                <span className="px-2.5 py-1 rounded-lg bg-[#D4AF37]/15 border border-[#D4AF37]/35 text-[#F5D77A] font-mono-num text-[11px] font-bold shrink-0">
+                  Mínimo {openExam.minScorePct}%
+                </span>
+              </div>
+
               {openExam.description && (
-                <p className="text-slate-300 leading-relaxed">{openExam.description}</p>
+                <p className="text-slate-200 leading-relaxed">{openExam.description}</p>
               )}
-              <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#F5D77A] pt-1">
-                <span>{openExam.questions.length} questões</span>
-                <span>Mínimo para aprovação: {openExam.minScorePct}%</span>
+
+              <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#F5D77A]">
+                <span className="font-mono-num font-semibold">
+                  {openExam.questions.length} questão(ões)
+                </span>
+                <span className="font-mono-num">
+                  {(openExam.attempts || []).length} candidato(s) avaliado(s)
+                </span>
                 {openExam.deadlineAt && (
                   <span className="inline-flex items-center gap-1">
                     <Clock className="w-3 h-3" />
@@ -519,47 +553,66 @@ export function BarExamPanel({
                   </span>
                 )}
               </div>
+
+              {!isMeBarApproved && startedExamId !== openExam.id && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAnswers({});
+                    setStartedExamId(openExam.id);
+                  }}
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#E8C966] text-[#071124] font-bold inline-flex items-center justify-center gap-2 transition-colors shadow-xs"
+                >
+                  <Award className="w-4 h-4" />
+                  <span>Iniciar Prova do Exame da Ordem</span>
+                </button>
+              )}
             </div>
 
-            {openExam.questions.map((q, qIdx) => (
-              <div
-                key={q.id}
-                className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2"
-              >
-                <div className="font-bold text-white">
-                  {qIdx + 1}. {q.prompt}
-                </div>
-                {q.options.map((opt, oIdx) => (
-                  <label
-                    key={oIdx}
-                    className="flex items-start gap-2 cursor-pointer text-[var(--ink-soft)] hover:text-white"
+            {/* Formulário da Prova após Iniciar */}
+            {!isMeBarApproved && startedExamId === openExam.id && (
+              <form onSubmit={handleSubmitCandidate} className="space-y-3.5">
+                {openExam.questions.map((q, qIdx) => (
+                  <div
+                    key={q.id}
+                    className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2"
                   >
-                    <input
-                      type="radio"
-                      name={`cand_q_${q.id}`}
-                      checked={answers[qIdx] === oIdx}
-                      onChange={() => setAnswers((p) => ({ ...p, [qIdx]: oIdx }))}
-                      className="mt-0.5"
-                    />
-                    <span>
-                      <strong className="text-[#F5D77A] mr-1">
-                        {String.fromCharCode(65 + oIdx)})
-                      </strong>
-                      {opt}
-                    </span>
-                  </label>
+                    <div className="font-bold text-white">
+                      {qIdx + 1}. {q.prompt}
+                    </div>
+                    {q.options.map((opt, oIdx) => (
+                      <label
+                        key={oIdx}
+                        className="flex items-start gap-2 cursor-pointer text-[var(--ink-soft)] hover:text-white"
+                      >
+                        <input
+                          type="radio"
+                          name={`cand_q_${q.id}`}
+                          checked={answers[qIdx] === oIdx}
+                          onChange={() => setAnswers((p) => ({ ...p, [qIdx]: oIdx }))}
+                          className="mt-0.5"
+                        />
+                        <span>
+                          <strong className="text-[#F5D77A] mr-1">
+                            {String.fromCharCode(65 + oIdx)})
+                          </strong>
+                          {opt}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
                 ))}
-              </div>
-            ))}
 
-            <button
-              type="submit"
-              disabled={busy}
-              className="w-full py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#E8C966] text-[#071124] font-bold disabled:opacity-50"
-            >
-              Enviar Prova do Exame da Ordem
-            </button>
-          </form>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#E8C966] text-[#071124] font-bold disabled:opacity-50"
+                >
+                  Enviar Prova do Exame da Ordem
+                </button>
+              </form>
+            )}
+          </div>
         )}
 
         {/* Recent Attempts Summary for President/Admin */}
@@ -597,6 +650,7 @@ interface BarExamBuilderModalProps {
   canManageExams: boolean;
   sessionToken: string | null;
   onClose: () => void;
+  onCreated?: () => void;
   onSnapshot: (snap: GameSnapshot) => void;
   onNotify: (msg: string) => void;
 }
@@ -606,6 +660,7 @@ export function BarExamBuilderModal({
   canManageExams,
   sessionToken,
   onClose,
+  onCreated,
   onSnapshot,
   onNotify,
 }: BarExamBuilderModalProps) {
@@ -658,12 +713,18 @@ export function BarExamBuilderModal({
     }
     setBusy(true);
     try {
-      const payloadQuestions: BarExamQuestion[] = questions.map((q) => ({
-        id: q.id,
-        prompt: q.prompt,
-        options: q.options.filter((o) => o.trim().length > 0),
-        correctIndex: q.correctIndex,
-      }));
+      const payloadQuestions: BarExamQuestion[] = questions.map((q) => {
+        const indexed = q.options
+          .map((o, idx) => ({ text: o.trim(), idx }))
+          .filter((item) => item.text.length > 0);
+        const mappedCorrect = indexed.findIndex((item) => item.idx === q.correctIndex);
+        return {
+          id: q.id,
+          prompt: q.prompt,
+          options: indexed.map((item) => item.text),
+          correctIndex: mappedCorrect >= 0 ? mappedCorrect : 0,
+        };
+      });
       const deadlineAt = deadlineLocal ? new Date(deadlineLocal).getTime() : null;
       const next = await createBarExam(
         {
@@ -682,7 +743,8 @@ export function BarExamBuilderModal({
       setDeadlineLocal('');
       setQuestions([makeEmptyQuestion(0)]);
       onClose();
-      onNotify('Exame da Ordem publicado e divulgado na Gazeta Oficial!');
+      onCreated?.();
+      onNotify('Exame da Ordem publicado na subaba Exame e divulgado na Gazeta Real!');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao publicar Exame da Ordem.');
     } finally {

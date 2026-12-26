@@ -31,7 +31,7 @@ import {
   getUniqueProfileBadges,
 } from '../utils/citizenOffices';
 import { getGenderLabel, getGenderedMaritalStatus } from '../utils/gender';
-import { resizeImageToDataUrl } from '../utils/imageUpload';
+import { resizeCoverToDataUrl } from '../utils/imageUpload';
 import { formatDateTimePtBR, getPrisonReasonText, isCitizenCurrentlyImprisoned } from '../utils/moderation';
 import { ProfileDocumentsSection } from './ProfileDocumentsSection';
 import { MentionText } from './MentionText';
@@ -124,10 +124,10 @@ export function PublicProfileModal({
     if (!file) return;
     setUploadingCover(true);
     try {
-      const dataUrl = await resizeImageToDataUrl(file, 960, false, 0.78);
+      const dataUrl = await resizeCoverToDataUrl(file, 800, 300, 0.82);
       const next = await updateCitizenCover(dataUrl, sessionToken);
       onSnapshot?.(next);
-      onNotify?.('Capa do perfil atualizada com sucesso!');
+      onNotify?.('Capa do perfil atualizada e salva permanentemente!');
     } catch (err) {
       onNotify?.(err instanceof Error ? err.message : 'Erro ao atualizar imagem de capa.');
     } finally {

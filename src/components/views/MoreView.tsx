@@ -132,7 +132,7 @@ import {
   normalizeGender,
   resolveFamilyRoleLabel,
 } from '../../utils/gender';
-import { resizeImageToDataUrl } from '../../utils/imageUpload';
+import { resizeAvatarToDataUrl, resizeCoverToDataUrl } from '../../utils/imageUpload';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
 import { ProfileDocumentsSection, type ProfileCredentialsTab } from '../ProfileDocumentsSection';
 import {
@@ -514,10 +514,14 @@ export function MoreView({
   const [profBio, setProfBio] = useState(me.bio || '');
   const [profAvatar, setProfAvatar] = useState(me.avatar || '🇬🇧');
   const [profAvatarUrl, setProfAvatarUrl] = useState(me.avatarUrl || '');
+  const [profCoverUrl, setProfCoverUrl] = useState(me.coverUrl || '');
+  const [profRemoveAvatar, setProfRemoveAvatar] = useState(false);
+  const [profRemoveCover, setProfRemoveCover] = useState(false);
   const [confirmResign, setConfirmResign] = useState(false);
   const [deleteStep, setDeleteStep] = useState<0 | 1 | 2>(0);
   const [deleteText, setDeleteText] = useState('');
 
+  // Sincroniza o formulário apenas ao trocar de usuário ou entrar em "Editar Perfil" (evita resets por heartbeat)
   useEffect(() => {
     setProfName(me.politicalName);
     setProfGender(me.gender || 'masculino');
@@ -528,7 +532,10 @@ export function MoreView({
     setProfBio(me.bio || '');
     setProfAvatar(me.avatar || '🇬🇧');
     setProfAvatarUrl(me.avatarUrl || '');
-  }, [me.userId, me.updatedAt, me.nation]);
+    setProfCoverUrl(me.coverUrl || '');
+    setProfRemoveAvatar(false);
+    setProfRemoveCover(false);
+  }, [me.userId, profileSubTab === 'edit']);
 
   const liveMe: Citizen = useMemo(
     () => ({
@@ -541,9 +548,24 @@ export function MoreView({
       slogan: profSlogan,
       bio: profBio,
       avatar: profAvatar,
-      avatarUrl: profAvatarUrl,
+      avatarUrl: profRemoveAvatar ? '' : (profAvatarUrl || me.avatarUrl || ''),
+      coverUrl: profRemoveCover ? '' : (profCoverUrl || me.coverUrl || ''),
     }),
-    [me, profName, profGender, profHandle, profNation, profConst, profSlogan, profBio, profAvatar, profAvatarUrl]
+    [
+      me,
+      profName,
+      profGender,
+      profHandle,
+      profNation,
+      profConst,
+      profSlogan,
+      profBio,
+      profAvatar,
+      profAvatarUrl,
+      profCoverUrl,
+      profRemoveAvatar,
+      profRemoveCover,
+    ]
   );
 
   const [busy, setBusy] = useState(false);
@@ -1276,11 +1298,29 @@ export function MoreView({
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const dataUrl = await resizeImageToDataUrl(file, 192, true, 0.82);
+      const dataUrl = await resizeAvatarToDataUrl(file, 256, 0.82);
       setProfAvatarUrl(dataUrl);
-      onNotify('Foto carregada! Clique em "Salvar Alterações" para aplicar.');
+      setProfRemoveAvatar(false);
+      onNotify('Foto de perfil carregada! Clique em "Salvar Alterações" para gravar permanentemente.');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao processar foto.');
+    } finally {
+      e.target.value = '';
+    }
+  }
+
+  async function handleProfileCoverPick(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await resizeCoverToDataUrl(file, 800, 300, 0.82);
+      setProfCoverUrl(dataUrl);
+      setProfRemoveCover(false);
+      onNotify('Foto de capa carregada! Clique em "Salvar Alterações" para gravar permanentemente.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao processar imagem de capa.');
+    } finally {
+      e.target.value = '';
     }
   }
 
@@ -1288,6 +1328,8 @@ export function MoreView({
     e.preventDefault();
     setBusy(true);
     try {
+      const avatarChanged = !profRemoveAvatar && profAvatarUrl && profAvatarUrl !== (me.avatarUrl || '');
+      const coverChanged = !profRemoveCover && profCoverUrl && profCoverUrl !== (me.coverUrl || '');
       const next = await updateMyProfile(
         {
           politicalName: profName,
@@ -1299,10 +1341,13 @@ export function MoreView({
           slogan: profSlogan,
           bio: profBio,
           avatar: profAvatar,
-          avatarUrl: profAvatarUrl,
+          ...(profRemoveAvatar ? { avatarUrl: '', removeAvatar: true } : avatarChanged ? { avatarUrl: profAvatarUrl } : {}),
+          ...(profRemoveCover ? { coverUrl: '', removeCover: true } : coverChanged ? { coverUrl: profCoverUrl } : {}),
         },
         sessionToken
       );
+      setProfRemoveAvatar(false);
+      setProfRemoveCover(false);
       onSnapshot(next);
       onNotify('Perfil e documento de identidade atualizados!');
     } catch (err) {
@@ -5329,8 +5374,19 @@ export function MoreView({
 
         return (
           <div className="space-y-4">
-            {/* Cartão Superior Compacto (Espelhado no Cartão da Tela Inicial) */}
-            <div className="rounded-3xl bg-gradient-to-br from-[#172554] via-[#132B5E] to-[#3A0E20] border border-[#D4AF37]/35 p-4 sm:p-5 text-white shadow-xl space-y-3">
+            {/* Cartão Superior Compacto (com Banner de Capa quando disponível) */}
+            <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#172554] via-[#132B5E] to-[#3A0E20] border border-[#D4AF37]/35 text-white shadow-xl">
+              {liveMe.coverUrl ? (
+                <div className="relative h-24 sm:h-28 w-full overflow-hidden border-b border-[#D4AF37]/25">
+                  <img
+                    src={liveMe.coverUrl}
+                    alt={`Capa de ${liveMe.politicalName}`}
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#172554]/85 via-[#172554]/25 to-transparent" />
+                </div>
+              ) : null}
+              <div className="p-4 sm:p-5 space-y-3">
               {/* Foto à esquerda + Nome, Verificado/Coroa, @usuario, Partido e Região */}
               <div className="flex items-center gap-3 min-w-0">
                 <CitizenAvatar
@@ -5438,6 +5494,7 @@ export function MoreView({
                   </div>
                 </div>
               )}
+              </div>
             </div>
 
             {/* Dados Civis & Biografia Integrados Diretamente no Corpo do Perfil */}
@@ -5746,42 +5803,91 @@ export function MoreView({
                   </button>
                 </div>
 
-                <div className="p-4 rounded-2xl bg-[var(--paper)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3.5">
-                    <CitizenAvatar
-                      avatarUrl={profAvatarUrl}
-                      avatar={profAvatar}
-                      name={profName}
-                      partyColor={getParty(me.party).color}
-                      sizeClass="w-16 h-16"
-                      textClass="text-3xl"
-                    />
-                    <div>
-                      <div className="font-bold text-sm">{profName || me.politicalName}</div>
-                      <div className="text-xs text-[var(--ink-soft)]">
-                        @{profHandle || me.handle || me.userId.slice(0, 8)} · {getNation(profNation).name} · {getGenderLabel(profGender)}
+                <div className="p-4 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3.5">
+                      <CitizenAvatar
+                        avatarUrl={profRemoveAvatar ? '' : profAvatarUrl}
+                        avatar={profAvatar}
+                        name={profName}
+                        partyColor={getParty(me.party).color}
+                        sizeClass="w-16 h-16"
+                        textClass="text-3xl"
+                      />
+                      <div>
+                        <div className="font-bold text-sm">{profName || me.politicalName}</div>
+                        <div className="text-xs text-[var(--ink-soft)]">
+                          @{profHandle || me.handle || me.userId.slice(0, 8)} · {getNation(profNation).name} · {getGenderLabel(profGender)}
+                        </div>
                       </div>
                     </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#012169] hover:bg-[#172554] text-white text-xs font-bold">
+                        <Camera className="w-3.5 h-3.5" />
+                        <span>{!profRemoveAvatar && profAvatarUrl ? 'Mudar Foto de Perfil' : 'Colocar Foto de Perfil'}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handleProfilePhotoPick}
+                          className="hidden"
+                        />
+                      </label>
+                      {!profRemoveAvatar && profAvatarUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProfAvatarUrl('');
+                            setProfRemoveAvatar(true);
+                          }}
+                          className="px-3 py-2 rounded-xl border border-[var(--line)] text-xs font-semibold hover:bg-[var(--paper-2)]"
+                        >
+                          Remover Foto
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <label className="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#012169] hover:bg-[#172554] text-white text-xs font-bold">
-                      <Camera className="w-3.5 h-3.5" />
-                      <span>{profAvatarUrl ? 'Mudar Foto de Perfil' : 'Colocar Foto de Perfil'}</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={handleProfilePhotoPick}
-                        className="hidden"
-                      />
-                    </label>
-                    {profAvatarUrl && (
-                      <button
-                        type="button"
-                        onClick={() => setProfAvatarUrl('')}
-                        className="px-3 py-2 rounded-xl border border-[var(--line)] text-xs font-semibold hover:bg-[var(--paper-2)]"
-                      >
-                        Remover Foto
-                      </button>
+
+                  {/* Foto de Capa do Perfil (800×300) */}
+                  <div className="pt-3 border-t border-[var(--line)] space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[var(--ink-soft)]">Foto de Capa (Banner do Perfil)</span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#172554] hover:bg-[#012169] text-white text-xs font-bold">
+                          <Camera className="w-3.5 h-3.5" />
+                          <span>{!profRemoveCover && profCoverUrl ? 'Mudar Capa' : 'Colocar Capa'}</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={handleProfileCoverPick}
+                            className="hidden"
+                          />
+                        </label>
+                        {!profRemoveCover && profCoverUrl && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setProfCoverUrl('');
+                              setProfRemoveCover(true);
+                            }}
+                            className="px-3 py-1.5 rounded-xl border border-[var(--line)] text-xs font-semibold hover:bg-[var(--paper-2)]"
+                          >
+                            Remover Capa
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {!profRemoveCover && profCoverUrl ? (
+                      <div className="rounded-xl overflow-hidden border border-[var(--line)] h-24 w-full bg-[#0b1938]">
+                        <img
+                          src={profCoverUrl}
+                          alt="Prévia da capa do perfil"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-dashed border-[var(--line)] h-16 w-full flex items-center justify-center text-[11px] text-[var(--ink-soft)] bg-gradient-to-r from-[#172554]/20 to-[#3A0E20]/20">
+                        Nenhuma foto de capa selecionada (proporção recomendada 800×300)
+                      </div>
                     )}
                   </div>
                 </div>

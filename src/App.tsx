@@ -30,12 +30,23 @@ import {
   logoutSession,
   markNotificationsRead,
   registerCitizen,
+  syncRecoveredProfileMedia,
   toggleFollowCitizen,
   voteOnBill,
 } from './services/worldService';
 import { auth, ensureAuthPersistence } from './firebase';
 import { getRedirectResult, onAuthStateChanged, signInAnonymously, signOut } from 'firebase/auth';
-import { recoverAndDeduplicatePlayer } from './services/playerRecovery';
+import {
+  ROYAL_ADMIN_EMAIL,
+  WILLIAM_WINDSOR_EMAIL,
+  healWilliamWindsorAccountLink,
+  normalizePlayerEmail,
+  recoverAndDeduplicatePlayer,
+} from './services/playerRecovery';
+import {
+  recoverBrowserProfileMedia,
+  saveBrowserProfileMediaBackup,
+} from './utils/profileMedia';
 import { formatRelativeTime } from './utils/citizenOffices';
 import { getOrCreateDeviceId, DEVICE_ALREADY_REGISTERED_MESSAGE } from './utils/deviceId';
 import { filterActivePosts } from './utils/postLifecycle';
@@ -134,6 +145,8 @@ function ReinoUnidoApp() {
   const [bannedRecord, setBannedRecord] = useState<BannedEmailRecord | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const autoReleaseKeyRef = useRef<string>('');
+  const mediaRecoveryCheckedRef = useRef<string>('');
+  const williamHealDoneRef = useRef(false);
 
   const tokenRef = useRef<string | null>(null);
   tokenRef.current = sessionToken;
@@ -269,7 +282,15 @@ function ReinoUnidoApp() {
             return;
           }
         }
-        const recovered = await recoverAndDeduplicatePlayer(authUser);
+        const cleanAuthEmail = normalizePlayerEmail(authUser.email || '');
+        const recovered = await recoverAndDeduplicatePlayer({
+          uid: authUser.uid,
+          email: cleanAuthEmail || null,
+          displayName:
+            authUser.displayName ||
+            (cleanAuthEmail === WILLIAM_WINDSOR_EMAIL ? 'William Windsor' : null),
+          photoURL: authUser.photoURL || null,
+        });
         if (!active) return;
         if (recovered) {
           writeStoredPlayerUid(recovered.userId);
@@ -285,10 +306,13 @@ function ReinoUnidoApp() {
             if (raw) {
               window.sessionStorage.removeItem('reino_unido_redirect_reg');
               const reg = JSON.parse(raw);
-              const cleanEmail = (authUser.email || reg.email || '').toLowerCase();
-              const isAdmin = cleanEmail === 'ruthzinha2002@gmail.com';
+              const cleanEmail = normalizePlayerEmail(authUser.email || reg.email || '');
+              const isAdmin = cleanEmail === ROYAL_ADMIN_EMAIL;
               const snap = await registerCitizen({
-                name: reg.name || authUser.displayName || 'Cidadão',
+                name:
+                  reg.name ||
+                  authUser.displayName ||
+                  (cleanEmail === WILLIAM_WINDSOR_EMAIL ? 'William Windsor' : 'Cidadão'),
                 email: cleanEmail,
                 gender: reg.gender,
                 party: reg.party,
@@ -355,22 +379,33 @@ function ReinoUnidoApp() {
               return;
             }
           }
-          const recovered = await recoverAndDeduplicatePlayer(authUser);
+          const cleanAuthEmail = normalizePlayerEmail(authUser.email || '');
+          const recovered = await recoverAndDeduplicatePlayer({
+            uid: authUser.uid,
+            email: cleanAuthEmail || null,
+            displayName:
+              authUser.displayName ||
+              (cleanAuthEmail === WILLIAM_WINDSOR_EMAIL ? 'William Windsor' : null),
+            photoURL: authUser.photoURL || null,
+          });
           if (!active) return;
           if (recovered) {
             writeStoredPlayerUid(recovered.userId);
             window.localStorage.setItem('reino_unido_local_citizen_v1', JSON.stringify(recovered));
+            if (cleanAuthEmail === ROYAL_ADMIN_EMAIL && !williamHealDoneRef.current) {
+              williamHealDoneRef.current = true;
+              void healWilliamWindsorAccountLink().catch(() => {});
+            }
             const fullSnap = await fetchFirestoreSnapshotOnce(() => recovered.userId).catch(() => null);
             if (active && fullSnap) {
               setSnapshot(fullSnap);
               setFirebaseReady(true);
             }
           } else {
-            const cleanEmail = (authUser.email || '').trim().toLowerCase();
-            if (cleanEmail === 'ruthzinha2002@gmail.com') {
+            if (cleanAuthEmail === ROYAL_ADMIN_EMAIL) {
               const royalSnap = await registerCitizen({
                 name: authUser.displayName || 'Rainha Camila Windsor',
-                email: cleanEmail,
+                email: cleanAuthEmail,
                 claimRoyalAdmin: true,
               }).catch(() => null);
               if (active && royalSnap) {
@@ -463,6 +498,44 @@ function ReinoUnidoApp() {
 
   // Contador regressivo em tempo real para prisão/suspensão e liberação automática no Firebase ao vencer
   const activeCitizen = snapshot?.currentUser || null;
+
+  // Backup automático e recuperação de fotos de perfil/capa gravadas antes de atualizações
+  useEffect(() => {
+    if (!firebaseReady || !activeCitizen?.userId) return;
+    saveBrowserProfileMediaBackup(activeCitizen);
+    if (
+      activeCitizen.email &&
+      normalizePlayerEmail(activeCitizen.email) === ROYAL_ADMIN_EMAIL &&
+      !williamHealDoneRef.current
+    ) {
+      williamHealDoneRef.current = true;
+      void healWilliamWindsorAccountLink().catch(() => {});
+    }
+    const missingAvatar = !activeCitizen.avatarUrl;
+    const missingCover = !activeCitizen.coverUrl;
+    if ((!missingAvatar && !missingCover) || mediaRecoveryCheckedRef.current === activeCitizen.userId) {
+      return;
+    }
+    mediaRecoveryCheckedRef.current = activeCitizen.userId;
+    let cancelled = false;
+    void recoverBrowserProfileMedia(activeCitizen)
+      .then(async (recovered) => {
+        if (cancelled) return;
+        const patch: { avatarUrl?: string; coverUrl?: string } = {};
+        if (missingAvatar && recovered.avatarUrl) patch.avatarUrl = recovered.avatarUrl;
+        if (missingCover && recovered.coverUrl) patch.coverUrl = recovered.coverUrl;
+        if (!patch.avatarUrl && !patch.coverUrl) return;
+        const updatedSnap = await syncRecoveredProfileMedia(activeCitizen.userId, patch);
+        if (!cancelled && updatedSnap) {
+          setSnapshot(updatedSnap);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [firebaseReady, activeCitizen?.userId, activeCitizen?.avatarUrl, activeCitizen?.coverUrl]);
+
   const hasTimedRestriction = Boolean(
     activeCitizen &&
       (activeCitizen.preso || activeCitizen.imprisoned || activeCitizen.suspenso || activeCitizen.suspended)
@@ -521,7 +594,7 @@ function ReinoUnidoApp() {
         }
       }
 
-      // 1b. Limpeza automática de publicações expiradas (>= 7 dias / 168 horas)
+      // 1b. Limpeza automática de publicações expiradas (>= 14 dias / 336 horas)
       try {
         const cleanedPosts = await cleanupExpiredPosts(tokenRef.current);
         if (!cancelled && cleanedPosts) {

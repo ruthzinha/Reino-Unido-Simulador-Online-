@@ -606,7 +606,14 @@ service cloud.firestore {
         isRoyalAdmin() || (
           (!('userId' in existing()) || incoming().userId == existing().userId) &&
           (!('isRoyalty' in existing()) || incoming().isRoyalty == existing().isRoyalty) &&
-          (!('status' in existing()) || incoming().status == existing().status) &&
+          (
+            !('status' in existing()) ||
+            incoming().status == existing().status ||
+            (
+              existing().status in ['ativo', 'aprovado', 'approved', 'active'] &&
+              incoming().status in ['ativo', 'aprovado', 'approved', 'active']
+            )
+          ) &&
           (
             !incoming().diff(existing()).affectedKeys().hasAny(['preso', 'imprisoned', 'motivoPrisao', 'prisonReason', 'presoAte', 'prisonUntilDay', 'prisonOrderedBy']) ||
             canManagePrison() ||

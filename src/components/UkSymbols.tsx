@@ -209,6 +209,10 @@ export function CitizenAvatar({
 }) {
   const [imgErr, setImgErr] = useState(false);
 
+  React.useEffect(() => {
+    setImgErr(false);
+  }, [avatarUrl]);
+
   if (avatarUrl && !imgErr) {
     return (
       <img

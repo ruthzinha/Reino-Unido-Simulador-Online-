@@ -185,6 +185,7 @@ interface StoredCitizen {
   constituency: string;
   avatar: string;
   avatarUrl?: string;
+  coverUrl?: string;
   slogan: string;
   bio: string;
   royalTitle: string;
@@ -1907,7 +1908,7 @@ function buildUserSnapshot(me: StoredCitizen | null) {
       hasVoted: Boolean(e.ballots[me.userId]),
     })),
     gazette: dbState.gazette,
-    posts: dbState.posts.filter((p) => !p.createdAt || Date.now() - p.createdAt < 7 * 24 * 60 * 60 * 1000),
+    posts: dbState.posts.filter((p) => !p.createdAt || Date.now() - p.createdAt < 14 * 24 * 60 * 60 * 1000),
     chats: dbState.chats,
     courtCases: dbState.courtCases,
     companies: dbState.companies,
@@ -2207,7 +2208,7 @@ function cleanImageDataUrl(val: unknown, maxLen: number): string | undefined {
   return trimmed;
 }
 
-const POST_TTL_MS_SERVER = 7 * 24 * 60 * 60 * 1000;
+const POST_TTL_MS_SERVER = 14 * 24 * 60 * 60 * 1000;
 const POST_MAX_LENGTH_SERVER = 8000;
 
 function purgeExpiredPostsServer(): boolean {
@@ -2569,9 +2570,40 @@ async function startServer() {
     if (typeof body.slogan === 'string') me.slogan = cleanStr(body.slogan, 140);
     if (typeof body.bio === 'string') me.bio = cleanStr(body.bio, 400);
     if (typeof body.avatar === 'string' && body.avatar.trim()) me.avatar = cleanStr(body.avatar, 16);
-    const nextAvatarUrl = cleanImageDataUrl(body.avatarUrl, 240_000);
-    if (nextAvatarUrl !== undefined) {
-      me.avatarUrl = nextAvatarUrl;
+    if (body.removeAvatar === true) {
+      me.avatarUrl = '';
+    } else {
+      const nextAvatarUrl = cleanImageDataUrl(body.avatarUrl, 320_000);
+      if (nextAvatarUrl && nextAvatarUrl !== '') {
+        me.avatarUrl = nextAvatarUrl;
+      }
+    }
+    if (body.removeCover === true) {
+      me.coverUrl = '';
+    } else {
+      const nextCoverUrl = cleanImageDataUrl(body.coverUrl, 450_000);
+      if (nextCoverUrl && nextCoverUrl !== '') {
+        me.coverUrl = nextCoverUrl;
+      }
+    }
+    me.updatedAt = Date.now();
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
+  app.post('/api/profile/cover', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    const body = req.body || {};
+    if (body.removeCover === true || body.coverUrl === '') {
+      me.coverUrl = '';
+    } else {
+      const nextCoverUrl = cleanImageDataUrl(body.coverUrl, 450_000);
+      if (!nextCoverUrl) {
+        res.status(400).json({ error: 'Imagem de capa inválida ou muito grande.' });
+        return;
+      }
+      me.coverUrl = nextCoverUrl;
     }
     me.updatedAt = Date.now();
     commitAndBroadcast();

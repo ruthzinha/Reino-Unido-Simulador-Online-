@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Briefcase,
   ClipboardList,
   Clock,
   Crown,
@@ -12,6 +13,7 @@ import {
   ShieldCheck,
   UserCheck,
   Users,
+  Vote,
 } from 'lucide-react';
 import { OFFICIAL_JOURNAL_POWERS, UK_ASSETS } from '../../data/ukData';
 import type {
@@ -35,7 +37,15 @@ import {
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
 import { RoyalCoatOfArmsSvg } from '../UkSymbols';
 
-export type GazetteFilterId = 'all' | 'atos_reais' | 'leis' | 'nomeacoes' | 'cidadania' | 'atas';
+export type GazetteFilterId =
+  | 'all'
+  | 'atos_reais'
+  | 'leis'
+  | 'nomeacoes'
+  | 'ordem_advogados'
+  | 'comissao_eleitoral'
+  | 'cidadania'
+  | 'atas';
 
 interface GazetteViewProps {
   world: WorldState;
@@ -56,15 +66,44 @@ const GAZETTE_FILTERS: {
   { id: 'atos_reais', label: 'Atos Reais', icon: Crown },
   { id: 'leis', label: 'Leis', icon: ScrollText },
   { id: 'nomeacoes', label: 'Nomeações', icon: Landmark },
+  { id: 'ordem_advogados', label: 'Ordem dos Advogados', icon: Briefcase },
+  { id: 'comissao_eleitoral', label: 'Comissão Eleitoral', icon: Vote },
   { id: 'cidadania', label: 'Cidadania', icon: Users },
   { id: 'atas', label: 'Atas', icon: ClipboardList },
 ];
+
+function isBarAssociationGazetteItem(entry: GazetteEntry): boolean {
+  if (entry.type === 'bar_association') return true;
+  const text = `${entry.title || ''} ${entry.body || ''} ${entry.authorName || ''}`.toLowerCase();
+  return /(edital do exame da ordem|resultado final do exame da ordem|exame da ordem|aprova[cç][aã]o na ordem dos advogados|carteira.*ordem dos advogados|tribunal de [ée]tica da ordem|nota institucional da ordem dos advogados|ordem dos advogados|presid[êe]ncia da ordem)/i.test(
+    text
+  );
+}
+
+function isElectoralCommissionGazetteItem(entry: GazetteEntry): boolean {
+  if (entry.type === 'electoral_commission') return true;
+  const text = `${entry.title || ''} ${entry.body || ''} ${entry.authorName || ''}`.toLowerCase();
+  return /(comiss[aã]o eleitoral|calend[áa]rio eleitoral|convoca[cç][aã]o de elei[cç]|edital de elei[cç]|julgamento de candidatura|deferimento de candidatura|indeferimento de candidatura|resultado das urnas|resultado oficial da elei[cç]|representa[cç][aã]o eleitoral|prorroga[cç][aã]o.*elei[cç]|boletim eleitoral)/i.test(
+    text
+  );
+}
 
 export function matchesGazetteFilter(entry: GazetteEntry, filter: GazetteFilterId): boolean {
   if (filter === 'all') return true;
   const text = `${entry.title || ''} ${entry.body || ''} ${entry.authorName || ''}`.toLowerCase();
 
+  if (filter === 'ordem_advogados') {
+    return isBarAssociationGazetteItem(entry);
+  }
+
+  if (filter === 'comissao_eleitoral') {
+    return isElectoralCommissionGazetteItem(entry);
+  }
+
   if (filter === 'atos_reais') {
+    if (entry.type === 'bar_association' || entry.type === 'electoral_commission') {
+      return false;
+    }
     return (
       entry.type === 'royal_proclamation' ||
       entry.type === 'royal_assent' ||
@@ -75,7 +114,11 @@ export function matchesGazetteFilter(entry: GazetteEntry, filter: GazetteFilterI
   }
 
   if (filter === 'leis') {
-    if (/(renúnci|renunci|nota oficial de renúncia)/i.test(text)) {
+    if (
+      entry.type === 'bar_association' ||
+      entry.type === 'electoral_commission' ||
+      /(renúnci|renunci|nota oficial de renúncia)/i.test(text)
+    ) {
       return false;
     }
     return (
@@ -89,7 +132,10 @@ export function matchesGazetteFilter(entry: GazetteEntry, filter: GazetteFilterI
   }
 
   if (filter === 'nomeacoes') {
-    return /(nomea|posse|empossad|eleit[oa]|eleição interna|sabatina|gabinete|ministro|secretári[oa]|chanceler|tabeli[ãa]|juiz|primeiro-ministro|vice-primeiro-ministro|lorde presidente|vice-presidente|presidente d[ao]|mandato|comiss[aã]o eleitoral|aprova[cç][aã]o na ordem|ordem dos advogados)/i.test(
+    if (isElectoralCommissionGazetteItem(entry) || isBarAssociationGazetteItem(entry)) {
+      return false;
+    }
+    return /(nomea|posse|empossad|eleit[oa]|eleição interna|sabatina|gabinete|ministro|secretári[oa]|chanceler|tabeli[ãa]|juiz|primeiro-ministro|vice-primeiro-ministro|lorde presidente|vice-presidente|presidente d[ao]|mandato)/i.test(
       text
     );
   }
@@ -245,6 +291,8 @@ export function GazetteView({
       atos_reais: 0,
       leis: 0,
       nomeacoes: 0,
+      ordem_advogados: 0,
+      comissao_eleitoral: 0,
       cidadania: 0,
       atas: allSessionMinutes.length,
     };
@@ -252,6 +300,8 @@ export function GazetteView({
       if (matchesGazetteFilter(g, 'atos_reais')) counts.atos_reais += 1;
       if (matchesGazetteFilter(g, 'leis')) counts.leis += 1;
       if (matchesGazetteFilter(g, 'nomeacoes')) counts.nomeacoes += 1;
+      if (matchesGazetteFilter(g, 'ordem_advogados')) counts.ordem_advogados += 1;
+      if (matchesGazetteFilter(g, 'comissao_eleitoral')) counts.comissao_eleitoral += 1;
       if (matchesGazetteFilter(g, 'cidadania')) counts.cidadania += 1;
     }
     return counts;
@@ -618,8 +668,10 @@ export function GazetteView({
                 const badgeLabel =
                   g.type === 'royal_assent'
                     ? 'Sanção Real · Coroa Britânica'
-                    : g.type === 'bar_association'
-                    ? 'Ordem dos Advogados'
+                    : g.type === 'bar_association' || isBarAssociationGazetteItem(g)
+                    ? 'Gazeta Real · Ordem dos Advogados'
+                    : g.type === 'electoral_commission' || isElectoralCommissionGazetteItem(g)
+                    ? 'Gazeta Real · Comissão Eleitoral'
                     : matched?.label || 'Gazeta Oficial do Reino Unido';
                 return (
                   <article

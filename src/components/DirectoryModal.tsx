@@ -48,19 +48,32 @@ export function DirectoryModal({
   const followingSet = useMemo(() => new Set(me.followingIds || []), [me.followingIds]);
 
   const filteredCitizens = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const strip = (s: string) =>
+      s
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+    const q = strip(query.trim());
     const list = citizens.filter((c) => {
       if (!q) return true;
-      const party = isUnaffiliatedParty(c.party) ? 'sem partido' : getParty(c.party).shortName.toLowerCase();
-      const nation = getNation(c.nation).name.toLowerCase();
-      const handle = (c.handle || '').toLowerCase();
-      return (
-        c.politicalName.toLowerCase().includes(q) ||
-        handle.includes(q) ||
-        party.includes(q) ||
-        nation.includes(q) ||
-        (c.royalTitle || '').toLowerCase().includes(q)
+      const party = isUnaffiliatedParty(c.party) ? 'sem partido' : getParty(c.party).shortName;
+      const nation = getNation(c.nation).name;
+      const haystack = strip(
+        [
+          c.politicalName || '',
+          c.familySurname || '',
+          c.handle || '',
+          party,
+          c.party || '',
+          nation,
+          c.constituency || '',
+          c.royalTitle || '',
+          c.royalHouseRole || '',
+          c.roleBadge || '',
+          c.ukIdNumber || '',
+        ].join(' ')
       );
+      return haystack.includes(q);
     });
     return [...list].sort((a, b) => {
       const aAct = getCitizenActivityDetails(a, nowMs, a.userId === me.userId);

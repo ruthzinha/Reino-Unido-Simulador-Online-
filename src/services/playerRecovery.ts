@@ -9,12 +9,52 @@ import {
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import type { Citizen } from '../types/game';
-import { docToCitizen, writeStoredPlayerUid } from './firestoreSync';
+import {
+  isValidProfileImageUrl,
+  recoverBrowserProfileMedia,
+  saveBrowserProfileMediaBackup,
+} from '../utils/profileMedia';
+import { docToCitizen, registerResolvedPlayerDocId, writeStoredPlayerUid } from './firestoreSync';
+
+export const WILLIAM_WINDSOR_EMAIL = 'joaovictortav947@gmail.com';
+export const ROYAL_ADMIN_EMAIL = 'ruthzinha2002@gmail.com';
 
 export interface RecoveryResult {
   citizen: Citizen;
   isNew: boolean;
   isRoyalty: boolean;
+}
+
+export function normalizePlayerEmail(val: unknown): string {
+  return String(val || '').trim().toLowerCase();
+}
+
+export function extractAllEmailsFromDoc(data: Record<string, unknown>): string[] {
+  const rawFields = [
+    data.email,
+    data.Email,
+    data['e-mail'],
+    data.realEmail,
+    data.userEmail,
+    data.emailAddress,
+    data.mail,
+  ];
+  const emails: string[] = [];
+  for (const field of rawFields) {
+    const norm = normalizePlayerEmail(field);
+    if (norm && norm.includes('@') && !emails.includes(norm)) {
+      emails.push(norm);
+    }
+  }
+  return emails;
+}
+
+function normalizeHandleKey(val: unknown): string {
+  return String(val || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^@+/, '')
+    .replace(/[^a-z0-9_]/g, '');
 }
 
 function extractBalance(data: Record<string, unknown>): number {
@@ -39,19 +79,18 @@ function extractBalance(data: Record<string, unknown>): number {
 }
 
 function isCamilaOrAdminDoc(data: Record<string, unknown>, cleanEmail: string, isAdminUser: boolean): boolean {
-  const docEmail = String(data.email || data.Email || data['e-mail'] || '').trim().toLowerCase();
+  const docEmails = extractAllEmailsFromDoc(data);
   const politicalName = String(data.politicalName || data.nome || data.Nome || data.name || '').toLowerCase();
   const royalRole = String(data.royalHouseRole || '').toLowerCase();
   const royalTitle = String(data.royalTitle || '').toLowerCase();
-  const isRoyalty = Boolean(data.isRoyalty);
+  const isRoyalty = data.isRoyalty === true || data.isRoyalty === 'true';
 
-  if (docEmail && docEmail === cleanEmail) return true;
+  if (cleanEmail && docEmails.includes(cleanEmail)) return true;
   if (politicalName.includes('camila windsor')) return true;
   if (isAdminUser) {
     return (
       isRoyalty ||
       politicalName.includes('camila') ||
-      politicalName.includes('windsor') ||
       royalRole.includes('monarca') ||
       royalTitle.includes('majestade')
     );
@@ -59,24 +98,81 @@ function isCamilaOrAdminDoc(data: Record<string, unknown>, cleanEmail: string, i
   return false;
 }
 
+function isWilliamWindsorDoc(data: Record<string, unknown>, docId: string, cleanEmail: string): boolean {
+  const docEmails = extractAllEmailsFromDoc(data);
+  const handle = normalizeHandleKey(data.handle);
+  const politicalName = String(
+    data.politicalName || data.nome || data.Nome || data.name || data.Name || data.displayName || ''
+  )
+    .trim()
+    .toLowerCase();
+  if (docEmails.includes(WILLIAM_WINDSOR_EMAIL) || (cleanEmail === WILLIAM_WINDSOR_EMAIL && docEmails.includes(cleanEmail))) {
+    return true;
+  }
+  if (handle === 'williamwindsor' || handle === 'william_windsor') return true;
+  if (politicalName.includes('william windsor')) return true;
+  if (docId.toLowerCase().includes('williamwindsor')) return true;
+  return false;
+}
+
+function mergeNonDestructiveArrays(primaryArr: unknown, fallbackArr: unknown): unknown[] {
+  const a = Array.isArray(primaryArr) ? primaryArr : [];
+  const b = Array.isArray(fallbackArr) ? fallbackArr : [];
+  if (a.length === 0) return b;
+  if (b.length === 0) return a;
+  const result = [...a];
+  for (const item of b) {
+    if (typeof item === 'string' || typeof item === 'number') {
+      if (!result.includes(item)) result.push(item);
+    } else if (item && typeof item === 'object') {
+      const id = (item as Record<string, unknown>).id || (item as Record<string, unknown>).userId || (item as Record<string, unknown>).bankId;
+      if (id && !result.some((r) => r && typeof r === 'object' && (((r as Record<string, unknown>).id === id) || ((r as Record<string, unknown>).userId === id) || ((r as Record<string, unknown>).bankId === id)))) {
+        result.push(item);
+      }
+    }
+  }
+  return result;
+}
+
+function mergeStringField(primaryVal: unknown, fallbackVal: unknown): string {
+  const p = typeof primaryVal === 'string' ? primaryVal.trim() : '';
+  const f = typeof fallbackVal === 'string' ? fallbackVal.trim() : '';
+  return p || f;
+}
+
+function isDocClearlyEmptyDuplicate(cand: { data: Record<string, unknown>; citizen: Citizen; balance: number; postsCount: number }): boolean {
+  if (cand.postsCount > 0) return false;
+  if (cand.citizen.isRoyalty || cand.citizen.isRoyalMember) return false;
+  if (cand.citizen.approvedBar) return false;
+  if (cand.citizen.ukIdNumber && cand.citizen.ukIdNumber.trim()) return false;
+  if ((cand.citizen.ownedProperties || []).length > 0) return false;
+  if ((cand.citizen.universityDiplomas || []).length > 0) return false;
+  if ((cand.citizen.bankAccounts || []).length > 0) return false;
+  if ((cand.citizen.familyLinks || []).length > 0) return false;
+  if (cand.balance > 1500) return false;
+  return true;
+}
+
 /**
- * Rotina automática de migração de conta e prevenção de contas duplicadas:
- * 1. Para Camila Windsor / Administradora: procura todos os documentos em `jogadores` com nome "Camila Windsor"
- *    ou com o e-mail atual, seleciona a conta com MAIOR saldo de dinheiro e createdAt MAIS ANTIGO,
- *    grava nela `email: "ruthzinha2002@gmail.com"` e `userId: user.uid` (consolidando em `jogadores/${user.uid}`
- *    e substituindo eventual conta vazia anterior nesse ID) e apaga todas as demais duplicatas com `deleteDoc`.
- * 2. Para qualquer jogador: busca primeiro pelo campo `email` normalizado, consolida no `user.uid` atual
- *    e remove duplicatas sem nunca criar segundo perfil.
+ * Rotina automática e não-destrutiva de migração, reconexão de e-mail e prevenção de duplicatas:
+ * 1. Normaliza sempre o e-mail (`trim().toLowerCase()`).
+ * 2. Varre TODAS as coleções (`jogadores`, `citizens` e `citizens_private`).
+ * 3. Reconecta automaticamente a conta de William Windsor (`@williamwindsor`) ao e-mail `joaovictortav947@gmail.com`
+ *    preservando seu `userId` original (para manter 100% das postagens, cargos e registros ativos).
+ * 4. Consolida Camila Windsor (`ruthzinha2002@gmail.com`) mantendo o perfil mais antigo e com maior saldo.
+ * 5. Para qualquer jogador, faz merge não-destrutivo de fotos (avatar/capa), bio, documentos e saldos sem apagar dados reais.
  */
 export async function recoverAndDeduplicatePlayer(user: {
   uid: string;
   email?: string | null;
   displayName?: string | null;
+  photoURL?: string | null;
 }): Promise<Citizen | null> {
-  const cleanEmail = (user.email || '').trim().toLowerCase();
+  const cleanEmail = normalizePlayerEmail(user.email);
   if (!cleanEmail) return null;
 
-  const isAdminEmail = cleanEmail === 'ruthzinha2002@gmail.com';
+  const isAdminEmail = cleanEmail === ROYAL_ADMIN_EMAIL;
+  const isWilliamEmail = cleanEmail === WILLIAM_WINDSOR_EMAIL;
 
   let snap;
   try {
@@ -86,56 +182,129 @@ export async function recoverAndDeduplicatePlayer(user: {
     return null;
   }
 
+  const [legacyCitizensSnap, privateCitizensSnap, postsSnap] = await Promise.all([
+    getDocs(collection(db, 'citizens')).catch(() => null),
+    getDocs(collection(db, 'citizens_private')).catch(() => null),
+    isWilliamEmail ? getDocs(collection(db, 'posts')).catch(() => null) : Promise.resolve(null),
+  ]);
+
+  // Mapeia userId encontrado em citizens_private para o e-mail normalizado
+  const privateEmailUserIds = new Set<string>();
+  if (privateCitizensSnap) {
+    for (const d of privateCitizensSnap.docs) {
+      const pData = d.data() as Record<string, unknown>;
+      const pEmails = extractAllEmailsFromDoc(pData);
+      if (pEmails.includes(cleanEmail)) {
+        privateEmailUserIds.add(d.id);
+        if (typeof pData.userId === 'string' && pData.userId) {
+          privateEmailUserIds.add(pData.userId);
+        }
+      }
+    }
+  }
+
+  // Conta postagens existentes por authorId para identificar com precisão o perfil original do William Windsor
+  const postsCountByAuthor = new Map<string, number>();
+  if (postsSnap) {
+    for (const p of postsSnap.docs) {
+      const authorId = String((p.data() as Record<string, unknown>).authorId || '').trim();
+      if (authorId) {
+        postsCountByAuthor.set(authorId, (postsCountByAuthor.get(authorId) || 0) + 1);
+      }
+    }
+  }
+
   interface CandidateDoc {
     id: string;
+    sourceCollection: 'jogadores' | 'citizens';
     data: Record<string, unknown>;
     citizen: Citizen;
     balance: number;
     score: number;
     createdAt: number;
+    postsCount: number;
     isCamilaOrRoyalty: boolean;
+    isWilliamProfile: boolean;
   }
 
   const emailMatchedDocs: CandidateDoc[] = [];
   const allCamilaDocs: CandidateDoc[] = [];
+  const allWilliamDocs: CandidateDoc[] = [];
   let uidDoc: CandidateDoc | null = null;
 
-  for (const d of snap.docs) {
-    const data = d.data() as Record<string, unknown>;
-    const docEmail = String(data.email || data.Email || data['e-mail'] || '').trim().toLowerCase();
-    const politicalName = String(data.politicalName || data.nome || data.Nome || data.name || '').toLowerCase();
-    const royalRole = String(data.royalHouseRole || '').toLowerCase();
-    const cit = docToCitizen(d.id, data);
-    const balance = extractBalance(data);
+  const processSnapDocs = (
+    docsList: typeof snap.docs,
+    sourceCollection: 'jogadores' | 'citizens'
+  ) => {
+    for (const d of docsList) {
+      const data = d.data() as Record<string, unknown>;
+      const docEmails = extractAllEmailsFromDoc(data);
+      const politicalName = String(
+        data.politicalName || data.nome || data.Nome || data.name || data.Name || ''
+      ).toLowerCase();
+      const handle = normalizeHandleKey(data.handle);
+      const royalRole = String(data.royalHouseRole || '').toLowerCase();
+      const cit = docToCitizen(d.id, data);
+      const balance = extractBalance(data);
+      const postsCount = Math.max(
+        postsCountByAuthor.get(d.id) || 0,
+        postsCountByAuthor.get(cit.userId) || 0
+      );
 
-    let score = 0;
-    if (cit.royalHouseRole === 'Monarca Soberano(a)' || royalRole.includes('monarca')) score += 100;
-    if (cit.isRoyalty) score += 50;
-    if (politicalName.includes('camila windsor')) score += 30;
-    if (cit.ownedProperties && cit.ownedProperties.includes('prop_kensington')) score += 10;
+      let score = sourceCollection === 'jogadores' ? 5 : 0;
+      if (cit.royalHouseRole === 'Monarca Soberano(a)' || royalRole.includes('monarca')) score += 100;
+      if (cit.isRoyalty) score += 50;
+      if (cit.isRoyalMember) score += 30;
+      if (politicalName.includes('camila windsor')) score += 30;
+      if (handle === 'williamwindsor') score += 80;
+      if (politicalName.includes('william windsor')) score += 50;
+      if (postsCount > 0) score += 100 + Math.min(postsCount * 10, 50);
+      if (cit.ukIdNumber && cit.ukIdNumber.trim()) score += 30;
+      if (cit.ownedProperties && cit.ownedProperties.length > 0) score += 15;
+      if (cit.ownedProperties && cit.ownedProperties.includes('prop_kensington')) score += 10;
+      if (cit.approvedBar) score += 15;
+      if ((cit.universityDiplomas || []).length > 0) score += 10;
+      if ((cit.bankAccounts || []).length > 0) score += 10;
+      if ((cit.familyLinks || []).length > 0) score += 10;
+      if (isValidProfileImageUrl(cit.avatarUrl)) score += 12;
+      if (isValidProfileImageUrl(cit.coverUrl)) score += 12;
+      if (cit.bio && cit.bio.trim().length > 10 && !cit.bio.includes('Cidadão(ã) ativo(a)')) score += 8;
 
-    const ts = cit.createdAt || (typeof data.createdAtMs === 'number' ? data.createdAtMs : Date.now());
-    const isCamila = isCamilaOrAdminDoc(data, cleanEmail, isAdminEmail);
+      const ts = cit.createdAt || (typeof data.createdAtMs === 'number' ? data.createdAtMs : Date.now());
+      const isCamila = isCamilaOrAdminDoc(data, cleanEmail, isAdminEmail);
+      const isWilliam = isWilliamWindsorDoc(data, d.id, cleanEmail);
 
-    const candidate: CandidateDoc = {
-      id: d.id,
-      data,
-      citizen: cit,
-      balance,
-      score,
-      createdAt: ts,
-      isCamilaOrRoyalty: isCamila && (cit.isRoyalty || politicalName.includes('camila windsor')),
-    };
+      const candidate: CandidateDoc = {
+        id: d.id,
+        sourceCollection,
+        data,
+        citizen: cit,
+        balance,
+        score,
+        createdAt: ts,
+        postsCount,
+        isCamilaOrRoyalty: isCamila && (cit.isRoyalty || politicalName.includes('camila windsor')),
+        isWilliamProfile: isWilliam,
+      };
 
-    if (d.id === user.uid || data.userId === user.uid) {
-      uidDoc = candidate;
+      if (sourceCollection === 'jogadores' && (d.id === user.uid || data.userId === user.uid || data.uid === user.uid)) {
+        uidDoc = candidate;
+      }
+      if (docEmails.includes(cleanEmail) || privateEmailUserIds.has(d.id) || privateEmailUserIds.has(cit.userId)) {
+        emailMatchedDocs.push(candidate);
+      }
+      if (isCamila) {
+        allCamilaDocs.push(candidate);
+      }
+      if (isWilliam) {
+        allWilliamDocs.push(candidate);
+      }
     }
-    if (docEmail && docEmail === cleanEmail) {
-      emailMatchedDocs.push(candidate);
-    }
-    if (isCamila) {
-      allCamilaDocs.push(candidate);
-    }
+  };
+
+  processSnapDocs(snap.docs, 'jogadores');
+  if (legacyCitizensSnap) {
+    processSnapDocs(legacyCitizensSnap.docs, 'citizens');
   }
 
   const userIsCamilaOrAdmin =
@@ -143,10 +312,26 @@ export async function recoverAndDeduplicatePlayer(user: {
     emailMatchedDocs.some((c) => c.isCamilaOrRoyalty) ||
     (user.displayName || '').toLowerCase().includes('camila windsor');
 
-  const candidates = userIsCamilaOrAdmin ? [...allCamilaDocs] : [...emailMatchedDocs];
-  if (uidDoc && !candidates.some((c) => c.id === uidDoc!.id)) {
-    // Inclui documento vazio/anterior no user.uid para consolidação limpa caso haja outro perfil válido
-    if (candidates.length > 0) {
+  const userIsWilliam =
+    isWilliamEmail ||
+    emailMatchedDocs.some((c) => c.isWilliamProfile);
+
+  const rawCandidates = userIsCamilaOrAdmin
+    ? [...allCamilaDocs]
+    : userIsWilliam
+    ? [...allWilliamDocs, ...emailMatchedDocs]
+    : [...emailMatchedDocs];
+
+  // Deduplica lista de candidatas por (sourceCollection, id)
+  const candidates: CandidateDoc[] = [];
+  for (const cand of rawCandidates) {
+    if (!candidates.some((x) => x.sourceCollection === cand.sourceCollection && x.id === cand.id)) {
+      candidates.push(cand);
+    }
+  }
+
+  if (uidDoc && !candidates.some((c) => c.id === uidDoc!.id && c.sourceCollection === 'jogadores')) {
+    if (candidates.length > 0 && (userIsCamilaOrAdmin || userIsWilliam)) {
       candidates.push(uidDoc);
     }
   }
@@ -155,8 +340,16 @@ export async function recoverAndDeduplicatePlayer(user: {
     return null;
   }
 
-  // Seleciona a conta com MAIOR saldo de dinheiro e registro MAIS ANTIGO (createdAt mais antigo)
+  // Ordena para eleger o perfil original mais completo:
+  // - Para William Windsor: prioriza quem tem posts/cargos/handle @williamwindsor e perfil mais antigo/rico.
+  // - Para Camila / demais jogadores: prioriza maior saldo, createdAt mais antigo e maior riqueza de dados.
   candidates.sort((a, b) => {
+    if (userIsWilliam && !userIsCamilaOrAdmin) {
+      if (b.postsCount !== a.postsCount) return b.postsCount - a.postsCount;
+      if (b.score !== a.score) return b.score - a.score;
+      if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
+      return b.balance - a.balance;
+    }
     if (b.balance !== a.balance) return b.balance - a.balance;
     if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
     return b.score - a.score;
@@ -165,53 +358,142 @@ export async function recoverAndDeduplicatePlayer(user: {
   const primary = candidates[0];
   const duplicates = candidates.slice(1);
 
-  // Consolida a conta escolhida no documento de user.uid (ex: dPkcodrJZUeEoodwpzoNrkzFfUI2)
-  // definindo email = cleanEmail e userId = user.uid, preservando saldo e createdAt originais
+  // Resgata avatarUrl e coverUrl não vazios dentre TODAS as candidatas, backup local do navegador e Firebase Auth
+  let rescuedAvatarUrl =
+    candidates.find((c) => isValidProfileImageUrl(c.citizen.avatarUrl))?.citizen.avatarUrl || '';
+  let rescuedCoverUrl =
+    candidates.find((c) => isValidProfileImageUrl(c.citizen.coverUrl))?.citizen.coverUrl || '';
+
+  if (!rescuedAvatarUrl || !rescuedCoverUrl) {
+    const browserRecovered = await recoverBrowserProfileMedia({
+      userId: primary.citizen.userId,
+      uid: user.uid,
+      email: cleanEmail,
+    }).catch(() => ({} as { avatarUrl?: string; coverUrl?: string }));
+    if (!rescuedAvatarUrl && isValidProfileImageUrl(browserRecovered.avatarUrl)) {
+      rescuedAvatarUrl = browserRecovered.avatarUrl;
+    }
+    if (!rescuedCoverUrl && isValidProfileImageUrl(browserRecovered.coverUrl)) {
+      rescuedCoverUrl = browserRecovered.coverUrl;
+    }
+  }
+
+  if (!rescuedAvatarUrl && isValidProfileImageUrl(user.photoURL)) {
+    rescuedAvatarUrl = user.photoURL.trim();
+  }
+
+  // Merge não-destrutivo de campos importantes das duplicatas
+  let mergedBio = primary.citizen.bio || '';
+  let mergedSlogan = primary.citizen.slogan || '';
+  let mergedUkId = primary.citizen.ukIdNumber || '';
+  let mergedHandle = primary.citizen.handle || '';
+  let mergedBalance = primary.balance;
+  let mergedSavings = primary.citizen.savingsGBP || 0;
+  let mergedApprovedBar = Boolean(primary.citizen.approvedBar);
+  let mergedIsRoyalty = Boolean(primary.citizen.isRoyalty);
+  let mergedIsRoyalMember = Boolean(primary.citizen.isRoyalMember);
+  let mergedRoyalTitle = primary.citizen.royalTitle || '';
+  let mergedRoyalHouseRole = primary.citizen.royalHouseRole || '';
+  let mergedCourses = primary.citizen.coursesCompleted || [];
+  let mergedDiplomas = primary.citizen.universityDiplomas || [];
+  let mergedProps = primary.citizen.ownedProperties || [];
+  let mergedFamilyLinks = primary.citizen.familyLinks || [];
+  let mergedFollowing = primary.citizen.followingIds || [];
+  let mergedBankAccounts = primary.citizen.bankAccounts || [];
+  let earliestCreatedAt = primary.createdAt;
+
+  for (const dup of duplicates) {
+    mergedBio = mergeStringField(mergedBio, dup.citizen.bio);
+    mergedSlogan = mergeStringField(mergedSlogan, dup.citizen.slogan);
+    mergedUkId = mergeStringField(mergedUkId, dup.citizen.ukIdNumber);
+    mergedHandle = mergeStringField(mergedHandle, dup.citizen.handle);
+    if (dup.balance > mergedBalance) mergedBalance = dup.balance;
+    if ((dup.citizen.savingsGBP || 0) > mergedSavings) mergedSavings = dup.citizen.savingsGBP || 0;
+    mergedApprovedBar = mergedApprovedBar || Boolean(dup.citizen.approvedBar);
+    mergedIsRoyalty = mergedIsRoyalty || Boolean(dup.citizen.isRoyalty);
+    mergedIsRoyalMember = mergedIsRoyalMember || Boolean(dup.citizen.isRoyalMember);
+    mergedRoyalTitle = mergeStringField(mergedRoyalTitle, dup.citizen.royalTitle);
+    mergedRoyalHouseRole = mergeStringField(mergedRoyalHouseRole, dup.citizen.royalHouseRole);
+    mergedCourses = mergeNonDestructiveArrays(mergedCourses, dup.citizen.coursesCompleted) as string[];
+    mergedDiplomas = mergeNonDestructiveArrays(mergedDiplomas, dup.citizen.universityDiplomas) as NonNullable<Citizen['universityDiplomas']>;
+    mergedProps = mergeNonDestructiveArrays(mergedProps, dup.citizen.ownedProperties) as string[];
+    mergedFamilyLinks = mergeNonDestructiveArrays(mergedFamilyLinks, dup.citizen.familyLinks) as NonNullable<Citizen['familyLinks']>;
+    mergedFollowing = mergeNonDestructiveArrays(mergedFollowing, dup.citizen.followingIds) as string[];
+    mergedBankAccounts = mergeNonDestructiveArrays(mergedBankAccounts, dup.citizen.bankAccounts) as NonNullable<Citizen['bankAccounts']>;
+    if (dup.createdAt && dup.createdAt < earliestCreatedAt) {
+      earliestCreatedAt = dup.createdAt;
+    }
+  }
+
+  // Preserva o userId ORIGINAL do perfil para manter 100% das postagens, cargos e registros ativos
+  const preservedUserId = userIsCamilaOrAdmin ? user.uid : (primary.citizen.userId || primary.id);
+  const canonicalDocId = userIsCamilaOrAdmin
+    ? user.uid
+    : primary.sourceCollection === 'jogadores'
+    ? primary.id
+    : preservedUserId;
+
   const migratedPayload: Record<string, unknown> = {
     ...primary.data,
-    userId: user.uid,
+    userId: preservedUserId,
     uid: user.uid,
     email: cleanEmail,
-    balanceGBP: primary.balance > 0 ? primary.balance : primary.citizen.balanceGBP,
+    ...(rescuedAvatarUrl ? { avatarUrl: rescuedAvatarUrl } : {}),
+    ...(rescuedCoverUrl ? { coverUrl: rescuedCoverUrl } : {}),
+    ...(mergedBio ? { bio: mergedBio } : {}),
+    ...(mergedSlogan ? { slogan: mergedSlogan } : {}),
+    ...(mergedUkId ? { ukIdNumber: mergedUkId } : {}),
+    ...(mergedHandle ? { handle: mergedHandle } : {}),
+    balanceGBP: mergedBalance > 0 ? mergedBalance : primary.citizen.balanceGBP,
+    savingsGBP: mergedSavings,
+    approvedBar: mergedApprovedBar,
+    isRoyalty: userIsCamilaOrAdmin ? true : mergedIsRoyalty,
+    isRoyalMember: userIsCamilaOrAdmin ? true : mergedIsRoyalMember,
+    ...(mergedRoyalTitle ? { royalTitle: mergedRoyalTitle } : {}),
+    ...(mergedRoyalHouseRole ? { royalHouseRole: mergedRoyalHouseRole } : {}),
+    coursesCompleted: mergedCourses,
+    universityDiplomas: mergedDiplomas,
+    ownedProperties: mergedProps,
+    familyLinks: mergedFamilyLinks,
+    followingIds: mergedFollowing,
+    bankAccounts: mergedBankAccounts,
     createdAt: primary.data.createdAt || serverTimestamp(),
-    createdAtMs: primary.createdAt,
+    createdAtMs: earliestCreatedAt,
     updatedAtMs: Date.now(),
     updatedAt: serverTimestamp(),
   };
 
   if (userIsCamilaOrAdmin) {
-    migratedPayload.isRoyalty = true;
-    migratedPayload.isRoyalMember = true;
     migratedPayload.approvalStatus = 'approved';
     migratedPayload.status = 'aprovado';
     migratedPayload.aprovado = true;
   }
 
-  let finalDocId = primary.id;
-  if (userIsCamilaOrAdmin || primary.id === user.uid) {
-    try {
-      await setDoc(doc(db, 'jogadores', user.uid), migratedPayload);
-      finalDocId = user.uid;
-    } catch (migErr) {
-      console.warn('Erro ao gravar conta consolidada em user.uid, atualizando doc original:', migErr);
+  let finalDocId = canonicalDocId;
+  try {
+    await setDoc(doc(db, 'jogadores', canonicalDocId), migratedPayload, { merge: true });
+    finalDocId = canonicalDocId;
+  } catch (migErr) {
+    console.warn('Erro ao consolidar conta em canonicalDocId, tentando updateDoc:', migErr);
+    if (primary.sourceCollection === 'jogadores') {
+      try {
+        await updateDoc(doc(db, 'jogadores', primary.id), {
+          uid: user.uid,
+          email: cleanEmail,
+          ...(rescuedAvatarUrl ? { avatarUrl: rescuedAvatarUrl } : {}),
+          ...(rescuedCoverUrl ? { coverUrl: rescuedCoverUrl } : {}),
+          updatedAtMs: Date.now(),
+          updatedAt: serverTimestamp(),
+        });
+        finalDocId = primary.id;
+      } catch (upErr) {
+        console.warn('Erro ao atualizar uid/email no doc original:', upErr);
+      }
     }
   }
 
-  if (finalDocId === primary.id) {
-    try {
-      await updateDoc(doc(db, 'jogadores', primary.id), {
-        uid: user.uid,
-        email: cleanEmail,
-        updatedAtMs: Date.now(),
-        updatedAt: serverTimestamp(),
-      });
-    } catch (upErr) {
-      console.warn('Erro ao atualizar uid/email no doc original:', upErr);
-    }
-  }
-
-  // Apaga o documento de origem antigo (caso tenha sido migrado para user.uid) e todas as duplicatas
-  if (finalDocId === user.uid && primary.id !== user.uid) {
+  // Somente remove duplicatas antigas de Camila após consolidação OU duplicatas claramente vazias/incompletas criadas por engano
+  if (userIsCamilaOrAdmin && finalDocId === user.uid && primary.sourceCollection === 'jogadores' && primary.id !== user.uid) {
     try {
       await deleteDoc(doc(db, 'jogadores', primary.id));
     } catch (delOldErr) {
@@ -220,14 +502,16 @@ export async function recoverAndDeduplicatePlayer(user: {
   }
 
   for (const dup of duplicates) {
-    if (dup.id !== finalDocId) {
-      try {
-        await deleteDoc(doc(db, 'jogadores', dup.id));
-        console.log(
-          `[Migração/Deduplicação] Conta duplicada excluída: ${dup.id} (${dup.citizen.politicalName}, saldo ${dup.balance})`
-        );
-      } catch (delErr) {
-        console.warn(`Erro ao excluir duplicata ${dup.id}:`, delErr);
+    if (dup.sourceCollection === 'jogadores' && dup.id !== finalDocId) {
+      if (userIsCamilaOrAdmin || isDocClearlyEmptyDuplicate(dup)) {
+        try {
+          await deleteDoc(doc(db, 'jogadores', dup.id));
+          console.log(
+            `[Migração/Deduplicação] Conta duplicada vazia/antiga removida após merge: ${dup.id} (${dup.citizen.politicalName})`
+          );
+        } catch (delErr) {
+          console.warn(`Erro ao excluir duplicata ${dup.id}:`, delErr);
+        }
       }
     }
   }
@@ -268,10 +552,29 @@ export async function recoverAndDeduplicatePlayer(user: {
 
   const finalCitizen: Citizen = {
     ...primary.citizen,
-    userId: finalDocId,
+    userId: preservedUserId,
     uid: user.uid,
     email: cleanEmail,
-    balanceGBP: primary.balance > 0 ? primary.balance : primary.citizen.balanceGBP,
+    avatarUrl: rescuedAvatarUrl || primary.citizen.avatarUrl || '',
+    coverUrl: rescuedCoverUrl || primary.citizen.coverUrl || '',
+    bio: mergedBio || primary.citizen.bio || '',
+    slogan: mergedSlogan || primary.citizen.slogan || '',
+    ukIdNumber: mergedUkId || primary.citizen.ukIdNumber || '',
+    handle: mergedHandle || primary.citizen.handle,
+    balanceGBP: mergedBalance > 0 ? mergedBalance : primary.citizen.balanceGBP,
+    savingsGBP: mergedSavings,
+    approvedBar: mergedApprovedBar,
+    isRoyalty: userIsCamilaOrAdmin ? true : mergedIsRoyalty,
+    isRoyalMember: userIsCamilaOrAdmin ? true : mergedIsRoyalMember,
+    royalTitle: mergedRoyalTitle,
+    royalHouseRole: mergedRoyalHouseRole,
+    coursesCompleted: mergedCourses,
+    universityDiplomas: mergedDiplomas,
+    ownedProperties: mergedProps,
+    familyLinks: mergedFamilyLinks,
+    followingIds: mergedFollowing,
+    bankAccounts: mergedBankAccounts,
+    createdAt: earliestCreatedAt,
     ...(userIsCamilaOrAdmin
       ? {
           isRoyalty: true,
@@ -281,11 +584,108 @@ export async function recoverAndDeduplicatePlayer(user: {
       : {}),
   };
 
-  writeStoredPlayerUid(finalDocId);
+  registerResolvedPlayerDocId(finalCitizen.userId, finalDocId);
+  writeStoredPlayerUid(finalCitizen.userId);
+  saveBrowserProfileMediaBackup(finalCitizen);
   try {
     window.localStorage.setItem('reino_unido_local_citizen_v1', JSON.stringify(finalCitizen));
   } catch {
     // ignore storage restriction
   }
   return finalCitizen;
+}
+
+/**
+ * Reconcilia automaticamente a conta existente de William Windsor (@williamwindsor)
+ * ao e-mail `joaovictortav947@gmail.com` no Firestore (executado em modo não-destrutivo).
+ */
+export async function healWilliamWindsorAccountLink(): Promise<boolean> {
+  try {
+    const snap = await getDocs(collection(db, 'jogadores'));
+    const postsSnap = await getDocs(collection(db, 'posts')).catch(() => null);
+    const postsByAuthor = new Map<string, number>();
+    if (postsSnap) {
+      for (const p of postsSnap.docs) {
+        const aid = String((p.data() as Record<string, unknown>).authorId || '').trim();
+        if (aid) postsByAuthor.set(aid, (postsByAuthor.get(aid) || 0) + 1);
+      }
+    }
+
+    const matches: Array<{
+      id: string;
+      data: Record<string, unknown>;
+      citizen: Citizen;
+      postsCount: number;
+      score: number;
+    }> = [];
+
+    for (const d of snap.docs) {
+      const data = d.data() as Record<string, unknown>;
+      if (!isWilliamWindsorDoc(data, d.id, WILLIAM_WINDSOR_EMAIL)) continue;
+      const cit = docToCitizen(d.id, data);
+      const postsCount = Math.max(postsByAuthor.get(d.id) || 0, postsByAuthor.get(cit.userId) || 0);
+      const handle = normalizeHandleKey(data.handle);
+      let score = 0;
+      if (handle === 'williamwindsor') score += 80;
+      if (postsCount > 0) score += 100 + postsCount * 10;
+      if (cit.ukIdNumber) score += 30;
+      if (isValidProfileImageUrl(cit.avatarUrl)) score += 12;
+      if (isValidProfileImageUrl(cit.coverUrl)) score += 12;
+      if ((cit.ownedProperties || []).length > 0) score += 15;
+      if (cit.approvedBar) score += 15;
+      if (cit.isRoyalMember || cit.isRoyalty) score += 25;
+      score += Math.min(Math.floor((cit.balanceGBP || 0) / 1000), 20);
+      matches.push({ id: d.id, data, citizen: cit, postsCount, score });
+    }
+
+    if (matches.length === 0) return false;
+    matches.sort((a, b) => {
+      if (b.postsCount !== a.postsCount) return b.postsCount - a.postsCount;
+      if (b.score !== a.score) return b.score - a.score;
+      return (a.citizen.createdAt || 0) - (b.citizen.createdAt || 0);
+    });
+
+    const primary = matches[0];
+    const currentEmails = extractAllEmailsFromDoc(primary.data);
+    const rescuedAvatar =
+      matches.find((m) => isValidProfileImageUrl(m.citizen.avatarUrl))?.citizen.avatarUrl || '';
+    const rescuedCover =
+      matches.find((m) => isValidProfileImageUrl(m.citizen.coverUrl))?.citizen.coverUrl || '';
+
+    const needsEmail = !currentEmails.includes(WILLIAM_WINDSOR_EMAIL);
+    const needsAvatar = Boolean(rescuedAvatar && !isValidProfileImageUrl(primary.data.avatarUrl));
+    const needsCover = Boolean(rescuedCover && !isValidProfileImageUrl(primary.data.coverUrl));
+
+    if (needsEmail || needsAvatar || needsCover) {
+      await setDoc(
+        doc(db, 'jogadores', primary.id),
+        {
+          email: WILLIAM_WINDSOR_EMAIL,
+          ...(needsAvatar ? { avatarUrl: rescuedAvatar } : {}),
+          ...(needsCover ? { coverUrl: rescuedCover } : {}),
+          updatedAtMs: Date.now(),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
+
+    // Limpa eventual duplicata vazia recém-criada para o mesmo e-mail após garantir o vínculo no perfil original
+    for (const dup of matches.slice(1)) {
+      if (
+        dup.id !== primary.id &&
+        isDocClearlyEmptyDuplicate({
+          data: dup.data,
+          citizen: dup.citizen,
+          balance: dup.citizen.balanceGBP || 0,
+          postsCount: dup.postsCount,
+        })
+      ) {
+        await deleteDoc(doc(db, 'jogadores', dup.id)).catch(() => {});
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }

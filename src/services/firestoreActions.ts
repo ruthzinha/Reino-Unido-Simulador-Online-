@@ -227,16 +227,28 @@ import {
   docToElection,
   getActiveBundleOrThrow,
   getLatestFirestoreSnapshot,
+  getResolvedPlayerDocId,
   patchLiveElectionInCache,
   readStoredPlayerUid,
+  saveLocalBarExamsCache,
   updateLiveSnapshotCache,
   writeStoredPlayerUid,
 } from './firestoreSync';
 import {
+  isValidProfileImageUrl,
+  saveBrowserProfileMediaBackup,
+} from '../utils/profileMedia';
+import {
   getElectionStageGate,
   toDatetimeLocalInputValue,
 } from '../utils/electionCalendar';
-import { recoverAndDeduplicatePlayer } from './playerRecovery';
+import {
+  ROYAL_ADMIN_EMAIL,
+  WILLIAM_WINDSOR_EMAIL,
+  extractAllEmailsFromDoc,
+  normalizePlayerEmail,
+  recoverAndDeduplicatePlayer,
+} from './playerRecovery';
 import {
   emailToBanDocId,
   formatDateTimePtBR,
@@ -467,10 +479,12 @@ async function adjustBankTotalClientes(bankId: string, delta: 1 | -1): Promise<v
 }
 
 async function pushGazetteDoc(entry: GazetteEntry): Promise<void> {
-  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const { firestoreMod, db, auth } = getActiveBundleOrThrow();
+  const safeAuthorId = auth?.currentUser?.uid || entry.authorId;
   try {
     await firestoreMod.setDoc(firestoreMod.doc(db, 'noticias', entry.id), {
       ...entry,
+      authorId: safeAuthorId,
       createdAtMs: entry.createdAt || Date.now(),
       createdAt: firestoreMod.serverTimestamp(),
     });
@@ -566,26 +580,33 @@ export async function fsRegisterCitizen(payload: {
   const { collection, doc, getDoc, getDocs, setDoc, serverTimestamp } = firestoreMod;
 
   let rawName = (payload.name || '').trim().slice(0, 80);
-  let rawEmail = (payload.email || '').trim().toLowerCase().slice(0, 120);
+  let rawEmail = normalizePlayerEmail(payload.email || '').slice(0, 120);
   if (!rawEmail && rawName.includes('@')) {
-    rawEmail = rawName.toLowerCase();
+    rawEmail = normalizePlayerEmail(rawName).slice(0, 120);
     rawName = '';
   }
 
   // Bloqueio imediato para e-mails banidos permanentemente
-  if (rawEmail && rawEmail !== 'ruthzinha2002@gmail.com') {
+  if (rawEmail && rawEmail !== ROYAL_ADMIN_EMAIL) {
     const banned = await fsCheckEmailBanned(rawEmail);
     if (banned) {
       throw new Error(`EMAIL_BANIDO:${banned.email}|${banned.motivo || 'Banimento permanente'}|${banned.banidoEm || 0}`);
     }
   }
 
-  // Antes de qualquer criação, verifica e unifica contas existentes por e-mail / Camila Windsor (evita duplicatas)
+  const effectiveDisplayName =
+    rawName ||
+    (rawEmail === WILLIAM_WINDSOR_EMAIL ? 'William Windsor' : '') ||
+    auth.currentUser?.displayName ||
+    null;
+
+  // Antes de qualquer criação, verifica e unifica contas existentes por e-mail (todas as coleções legadas)
   if (rawEmail) {
     const recovered = await recoverAndDeduplicatePlayer({
       uid: auth.currentUser?.uid || genId('cit'),
       email: rawEmail,
-      displayName: rawName || null,
+      displayName: effectiveDisplayName,
+      photoURL: (payload.avatarUrl || '').trim() || auth.currentUser?.photoURL || null,
     }).catch(() => null);
     if (recovered) {
       const refreshedSnap = await getDocs(collection(db, 'jogadores')).catch(() => null);
@@ -609,14 +630,75 @@ export async function fsRegisterCitizen(payload: {
   }
 
   const allCitizens = jogadoresSnap.docs.map((d) => docToCitizen(d.id, d.data() as Record<string, unknown>));
+
+  // Varredura adicional em coleções legadas (citizens / citizens_private) antes de criar novo registro
+  if (rawEmail) {
+    let matchedLegacyCitizen: Citizen | null = null;
+    const legacyCollections = ['citizens', 'citizens_private'] as const;
+    for (const collName of legacyCollections) {
+      if (matchedLegacyCitizen) break;
+      const legacySnap = await getDocs(collection(db, collName)).catch(() => null);
+      if (!legacySnap) continue;
+      for (const d of legacySnap.docs) {
+        const data = d.data() as Record<string, unknown>;
+        const emails = extractAllEmailsFromDoc(data);
+        const h = String(data.handle || data.username || '').toLowerCase().replace(/^@/, '');
+        const n = String(data.politicalName || data.nome || data.name || data.displayName || '').toLowerCase();
+        const isWilliamMatch =
+          rawEmail === WILLIAM_WINDSOR_EMAIL &&
+          (h === 'williamwindsor' || h.includes('williamwindsor') || n.includes('william windsor'));
+        if (emails.includes(rawEmail) || isWilliamMatch) {
+          const existingInJogadores = allCitizens.find((c) => c.userId === d.id);
+          if (existingInJogadores) {
+            matchedLegacyCitizen = existingInJogadores;
+          } else if (collName === 'citizens') {
+            matchedLegacyCitizen = docToCitizen(d.id, { ...data, email: rawEmail });
+            await setDoc(
+              doc(db, 'jogadores', d.id),
+              {
+                ...citizenToFirestoreDoc(matchedLegacyCitizen, serverTimestamp()),
+                email: rawEmail,
+                updatedAt: serverTimestamp(),
+              },
+              { merge: true }
+            ).catch(() => {});
+            allCitizens.push(matchedLegacyCitizen);
+          } else {
+            const byId = allCitizens.find((c) => c.userId === d.id || (typeof data.userId === 'string' && c.userId === data.userId));
+            if (byId) {
+              matchedLegacyCitizen = byId;
+            }
+          }
+          break;
+        }
+      }
+    }
+    if (matchedLegacyCitizen) {
+      if (!matchedLegacyCitizen.email) {
+        await setDoc(
+          doc(db, 'jogadores', matchedLegacyCitizen.userId),
+          { email: rawEmail, updatedAt: serverTimestamp() },
+          { merge: true }
+        ).catch(() => {});
+        matchedLegacyCitizen = { ...matchedLegacyCitizen, email: rawEmail };
+      }
+      writeStoredPlayerUid(matchedLegacyCitizen.userId);
+      return buildUpdatedSnapshot({
+        adminClaimed: Boolean(matchedLegacyCitizen.isRoyalty || allCitizens.some((c) => c.isRoyalty)),
+        currentUser: matchedLegacyCitizen,
+        citizens: allCitizens,
+      });
+    }
+  }
+
   const royalAdmin = allCitizens
     .filter((c) => c.isRoyalty || c.politicalName.toLowerCase().includes('camila windsor'))
     .sort((a, b) => (b.balanceGBP || 0) - (a.balanceGBP || 0))[0];
   const mundoSnap = await getDoc(doc(db, 'mundo_estado', 'reino_unido')).catch(() => null);
   const mundoData = mundoSnap && mundoSnap.exists() ? (mundoSnap.data() as Record<string, unknown>) : {};
   const adminEmail = typeof mundoData.adminEmail === 'string' && mundoData.adminEmail
-    ? mundoData.adminEmail.toLowerCase()
-    : 'ruthzinha2002@gmail.com';
+    ? normalizePlayerEmail(mundoData.adminEmail)
+    : ROYAL_ADMIN_EMAIL;
   const wantsRoyalAdminClaim = Boolean(payload.claimRoyalAdmin) || (rawEmail !== '' && rawEmail === adminEmail);
 
   const nation: NationId = UK_NATIONS.some((n) => n.id === payload.nation) ? (payload.nation as NationId) : 'england';
@@ -672,7 +754,20 @@ export async function fsRegisterCitizen(payload: {
     };
 
     try {
-      await setDoc(doc(db, 'jogadores', uid), citizenToFirestoreDoc(royalCitizen, serverTimestamp()));
+      const existingRoyalRef = doc(db, 'jogadores', uid);
+      const existingRoyalSnap = await getDoc(existingRoyalRef).catch(() => null);
+      if (existingRoyalSnap && existingRoyalSnap.exists()) {
+        const existingCitizen = docToCitizen(existingRoyalSnap.id, existingRoyalSnap.data() as Record<string, unknown>);
+        writeStoredPlayerUid(existingCitizen.userId);
+        return buildUpdatedSnapshot({
+          adminClaimed: true,
+          currentUser: existingCitizen,
+          citizens: allCitizens.some((c) => c.userId === existingCitizen.userId)
+            ? allCitizens
+            : [...allCitizens, existingCitizen],
+        });
+      }
+      await setDoc(existingRoyalRef, citizenToFirestoreDoc(royalCitizen, serverTimestamp()), { merge: true });
       await setDoc(
         doc(db, 'mundo_estado', 'reino_unido'),
         {
@@ -700,16 +795,28 @@ export async function fsRegisterCitizen(payload: {
 
   // 1. Vincular conta existente por e-mail (ignorando maiúsculas e minúsculas)
   if (rawEmail) {
-    // Primeiro, consultar o banco de dados buscando pelo campo email em todos os documentos de jogadores
+    // Primeiro, consultar o banco de dados buscando em todas as variantes de campo email
     for (const d of jogadoresSnap.docs) {
       const data = d.data() as Record<string, unknown>;
-      const docEmail = String(data.email || data.Email || data['e-mail'] || '').trim().toLowerCase();
-      if (docEmail && docEmail === rawEmail) {
+      const emails = extractAllEmailsFromDoc(data);
+      const h = String(data.handle || data.username || '').toLowerCase().replace(/^@/, '');
+      const n = String(data.politicalName || data.nome || data.name || data.displayName || '').toLowerCase();
+      const isWilliamMatch =
+        rawEmail === WILLIAM_WINDSOR_EMAIL &&
+        (h === 'williamwindsor' || h.includes('williamwindsor') || n.includes('william windsor'));
+      if (emails.includes(rawEmail) || isWilliamMatch) {
         const matched = docToCitizen(d.id, data);
+        if (!matched.email) {
+          await setDoc(
+            doc(db, 'jogadores', d.id),
+            { email: rawEmail, updatedAt: serverTimestamp() },
+            { merge: true }
+          ).catch(() => {});
+        }
         writeStoredPlayerUid(matched.userId);
         return buildUpdatedSnapshot({
           adminClaimed: Boolean(royalAdmin || matched.isRoyalty),
-          currentUser: matched,
+          currentUser: matched.email ? matched : { ...matched, email: rawEmail },
           citizens: allCitizens,
         });
       }
@@ -825,6 +932,20 @@ export async function fsRegisterCitizen(payload: {
   };
 
   try {
+    const newDocRef = doc(db, 'jogadores', uid);
+    const existingNewSnap = await getDoc(newDocRef).catch(() => null);
+    if (existingNewSnap && existingNewSnap.exists()) {
+      // Blindagem: nunca sobrescrever um documento de jogador já existente
+      const existingCitizen = docToCitizen(existingNewSnap.id, existingNewSnap.data() as Record<string, unknown>);
+      writeStoredPlayerUid(existingCitizen.userId);
+      return buildUpdatedSnapshot({
+        adminClaimed: Boolean(royalAdmin || existingCitizen.isRoyalty),
+        currentUser: existingCitizen,
+        citizens: allCitizens.some((c) => c.userId === existingCitizen.userId)
+          ? allCitizens
+          : [...allCitizens, existingCitizen],
+      });
+    }
     const docPayload = {
       ...citizenToFirestoreDoc(newCitizen, serverTimestamp()),
       status: 'pendente',
@@ -833,7 +954,7 @@ export async function fsRegisterCitizen(payload: {
       dataCadastro: serverTimestamp(),
       ...(cleanDeviceId ? { deviceId: cleanDeviceId } : {}),
     };
-    await setDoc(doc(db, 'jogadores', uid), docPayload);
+    await setDoc(newDocRef, docPayload, { merge: true });
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, `jogadores/${uid}`);
   }
@@ -975,9 +1096,23 @@ export async function fsUpdateMyProfile(patch: {
   avatar: string;
   avatarUrl?: string;
   coverUrl?: string;
+  removeAvatar?: boolean;
+  removeCover?: boolean;
 }): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
   const { firestoreMod, db } = getActiveBundleOrThrow();
+  const targetDocId = getResolvedPlayerDocId(me.userId);
+
+  const nextAvatarUrl = patch.removeAvatar
+    ? ''
+    : isValidProfileImageUrl(patch.avatarUrl)
+    ? patch.avatarUrl.trim()
+    : me.avatarUrl || '';
+  const nextCoverUrl = patch.removeCover
+    ? ''
+    : isValidProfileImageUrl(patch.coverUrl)
+    ? patch.coverUrl.trim()
+    : me.coverUrl || '';
 
   const updated: Citizen = {
     ...me,
@@ -990,20 +1125,61 @@ export async function fsUpdateMyProfile(patch: {
     constituency: patch.constituency.trim().slice(0, 80) || me.constituency,
     slogan: patch.slogan.trim().slice(0, 140),
     bio: patch.bio.trim().slice(0, 400),
-    avatar: patch.avatar || me.avatar,
-    avatarUrl: patch.avatarUrl !== undefined ? patch.avatarUrl : me.avatarUrl,
-    coverUrl: patch.coverUrl !== undefined ? patch.coverUrl : me.coverUrl,
+    avatar: patch.avatar || me.avatar || 'user',
+    avatarUrl: nextAvatarUrl,
+    coverUrl: nextCoverUrl,
     updatedAt: Date.now(),
   };
 
+  // Atualiza apenas os campos de perfil (nunca sobrescreve `status`, `isRoyalty` ou fotos existentes sem intenção explícita)
+  const profileWritePayload: Record<string, unknown> = {
+    nome: updated.politicalName,
+    politicalName: updated.politicalName,
+    gender: normalizeGender(updated.gender),
+    handle: updated.handle || '',
+    partido: updated.party,
+    party: updated.party,
+    nation: updated.nation,
+    constituency: updated.constituency || 'Westminster & Londres',
+    slogan: updated.slogan || '',
+    bio: updated.bio || '',
+    avatar: updated.avatar || 'user',
+    ...(patch.removeAvatar || isValidProfileImageUrl(patch.avatarUrl)
+      ? { avatarUrl: nextAvatarUrl }
+      : {}),
+    ...(patch.removeCover || isValidProfileImageUrl(patch.coverUrl)
+      ? { coverUrl: nextCoverUrl }
+      : {}),
+    updatedAtMs: updated.updatedAt,
+    updatedAt: firestoreMod.serverTimestamp(),
+  };
+
+  const docRef = firestoreMod.doc(db, 'jogadores', targetDocId);
   try {
-    await firestoreMod.setDoc(
-      firestoreMod.doc(db, 'jogadores', me.userId),
-      citizenToFirestoreDoc(updated, firestoreMod.serverTimestamp()),
-      { merge: true }
-    );
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `jogadores/${me.userId}`);
+    await firestoreMod.updateDoc(docRef, profileWritePayload);
+  } catch (updateErr) {
+    try {
+      await firestoreMod.setDoc(
+        docRef,
+        {
+          ...citizenToFirestoreDoc(updated, firestoreMod.serverTimestamp()),
+          ...profileWritePayload,
+        },
+        { merge: true }
+      );
+    } catch (err) {
+      handleFirestoreError(err || updateErr, OperationType.UPDATE, `jogadores/${targetDocId}`);
+    }
+  }
+
+  saveBrowserProfileMediaBackup(updated, {
+    allowClearAvatar: Boolean(patch.removeAvatar),
+    allowClearCover: Boolean(patch.removeCover),
+  });
+  try {
+    window.localStorage.setItem('reino_unido_local_citizen_v1', JSON.stringify(updated));
+  } catch {
+    // ignore storage errors
   }
 
   const nextCitizens = (snap.citizens || []).map((c) => (c.userId === me.userId ? updated : c));
@@ -14323,7 +14499,7 @@ export async function fsOpenInternalElection(payload: {
   const nextList = [entry, ...list];
   await setExtrasArray('internal_elections', nextList);
 
-  await pushGazetteDoc({
+  const gazEntry: GazetteEntry = {
     id: genId('gaz'),
     type:
       meta.key === 'supreme_court_leadership'
@@ -14340,9 +14516,13 @@ export async function fsOpenInternalElection(payload: {
         : me.politicalName,
     nationScope: meta.nationId || 'uk',
     createdAt: now,
-  });
+  };
+  await pushGazetteDoc(gazEntry);
 
-  return buildUpdatedSnapshot({ internalElections: nextList });
+  return buildUpdatedSnapshot({
+    internalElections: nextList,
+    gazette: [gazEntry, ...(snap.gazette || [])],
+  });
 }
 
 export async function fsUpdateInternalElectionPhase(
@@ -14683,7 +14863,7 @@ export async function fsCloseInternalElection(electionId: string): Promise<GameS
   }
 
   const meta = INTERNAL_ELECTION_CATALOG[key];
-  await pushGazetteDoc({
+  const closeGaz: GazetteEntry = {
     id: genId('gaz'),
     type: meta.nationId
       ? 'regional_gazette'
@@ -14703,9 +14883,14 @@ export async function fsCloseInternalElection(electionId: string): Promise<GameS
         : me.politicalName,
     nationScope: meta.nationId || 'uk',
     createdAt: now,
-  });
+  };
+  await pushGazetteDoc(closeGaz);
 
-  return buildUpdatedSnapshot({ world: nextWorld, internalElections: nextList });
+  return buildUpdatedSnapshot({
+    world: nextWorld,
+    internalElections: nextList,
+    gazette: [closeGaz, ...(snap.gazette || [])],
+  });
 }
 
 export async function fsUpdateMandateDurations(
@@ -14906,6 +15091,7 @@ export async function fsAdminPurgeTestBarRecords(): Promise<GameSnapshot> {
   if (cleanedBarExams.length !== currentBarExams.length) {
     await setExtrasArray('bar_exams', cleanedBarExams);
   }
+  saveLocalBarExamsCache(cleanedBarExams);
 
   const noticiasSnap = await firestoreMod.getDocs(
     firestoreMod.query(firestoreMod.collection(db, 'noticias'), firestoreMod.limit(120))
@@ -15113,13 +15299,74 @@ export async function fsAdminDeleteLegacyCourse(
 export async function fsUpdateCitizenCover(coverUrl: string): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
   const { firestoreMod, db } = getActiveBundleOrThrow();
+  const targetDocId = getResolvedPlayerDocId(me.userId);
   const cleanUrl = coverUrl.trim();
-  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
+  const docRef = firestoreMod.doc(db, 'jogadores', targetDocId);
+  const payload = {
     coverUrl: cleanUrl,
     updatedAtMs: Date.now(),
     updatedAt: firestoreMod.serverTimestamp(),
-  });
+  };
+  try {
+    await firestoreMod.updateDoc(docRef, payload);
+  } catch {
+    await firestoreMod.setDoc(docRef, payload, { merge: true });
+  }
   const nextMe: Citizen = { ...me, coverUrl: cleanUrl, updatedAt: Date.now() };
+  saveBrowserProfileMediaBackup(nextMe, { allowClearCover: cleanUrl === '' });
+  try {
+    window.localStorage.setItem('reino_unido_local_citizen_v1', JSON.stringify(nextMe));
+  } catch {
+    // ignore storage errors
+  }
+  const nextCitizens = (snap.citizens || []).map((c) => (c.userId === me.userId ? nextMe : c));
+  return buildUpdatedSnapshot({ currentUser: nextMe, citizens: nextCitizens });
+}
+
+export async function fsSyncRecoveredProfileMedia(
+  userId: string,
+  patch: { avatarUrl?: string; coverUrl?: string }
+): Promise<GameSnapshot | null> {
+  const snap = getLatestFirestoreSnapshot();
+  if (!snap || !snap.currentUser || snap.currentUser.userId !== userId) return null;
+  const me = snap.currentUser;
+  const nextAvatar =
+    !isValidProfileImageUrl(me.avatarUrl) && isValidProfileImageUrl(patch.avatarUrl)
+      ? patch.avatarUrl.trim()
+      : '';
+  const nextCover =
+    !isValidProfileImageUrl(me.coverUrl) && isValidProfileImageUrl(patch.coverUrl)
+      ? patch.coverUrl.trim()
+      : '';
+  if (!nextAvatar && !nextCover) return null;
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const targetDocId = getResolvedPlayerDocId(me.userId);
+  const docRef = firestoreMod.doc(db, 'jogadores', targetDocId);
+  const writePayload: Record<string, unknown> = {
+    ...(nextAvatar ? { avatarUrl: nextAvatar } : {}),
+    ...(nextCover ? { coverUrl: nextCover } : {}),
+    updatedAtMs: Date.now(),
+    updatedAt: firestoreMod.serverTimestamp(),
+  };
+  try {
+    await firestoreMod.updateDoc(docRef, writePayload);
+  } catch {
+    await firestoreMod.setDoc(docRef, writePayload, { merge: true }).catch(() => {});
+  }
+
+  const nextMe: Citizen = {
+    ...me,
+    ...(nextAvatar ? { avatarUrl: nextAvatar } : {}),
+    ...(nextCover ? { coverUrl: nextCover } : {}),
+    updatedAt: Date.now(),
+  };
+  saveBrowserProfileMediaBackup(nextMe);
+  try {
+    window.localStorage.setItem('reino_unido_local_citizen_v1', JSON.stringify(nextMe));
+  } catch {
+    // ignore storage errors
+  }
   const nextCitizens = (snap.citizens || []).map((c) => (c.userId === me.userId ? nextMe : c));
   return buildUpdatedSnapshot({ currentUser: nextMe, citizens: nextCitizens });
 }
@@ -16153,39 +16400,48 @@ export async function fsCreateBarExam(payload: {
     return { id: q.id || genId('q'), prompt, options, correctIndex };
   });
   const minScorePct = Math.max(1, Math.min(100, Math.round(Number(payload.minScorePct) || 70)));
+  const cleanDeadline =
+    typeof payload.deadlineAt === 'number' && Number.isFinite(payload.deadlineAt) && payload.deadlineAt > 0
+      ? payload.deadlineAt
+      : null;
+  if (cleanDeadline && cleanDeadline <= Date.now()) {
+    throw new Error('O prazo de encerramento do Exame da Ordem deve ser uma data futura.');
+  }
 
   const currentList = await getExtrasArray<import('../types/game').BarExam>('bar_exams');
   // Encerra exames anteriores abertos para manter apenas 1 convocação vigente
   const closedPrev = currentList.map((ex) =>
     ex.status === 'open' ? { ...ex, status: 'closed' as const, closedAt: Date.now() } : ex
   );
+  const now = Date.now();
   const newExam: import('../types/game').BarExam = {
     id: genId('bar'),
     title,
     description: (payload.description || '').trim().slice(0, 400),
     minScorePct,
-    deadlineAt: payload.deadlineAt || null,
+    deadlineAt: cleanDeadline,
     status: 'open',
     questions: sanitizedQuestions,
     attempts: [],
     createdBy: me.userId,
     createdByName: me.politicalName,
-    createdAt: Date.now(),
+    createdAt: now,
     closedAt: null,
   };
   const nextList = [newExam, ...closedPrev];
   await setExtrasArray('bar_exams', nextList);
+  saveLocalBarExamsCache(nextList);
 
   const gazEntry: GazetteEntry = {
     id: genId('gaz'),
     type: 'bar_association',
     title: `Edital do Exame da Ordem: ${title}`,
-    body: `A Presidência da Ordem dos Advogados do Reino Unido (${me.politicalName}) convocou novo exame oficial (${sanitizedQuestions.length} questões, nota mínima ${minScorePct}%${
+    body: `A Presidência da Ordem dos Advogados do Reino Unido (${me.politicalName}) convocou novo exame oficial (${sanitizedQuestions.length} questão(ões), nota mínima ${minScorePct}%${
       newExam.deadlineAt ? `, prazo até ${new Date(newExam.deadlineAt).toLocaleString('pt-BR')}` : ''
-    }).`,
+    }). As inscrições e a realização da prova estão abertas na aba Ordem dos Advogados → Exame.`,
     authorId: me.userId,
     authorName: 'Ordem dos Advogados do Reino Unido',
-    createdAt: Date.now(),
+    createdAt: now,
   };
   await pushGazetteDoc(gazEntry);
 
@@ -16209,6 +16465,7 @@ export async function fsCloseBarExam(examId: string): Promise<GameSnapshot> {
   const nextList = [...currentList];
   nextList[idx] = closedExam;
   await setExtrasArray('bar_exams', nextList);
+  saveLocalBarExamsCache(nextList);
 
   const { firestoreMod, db } = getActiveBundleOrThrow();
   const passedByUser = new Map<string, import('../types/game').BarExamAttempt>();
@@ -16316,6 +16573,7 @@ export async function fsSubmitBarExamAttempt(
   const nextList = [...currentList];
   nextList[idx] = { ...exam, attempts: [attempt, ...(exam.attempts || [])] };
   await setExtrasArray('bar_exams', nextList);
+  saveLocalBarExamsCache(nextList);
 
   let nextMe = me;
   let nextCitizens = snap.citizens || [];
@@ -17218,7 +17476,7 @@ export async function fsJudgeBarEthics(payload: {
       ? 'Cassação da Carteira da Ordem'
       : 'Reabilitação / Absolvição';
 
-  await pushGazetteDoc({
+  const ethicsGaz: GazetteEntry = {
     id: genId('gaz'),
     type: 'bar_association',
     title: `Tribunal de Ética da Ordem · ${item.number} (${penaltyLabel})`,
@@ -17226,7 +17484,8 @@ export async function fsJudgeBarEthics(payload: {
     authorId: me.userId,
     authorName: 'Ordem dos Advogados do Reino Unido',
     createdAt: now,
-  });
+  };
+  await pushGazetteDoc(ethicsGaz);
 
   await pushNotificationDoc(
     targetCit.userId,
@@ -17235,7 +17494,10 @@ export async function fsJudgeBarEthics(payload: {
     'powers'
   );
 
-  return buildUpdatedSnapshot({ world: { ...snap.world, barEthicsCases } });
+  return buildUpdatedSnapshot({
+    world: { ...snap.world, barEthicsCases },
+    gazette: [ethicsGaz, ...(snap.gazette || [])],
+  });
 }
 
 export async function fsPublishBarNote(payload: {
@@ -17281,7 +17543,7 @@ export async function fsPublishBarNote(payload: {
     { merge: true }
   );
 
-  await pushGazetteDoc({
+  const noteGaz: GazetteEntry = {
     id: genId('gaz'),
     type: 'bar_association',
     title: `Nota Institucional da Ordem dos Advogados · ${cleanTitle}`,
@@ -17290,9 +17552,13 @@ export async function fsPublishBarNote(payload: {
     authorName: 'Ordem dos Advogados do Reino Unido',
     ...att,
     createdAt: now,
-  });
+  };
+  await pushGazetteDoc(noteGaz);
 
-  return buildUpdatedSnapshot({ world: { ...snap.world, barNotes } });
+  return buildUpdatedSnapshot({
+    world: { ...snap.world, barNotes },
+    gazette: [noteGaz, ...(snap.gazette || [])],
+  });
 }
 
 // ==================== PRESTAÇÃO DE CONTAS (TRIBUNAL DE CONTAS NACIONAL) ====================

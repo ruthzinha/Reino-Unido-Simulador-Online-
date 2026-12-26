@@ -5126,6 +5126,7 @@ export function JudiciaryOrgansPanel({
             canManageExams={canManageBarExamsOrEthics}
             sessionToken={sessionToken}
             onClose={() => setBarModal(null)}
+            onCreated={() => setBarSubTab('exame')}
             onSnapshot={onSnapshot}
             onNotify={onNotify}
           />

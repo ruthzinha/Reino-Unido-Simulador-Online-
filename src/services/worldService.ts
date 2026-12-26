@@ -227,6 +227,7 @@ import {
   fsAdminDeleteDiploma,
   fsAdminDeleteLegacyCourse,
   fsUpdateCitizenCover,
+  fsSyncRecoveredProfileMedia,
   fsUpdateCompanyMedia,
   fsManageCompanyEmployee,
   fsCompanyTransferCash,
@@ -365,6 +366,8 @@ export function updateMyProfile(
     avatar: string;
     avatarUrl?: string;
     coverUrl?: string;
+    removeAvatar?: boolean;
+    removeCover?: boolean;
   },
   token?: string | null
 ): Promise<GameSnapshot> {
@@ -2416,6 +2419,14 @@ export function adminDeleteLegacyCourse(
 export function updateCitizenCover(coverUrl: string, token?: string | null): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsUpdateCitizenCover(coverUrl);
   return apiRequest<GameSnapshot>('/api/profile/cover', 'POST', token, { coverUrl });
+}
+
+export async function syncRecoveredProfileMedia(
+  userId: string,
+  patch: { avatarUrl?: string; coverUrl?: string }
+): Promise<GameSnapshot | null> {
+  if (isFirebaseConnected()) return fsSyncRecoveredProfileMedia(userId, patch);
+  return null;
 }
 
 export function updateCompanyMedia(

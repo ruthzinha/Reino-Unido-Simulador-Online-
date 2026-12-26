@@ -324,10 +324,10 @@ export function CreateActionModal({
                 {mode === 'menu'
                   ? 'Escolha onde deseja publicar · Limite de 8.000 caracteres'
                   : mode === 'rede'
-                  ? 'Publicação pessoal · Visível por 7 dias no feed'
+                  ? 'Publicação pessoal · Visível por 14 dias no feed'
                   : mode === 'jornais'
-                  ? 'Redação & Imprensa · Escolha a categoria abaixo'
-                  : 'Perfil oficial verificado · Atos e comunicados institucionais'}
+                  ? 'Redação & Imprensa · Visível por 14 dias · Escolha a categoria abaixo'
+                  : 'Perfil oficial verificado · Atos e comunicados visíveis por 14 dias'}
               </p>
             </div>
           </div>
