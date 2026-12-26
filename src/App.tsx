@@ -394,7 +394,16 @@ function ReinoUnidoApp() {
             window.localStorage.setItem('reino_unido_local_citizen_v1', JSON.stringify(recovered));
             if (cleanAuthEmail === ROYAL_ADMIN_EMAIL && !williamHealDoneRef.current) {
               williamHealDoneRef.current = true;
-              void healWilliamWindsorAccountLink().catch(() => {});
+              void healWilliamWindsorAccountLink()
+                .then(async (healed) => {
+                  if (!healed || !active) return;
+                  const refreshed = await fetchFirestoreSnapshotOnce(() => recovered.userId).catch(() => null);
+                  if (active && refreshed) {
+                    setSnapshot(refreshed);
+                    showToast('Perfil de William Windsor recuperado e reconectado com sucesso!');
+                  }
+                })
+                .catch(() => {});
             }
             const fullSnap = await fetchFirestoreSnapshotOnce(() => recovered.userId).catch(() => null);
             if (active && fullSnap) {
@@ -509,7 +518,16 @@ function ReinoUnidoApp() {
       !williamHealDoneRef.current
     ) {
       williamHealDoneRef.current = true;
-      void healWilliamWindsorAccountLink().catch(() => {});
+      void healWilliamWindsorAccountLink()
+        .then(async (healed) => {
+          if (!healed) return;
+          const refreshed = await fetchFirestoreSnapshotOnce(() => activeCitizen.userId).catch(() => null);
+          if (refreshed) {
+            setSnapshot(refreshed);
+            showToast('Perfil de William Windsor recuperado e reconectado com sucesso!');
+          }
+        })
+        .catch(() => {});
     }
     const missingAvatar = !activeCitizen.avatarUrl;
     const missingCover = !activeCitizen.coverUrl;
@@ -1180,7 +1198,9 @@ function ReinoUnidoApp() {
   }
 
   const liveModalCitizen = profileModalCitizen
-    ? visibleCitizens.find((c) => c.userId === profileModalCitizen.userId) || null
+    ? citizens.find((c) => c.userId === profileModalCitizen.userId) ||
+      visibleCitizens.find((c) => c.userId === profileModalCitizen.userId) ||
+      profileModalCitizen
     : null;
 
   return (

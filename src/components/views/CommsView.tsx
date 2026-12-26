@@ -239,7 +239,49 @@ export function CommsView({
       return;
     }
     if (fallbackPost && fallbackPost.authorId === userId) {
-      onNotify('Perfil completo indisponível no momento.');
+      const strip = (s?: string | null) =>
+        (s || '')
+          .trim()
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/^@+/, '');
+      const targetHandle = strip(fallbackPost.authorHandle);
+      const targetName = strip(fallbackPost.authorName);
+      const byHandleOrName = citizens.find((c) => {
+        if (targetHandle && strip(c.handle) === targetHandle) return true;
+        if (targetName && strip(c.politicalName) === targetName) return true;
+        return false;
+      });
+      if (byHandleOrName) {
+        onOpenProfile(byHandleOrName);
+        return;
+      }
+      onOpenProfile({
+        userId: fallbackPost.authorId,
+        politicalName: fallbackPost.authorName || 'Cidadão',
+        handle: fallbackPost.authorHandle,
+        party: fallbackPost.authorParty || 'IND',
+        nation: 'england',
+        constituency: 'Westminster & Londres',
+        avatar: fallbackPost.authorAvatar || 'user',
+        avatarUrl: fallbackPost.authorAvatarUrl || '',
+        slogan: '',
+        bio: '',
+        roleBadge: fallbackPost.authorTitle || 'Cidadão Eleitor',
+        verified: Boolean(fallbackPost.authorVerified),
+        isRoyalty: false,
+        balanceGBP: 0,
+        savingsGBP: 0,
+        loanGBP: 0,
+        creditScore: 700,
+        popularity: 50,
+        approvalStatus: 'approved',
+        coursesCompleted: [],
+        ownedProperties: [],
+        suspended: false,
+        createdAt: fallbackPost.createdAt || Date.now(),
+      });
     }
   }
 

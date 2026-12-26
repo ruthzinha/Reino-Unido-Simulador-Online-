@@ -1,6 +1,5 @@
 import {
   collection,
-  deleteDoc,
   doc,
   getDocs,
   serverTimestamp,
@@ -140,17 +139,312 @@ function mergeStringField(primaryVal: unknown, fallbackVal: unknown): string {
   return p || f;
 }
 
-function isDocClearlyEmptyDuplicate(cand: { data: Record<string, unknown>; citizen: Citizen; balance: number; postsCount: number }): boolean {
-  if (cand.postsCount > 0) return false;
-  if (cand.citizen.isRoyalty || cand.citizen.isRoyalMember) return false;
-  if (cand.citizen.approvedBar) return false;
-  if (cand.citizen.ukIdNumber && cand.citizen.ukIdNumber.trim()) return false;
-  if ((cand.citizen.ownedProperties || []).length > 0) return false;
-  if ((cand.citizen.universityDiplomas || []).length > 0) return false;
-  if ((cand.citizen.bankAccounts || []).length > 0) return false;
-  if ((cand.citizen.familyLinks || []).length > 0) return false;
-  if (cand.balance > 1500) return false;
-  return true;
+function isWilliamIdentityMatch(name?: unknown, handle?: unknown, id?: unknown): boolean {
+  const n = String(name || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  const h = normalizeHandleKey(handle);
+  const idLower = String(id || '').trim().toLowerCase();
+  if (h === 'williamwindsor' || h === 'william_windsor' || h.includes('williamwindsor')) return true;
+  if (n.includes('william windsor')) return true;
+  if (idLower.includes('williamwindsor')) return true;
+  return false;
+}
+
+function toSafeMillis(val: unknown): number {
+  if (typeof val === 'number' && Number.isFinite(val) && val > 0) return val;
+  if (val && typeof val === 'object' && typeof (val as { toMillis?: () => number }).toMillis === 'function') {
+    try {
+      const ms = (val as { toMillis: () => number }).toMillis();
+      if (Number.isFinite(ms) && ms > 0) return ms;
+    } catch {
+      // ignore
+    }
+  }
+  return 0;
+}
+
+/**
+ * Reconstrói de forma não-destrutiva o documento `jogadores/{originalUserId}` de William Windsor
+ * a partir de vestígios preservados em `posts`, `extras` (`propertyRentals`, `notaryDocs`, `companies`,
+ * `bar_exams`), `leis` e `candidatos`, caso o documento original tenha sumido de `jogadores`/`citizens`.
+ */
+async function reconstructWilliamWindsorFromArchive(authUid?: string): Promise<Citizen | null> {
+  try {
+    const [postsSnap, extrasSnap, billsSnap, candsSnap] = await Promise.all([
+      getDocs(collection(db, 'posts')).catch(() => null),
+      getDocs(collection(db, 'extras')).catch(() => null),
+      getDocs(collection(db, 'leis')).catch(() => null),
+      getDocs(collection(db, 'candidatos')).catch(() => null),
+    ]);
+
+    type Evidence = {
+      userId: string;
+      politicalName: string;
+      handle: string;
+      avatarUrl: string;
+      party: string;
+      nation: Citizen['nation'];
+      constituency: string;
+      ukIdNumber: string;
+      ownedProperties: string[];
+      approvedBar: boolean;
+      barApprovedAt?: number;
+      earliestCreatedAt: number;
+      priority: number;
+    };
+
+    const byId = new Map<string, Evidence>();
+    const ensure = (rawId: string, priorityBoost: number): Evidence => {
+      const id = rawId.trim();
+      const existing = byId.get(id);
+      if (existing) {
+        existing.priority += priorityBoost;
+        return existing;
+      }
+      const created: Evidence = {
+        userId: id,
+        politicalName: 'William Windsor',
+        handle: 'williamwindsor',
+        avatarUrl: '',
+        party: 'IND',
+        nation: 'england',
+        constituency: 'Westminster & Londres',
+        ukIdNumber: '',
+        ownedProperties: [],
+        approvedBar: false,
+        earliestCreatedAt: 0,
+        priority: priorityBoost,
+      };
+      byId.set(id, created);
+      return created;
+    };
+
+    const considerTime = (ev: Evidence, ms: number) => {
+      if (ms > 0 && (ev.earliestCreatedAt === 0 || ms < ev.earliestCreatedAt)) {
+        ev.earliestCreatedAt = ms;
+      }
+    };
+
+    // 1. Imóveis anunciados em extras/propertyRentals (maior prioridade)
+    const rentalDoc = extrasSnap?.docs.find((d) => d.id === 'propertyRentals');
+    const rentalItems = rentalDoc ? (rentalDoc.data() as { items?: unknown[] }).items : null;
+    if (Array.isArray(rentalItems)) {
+      for (const raw of rentalItems) {
+        if (!raw || typeof raw !== 'object') continue;
+        const item = raw as Record<string, unknown>;
+        const ownerId = String(item.ownerId || '').trim();
+        const ownerName = String(item.ownerName || '').trim();
+        if (!ownerId || !isWilliamIdentityMatch(ownerName, '', ownerId)) continue;
+        const ev = ensure(ownerId, 200);
+        if (ownerName) ev.politicalName = ownerName;
+        const propId = String(item.propertyId || '').trim();
+        if (propId && !ev.ownedProperties.includes(propId)) {
+          ev.ownedProperties.push(propId);
+        }
+        considerTime(ev, toSafeMillis(item.createdAtMs ?? item.createdAt));
+      }
+    }
+
+    // 2. Publicações na Rede Britânia (preserva foto, handle, partido e nome originais)
+    if (postsSnap) {
+      for (const d of postsSnap.docs) {
+        const p = d.data() as Record<string, unknown>;
+        const aid = String(p.authorId || '').trim();
+        if (!aid) continue;
+        if (
+          !isWilliamIdentityMatch(p.authorName, p.authorHandle, aid) &&
+          !byId.has(aid)
+        ) {
+          continue;
+        }
+        const ev = ensure(aid, 100);
+        const pName = String(p.authorName || '').trim();
+        if (pName && pName.toLowerCase().includes('william')) ev.politicalName = pName;
+        const pHandle = String(p.authorHandle || '').trim();
+        if (pHandle) ev.handle = pHandle;
+        const pAvatar = String(p.authorAvatarUrl || p.authorAvatar || '').trim();
+        if (!ev.avatarUrl && isValidProfileImageUrl(pAvatar)) ev.avatarUrl = pAvatar;
+        const pParty = String(p.authorParty || '').trim();
+        if (pParty && pParty !== 'IND' && ev.party === 'IND') ev.party = pParty;
+        considerTime(ev, toSafeMillis(p.createdAtMs ?? p.createdAt));
+      }
+    }
+
+    // 3. Empresas
+    const compDoc = extrasSnap?.docs.find((d) => d.id === 'companies');
+    const compItems = compDoc ? (compDoc.data() as { items?: unknown[] }).items : null;
+    if (Array.isArray(compItems)) {
+      for (const raw of compItems) {
+        if (!raw || typeof raw !== 'object') continue;
+        const item = raw as Record<string, unknown>;
+        const oid = String(item.ownerId || '').trim();
+        const oName = String(item.ownerName || '').trim();
+        if (oid && (isWilliamIdentityMatch(oName, '', oid) || byId.has(oid))) {
+          const ev = ensure(oid, 60);
+          if (oName && oName.toLowerCase().includes('william')) ev.politicalName = oName;
+          considerTime(ev, toSafeMillis(item.createdAtMs ?? item.createdAt));
+        }
+      }
+    }
+
+    // 4. Documentos oficiais do Cartório (resgata ukIdNumber e nome)
+    const notaryDoc = extrasSnap?.docs.find((d) => d.id === 'notaryDocs');
+    const notaryItems = notaryDoc ? (notaryDoc.data() as { items?: unknown[] }).items : null;
+    if (Array.isArray(notaryItems)) {
+      for (const raw of notaryItems) {
+        if (!raw || typeof raw !== 'object') continue;
+        const item = raw as Record<string, unknown>;
+        const hid = String(item.holderUserId || '').trim();
+        const parties = String(item.parties || '').trim();
+        const title = String(item.title || '').trim();
+        const docType = String(item.type || '').trim();
+        const matches =
+          (hid && byId.has(hid)) ||
+          isWilliamIdentityMatch(parties, '', hid) ||
+          isWilliamIdentityMatch(title, '', '');
+        if (!matches) continue;
+        const targetId = hid || (byId.size > 0 ? Array.from(byId.keys())[0] : '');
+        if (!targetId) continue;
+        const ev = ensure(targetId, 40);
+        if (docType === 'identidade_eleitoral') {
+          const code = String(item.crownNumber || item.protocol || '').trim();
+          if (code && !ev.ukIdNumber) ev.ukIdNumber = code;
+        }
+        considerTime(ev, toSafeMillis(item.createdAt));
+      }
+    }
+
+    // 5. Exame da Ordem dos Advogados
+    const barDoc = extrasSnap?.docs.find((d) => d.id === 'bar_exams');
+    const barItems = barDoc ? (barDoc.data() as { items?: unknown[] }).items : null;
+    if (Array.isArray(barItems)) {
+      for (const raw of barItems) {
+        if (!raw || typeof raw !== 'object') continue;
+        const ex = raw as { attempts?: unknown[] };
+        for (const attRaw of ex.attempts || []) {
+          if (!attRaw || typeof attRaw !== 'object') continue;
+          const att = attRaw as Record<string, unknown>;
+          const uid = String(att.userId || '').trim();
+          const uname = String(att.userName || '').trim();
+          if (uid && (byId.has(uid) || isWilliamIdentityMatch(uname, '', uid))) {
+            const ev = ensure(uid, 20);
+            if (att.passed === true) {
+              ev.approvedBar = true;
+              const subAt = toSafeMillis(att.submittedAt);
+              if (subAt > 0 && (!ev.barApprovedAt || subAt < ev.barApprovedAt)) {
+                ev.barApprovedAt = subAt;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 6. Projetos de Lei
+    if (billsSnap) {
+      for (const d of billsSnap.docs) {
+        const b = d.data() as Record<string, unknown>;
+        const aid = String(b.authorId || '').trim();
+        if (aid && (byId.has(aid) || isWilliamIdentityMatch(b.authorName, '', aid))) {
+          const ev = ensure(aid, 30);
+          const bParty = String(b.authorParty || '').trim();
+          if (bParty && bParty !== 'IND' && ev.party === 'IND') ev.party = bParty;
+          considerTime(ev, toSafeMillis(b.createdAtMs ?? b.createdAt));
+        }
+      }
+    }
+
+    // 7. Candidaturas
+    if (candsSnap) {
+      for (const d of candsSnap.docs) {
+        const c = d.data() as Record<string, unknown>;
+        const uid = String(c.userId || '').trim();
+        if (uid && (byId.has(uid) || isWilliamIdentityMatch(c.politicalName, '', uid))) {
+          const ev = ensure(uid, 30);
+          const cParty = String(c.party || '').trim();
+          if (cParty && cParty !== 'IND' && ev.party === 'IND') ev.party = cParty;
+          const nat = String(c.nation || '').trim();
+          if (['england', 'scotland', 'wales', 'northern_ireland'].includes(nat)) {
+            ev.nation = nat as Citizen['nation'];
+          }
+          const cons = String(c.constituency || '').trim();
+          if (cons) ev.constituency = cons;
+          considerTime(ev, toSafeMillis(c.createdAt));
+        }
+      }
+    }
+
+    if (byId.size === 0) return null;
+
+    const ranked = Array.from(byId.values()).sort((a, b) => {
+      if (b.ownedProperties.length !== a.ownedProperties.length) {
+        return b.ownedProperties.length - a.ownedProperties.length;
+      }
+      if (b.priority !== a.priority) return b.priority - a.priority;
+      return (a.earliestCreatedAt || 0) - (b.earliestCreatedAt || 0);
+    });
+    const best = ranked[0];
+
+    // Mescla propriedades/foto/ukIdNumber/approvedBar de eventuais outros registros do mesmo nome
+    for (const extra of ranked.slice(1)) {
+      for (const pid of extra.ownedProperties) {
+        if (!best.ownedProperties.includes(pid)) best.ownedProperties.push(pid);
+      }
+      if (!best.avatarUrl && extra.avatarUrl) best.avatarUrl = extra.avatarUrl;
+      if (!best.ukIdNumber && extra.ukIdNumber) best.ukIdNumber = extra.ukIdNumber;
+      if (!best.approvedBar && extra.approvedBar) {
+        best.approvedBar = true;
+        best.barApprovedAt = extra.barApprovedAt;
+      }
+      if (extra.earliestCreatedAt > 0 && (best.earliestCreatedAt === 0 || extra.earliestCreatedAt < best.earliestCreatedAt)) {
+        best.earliestCreatedAt = extra.earliestCreatedAt;
+      }
+    }
+
+    const createdMs = best.earliestCreatedAt || Date.now();
+    const restoredPayload: Record<string, unknown> = {
+      userId: best.userId,
+      ...(authUid ? { uid: authUid } : {}),
+      email: WILLIAM_WINDSOR_EMAIL,
+      politicalName: best.politicalName || 'William Windsor',
+      handle: best.handle || 'williamwindsor',
+      party: best.party || 'IND',
+      nation: best.nation || 'england',
+      constituency: best.constituency || 'Westminster & Londres',
+      originalNation: best.nation || 'england',
+      originalConstituency: best.constituency || 'Westminster & Londres',
+      avatar: 'user',
+      ...(best.avatarUrl ? { avatarUrl: best.avatarUrl } : {}),
+      ...(best.ukIdNumber ? { ukIdNumber: best.ukIdNumber } : {}),
+      ownedProperties: best.ownedProperties,
+      approvedBar: best.approvedBar,
+      ...(best.barApprovedAt ? { barApprovedAt: best.barApprovedAt } : {}),
+      balanceGBP: 1500,
+      savingsGBP: 0,
+      creditScore: 700,
+      isRoyalty: false,
+      approvalStatus: 'approved',
+      status: 'aprovado',
+      aprovado: true,
+      suspended: false,
+      suspenso: false,
+      roleBadge: 'Cidadão Eleitor',
+      createdAtMs: createdMs,
+      createdAt: serverTimestamp(),
+      updatedAtMs: Date.now(),
+      updatedAt: serverTimestamp(),
+    };
+
+    await setDoc(doc(db, 'jogadores', best.userId), restoredPayload, { merge: true });
+    registerResolvedPlayerDocId(best.userId, best.userId);
+    return docToCitizen(best.userId, restoredPayload);
+  } catch (err) {
+    console.warn('Erro ao reconstruir conta de William Windsor pelo acervo:', err);
+    return null;
+  }
 }
 
 /**
@@ -358,6 +652,19 @@ export async function recoverAndDeduplicatePlayer(user: {
   }
 
   if (candidates.length === 0) {
+    if (isWilliamEmail) {
+      const reconstructed = await reconstructWilliamWindsorFromArchive(user.uid);
+      if (reconstructed) {
+        writeStoredPlayerUid(reconstructed.userId);
+        saveBrowserProfileMediaBackup(reconstructed);
+        try {
+          window.localStorage.setItem('reino_unido_local_citizen_v1', JSON.stringify(reconstructed));
+        } catch {
+          // ignore
+        }
+        return reconstructed;
+      }
+    }
     return null;
   }
 
@@ -513,29 +820,8 @@ export async function recoverAndDeduplicatePlayer(user: {
     }
   }
 
-  // Somente remove duplicatas antigas de Camila após consolidação OU duplicatas claramente vazias/incompletas criadas por engano
-  if (userIsCamilaOrAdmin && finalDocId === user.uid && primary.sourceCollection === 'jogadores' && primary.id !== user.uid) {
-    try {
-      await deleteDoc(doc(db, 'jogadores', primary.id));
-    } catch (delOldErr) {
-      console.warn(`Erro ao remover doc antigo migrado ${primary.id}:`, delOldErr);
-    }
-  }
-
-  for (const dup of duplicates) {
-    if (dup.sourceCollection === 'jogadores' && dup.id !== finalDocId) {
-      if (userIsCamilaOrAdmin || isDocClearlyEmptyDuplicate(dup)) {
-        try {
-          await deleteDoc(doc(db, 'jogadores', dup.id));
-          console.log(
-            `[Migração/Deduplicação] Conta duplicada vazia/antiga removida após merge: ${dup.id} (${dup.citizen.politicalName})`
-          );
-        } catch (delErr) {
-          console.warn(`Erro ao excluir duplicata ${dup.id}:`, delErr);
-        }
-      }
-    }
-  }
+  // Blindagem definitiva: nunca excluir documentos de `jogadores` automaticamente.
+  // Todos os registros existentes são preservados intactos; apenas mesclamos campos ausentes.
 
   if (userIsCamilaOrAdmin) {
     try {
@@ -622,32 +908,52 @@ export async function recoverAndDeduplicatePlayer(user: {
  */
 export async function healWilliamWindsorAccountLink(): Promise<boolean> {
   try {
-    const [snap, postsSnap, extrasSnap] = await Promise.all([
+    const [snap, legacySnap, postsSnap, extrasSnap] = await Promise.all([
       getDocs(collection(db, 'jogadores')),
+      getDocs(collection(db, 'citizens')).catch(() => null),
       getDocs(collection(db, 'posts')).catch(() => null),
       getDocs(collection(db, 'extras')).catch(() => null),
     ]);
     const postsByAuthor = new Map<string, number>();
+    const avatarByAuthor = new Map<string, string>();
     if (postsSnap) {
       for (const p of postsSnap.docs) {
-        const aid = String((p.data() as Record<string, unknown>).authorId || '').trim();
-        if (aid) postsByAuthor.set(aid, (postsByAuthor.get(aid) || 0) + 1);
+        const pd = p.data() as Record<string, unknown>;
+        const aid = String(pd.authorId || '').trim();
+        if (aid) {
+          postsByAuthor.set(aid, (postsByAuthor.get(aid) || 0) + 1);
+          const pAvatar = String(pd.authorAvatarUrl || pd.authorAvatar || '').trim();
+          if (!avatarByAuthor.has(aid) && isValidProfileImageUrl(pAvatar)) {
+            avatarByAuthor.set(aid, pAvatar);
+          }
+        }
       }
     }
     const rentalsByOwner = new Map<string, number>();
+    const propIdsByOwner = new Map<string, string[]>();
     if (extrasSnap) {
       const rentalDoc = extrasSnap.docs.find((d) => d.id === 'propertyRentals');
       const items = rentalDoc ? (rentalDoc.data() as { items?: unknown[] }).items : null;
       if (Array.isArray(items)) {
         for (const item of items) {
-          const oid = String((item as Record<string, unknown>)?.ownerId || '').trim();
-          if (oid) rentalsByOwner.set(oid, (rentalsByOwner.get(oid) || 0) + 1);
+          const rec = item as Record<string, unknown>;
+          const oid = String(rec?.ownerId || '').trim();
+          const pid = String(rec?.propertyId || '').trim();
+          if (oid) {
+            rentalsByOwner.set(oid, (rentalsByOwner.get(oid) || 0) + 1);
+            if (pid) {
+              const list = propIdsByOwner.get(oid) || [];
+              if (!list.includes(pid)) list.push(pid);
+              propIdsByOwner.set(oid, list);
+            }
+          }
         }
       }
     }
 
     const matches: Array<{
       id: string;
+      source: 'jogadores' | 'citizens';
       data: Record<string, unknown>;
       citizen: Citizen;
       postsCount: number;
@@ -655,31 +961,43 @@ export async function healWilliamWindsorAccountLink(): Promise<boolean> {
       score: number;
     }> = [];
 
-    for (const d of snap.docs) {
-      const data = d.data() as Record<string, unknown>;
-      if (!isWilliamWindsorDoc(data, d.id, WILLIAM_WINDSOR_EMAIL)) continue;
-      const cit = docToCitizen(d.id, data);
-      const postsCount = Math.max(postsByAuthor.get(d.id) || 0, postsByAuthor.get(cit.userId) || 0);
-      const rentalsCount = Math.max(rentalsByOwner.get(d.id) || 0, rentalsByOwner.get(cit.userId) || 0);
-      const handle = normalizeHandleKey(data.handle);
-      const pNameNorm = String(cit.politicalName || '').trim().toLowerCase();
-      const ownedPropsCount = (cit.ownedProperties || []).length;
-      let score = 0;
-      if (pNameNorm === 'william windsor') score += 120;
-      if (handle === 'williamwindsor') score += 80;
-      if (rentalsCount > 0) score += 200 + rentalsCount * 40;
-      if (ownedPropsCount > 0) score += 30 + ownedPropsCount * 20;
-      if (postsCount > 0) score += 100 + postsCount * 10;
-      if (cit.ukIdNumber) score += 30;
-      if (isValidProfileImageUrl(cit.avatarUrl)) score += 12;
-      if (isValidProfileImageUrl(cit.coverUrl)) score += 12;
-      if (cit.approvedBar) score += 15;
-      if (cit.isRoyalMember || cit.isRoyalty) score += 25;
-      score += Math.min(Math.floor((cit.balanceGBP || 0) / 1000), 20);
-      matches.push({ id: d.id, data, citizen: cit, postsCount, rentalsCount, score });
+    const collectFromSnap = (s: typeof snap | null, source: 'jogadores' | 'citizens') => {
+      if (!s) return;
+      for (const d of s.docs) {
+        const data = d.data() as Record<string, unknown>;
+        if (!isWilliamWindsorDoc(data, d.id, WILLIAM_WINDSOR_EMAIL)) continue;
+        const cit = docToCitizen(d.id, data);
+        const postsCount = Math.max(postsByAuthor.get(d.id) || 0, postsByAuthor.get(cit.userId) || 0);
+        const rentalsCount = Math.max(rentalsByOwner.get(d.id) || 0, rentalsByOwner.get(cit.userId) || 0);
+        const handle = normalizeHandleKey(data.handle);
+        const pNameNorm = String(cit.politicalName || '').trim().toLowerCase();
+        const ownedPropsCount = (cit.ownedProperties || []).length;
+        let score = 0;
+        if (pNameNorm === 'william windsor') score += 120;
+        if (handle === 'williamwindsor') score += 80;
+        if (rentalsCount > 0) score += 200 + rentalsCount * 40;
+        if (ownedPropsCount > 0) score += 30 + ownedPropsCount * 20;
+        if (postsCount > 0) score += 100 + postsCount * 10;
+        if (cit.ukIdNumber) score += 30;
+        if (isValidProfileImageUrl(cit.avatarUrl)) score += 12;
+        if (isValidProfileImageUrl(cit.coverUrl)) score += 12;
+        if (cit.approvedBar) score += 15;
+        if (cit.isRoyalMember || cit.isRoyalty) score += 25;
+        if (source === 'jogadores') score += 5;
+        score += Math.min(Math.floor((cit.balanceGBP || 0) / 1000), 20);
+        matches.push({ id: d.id, source, data, citizen: cit, postsCount, rentalsCount, score });
+      }
+    };
+
+    collectFromSnap(snap, 'jogadores');
+    collectFromSnap(legacySnap, 'citizens');
+
+    // Se o documento não existir mais em `jogadores` nem em `citizens`, reconstrói pelo acervo do jogo
+    if (matches.length === 0) {
+      const rebuilt = await reconstructWilliamWindsorFromArchive();
+      return Boolean(rebuilt);
     }
 
-    if (matches.length === 0) return false;
     matches.sort((a, b) => {
       if (b.rentalsCount !== a.rentalsCount) return b.rentalsCount - a.rentalsCount;
       if (b.score !== a.score) return b.score - a.score;
@@ -690,43 +1008,62 @@ export async function healWilliamWindsorAccountLink(): Promise<boolean> {
     const primary = matches[0];
     const currentEmails = extractAllEmailsFromDoc(primary.data);
     const rescuedAvatar =
-      matches.find((m) => isValidProfileImageUrl(m.citizen.avatarUrl))?.citizen.avatarUrl || '';
+      matches.find((m) => isValidProfileImageUrl(m.citizen.avatarUrl))?.citizen.avatarUrl ||
+      avatarByAuthor.get(primary.id) ||
+      avatarByAuthor.get(primary.citizen.userId) ||
+      '';
     const rescuedCover =
       matches.find((m) => isValidProfileImageUrl(m.citizen.coverUrl))?.citizen.coverUrl || '';
+    const rentalProps = Array.from(
+      new Set([
+        ...(primary.citizen.ownedProperties || []),
+        ...(propIdsByOwner.get(primary.id) || []),
+        ...(propIdsByOwner.get(primary.citizen.userId) || []),
+      ])
+    );
 
     const needsEmail = !currentEmails.includes(WILLIAM_WINDSOR_EMAIL);
     const needsAvatar = Boolean(rescuedAvatar && !isValidProfileImageUrl(primary.data.avatarUrl));
     const needsCover = Boolean(rescuedCover && !isValidProfileImageUrl(primary.data.coverUrl));
+    const needsRestoreInJogadores = primary.source === 'citizens';
+    const needsUnblock =
+      Boolean(primary.citizen.suspended || primary.citizen.suspenso) ||
+      primary.citizen.approvalStatus !== 'approved';
+    const needsProps = rentalProps.length > (primary.citizen.ownedProperties || []).length;
 
-    if (needsEmail || needsAvatar || needsCover) {
+    if (
+      needsEmail ||
+      needsAvatar ||
+      needsCover ||
+      needsRestoreInJogadores ||
+      needsUnblock ||
+      needsProps
+    ) {
       await setDoc(
         doc(db, 'jogadores', primary.id),
         {
+          ...(needsRestoreInJogadores ? primary.data : {}),
+          userId: primary.citizen.userId || primary.id,
           email: WILLIAM_WINDSOR_EMAIL,
+          approvalStatus: 'approved',
+          status: 'aprovado',
+          aprovado: true,
+          suspended: false,
+          suspenso: false,
           ...(needsAvatar ? { avatarUrl: rescuedAvatar } : {}),
           ...(needsCover ? { coverUrl: rescuedCover } : {}),
+          ...(needsProps ? { ownedProperties: rentalProps } : {}),
           updatedAtMs: Date.now(),
           updatedAt: serverTimestamp(),
         },
         { merge: true }
       );
+      registerResolvedPlayerDocId(primary.citizen.userId || primary.id, primary.id);
+      return true;
     }
 
-    // Limpa eventual duplicata vazia recém-criada para o mesmo e-mail após garantir o vínculo no perfil original
-    for (const dup of matches.slice(1)) {
-      if (
-        dup.id !== primary.id &&
-        isDocClearlyEmptyDuplicate({
-          data: dup.data,
-          citizen: dup.citizen,
-          balance: dup.citizen.balanceGBP || 0,
-          postsCount: dup.postsCount,
-        })
-      ) {
-        await deleteDoc(doc(db, 'jogadores', dup.id)).catch(() => {});
-      }
-    }
-    return true;
+    // Blindagem definitiva: nunca apagar duplicatas automaticamente.
+    return false;
   } catch {
     return false;
   }
