@@ -6,7 +6,6 @@ import dotenv from 'dotenv';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
-import { getElectionStageGate } from './src/utils/electionCalendar';
 
 dotenv.config();
 
@@ -4005,6 +4004,63 @@ async function startServer() {
     res.json(buildUserSnapshot(me));
   });
 
+  function getBrasiliaComparableNowMs(now: Date = new Date()): number {
+    try {
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'America/Sao_Paulo',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+      }).formatToParts(now);
+      const map: Record<string, number> = {};
+      for (const p of parts) {
+        if (p.type !== 'literal') map[p.type] = Number(p.value);
+      }
+      const hour = map.hour === 24 ? 0 : map.hour || 0;
+      return Date.UTC(map.year || 2026, (map.month || 1) - 1, map.day || 1, hour, map.minute || 0, map.second || 0);
+    } catch {
+      return now.getTime();
+    }
+  }
+
+  function parseScheduleMsServer(raw?: string): number | null {
+    if (!raw || !raw.trim()) return null;
+    const s = raw.trim();
+    const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?$/);
+    if (isoMatch) {
+      const [, y, mo, d, h = '00', mi = '00', se = '00'] = isoMatch;
+      return Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(se));
+    }
+    const brMatch = s.match(/^(\d{2})\/(\d{2})\/(\d{4})(?:\s+(?:às\s+)?(\d{2}):(\d{2}))?$/i);
+    if (brMatch) {
+      const [, d, mo, y, h = '00', mi = '00'] = brMatch;
+      return Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), 0);
+    }
+    const parsed = Date.parse(s);
+    return Number.isNaN(parsed) ? null : getBrasiliaComparableNowMs(new Date(parsed));
+  }
+
+  function checkBrasiliaWindowServer(
+    startRaw: string | undefined,
+    endRaw: string | undefined,
+    stageLabel: string
+  ): { allowed: boolean; reason?: string } {
+    const nowMs = getBrasiliaComparableNowMs();
+    const startMs = parseScheduleMsServer(startRaw);
+    const endMs = parseScheduleMsServer(endRaw);
+    if (endMs !== null && nowMs > endMs) {
+      return { allowed: false, reason: `O prazo de ${stageLabel} já encerrou (Horário de Brasília).` };
+    }
+    if (startMs !== null && nowMs < startMs) {
+      return { allowed: false, reason: `O período de ${stageLabel} ainda não iniciou (Horário de Brasília).` };
+    }
+    return { allowed: true };
+  }
+
   app.post('/api/elections/:electionId/candidate', (req: Request, res: Response) => {
     const me = requireAuth(req, res);
     if (!me || !requireNotImprisoned(me, res)) return;
@@ -4017,9 +4073,13 @@ async function startServer() {
       res.status(400).json({ error: 'Inscrições encerradas.' });
       return;
     }
-    const candGate = getElectionStageGate(el as never);
-    if (!candGate.candidacy.allowed) {
-      res.status(400).json({ error: candGate.candidacy.reason || 'Período de candidaturas fechado (Horário de Brasília).' });
+    const candWindow = checkBrasiliaWindowServer(
+      el.candidacyStart,
+      el.candidacyEnd,
+      'registro de candidaturas'
+    );
+    if (!candWindow.allowed) {
+      res.status(400).json({ error: candWindow.reason || 'Período de candidaturas fechado (Horário de Brasília).' });
       return;
     }
     if (el.office === 'lords_peers' && !isPeerageTitleServer(me.royalTitle)) {
@@ -4070,9 +4130,9 @@ async function startServer() {
       res.status(400).json({ error: 'Urna fechada.' });
       return;
     }
-    const voteGate = getElectionStageGate(el as never);
-    if (!voteGate.voting.allowed) {
-      res.status(400).json({ error: voteGate.voting.reason || 'Urna fechada conforme calendário oficial (Horário de Brasília).' });
+    const voteWindow = checkBrasiliaWindowServer(el.votingStart, el.votingEnd, 'votação');
+    if (!voteWindow.allowed) {
+      res.status(400).json({ error: voteWindow.reason || 'Urna fechada conforme calendário oficial (Horário de Brasília).' });
       return;
     }
     if (el.ballots[me.userId]) {
