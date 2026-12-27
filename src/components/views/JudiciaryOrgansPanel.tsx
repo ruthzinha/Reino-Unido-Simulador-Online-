@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { HmPrisonPanel } from './HmPrisonPanel';
 import {
   AlertTriangle,
@@ -66,14 +66,17 @@ import {
   CONTESTED_HOUSE_OPTIONS,
   REGIONAL_HOUSE_IDS,
   UNION_HOUSE_IDS,
+  buildDefaultElectionSchedule,
   buildElectionTimelineStages,
   getBrasiliaClockFormatted,
   getContestedHouseLabel,
   getElectionContestedHouseIds,
   getHouseIdFromOffice,
+  getOverdueElectionAlert,
   getScopeBadgeFromHouseIds,
   sanitizeElectionTitlePt,
   toDatetimeLocalInputValue,
+  validateElectionSchedule,
 } from '../../utils/electionCalendar';
 import {
   addPoliceInquiryNote,
@@ -314,14 +317,20 @@ export function JudiciaryOrgansPanel({
   const [selectedElecId, setSelectedElecId] = useState<string>(elections[0]?.id || '');
   const [elecTitle, setElecTitle] = useState('Eleições Gerais do Reino Unido');
   const [selectedHouses, setSelectedHouses] = useState<ElectionContestedHouseId[]>(['commons']);
-  const [candStart, setCandStart] = useState('');
-  const [candEnd, setCandEnd] = useState('');
-  const [judgStart, setJudgStart] = useState('');
-  const [judgEnd, setJudgEnd] = useState('');
-  const [campStart, setCampStart] = useState('');
-  const [campEnd, setCampEnd] = useState('');
-  const [voteStart, setVoteStart] = useState('');
-  const [voteEnd, setVoteEnd] = useState('');
+  const [brasiliaNow, setBrasiliaNow] = useState<Date>(() => new Date());
+  useEffect(() => {
+    const id = window.setInterval(() => setBrasiliaNow(new Date()), 30000);
+    return () => window.clearInterval(id);
+  }, []);
+  const initialElecSchedule = buildDefaultElectionSchedule();
+  const [candStart, setCandStart] = useState(initialElecSchedule.candidacyStart);
+  const [candEnd, setCandEnd] = useState(initialElecSchedule.candidacyEnd);
+  const [judgStart, setJudgStart] = useState(initialElecSchedule.judgmentStart);
+  const [judgEnd, setJudgEnd] = useState(initialElecSchedule.judgmentEnd);
+  const [campStart, setCampStart] = useState(initialElecSchedule.campaignStart);
+  const [campEnd, setCampEnd] = useState(initialElecSchedule.campaignEnd);
+  const [voteStart, setVoteStart] = useState(initialElecSchedule.votingStart);
+  const [voteEnd, setVoteEnd] = useState(initialElecSchedule.votingEnd);
   const [editingCal, setEditingCal] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const [editCandStart, setEditCandStart] = useState('');
@@ -1195,6 +1204,35 @@ export function JudiciaryOrgansPanel({
     return { office: 'fm_scotland', nationScope: 'uk' };
   }
 
+  function applyTodayScheduleToCreate() {
+    const s = buildDefaultElectionSchedule(new Date());
+    setCandStart(s.candidacyStart);
+    setCandEnd(s.candidacyEnd);
+    setJudgStart(s.judgmentStart);
+    setJudgEnd(s.judgmentEnd);
+    setCampStart(s.campaignStart);
+    setCampEnd(s.campaignEnd);
+    setVoteStart(s.votingStart);
+    setVoteEnd(s.votingEnd);
+  }
+
+  function applyTodayScheduleToEdit() {
+    const s = buildDefaultElectionSchedule(new Date());
+    setEditCandStart(s.candidacyStart);
+    setEditCandEnd(s.candidacyEnd);
+    setEditJudgStart(s.judgmentStart);
+    setEditJudgEnd(s.judgmentEnd);
+    setEditCampStart(s.campaignStart);
+    setEditCampEnd(s.campaignEnd);
+    setEditVoteStart(s.votingStart);
+    setEditVoteEnd(s.votingEnd);
+  }
+
+  function openCreateElectionModal() {
+    applyTodayScheduleToCreate();
+    setEcModal('create_election');
+  }
+
   function startEditCalendar(el: Election) {
     setEditTitle(el.title);
     setEditCandStart(toDatetimeLocalInputValue(el.candidacyStart));
@@ -1215,6 +1253,21 @@ export function JudiciaryOrgansPanel({
       onNotify('Selecione ao menos uma Casa ou Assembleia Regional em disputa.');
       return;
     }
+    const schedulePayload = {
+      candidacyStart: candStart.trim(),
+      candidacyEnd: candEnd.trim(),
+      judgmentStart: judgStart.trim(),
+      judgmentEnd: judgEnd.trim(),
+      campaignStart: campStart.trim(),
+      campaignEnd: campEnd.trim(),
+      votingStart: voteStart.trim(),
+      votingEnd: voteEnd.trim(),
+    };
+    const scheduleCheck = validateElectionSchedule(schedulePayload);
+    if (!scheduleCheck.valid) {
+      onNotify(scheduleCheck.error || 'Verifique a ordem das datas do calendário eleitoral.');
+      return;
+    }
     const { office, nationScope } = resolvePrimaryOfficeAndScope(selectedHouses);
     setBusy(true);
     try {
@@ -1224,19 +1277,20 @@ export function JudiciaryOrgansPanel({
           office,
           nationScope,
           contestedHouses: selectedHouses,
-          candidacyStart: candStart.trim() || undefined,
-          candidacyEnd: candEnd.trim() || undefined,
-          judgmentStart: judgStart.trim() || undefined,
-          judgmentEnd: judgEnd.trim() || undefined,
-          campaignStart: campStart.trim() || undefined,
-          campaignEnd: campEnd.trim() || undefined,
-          votingStart: voteStart.trim() || undefined,
-          votingEnd: voteEnd.trim() || undefined,
+          candidacyStart: schedulePayload.candidacyStart || undefined,
+          candidacyEnd: schedulePayload.candidacyEnd || undefined,
+          judgmentStart: schedulePayload.judgmentStart || undefined,
+          judgmentEnd: schedulePayload.judgmentEnd || undefined,
+          campaignStart: schedulePayload.campaignStart || undefined,
+          campaignEnd: schedulePayload.campaignEnd || undefined,
+          votingStart: schedulePayload.votingStart || undefined,
+          votingEnd: schedulePayload.votingEnd || undefined,
         },
         sessionToken
       );
       onSnapshot(next);
       if (next.elections?.[0]) setSelectedElecId(next.elections[0].id);
+      applyTodayScheduleToCreate();
       setEcModal(null);
       setEcSubTab('processos');
       onNotify('Pleito parlamentar convocado e calendário publicado no Boletim Oficial!');
@@ -1250,20 +1304,28 @@ export function JudiciaryOrgansPanel({
   async function handleSaveCal(e: React.FormEvent) {
     e.preventDefault();
     if (!activeElection) return;
+    const schedulePayload = {
+      candidacyStart: editCandStart.trim(),
+      candidacyEnd: editCandEnd.trim(),
+      judgmentStart: editJudgStart.trim(),
+      judgmentEnd: editJudgEnd.trim(),
+      campaignStart: editCampStart.trim(),
+      campaignEnd: editCampEnd.trim(),
+      votingStart: editVoteStart.trim(),
+      votingEnd: editVoteEnd.trim(),
+    };
+    const scheduleCheck = validateElectionSchedule(schedulePayload);
+    if (!scheduleCheck.valid) {
+      onNotify(scheduleCheck.error || 'Verifique a ordem das datas do calendário eleitoral.');
+      return;
+    }
     setBusy(true);
     try {
       const next = await updateElectionCalendar(
         activeElection.id,
         {
           title: editTitle.trim() || activeElection.title,
-          candidacyStart: editCandStart.trim(),
-          candidacyEnd: editCandEnd.trim(),
-          judgmentStart: editJudgStart.trim(),
-          judgmentEnd: editJudgEnd.trim(),
-          campaignStart: editCampStart.trim(),
-          campaignEnd: editCampEnd.trim(),
-          votingStart: editVoteStart.trim(),
-          votingEnd: editVoteEnd.trim(),
+          ...schedulePayload,
         },
         sessionToken
       );
@@ -3130,7 +3192,9 @@ export function JudiciaryOrgansPanel({
                   <button
                     key={action.id}
                     type="button"
-                    onClick={() => setEcModal(action.id)}
+                    onClick={() =>
+                      action.id === 'create_election' ? openCreateElectionModal() : setEcModal(action.id)
+                    }
                     className={`relative h-full min-h-[96px] flex flex-col items-center justify-start gap-2 px-2 py-3 rounded-2xl border text-center transition-all ${
                       isOpen
                         ? 'bg-[#172554] border-[#d4af37] shadow-[0_0_0_1px_rgba(212,175,55,0.45)]'
@@ -3439,7 +3503,7 @@ export function JudiciaryOrgansPanel({
                       {canManageElections && (
                         <button
                           type="button"
-                          onClick={() => setEcModal('create_election')}
+                          onClick={openCreateElectionModal}
                           className="px-2.5 py-1 rounded-lg bg-[#d4af37] text-[#071124] text-[11px] font-bold"
                         >
                           + Novo Pleito
@@ -3452,39 +3516,49 @@ export function JudiciaryOrgansPanel({
                       </p>
                     ) : (
                       <div className="space-y-2 max-h-72 overflow-y-auto">
-                        {elections.map((el) => (
-                          <button
-                            key={el.id}
-                            type="button"
-                            onClick={() => {
-                              setSelectedElecId(el.id);
-                              setEditingCal(false);
-                            }}
-                            className={`w-full text-left p-3 rounded-xl border transition-all text-xs space-y-1 ${
-                              activeElection?.id === el.id
-                                ? 'border-amber-400/70 bg-blue-500/20'
-                                : 'border-[var(--line)] bg-[var(--paper)] hover:bg-[var(--paper-2)]'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-bold">{sanitizeElectionTitlePt(el.title)}</span>
-                              <span className="text-[10px] font-bold uppercase text-amber-300 shrink-0">
-                                {el.status === 'candidacy'
-                                  ? 'Candidaturas'
-                                  : el.status === 'campaign'
-                                  ? 'Campanha'
-                                  : el.status === 'voting'
-                                  ? 'Votação'
-                                  : 'Encerrada'}
-                              </span>
-                            </div>
-                            <div className="text-[11px] text-[var(--ink-soft)]">
-                              {getElectionContestedHouseIds(el)
-                                .map((h) => getContestedHouseLabel(h))
-                                .join(' · ')}
-                            </div>
-                          </button>
-                        ))}
+                        {elections.map((el) => {
+                          const elOverdue = getOverdueElectionAlert(el, brasiliaNow);
+                          return (
+                            <button
+                              key={el.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedElecId(el.id);
+                                setEditingCal(false);
+                              }}
+                              className={`w-full text-left p-3 rounded-xl border transition-all text-xs space-y-1 ${
+                                activeElection?.id === el.id
+                                  ? 'border-amber-400/70 bg-blue-500/20'
+                                  : 'border-[var(--line)] bg-[var(--paper)] hover:bg-[var(--paper-2)]'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold">{sanitizeElectionTitlePt(el.title)}</span>
+                                <span className="text-[10px] font-bold uppercase text-amber-300 shrink-0">
+                                  {el.status === 'candidacy'
+                                    ? 'Candidaturas'
+                                    : el.status === 'campaign'
+                                    ? 'Campanha'
+                                    : el.status === 'voting'
+                                    ? 'Votação'
+                                    : 'Encerrada'}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--ink-soft)]">
+                                <span className="truncate">
+                                  {getElectionContestedHouseIds(el)
+                                    .map((h) => getContestedHouseLabel(h))
+                                    .join(' · ')}
+                                </span>
+                                {elOverdue && (
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/45 text-amber-200 text-[9px] font-bold shrink-0">
+                                    Prazo
+                                  </span>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -3561,6 +3635,53 @@ export function JudiciaryOrgansPanel({
                           )}
                         </div>
 
+                        {(() => {
+                          const overdue = getOverdueElectionAlert(activeElection, brasiliaNow);
+                          const pendingCandsCount = (activeElection.candidates || []).filter(
+                            (c) => (c.status || 'pending') === 'pending'
+                          ).length;
+                          if (!overdue) return null;
+                          return (
+                            <div className="p-3.5 rounded-xl bg-amber-500/15 border border-amber-400/50 text-xs space-y-2">
+                              <div className="flex items-start gap-2 text-amber-200">
+                                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                                <div className="space-y-1">
+                                  <div className="font-bold">
+                                    Atenção ao Calendário — {overdue.stageTitle}
+                                  </div>
+                                  <p className="text-amber-100/90 leading-relaxed">{overdue.message}</p>
+                                  {pendingCandsCount > 0 && activeElection.status === 'candidacy' && (
+                                    <p className="text-amber-200 font-semibold">
+                                      Há {pendingCandsCount} candidatura(s) aguardando julgamento antes de abrir as urnas.
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                              {canManageElections && (
+                                <div className="flex flex-wrap gap-2 pl-6">
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => handleAdvanceElec(overdue.recommendedAction)}
+                                    className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-[11px]"
+                                  >
+                                    {overdue.recommendedLabel}
+                                  </button>
+                                  {pendingCandsCount > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setEcModal('judge_candidates')}
+                                      className="px-3 py-1.5 rounded-lg bg-sky-600/30 border border-sky-400/45 text-sky-100 font-bold text-[11px]"
+                                    >
+                                      Julgar Pendentes ({pendingCandsCount})
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
+
                         {!editingCal && (
                           <div className="space-y-2 pt-2 border-t border-[var(--line)]">
                             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
@@ -3568,11 +3689,11 @@ export function JudiciaryOrgansPanel({
                                 Cronograma Vigente (Horário de Brasília)
                               </span>
                               <span className="font-mono-num text-slate-300">
-                                Brasília: {getBrasiliaClockFormatted()}
+                                Brasília: {getBrasiliaClockFormatted(brasiliaNow)}
                               </span>
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
-                              {buildElectionTimelineStages(activeElection).map((st) => (
+                              {buildElectionTimelineStages(activeElection, brasiliaNow).map((st) => (
                                 <div
                                   key={st.key}
                                   className="p-2.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-1"
@@ -3596,8 +3717,17 @@ export function JudiciaryOrgansPanel({
 
                         {editingCal && canManageElections && (
                           <form onSubmit={handleSaveCal} className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2.5 text-xs">
-                            <div className="text-[11px] font-bold text-[#f5d77a]">
-                              Editar Cronograma Oficial (Horário de Brasília)
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="text-[11px] font-bold text-[#f5d77a]">
+                                Editar Cronograma Oficial (Horário de Brasília)
+                              </div>
+                              <button
+                                type="button"
+                                onClick={applyTodayScheduleToEdit}
+                                className="px-2 py-1 rounded-lg bg-[#172554] border border-[#d4af37]/40 text-[10px] font-bold text-[#f5d77a] hover:bg-[#1e3560]"
+                              >
+                                Preencher a partir de hoje
+                              </button>
                             </div>
                             <input
                               type="text"
@@ -3923,8 +4053,17 @@ export function JudiciaryOrgansPanel({
                         </div>
 
                         <div className="space-y-2 pt-2 border-t border-white/10">
-                          <div className="font-bold text-[#f5d77a]">
-                            Calendário Oficial (4 Etapas · Horário de Brasília)
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="font-bold text-[#f5d77a]">
+                              Calendário Oficial (4 Etapas · Horário de Brasília)
+                            </div>
+                            <button
+                              type="button"
+                              onClick={applyTodayScheduleToCreate}
+                              className="px-2.5 py-1 rounded-lg bg-[#172554] border border-[#d4af37]/40 text-[10px] font-bold text-[#f5d77a] hover:bg-[#1e3560]"
+                            >
+                              Preencher a partir de hoje
+                            </button>
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
                             <label className="space-y-1">

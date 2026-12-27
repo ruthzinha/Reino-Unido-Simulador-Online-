@@ -44,6 +44,7 @@ import {
   getElectionStageGate,
   getHouseIdFromOffice,
   getHouseSeatCapacity,
+  getOverdueElectionAlert,
   isExcludedFromCalendar,
   isRegionalHouseId,
   pickUnifiedCalendarElection,
@@ -642,13 +643,22 @@ export function ElectionsView({
                     ];
 
                     const renderElectionItem = (el: Election) => {
+                      const elGate = getElectionStageGate(el, brasiliaNow);
                       const statusMeta =
                         el.status === 'voting'
-                          ? { label: 'Votação Aberta', cls: 'bg-emerald-600 text-white' }
+                          ? elGate.voting.allowed
+                            ? { label: 'Votação Aberta', cls: 'bg-emerald-600 text-white' }
+                            : elGate.voting.status === 'AGUARDANDO'
+                            ? { label: 'Votação Agendada', cls: 'bg-sky-600 text-white' }
+                            : { label: 'Urnas Encerradas', cls: 'bg-amber-500 text-slate-950' }
                           : el.status === 'campaign'
                           ? { label: 'Campanha', cls: 'bg-amber-400 text-slate-950' }
                           : el.status === 'candidacy'
-                          ? { label: 'Candidaturas', cls: 'bg-sky-600 text-white' }
+                          ? elGate.candidacy.allowed
+                            ? { label: 'Candidaturas', cls: 'bg-sky-600 text-white' }
+                            : elGate.candidacy.status === 'AGUARDANDO'
+                            ? { label: 'Agendada', cls: 'bg-slate-600 text-white' }
+                            : { label: 'Julgamento', cls: 'bg-amber-500 text-slate-950' }
                           : { label: 'Encerrada', cls: 'bg-slate-600 text-white' };
                       const isNational = el.nationScope === 'uk';
                       const sphereLabel = isNational
@@ -832,6 +842,34 @@ export function ElectionsView({
                             </div>
                           </div>
                         ))}
+                      </div>
+                    );
+                  })()}
+
+                  {(() => {
+                    const overdue = getOverdueElectionAlert(activeElection, brasiliaNow);
+                    if (!overdue) return null;
+                    return (
+                      <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-400/40 text-xs text-amber-100 flex items-start gap-2.5">
+                        <Clock className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                        <div className="space-y-0.5">
+                          <div className="font-bold text-amber-200">{overdue.stageTitle}</div>
+                          <p className="leading-relaxed">{overdue.message}</p>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {(() => {
+                    const overdue = getOverdueElectionAlert(activeElection, brasiliaNow);
+                    if (!overdue) return null;
+                    return (
+                      <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-400/40 text-xs text-amber-100 flex items-start gap-2.5">
+                        <Clock className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                        <div className="space-y-0.5">
+                          <div className="font-bold text-amber-200">{overdue.stageTitle}</div>
+                          <p className="leading-relaxed">{overdue.message}</p>
+                        </div>
                       </div>
                     );
                   })()}

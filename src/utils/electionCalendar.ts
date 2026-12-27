@@ -399,6 +399,244 @@ export function toDatetimeLocalInputValue(raw?: string): string {
   return '';
 }
 
+export interface ElectionScheduleFields {
+  candidacyStart: string;
+  candidacyEnd: string;
+  judgmentStart: string;
+  judgmentEnd: string;
+  campaignStart: string;
+  campaignEnd: string;
+  votingStart: string;
+  votingEnd: string;
+}
+
+function formatComparableMsToLocalInput(ms: number): string {
+  const dt = new Date(ms);
+  const y = dt.getUTCFullYear();
+  const mo = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  const h = String(dt.getUTCHours()).padStart(2, '0');
+  const mi = String(dt.getUTCMinutes()).padStart(2, '0');
+  return `${y}-${mo}-${d}T${h}:${mi}`;
+}
+
+/**
+ * Generates a complete sequential 4-stage electoral schedule starting today (now)
+ * in Brasília time (America/Sao_Paulo):
+ * Candidacy: 24h | Judgment: 12h | Campaign: 24h | Voting: 24h.
+ */
+export function buildDefaultElectionSchedule(now: Date = new Date()): ElectionScheduleFields {
+  const baseBrMs = getBrasiliaNowComparableMs(now);
+  const H = 60 * 60 * 1000;
+  return {
+    candidacyStart: formatComparableMsToLocalInput(baseBrMs),
+    candidacyEnd: formatComparableMsToLocalInput(baseBrMs + 24 * H),
+    judgmentStart: formatComparableMsToLocalInput(baseBrMs + 24 * H),
+    judgmentEnd: formatComparableMsToLocalInput(baseBrMs + 36 * H),
+    campaignStart: formatComparableMsToLocalInput(baseBrMs + 36 * H),
+    campaignEnd: formatComparableMsToLocalInput(baseBrMs + 60 * H),
+    votingStart: formatComparableMsToLocalInput(baseBrMs + 60 * H),
+    votingEnd: formatComparableMsToLocalInput(baseBrMs + 84 * H),
+  };
+}
+
+/**
+ * Validates that every configured stage has start < end and that stages follow
+ * chronological order without going backwards in time.
+ */
+export function validateElectionSchedule(
+  schedule: Partial<ElectionScheduleFields>
+): { valid: boolean; error: string | null } {
+  const pairs: Array<{
+    label: string;
+    start?: string;
+    end?: string;
+    startMs: number | null;
+    endMs: number | null;
+  }> = [
+    {
+      label: 'Registro de Candidaturas',
+      start: schedule.candidacyStart,
+      end: schedule.candidacyEnd,
+      startMs: parseElectionDateTimeMs(schedule.candidacyStart),
+      endMs: parseElectionDateTimeMs(schedule.candidacyEnd),
+    },
+    {
+      label: 'Julgamento de Candidaturas',
+      start: schedule.judgmentStart,
+      end: schedule.judgmentEnd,
+      startMs: parseElectionDateTimeMs(schedule.judgmentStart),
+      endMs: parseElectionDateTimeMs(schedule.judgmentEnd),
+    },
+    {
+      label: 'Campanha Eleitoral',
+      start: schedule.campaignStart,
+      end: schedule.campaignEnd,
+      startMs: parseElectionDateTimeMs(schedule.campaignStart),
+      endMs: parseElectionDateTimeMs(schedule.campaignEnd),
+    },
+    {
+      label: 'Votação / Urnas',
+      start: schedule.votingStart,
+      end: schedule.votingEnd,
+      startMs: parseElectionDateTimeMs(schedule.votingStart),
+      endMs: parseElectionDateTimeMs(schedule.votingEnd),
+    },
+  ];
+
+  let prevEndMs: number | null = null;
+  let prevLabel = '';
+
+  for (const stage of pairs) {
+    if (stage.start && stage.start.trim() && stage.startMs === null) {
+      return { valid: false, error: `Data de início inválida em "${stage.label}".` };
+    }
+    if (stage.end && stage.end.trim() && stage.endMs === null) {
+      return { valid: false, error: `Data de término inválida em "${stage.label}".` };
+    }
+    if (stage.startMs !== null && stage.endMs !== null && stage.endMs <= stage.startMs) {
+      return {
+        valid: false,
+        error: `Em "${stage.label}", a data de término deve ser posterior à data de início.`,
+      };
+    }
+    if (prevEndMs !== null && stage.startMs !== null && stage.startMs < prevEndMs) {
+      return {
+        valid: false,
+        error: `A etapa "${stage.label}" não pode iniciar antes do término de "${prevLabel}".`,
+      };
+    }
+    if (stage.endMs !== null) {
+      prevEndMs = stage.endMs;
+      prevLabel = stage.label;
+    } else if (stage.startMs !== null) {
+      prevEndMs = stage.startMs;
+      prevLabel = stage.label;
+    }
+  }
+
+  return { valid: true, error: null };
+}
+
+export interface ElectionScheduleFields {
+  candidacyStart: string;
+  candidacyEnd: string;
+  judgmentStart: string;
+  judgmentEnd: string;
+  campaignStart: string;
+  campaignEnd: string;
+  votingStart: string;
+  votingEnd: string;
+}
+
+function formatComparableMsToLocalInput(ms: number): string {
+  const dt = new Date(ms);
+  const y = dt.getUTCFullYear();
+  const mo = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  const h = String(dt.getUTCHours()).padStart(2, '0');
+  const mi = String(dt.getUTCMinutes()).padStart(2, '0');
+  return `${y}-${mo}-${d}T${h}:${mi}`;
+}
+
+/**
+ * Generates a complete sequential 4-stage electoral schedule starting today (now)
+ * in Brasília time (America/Sao_Paulo):
+ * Candidacy: 24h | Judgment: 12h | Campaign: 24h | Voting: 24h.
+ */
+export function buildDefaultElectionSchedule(now: Date = new Date()): ElectionScheduleFields {
+  const baseBrMs = getBrasiliaNowComparableMs(now);
+  const H = 60 * 60 * 1000;
+  return {
+    candidacyStart: formatComparableMsToLocalInput(baseBrMs),
+    candidacyEnd: formatComparableMsToLocalInput(baseBrMs + 24 * H),
+    judgmentStart: formatComparableMsToLocalInput(baseBrMs + 24 * H),
+    judgmentEnd: formatComparableMsToLocalInput(baseBrMs + 36 * H),
+    campaignStart: formatComparableMsToLocalInput(baseBrMs + 36 * H),
+    campaignEnd: formatComparableMsToLocalInput(baseBrMs + 60 * H),
+    votingStart: formatComparableMsToLocalInput(baseBrMs + 60 * H),
+    votingEnd: formatComparableMsToLocalInput(baseBrMs + 84 * H),
+  };
+}
+
+/**
+ * Validates that every configured stage has start < end and that stages follow
+ * chronological order without going backwards in time.
+ */
+export function validateElectionSchedule(
+  schedule: Partial<ElectionScheduleFields>
+): { valid: boolean; error: string | null } {
+  const pairs: Array<{
+    label: string;
+    start?: string;
+    end?: string;
+    startMs: number | null;
+    endMs: number | null;
+  }> = [
+    {
+      label: 'Registro de Candidaturas',
+      start: schedule.candidacyStart,
+      end: schedule.candidacyEnd,
+      startMs: parseElectionDateTimeMs(schedule.candidacyStart),
+      endMs: parseElectionDateTimeMs(schedule.candidacyEnd),
+    },
+    {
+      label: 'Julgamento de Candidaturas',
+      start: schedule.judgmentStart,
+      end: schedule.judgmentEnd,
+      startMs: parseElectionDateTimeMs(schedule.judgmentStart),
+      endMs: parseElectionDateTimeMs(schedule.judgmentEnd),
+    },
+    {
+      label: 'Campanha Eleitoral',
+      start: schedule.campaignStart,
+      end: schedule.campaignEnd,
+      startMs: parseElectionDateTimeMs(schedule.campaignStart),
+      endMs: parseElectionDateTimeMs(schedule.campaignEnd),
+    },
+    {
+      label: 'Votação / Urnas',
+      start: schedule.votingStart,
+      end: schedule.votingEnd,
+      startMs: parseElectionDateTimeMs(schedule.votingStart),
+      endMs: parseElectionDateTimeMs(schedule.votingEnd),
+    },
+  ];
+
+  let prevEndMs: number | null = null;
+  let prevLabel = '';
+
+  for (const stage of pairs) {
+    if (stage.start && stage.start.trim() && stage.startMs === null) {
+      return { valid: false, error: `Data de início inválida em "${stage.label}".` };
+    }
+    if (stage.end && stage.end.trim() && stage.endMs === null) {
+      return { valid: false, error: `Data de término inválida em "${stage.label}".` };
+    }
+    if (stage.startMs !== null && stage.endMs !== null && stage.endMs <= stage.startMs) {
+      return {
+        valid: false,
+        error: `Em "${stage.label}", a data de término deve ser posterior à data de início.`,
+      };
+    }
+    if (prevEndMs !== null && stage.startMs !== null && stage.startMs < prevEndMs) {
+      return {
+        valid: false,
+        error: `A etapa "${stage.label}" não pode iniciar antes do término de "${prevLabel}".`,
+      };
+    }
+    if (stage.endMs !== null) {
+      prevEndMs = stage.endMs;
+      prevLabel = stage.label;
+    } else if (stage.startMs !== null) {
+      prevEndMs = stage.startMs;
+      prevLabel = stage.label;
+    }
+  }
+
+  return { valid: true, error: null };
+}
+
 /**
  * Parses a datetime-local string ("YYYY-MM-DDTHH:mm") or Brazilian date ("DD/MM/YYYY HH:mm")
  * into the same comparable UTC-like millisecond space as getBrasiliaNowComparableMs().
@@ -720,6 +958,16 @@ export function getOverdueElectionAlert(
       };
     }
     if (candEnd !== null && brasiliaNowMs > candEnd) {
+      if (judgEnd !== null && brasiliaNowMs <= judgEnd) {
+        return {
+          stageKey: 'judgment',
+          stageTitle: 'Julgamento de Candidaturas',
+          deadlineLabel: formatElectionDateTimePt(el.judgmentEnd),
+          message: `O prazo de inscrições encerrou em ${formatElectionDateTimePt(el.candidacyEnd)} (Horário de Brasília). O julgamento das candidaturas está aberto até ${formatElectionDateTimePt(el.judgmentEnd)}.`,
+          recommendedAction: 'campaign',
+          recommendedLabel: 'Iniciar Campanha',
+        };
+      }
       return {
         stageKey: 'candidacy',
         stageTitle: 'Registro de Candidaturas',

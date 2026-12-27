@@ -1,5 +1,5 @@
 import type { Citizen, SeatHolder, WorldState } from '../types/game';
-import { getBrasiliaNowComparableMs } from './electionCalendar';
+import { buildDefaultElectionSchedule } from './electionCalendar';
 
 export const DOWNING_STREET_PROPERTY_ID = 'official_10_downing_street';
 export const DOWNING_STREET_PROPERTY_NAME = '10 Downing Street';
@@ -115,16 +115,6 @@ export function formatSuccessionDuration(ms: number): string {
   return `${Math.max(1, mins)}m`;
 }
 
-function formatUtcLikeToLocalInput(ms: number): string {
-  const dt = new Date(ms);
-  const y = dt.getUTCFullYear();
-  const mo = String(dt.getUTCMonth() + 1).padStart(2, '0');
-  const d = String(dt.getUTCDate()).padStart(2, '0');
-  const h = String(dt.getUTCHours()).padStart(2, '0');
-  const mi = String(dt.getUTCMinutes()).padStart(2, '0');
-  return `${y}-${mo}-${d}T${h}:${mi}`;
-}
-
 /**
  * Gera um cronograma eleitoral extraordinário completo no horário de Brasília (America/Sao_Paulo).
  * Candidaturas: 24h | Julgamento: 12h | Campanha: 24h | Votação: 24h.
@@ -139,16 +129,5 @@ export function buildExtraordinaryElectionSchedule(now: Date = new Date()): {
   votingStart: string;
   votingEnd: string;
 } {
-  const baseBrMs = getBrasiliaNowComparableMs(now);
-  const H = 60 * 60 * 1000;
-  return {
-    candidacyStart: formatUtcLikeToLocalInput(baseBrMs),
-    candidacyEnd: formatUtcLikeToLocalInput(baseBrMs + 24 * H),
-    judgmentStart: formatUtcLikeToLocalInput(baseBrMs + 24 * H),
-    judgmentEnd: formatUtcLikeToLocalInput(baseBrMs + 36 * H),
-    campaignStart: formatUtcLikeToLocalInput(baseBrMs + 36 * H),
-    campaignEnd: formatUtcLikeToLocalInput(baseBrMs + 60 * H),
-    votingStart: formatUtcLikeToLocalInput(baseBrMs + 60 * H),
-    votingEnd: formatUtcLikeToLocalInput(baseBrMs + 84 * H),
-  };
+  return buildDefaultElectionSchedule(now);
 }

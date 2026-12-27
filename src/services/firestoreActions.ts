@@ -239,8 +239,10 @@ import {
   saveBrowserProfileMediaBackup,
 } from '../utils/profileMedia';
 import {
+  buildDefaultElectionSchedule,
   getElectionStageGate,
   toDatetimeLocalInputValue,
+  validateElectionSchedule,
 } from '../utils/electionCalendar';
 import {
   ROYAL_ADMIN_EMAIL,
@@ -1924,6 +1926,22 @@ export async function fsCreateElection(payload: {
   const seatsCount = contestedHouses.reduce((acc, h) => acc + houseSeatCapacity(h), 0);
 
   const now = Date.now();
+  const defaultSchedule = buildDefaultElectionSchedule(new Date(now));
+  const schedule = {
+    candidacyStart: toDatetimeLocalInputValue(payload.candidacyStart) || payload.candidacyStart?.trim() || defaultSchedule.candidacyStart,
+    candidacyEnd: toDatetimeLocalInputValue(payload.candidacyEnd) || payload.candidacyEnd?.trim() || defaultSchedule.candidacyEnd,
+    judgmentStart: toDatetimeLocalInputValue(payload.judgmentStart) || payload.judgmentStart?.trim() || defaultSchedule.judgmentStart,
+    judgmentEnd: toDatetimeLocalInputValue(payload.judgmentEnd) || payload.judgmentEnd?.trim() || defaultSchedule.judgmentEnd,
+    campaignStart: toDatetimeLocalInputValue(payload.campaignStart) || payload.campaignStart?.trim() || defaultSchedule.campaignStart,
+    campaignEnd: toDatetimeLocalInputValue(payload.campaignEnd) || payload.campaignEnd?.trim() || defaultSchedule.campaignEnd,
+    votingStart: toDatetimeLocalInputValue(payload.votingStart) || payload.votingStart?.trim() || defaultSchedule.votingStart,
+    votingEnd: toDatetimeLocalInputValue(payload.votingEnd) || payload.votingEnd?.trim() || defaultSchedule.votingEnd,
+  };
+  const scheduleValidation = validateElectionSchedule(schedule);
+  if (!scheduleValidation.valid) {
+    throw new Error(scheduleValidation.error || 'Calendário eleitoral inválido.');
+  }
+
   const elec: Election = {
     id,
     title: payload.title.trim().slice(0, 120),
@@ -1933,14 +1951,7 @@ export async function fsCreateElection(payload: {
     contestedHouses,
     round: 1,
     status: 'candidacy',
-    candidacyStart: toDatetimeLocalInputValue(payload.candidacyStart) || payload.candidacyStart || '',
-    candidacyEnd: toDatetimeLocalInputValue(payload.candidacyEnd) || payload.candidacyEnd || '',
-    judgmentStart: toDatetimeLocalInputValue(payload.judgmentStart) || payload.judgmentStart || '',
-    judgmentEnd: toDatetimeLocalInputValue(payload.judgmentEnd) || payload.judgmentEnd || '',
-    campaignStart: toDatetimeLocalInputValue(payload.campaignStart) || payload.campaignStart || '',
-    campaignEnd: toDatetimeLocalInputValue(payload.campaignEnd) || payload.campaignEnd || '',
-    votingStart: toDatetimeLocalInputValue(payload.votingStart) || payload.votingStart || '',
-    votingEnd: toDatetimeLocalInputValue(payload.votingEnd) || payload.votingEnd || '',
+    ...schedule,
     createdBy: me.userId,
     candidates: [],
     votesByHouse: {},
@@ -2053,6 +2064,14 @@ export async function fsUpdateElectionCalendar(
     votingEnd: resolveField(payload.votingEnd, elec.votingEnd),
     updatedAt: now,
   };
+  const scheduleValidation = validateElectionSchedule(patch);
+  if (!scheduleValidation.valid) {
+    throw new Error(scheduleValidation.error || 'Calendário eleitoral inválido.');
+  }
+  const scheduleValidation = validateElectionSchedule(patch);
+  if (!scheduleValidation.valid) {
+    throw new Error(scheduleValidation.error || 'Calendário eleitoral inválido.');
+  }
 
   try {
     await firestoreMod.updateDoc(elecRef, {
