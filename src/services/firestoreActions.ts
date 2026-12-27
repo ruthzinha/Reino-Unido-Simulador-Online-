@@ -245,6 +245,7 @@ import {
   validateElectionSchedule,
 } from '../utils/electionCalendar';
 import {
+  RODRIGO_WINDSOR_EMAIL,
   ROYAL_ADMIN_EMAIL,
   WILLIAM_WINDSOR_EMAIL,
   extractAllEmailsFromDoc,
@@ -622,6 +623,7 @@ export async function fsRegisterCitizen(payload: {
   const effectiveDisplayName =
     rawName ||
     (rawEmail === WILLIAM_WINDSOR_EMAIL ? 'William Windsor' : '') ||
+    (rawEmail === RODRIGO_WINDSOR_EMAIL ? 'Rodrigo Windsor' : '') ||
     auth.currentUser?.displayName ||
     null;
 
@@ -672,7 +674,10 @@ export async function fsRegisterCitizen(payload: {
         const isWilliamMatch =
           rawEmail === WILLIAM_WINDSOR_EMAIL &&
           (h === 'williamwindsor' || h.includes('williamwindsor') || n.includes('william windsor'));
-        if (emails.includes(rawEmail) || isWilliamMatch) {
+        const isRodrigoMatch =
+          rawEmail === RODRIGO_WINDSOR_EMAIL &&
+          (h === 'rodrigowindsor' || h.includes('rodrigowindsor') || n.includes('rodrigo windsor'));
+        if (emails.includes(rawEmail) || isWilliamMatch || isRodrigoMatch) {
           const existingInJogadores = allCitizens.find((c) => c.userId === d.id);
           if (existingInJogadores) {
             matchedLegacyCitizen = existingInJogadores;
@@ -831,7 +836,10 @@ export async function fsRegisterCitizen(payload: {
       const isWilliamMatch =
         rawEmail === WILLIAM_WINDSOR_EMAIL &&
         (h === 'williamwindsor' || h.includes('williamwindsor') || n.includes('william windsor'));
-      if (emails.includes(rawEmail) || isWilliamMatch) {
+      const isRodrigoMatch =
+        rawEmail === RODRIGO_WINDSOR_EMAIL &&
+        (h === 'rodrigowindsor' || h.includes('rodrigowindsor') || n.includes('rodrigo windsor'));
+      if (emails.includes(rawEmail) || isWilliamMatch || isRodrigoMatch) {
         const matched = docToCitizen(d.id, data);
         if (!matched.email) {
           await setDoc(
@@ -897,7 +905,10 @@ export async function fsRegisterCitizen(payload: {
   // Exceção total para conta/e-mail de Administrador (mestre ou adminEmail configurado)
   const isAdminBypass =
     wantsRoyalAdminClaim ||
-    (rawEmail !== '' && (rawEmail === MASTER_ADMIN_EMAIL || rawEmail === adminEmail));
+    (rawEmail !== '' &&
+      (rawEmail === MASTER_ADMIN_EMAIL ||
+        rawEmail === adminEmail ||
+        rawEmail === RODRIGO_WINDSOR_EMAIL));
   const cleanDeviceId = !isAdminBypass
     ? sanitizeDeviceId(payload.deviceId) || sanitizeDeviceId(getOrCreateDeviceId())
     : '';
@@ -2064,10 +2075,6 @@ export async function fsUpdateElectionCalendar(
     votingEnd: resolveField(payload.votingEnd, elec.votingEnd),
     updatedAt: now,
   };
-  const scheduleValidation = validateElectionSchedule(patch);
-  if (!scheduleValidation.valid) {
-    throw new Error(scheduleValidation.error || 'Calendário eleitoral inválido.');
-  }
   const scheduleValidation = validateElectionSchedule(patch);
   if (!scheduleValidation.valid) {
     throw new Error(scheduleValidation.error || 'Calendário eleitoral inválido.');

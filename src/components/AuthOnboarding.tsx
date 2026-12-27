@@ -104,6 +104,8 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated, o
     const effectiveSuggestedName =
       cleanEmail === 'joaovictortav947@gmail.com'
         ? suggestedName || 'William Windsor'
+        : cleanEmail === 'lpsoares290830@gmail.com'
+        ? suggestedName || 'Rodrigo Windsor'
         : suggestedName;
     const matchedPlayer = await recoverAndDeduplicatePlayer({
       uid: currentUid,

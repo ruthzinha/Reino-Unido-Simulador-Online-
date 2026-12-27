@@ -38,6 +38,7 @@ import {
 import { auth, ensureAuthPersistence } from './firebase';
 import { getRedirectResult, onAuthStateChanged, signInAnonymously, signOut } from 'firebase/auth';
 import {
+  RODRIGO_WINDSOR_EMAIL,
   ROYAL_ADMIN_EMAIL,
   WILLIAM_WINDSOR_EMAIL,
   healAndReconstructMissingPlayers,
@@ -290,7 +291,11 @@ function ReinoUnidoApp() {
           email: cleanAuthEmail || null,
           displayName:
             authUser.displayName ||
-            (cleanAuthEmail === WILLIAM_WINDSOR_EMAIL ? 'William Windsor' : null),
+            (cleanAuthEmail === WILLIAM_WINDSOR_EMAIL
+              ? 'William Windsor'
+              : cleanAuthEmail === RODRIGO_WINDSOR_EMAIL
+              ? 'Rodrigo Windsor'
+              : null),
           photoURL: authUser.photoURL || null,
         });
         if (!active) return;
@@ -314,7 +319,11 @@ function ReinoUnidoApp() {
                 name:
                   reg.name ||
                   authUser.displayName ||
-                  (cleanEmail === WILLIAM_WINDSOR_EMAIL ? 'William Windsor' : 'Cidadão'),
+                  (cleanEmail === WILLIAM_WINDSOR_EMAIL
+                    ? 'William Windsor'
+                    : cleanEmail === RODRIGO_WINDSOR_EMAIL
+                    ? 'Rodrigo Windsor'
+                    : 'Cidadão'),
                 email: cleanEmail,
                 gender: reg.gender,
                 party: reg.party,
@@ -387,7 +396,11 @@ function ReinoUnidoApp() {
             email: cleanAuthEmail || null,
             displayName:
               authUser.displayName ||
-              (cleanAuthEmail === WILLIAM_WINDSOR_EMAIL ? 'William Windsor' : null),
+              (cleanAuthEmail === WILLIAM_WINDSOR_EMAIL
+                ? 'William Windsor'
+                : cleanAuthEmail === RODRIGO_WINDSOR_EMAIL
+                ? 'Rodrigo Windsor'
+                : null),
             photoURL: authUser.photoURL || null,
           });
           if (!active) return;

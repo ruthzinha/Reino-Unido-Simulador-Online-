@@ -16,6 +16,7 @@ import {
 import { docToCitizen, registerResolvedPlayerDocId, writeStoredPlayerUid } from './firestoreSync';
 
 export const WILLIAM_WINDSOR_EMAIL = 'joaovictortav947@gmail.com';
+export const RODRIGO_WINDSOR_EMAIL = 'lpsoares290830@gmail.com';
 export const ROYAL_ADMIN_EMAIL = 'ruthzinha2002@gmail.com';
 
 export interface RecoveryResult {
@@ -114,6 +115,25 @@ function isWilliamWindsorDoc(data: Record<string, unknown>, docId: string, clean
   return false;
 }
 
+function isRodrigoWindsorDoc(data: Record<string, unknown>, docId: string, cleanEmail: string): boolean {
+  const docEmails = extractAllEmailsFromDoc(data);
+  const handle = normalizeHandleKey(data.handle);
+  const politicalName = String(
+    data.politicalName || data.nome || data.Nome || data.name || data.Name || data.displayName || ''
+  )
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  if (docEmails.includes(RODRIGO_WINDSOR_EMAIL) || (cleanEmail === RODRIGO_WINDSOR_EMAIL && docEmails.includes(cleanEmail))) {
+    return true;
+  }
+  if (handle === 'rodrigowindsor' || handle === 'rodrigo_windsor' || handle.includes('rodrigowindsor')) return true;
+  if (politicalName.includes('rodrigo windsor')) return true;
+  if (docId.toLowerCase().includes('rodrigowindsor')) return true;
+  return false;
+}
+
 function mergeNonDestructiveArrays(primaryArr: unknown, fallbackArr: unknown): unknown[] {
   const a = Array.isArray(primaryArr) ? primaryArr : [];
   const b = Array.isArray(fallbackArr) ? fallbackArr : [];
@@ -171,7 +191,20 @@ function toSafeMillis(val: unknown): number {
  * a partir de vestígios preservados em `posts`, `extras` (`propertyRentals`, `notaryDocs`, `companies`,
  * `bar_exams`), `leis` e `candidatos`, caso o documento original tenha sumido de `jogadores`/`citizens`.
  */
-async function reconstructWilliamWindsorFromArchive(authUid?: string): Promise<Citizen | null> {
+async function reconstructSpecialPlayerFromArchive(
+  target: 'william' | 'rodrigo',
+  authUid?: string
+): Promise<Citizen | null> {
+  const isTargetWilliam = target === 'william';
+  const targetEmail = isTargetWilliam ? WILLIAM_WINDSOR_EMAIL : RODRIGO_WINDSOR_EMAIL;
+  const targetName = isTargetWilliam ? 'William Windsor' : 'Rodrigo Windsor';
+  const targetHandle = isTargetWilliam ? 'williamwindsor' : 'rodrigowindsor';
+  const targetFirstName = isTargetWilliam ? 'william' : 'rodrigo';
+  const matchesTarget = (name?: unknown, handle?: unknown, id?: unknown) =>
+    isTargetWilliam
+      ? isWilliamIdentityMatch(name, handle, id)
+      : isRodrigoIdentityMatch(name, handle, id);
+
   try {
     const [postsSnap, extrasSnap, billsSnap, candsSnap] = await Promise.all([
       getDocs(collection(db, 'posts')).catch(() => null),
@@ -206,8 +239,8 @@ async function reconstructWilliamWindsorFromArchive(authUid?: string): Promise<C
       }
       const created: Evidence = {
         userId: id,
-        politicalName: 'William Windsor',
-        handle: 'williamwindsor',
+        politicalName: targetName,
+        handle: targetHandle,
         avatarUrl: '',
         party: 'IND',
         nation: 'england',
@@ -237,7 +270,7 @@ async function reconstructWilliamWindsorFromArchive(authUid?: string): Promise<C
         const item = raw as Record<string, unknown>;
         const ownerId = String(item.ownerId || '').trim();
         const ownerName = String(item.ownerName || '').trim();
-        if (!ownerId || !isWilliamIdentityMatch(ownerName, '', ownerId)) continue;
+        if (!ownerId || !matchesTarget(ownerName, '', ownerId)) continue;
         const ev = ensure(ownerId, 200);
         if (ownerName) ev.politicalName = ownerName;
         const propId = String(item.propertyId || '').trim();
@@ -255,14 +288,14 @@ async function reconstructWilliamWindsorFromArchive(authUid?: string): Promise<C
         const aid = String(p.authorId || '').trim();
         if (!aid) continue;
         if (
-          !isWilliamIdentityMatch(p.authorName, p.authorHandle, aid) &&
+          !matchesTarget(p.authorName, p.authorHandle, aid) &&
           !byId.has(aid)
         ) {
           continue;
         }
         const ev = ensure(aid, 100);
         const pName = String(p.authorName || '').trim();
-        if (pName && pName.toLowerCase().includes('william')) ev.politicalName = pName;
+        if (pName && pName.toLowerCase().includes(targetFirstName)) ev.politicalName = pName;
         const pHandle = String(p.authorHandle || '').trim();
         if (pHandle) ev.handle = pHandle;
         const pAvatar = String(p.authorAvatarUrl || p.authorAvatar || '').trim();
@@ -282,9 +315,9 @@ async function reconstructWilliamWindsorFromArchive(authUid?: string): Promise<C
         const item = raw as Record<string, unknown>;
         const oid = String(item.ownerId || '').trim();
         const oName = String(item.ownerName || '').trim();
-        if (oid && (isWilliamIdentityMatch(oName, '', oid) || byId.has(oid))) {
+        if (oid && (matchesTarget(oName, '', oid) || byId.has(oid))) {
           const ev = ensure(oid, 60);
-          if (oName && oName.toLowerCase().includes('william')) ev.politicalName = oName;
+          if (oName && oName.toLowerCase().includes(targetFirstName)) ev.politicalName = oName;
           considerTime(ev, toSafeMillis(item.createdAtMs ?? item.createdAt));
         }
       }
@@ -303,8 +336,8 @@ async function reconstructWilliamWindsorFromArchive(authUid?: string): Promise<C
         const docType = String(item.type || '').trim();
         const matches =
           (hid && byId.has(hid)) ||
-          isWilliamIdentityMatch(parties, '', hid) ||
-          isWilliamIdentityMatch(title, '', '');
+          matchesTarget(parties, '', hid) ||
+          matchesTarget(title, '', '');
         if (!matches) continue;
         const targetId = hid || (byId.size > 0 ? Array.from(byId.keys())[0] : '');
         if (!targetId) continue;
@@ -329,7 +362,7 @@ async function reconstructWilliamWindsorFromArchive(authUid?: string): Promise<C
           const att = attRaw as Record<string, unknown>;
           const uid = String(att.userId || '').trim();
           const uname = String(att.userName || '').trim();
-          if (uid && (byId.has(uid) || isWilliamIdentityMatch(uname, '', uid))) {
+          if (uid && (byId.has(uid) || matchesTarget(uname, '', uid))) {
             const ev = ensure(uid, 20);
             if (att.passed === true) {
               ev.approvedBar = true;
@@ -348,7 +381,7 @@ async function reconstructWilliamWindsorFromArchive(authUid?: string): Promise<C
       for (const d of billsSnap.docs) {
         const b = d.data() as Record<string, unknown>;
         const aid = String(b.authorId || '').trim();
-        if (aid && (byId.has(aid) || isWilliamIdentityMatch(b.authorName, '', aid))) {
+        if (aid && (byId.has(aid) || matchesTarget(b.authorName, '', aid))) {
           const ev = ensure(aid, 30);
           const bParty = String(b.authorParty || '').trim();
           if (bParty && bParty !== 'IND' && ev.party === 'IND') ev.party = bParty;
@@ -362,7 +395,7 @@ async function reconstructWilliamWindsorFromArchive(authUid?: string): Promise<C
       for (const d of candsSnap.docs) {
         const c = d.data() as Record<string, unknown>;
         const uid = String(c.userId || '').trim();
-        if (uid && (byId.has(uid) || isWilliamIdentityMatch(c.politicalName, '', uid))) {
+        if (uid && (byId.has(uid) || matchesTarget(c.politicalName, '', uid))) {
           const ev = ensure(uid, 30);
           const cParty = String(c.party || '').trim();
           if (cParty && cParty !== 'IND' && ev.party === 'IND') ev.party = cParty;
@@ -408,9 +441,9 @@ async function reconstructWilliamWindsorFromArchive(authUid?: string): Promise<C
     const restoredPayload: Record<string, unknown> = {
       userId: best.userId,
       ...(authUid ? { uid: authUid } : {}),
-      email: WILLIAM_WINDSOR_EMAIL,
-      politicalName: best.politicalName || 'William Windsor',
-      handle: best.handle || 'williamwindsor',
+      email: targetEmail,
+      politicalName: best.politicalName || targetName,
+      handle: best.handle || targetHandle,
       party: best.party || 'IND',
       nation: best.nation || 'england',
       constituency: best.constituency || 'Westminster & Londres',
@@ -442,7 +475,7 @@ async function reconstructWilliamWindsorFromArchive(authUid?: string): Promise<C
     registerResolvedPlayerDocId(best.userId, best.userId);
     return docToCitizen(best.userId, restoredPayload);
   } catch (err) {
-    console.warn('Erro ao reconstruir conta de William Windsor pelo acervo:', err);
+    console.warn(`Erro ao reconstruir conta de ${targetName} pelo acervo:`, err);
     return null;
   }
 }
@@ -467,6 +500,8 @@ export async function recoverAndDeduplicatePlayer(user: {
 
   const isAdminEmail = cleanEmail === ROYAL_ADMIN_EMAIL;
   const isWilliamEmail = cleanEmail === WILLIAM_WINDSOR_EMAIL;
+  const isRodrigoEmail = cleanEmail === RODRIGO_WINDSOR_EMAIL;
+  const isSpecialHistoryEmail = isWilliamEmail || isRodrigoEmail;
 
   let snap;
   try {
@@ -479,8 +514,8 @@ export async function recoverAndDeduplicatePlayer(user: {
   const [legacyCitizensSnap, privateCitizensSnap, postsSnap, extrasRentalsSnap] = await Promise.all([
     getDocs(collection(db, 'citizens')).catch(() => null),
     getDocs(collection(db, 'citizens_private')).catch(() => null),
-    isWilliamEmail ? getDocs(collection(db, 'posts')).catch(() => null) : Promise.resolve(null),
-    isWilliamEmail ? getDocs(collection(db, 'extras')).catch(() => null) : Promise.resolve(null),
+    isSpecialHistoryEmail ? getDocs(collection(db, 'posts')).catch(() => null) : Promise.resolve(null),
+    isSpecialHistoryEmail ? getDocs(collection(db, 'extras')).catch(() => null) : Promise.resolve(null),
   ]);
 
   const rentalsCountByOwner = new Map<string, number>();
@@ -532,11 +567,13 @@ export async function recoverAndDeduplicatePlayer(user: {
     postsCount: number;
     isCamilaOrRoyalty: boolean;
     isWilliamProfile: boolean;
+    isRodrigoProfile: boolean;
   }
 
   const emailMatchedDocs: CandidateDoc[] = [];
   const allCamilaDocs: CandidateDoc[] = [];
   const allWilliamDocs: CandidateDoc[] = [];
+  const allRodrigoDocs: CandidateDoc[] = [];
   let uidDoc: CandidateDoc | null = null;
 
   const processSnapDocs = (
@@ -563,15 +600,16 @@ export async function recoverAndDeduplicatePlayer(user: {
         rentalsCountByOwner.get(cit.userId) || 0
       );
       const exactWilliamName = politicalName.trim() === 'william windsor';
+      const exactRodrigoName = politicalName.trim() === 'rodrigo windsor';
 
       let score = sourceCollection === 'jogadores' ? 5 : 0;
       if (cit.royalHouseRole === 'Monarca Soberano(a)' || royalRole.includes('monarca')) score += 100;
       if (cit.isRoyalty) score += 50;
       if (cit.isRoyalMember) score += 30;
       if (politicalName.includes('camila windsor')) score += 30;
-      if (exactWilliamName) score += 120;
-      if (handle === 'williamwindsor') score += 80;
-      if (politicalName.includes('william windsor')) score += 50;
+      if (exactWilliamName || exactRodrigoName) score += 120;
+      if (handle === 'williamwindsor' || handle === 'rodrigowindsor') score += 80;
+      if (politicalName.includes('william windsor') || politicalName.includes('rodrigo windsor')) score += 50;
       if (rentalsOwnedCount > 0) score += 200 + rentalsOwnedCount * 40;
       if (postsCount > 0) score += 100 + Math.min(postsCount * 10, 50);
       if (cit.ukIdNumber && cit.ukIdNumber.trim()) score += 30;
@@ -588,6 +626,7 @@ export async function recoverAndDeduplicatePlayer(user: {
       const ts = cit.createdAt || (typeof data.createdAtMs === 'number' ? data.createdAtMs : Date.now());
       const isCamila = isCamilaOrAdminDoc(data, cleanEmail, isAdminEmail);
       const isWilliam = isWilliamWindsorDoc(data, d.id, cleanEmail);
+      const isRodrigo = isRodrigoWindsorDoc(data, d.id, cleanEmail);
 
       const candidate: CandidateDoc = {
         id: d.id,
@@ -600,6 +639,7 @@ export async function recoverAndDeduplicatePlayer(user: {
         postsCount,
         isCamilaOrRoyalty: isCamila && (cit.isRoyalty || politicalName.includes('camila windsor')),
         isWilliamProfile: isWilliam,
+        isRodrigoProfile: isRodrigo,
       };
 
       if (sourceCollection === 'jogadores' && (d.id === user.uid || data.userId === user.uid || data.uid === user.uid)) {
@@ -613,6 +653,9 @@ export async function recoverAndDeduplicatePlayer(user: {
       }
       if (isWilliam) {
         allWilliamDocs.push(candidate);
+      }
+      if (isRodrigo) {
+        allRodrigoDocs.push(candidate);
       }
     }
   };
@@ -631,10 +674,16 @@ export async function recoverAndDeduplicatePlayer(user: {
     isWilliamEmail ||
     emailMatchedDocs.some((c) => c.isWilliamProfile);
 
+  const userIsRodrigo =
+    isRodrigoEmail ||
+    emailMatchedDocs.some((c) => c.isRodrigoProfile);
+
   const rawCandidates = userIsCamilaOrAdmin
     ? [...allCamilaDocs]
     : userIsWilliam
     ? [...allWilliamDocs, ...emailMatchedDocs]
+    : userIsRodrigo
+    ? [...allRodrigoDocs, ...emailMatchedDocs]
     : [...emailMatchedDocs];
 
   // Deduplica lista de candidatas por (sourceCollection, id)
@@ -646,14 +695,17 @@ export async function recoverAndDeduplicatePlayer(user: {
   }
 
   if (uidDoc && !candidates.some((c) => c.id === uidDoc!.id && c.sourceCollection === 'jogadores')) {
-    if (candidates.length > 0 && (userIsCamilaOrAdmin || userIsWilliam)) {
+    if (candidates.length > 0 && (userIsCamilaOrAdmin || userIsWilliam || userIsRodrigo)) {
       candidates.push(uidDoc);
     }
   }
 
   if (candidates.length === 0) {
-    if (isWilliamEmail) {
-      const reconstructed = await reconstructWilliamWindsorFromArchive(user.uid);
+    if (isWilliamEmail || isRodrigoEmail) {
+      const reconstructed = await reconstructSpecialPlayerFromArchive(
+        isWilliamEmail ? 'william' : 'rodrigo',
+        user.uid
+      );
       if (reconstructed) {
         writeStoredPlayerUid(reconstructed.userId);
         saveBrowserProfileMediaBackup(reconstructed);
@@ -669,10 +721,10 @@ export async function recoverAndDeduplicatePlayer(user: {
   }
 
   // Ordena para eleger o perfil original mais completo:
-  // - Para William Windsor: prioriza quem tem posts/cargos/handle @williamwindsor e perfil mais antigo/rico.
+  // - Para William/Rodrigo Windsor: prioriza quem tem posts/cargos e perfil mais antigo/rico.
   // - Para Camila / demais jogadores: prioriza maior saldo, createdAt mais antigo e maior riqueza de dados.
   candidates.sort((a, b) => {
-    if (userIsWilliam && !userIsCamilaOrAdmin) {
+    if ((userIsWilliam || userIsRodrigo) && !userIsCamilaOrAdmin) {
       if (b.postsCount !== a.postsCount) return b.postsCount - a.postsCount;
       if (b.score !== a.score) return b.score - a.score;
       if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
@@ -795,6 +847,18 @@ export async function recoverAndDeduplicatePlayer(user: {
     migratedPayload.approvalStatus = 'approved';
     migratedPayload.status = 'aprovado';
     migratedPayload.aprovado = true;
+  } else if (userIsWilliam || userIsRodrigo) {
+    migratedPayload.approvalStatus = 'approved';
+    migratedPayload.status = 'aprovado';
+    migratedPayload.aprovado = true;
+    const suspensoAte = Number(primary.data.suspensoAte || 0);
+    if ((primary.citizen.suspended || primary.citizen.suspenso) && suspensoAte <= Date.now()) {
+      migratedPayload.suspended = false;
+      migratedPayload.suspenso = false;
+      migratedPayload.motivoSuspensao = '';
+      migratedPayload.suspensoAte = 0;
+      migratedPayload.suspensoDias = 0;
+    }
   }
 
   let finalDocId = canonicalDocId;
@@ -1500,6 +1564,9 @@ export async function healAndReconstructMissingPlayers(): Promise<MissingPlayers
       if (isWilliam && !entry.emails.includes(WILLIAM_WINDSOR_EMAIL)) {
         patch.email = WILLIAM_WINDSOR_EMAIL;
       }
+      if (isRodrigo && !entry.emails.includes(RODRIGO_WINDSOR_EMAIL)) {
+        patch.email = RODRIGO_WINDSOR_EMAIL;
+      }
 
       const rescuedAvatar =
         relatedEvs.find((ev) => isValidProfileImageUrl(ev.avatarUrl))?.avatarUrl || '';
@@ -1677,6 +1744,8 @@ export async function healAndReconstructMissingPlayers(): Promise<MissingPlayers
 
       const resolvedEmail = isWilliam
         ? WILLIAM_WINDSOR_EMAIL
+        : isRodrigo
+        ? RODRIGO_WINDSOR_EMAIL
         : emails[0] || '';
       const resolvedHandle = handle || deriveHandleFromName(politicalName, best.userId);
       const createdMs = earliestCreatedAt || nowMs;
