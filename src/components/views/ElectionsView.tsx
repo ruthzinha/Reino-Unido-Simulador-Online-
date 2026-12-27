@@ -27,7 +27,6 @@ import type {
   Election,
   ElectionCandidate,
   ElectionContestedHouseId,
-  ElectionOffice,
   GameSnapshot,
   GazetteEntry,
   InternalElection,
@@ -35,20 +34,21 @@ import type {
   WorldState,
 } from '../../types/game';
 import {
-  getBrasiliaClockFormatted,
+  formatElectionHousesAndSeatsPt,
   getCalendarScopeBadgeLabel,
   getContestedHouseLabel,
   getElectionContestedHouseIds,
   getElectionHouseTags,
-  getElectionSeatCountPt,
   getElectionStageGate,
   getHouseIdFromOffice,
   getHouseSeatCapacity,
+  getLondonClockFormatted,
   getOverdueElectionAlert,
   isExcludedFromCalendar,
   isRegionalHouseId,
   pickUnifiedCalendarElection,
   sanitizeElectionTitlePt,
+  type ElectionTimelineStage,
 } from '../../utils/electionCalendar';
 import { isCitizenCurrentlyImprisoned } from '../../utils/moderation';
 import { isFirebaseConnected } from '../../services/firebaseCdn';
@@ -82,22 +82,12 @@ interface ElectionsViewProps {
   onNotify: (msg: string) => void;
 }
 
-const OFFICE_LABELS: Partial<Record<ElectionOffice, string>> = {
-  commons_mps: 'Câmara dos Comuns (7 cadeiras)',
-  lords_peers: 'Casa dos Lordes (7 cadeiras)',
-  fm_england: 'Assembleia da Inglaterra',
-  fm_scotland: 'Parlamento da Escócia',
-  fm_wales: 'Parlamento do País de Gales',
-  fm_ni: 'Assembleia da Irlanda do Norte',
-  mayor_london: 'Jurisdição da União',
-};
-
 const CANDIDATE_STATUS_META: Record<
   NonNullable<ElectionCandidate['status']>,
   { label: string; className: string }
 > = {
   pending: {
-    label: 'Aguardando Julgamento',
+    label: 'Inscrito / Aguardando julgamento',
     className: 'bg-sky-500/20 text-sky-200 border border-sky-400/40',
   },
   approved: {
@@ -113,6 +103,13 @@ const CANDIDATE_STATUS_META: Record<
     className: 'bg-amber-600 text-white',
   },
 };
+
+function getStageBadgeText(st: ElectionTimelineStage): string {
+  if (st.key === 'candidacy' && st.status === 'EM ANDAMENTO') {
+    return 'ABERTO / EM ANDAMENTO';
+  }
+  return st.status;
+}
 
 export function ElectionsView({
   world,
@@ -164,10 +161,22 @@ export function ElectionsView({
     const propById = new Map(elections.map((e) => [e.id, e]));
     return liveElections.map((liveEl) => {
       const propEl = propById.get(liveEl.id);
-      if (propEl && (propEl.updatedAt || 0) > (liveEl.updatedAt || 0)) {
-        return { ...liveEl, ...propEl };
+      if (!propEl) return liveEl;
+
+      const fallback = getHouseIdFromOffice(liveEl.office || propEl.office);
+      const mergedCandidatesMap = new Map<string, ElectionCandidate>();
+      for (const c of propEl.candidates || []) {
+        mergedCandidatesMap.set(`${c.houseId || fallback}-${c.userId}`, c);
       }
-      return liveEl;
+      for (const c of liveEl.candidates || []) {
+        mergedCandidatesMap.set(`${c.houseId || fallback}-${c.userId}`, c);
+      }
+      const mergedCandidates = Array.from(mergedCandidatesMap.values());
+
+      if ((propEl.updatedAt || 0) > (liveEl.updatedAt || 0)) {
+        return { ...liveEl, ...propEl, candidates: mergedCandidates };
+      }
+      return { ...liveEl, candidates: mergedCandidates };
     });
   }, [liveElections, elections]);
 
@@ -177,10 +186,10 @@ export function ElectionsView({
   const [busy, setBusy] = useState(false);
   const [activeHouseId, setActiveHouseId] = useState<ElectionContestedHouseId>('commons');
 
-  // Relógio oficial de Brasília atualizado a cada 1s para transições exatas de status e trava
-  const [brasiliaNow, setBrasiliaNow] = useState<Date>(() => new Date());
+  // Relógio oficial de Londres (Europe/London) atualizado a cada 1s para transições exatas de status e trava
+  const [londonNow, setLondonNow] = useState<Date>(() => new Date());
   useEffect(() => {
-    const id = window.setInterval(() => setBrasiliaNow(new Date()), 1000);
+    const id = window.setInterval(() => setLondonNow(new Date()), 1000);
     return () => window.clearInterval(id);
   }, []);
 
@@ -252,8 +261,8 @@ export function ElectionsView({
   }, [activeElection, effectiveElections]);
 
   const activeStageGate = useMemo(
-    () => getElectionStageGate(activeElection, brasiliaNow),
-    [activeElection, brasiliaNow]
+    () => getElectionStageGate(activeElection, londonNow),
+    [activeElection, londonNow]
   );
 
   const fallbackHouseId = getHouseIdFromOffice(activeElection?.office);
@@ -412,7 +421,7 @@ export function ElectionsView({
         </div>
         <div className="px-3 py-1.5 rounded-xl bg-[#121F46]/55 border border-[#d4af37]/30 text-[11px] text-slate-200 flex items-center gap-1.5 shrink-0">
           <Clock className="w-3.5 h-3.5 text-[#d4af37]" />
-          <span className="font-mono-num">Brasília: {getBrasiliaClockFormatted(brasiliaNow)}</span>
+          <span className="font-mono-num">Londres: {getLondonClockFormatted(londonNow)}</span>
         </div>
       </div>
 
@@ -616,6 +625,19 @@ export function ElectionsView({
                   </p>
                 ) : (
                   (() => {
+                    const ongoingItems = effectiveElections.filter((e) => {
+                      if (e.status === 'voting' || e.status === 'campaign') return true;
+                      if (e.status === 'candidacy') {
+                        return getElectionStageGate(e, londonNow).candidacy.status !== 'AGUARDANDO';
+                      }
+                      return false;
+                    });
+                    const upcomingItems = effectiveElections.filter((e) => {
+                      if (e.status !== 'candidacy') return false;
+                      return getElectionStageGate(e, londonNow).candidacy.status === 'AGUARDANDO';
+                    });
+                    const finishedItems = effectiveElections.filter((e) => e.status === 'finished');
+
                     const groups: {
                       key: string;
                       label: string;
@@ -626,24 +648,24 @@ export function ElectionsView({
                         key: 'ongoing',
                         label: 'Em Andamento',
                         accent: 'text-emerald-300',
-                        items: effectiveElections.filter((e) => e.status === 'voting' || e.status === 'campaign'),
+                        items: ongoingItems,
                       },
                       {
                         key: 'upcoming',
                         label: 'Convocadas / Próximas',
                         accent: 'text-sky-300',
-                        items: effectiveElections.filter((e) => e.status === 'candidacy'),
+                        items: upcomingItems,
                       },
                       {
                         key: 'finished',
                         label: 'Encerradas',
                         accent: 'text-slate-400',
-                        items: effectiveElections.filter((e) => e.status === 'finished'),
+                        items: finishedItems,
                       },
                     ];
 
                     const renderElectionItem = (el: Election) => {
-                      const elGate = getElectionStageGate(el, brasiliaNow);
+                      const elGate = getElectionStageGate(el, londonNow);
                       const statusMeta =
                         el.status === 'voting'
                           ? elGate.voting.allowed
@@ -655,10 +677,10 @@ export function ElectionsView({
                           ? { label: 'Campanha', cls: 'bg-amber-400 text-slate-950' }
                           : el.status === 'candidacy'
                           ? elGate.candidacy.allowed
-                            ? { label: 'Candidaturas', cls: 'bg-sky-600 text-white' }
+                            ? { label: 'Em Andamento · Candidaturas', cls: 'bg-emerald-600 text-white' }
                             : elGate.candidacy.status === 'AGUARDANDO'
                             ? { label: 'Agendada', cls: 'bg-slate-600 text-white' }
-                            : { label: 'Julgamento', cls: 'bg-amber-500 text-slate-950' }
+                            : { label: 'Em Andamento · Julgamento', cls: 'bg-amber-500 text-slate-950' }
                           : { label: 'Encerrada', cls: 'bg-slate-600 text-white' };
                       const isNational = el.nationScope === 'uk';
                       const sphereLabel = isNational
@@ -690,11 +712,8 @@ export function ElectionsView({
                           <div className="text-xs font-bold text-white leading-snug">
                             {sanitizeElectionTitlePt(el.title)}
                           </div>
-                          <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--ink-soft)]">
-                            <span className="truncate">{OFFICE_LABELS[el.office] || el.office}</span>
-                            <span className="font-mono-num shrink-0">
-                              {getElectionSeatCountPt(el)} cadeira(s)
-                            </span>
+                          <div className="text-[11px] text-[var(--ink-soft)] leading-snug">
+                            {formatElectionHousesAndSeatsPt(el)}
                           </div>
                         </button>
                       );
@@ -739,13 +758,9 @@ export function ElectionsView({
                 <>
                   <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[var(--line)]">
                     <div>
-                      <div className="flex items-center gap-2 text-xs text-[var(--ink-soft)]">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--ink-soft)]">
                         <span className="font-bold text-amber-300">
-                          {OFFICE_LABELS[activeElection.office] || activeElection.office}
-                        </span>
-                        <span>·</span>
-                        <span className="font-mono-num">
-                          {getElectionSeatCountPt(activeElection)} cadeira(s)
+                          {formatElectionHousesAndSeatsPt(activeElection)}
                         </span>
                         <span>·</span>
                         <span>
@@ -770,6 +785,9 @@ export function ElectionsView({
                         {contestedHouses.map((hId) => {
                           const selected = hId === effectiveHouseId;
                           const voted = Boolean(activeElection.votedHouses?.includes(hId));
+                          const hCandCount = (activeElection.candidates || []).filter(
+                            (c) => (c.houseId || fallbackHouseId) === hId
+                          ).length;
                           const hVotes =
                             typeof activeElection.totalVotesByHouse?.[hId] === 'number'
                               ? activeElection.totalVotesByHouse[hId]
@@ -799,7 +817,9 @@ export function ElectionsView({
                               >
                                 {activeElection.status === 'voting'
                                   ? `${getHouseSeatCapacity(hId)} vag. · Voto secreto`
-                                  : `${getHouseSeatCapacity(hId)} vag. · ${hVotes} voto(s)`}
+                                  : activeElection.status === 'finished'
+                                  ? `${getHouseSeatCapacity(hId)} vag. · ${hVotes} voto(s)`
+                                  : `${getHouseSeatCapacity(hId)} vag. · ${hCandCount} inscrito(s)`}
                               </span>
                               {voted && (
                                 <span
@@ -819,7 +839,7 @@ export function ElectionsView({
                     </div>
                   )}
 
-                  {/* Resumo compacto das 4 etapas (Horário de Brasília) */}
+                  {/* Resumo compacto das 4 etapas (Horário de Londres) */}
                   {(() => {
                     const stages = activeStageGate.stages;
                     return (
@@ -835,7 +855,7 @@ export function ElectionsView({
                               </span>
                             </div>
                             <span className={`inline-block px-1.5 py-0.5 rounded text-[9px] font-extrabold tracking-wide ${st.badgeClass}`}>
-                              {st.status}
+                              {getStageBadgeText(st)}
                             </span>
                             <div className="text-slate-300 leading-snug">
                               {st.startLabel} — {st.endLabel}
@@ -847,7 +867,7 @@ export function ElectionsView({
                   })()}
 
                   {(() => {
-                    const overdue = getOverdueElectionAlert(activeElection, brasiliaNow);
+                    const overdue = getOverdueElectionAlert(activeElection, londonNow);
                     if (!overdue) return null;
                     return (
                       <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-400/40 text-xs text-amber-100 flex items-start gap-2.5">
@@ -942,7 +962,7 @@ export function ElectionsView({
                       </div>
                     )}
 
-                  {/* Registro de Candidatura pelo Cidadão (obedece Horário de Brasília + Elegibilidade) */}
+                  {/* Registro de Candidatura pelo Cidadão (obedece Horário de Londres + Elegibilidade) */}
                   {activeElection.status === 'candidacy' && !isMonarchOrCrown && !alreadyCandidate && (
                     !activeStageGate.candidacy.allowed ? (
                       <div className="p-4 rounded-2xl bg-[#121F46] border border-[#d4af37]/35 text-xs space-y-2.5">
@@ -1024,7 +1044,7 @@ export function ElectionsView({
                     </div>
                   )}
 
-                  {/* Votação Unificada — Cédula Oficial Britânica (voto secreto + trava de horário Brasília) */}
+                  {/* Votação Unificada — Cédula Oficial Britânica (voto secreto + trava de horário Londres) */}
                   {activeElection.status === 'voting' && (
                     <div className="space-y-4">
                       <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#121F46] border border-[#d4af37]/35 text-xs">
@@ -1034,7 +1054,7 @@ export function ElectionsView({
                         </span>
                         <span className="text-[11px] text-slate-300">
                           {activeStageGate.voting.allowed
-                            ? 'Urnas abertas (Horário de Brasília)'
+                            ? 'Urnas abertas (Horário de Londres)'
                             : `Votação ${activeStageGate.voting.status}`}
                         </span>
                       </div>
@@ -1051,7 +1071,7 @@ export function ElectionsView({
                                 <p>{activeStageGate.voting.reason}</p>
                                 {activeStageGate.stages[3] && (
                                   <p className="text-[11px] text-slate-400 font-mono-num">
-                                    Janela oficial: {activeStageGate.stages[3].startLabel} — {activeStageGate.stages[3].endLabel} (Brasília)
+                                    Janela oficial: {activeStageGate.stages[3].startLabel} — {activeStageGate.stages[3].endLabel} (Londres)
                                   </p>
                                 )}
                               </div>
@@ -1155,12 +1175,16 @@ export function ElectionsView({
                                     />
                                     <div className="min-w-0">
                                       <div className="flex flex-wrap items-center gap-2">
-                                        {!unaffiliated && (
+                                        {unaffiliated ? (
+                                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-600 text-white">
+                                            Independente
+                                          </span>
+                                        ) : (
                                           <span
                                             className="px-2 py-0.5 rounded text-[10px] font-bold text-white"
                                             style={{ backgroundColor: partyObj.color }}
                                           >
-                                            {partyObj.code}
+                                            {partyObj.shortName}
                                           </span>
                                         )}
                                         <span className="font-bold text-sm">{cand.politicalName}</span>
@@ -1171,7 +1195,7 @@ export function ElectionsView({
                                         </span>
                                       </div>
                                       <div className="text-[11px] text-[var(--ink-soft)] mt-0.5">
-                                        {getNation(cand.nation).name} · {cand.constituency}
+                                        {getContestedHouseLabel(candHouse)} · {getNation(cand.nation).name} · {cand.constituency}
                                       </div>
                                       {cand.manifesto && <p className="text-xs mt-1">{cand.manifesto}</p>}
                                       {cand.judgmentReason && (
@@ -1298,13 +1322,13 @@ export function ElectionsView({
                   Calendário Eleitoral Oficial
                 </h3>
                 <p className="text-xs text-slate-300">
-                  Acompanhe cada etapa em tempo real com status calculado pelo Horário de Brasília.
+                  Acompanhe cada etapa em tempo real com status calculado pelo Horário de Londres.
                 </p>
               </div>
             </div>
             <div className="px-3 py-1.5 rounded-xl bg-[#121F46]/55 border border-[#d4af37]/30 text-xs text-[#f5d77a] font-mono-num flex items-center gap-1.5">
               <Clock className="w-3.5 h-3.5" />
-              <span>Horário de Brasília: {getBrasiliaClockFormatted(brasiliaNow)}</span>
+              <span>Horário de Londres: {getLondonClockFormatted(londonNow)}</span>
             </div>
           </div>
 
@@ -1341,10 +1365,11 @@ export function ElectionsView({
             </div>
           ) : (() => {
             const el = calendarElection;
+            const houseIds = getElectionContestedHouseIds(el);
+            const elFallbackHouseId = getHouseIdFromOffice(el.office);
             const houseTags = getElectionHouseTags(el);
             const scopeBadge = getCalendarScopeBadgeLabel(el);
-            const seatsCount = getElectionSeatCountPt(el);
-            const calGate = getElectionStageGate(el, brasiliaNow);
+            const calGate = getElectionStageGate(el, londonNow);
             const stages = calGate.stages;
 
             return (
@@ -1358,14 +1383,14 @@ export function ElectionsView({
                       <h4 className="font-display text-xl font-bold text-white leading-snug">
                         {sanitizeElectionTitlePt(el.title)}
                       </h4>
+                      <div className="text-xs font-semibold text-amber-200">
+                        {formatElectionHousesAndSeatsPt(el)}
+                      </div>
                       <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#d4af37]/15 border border-[#d4af37]/55 text-[11px] font-bold text-[#f5d77a]">
                         <CalendarDays className="w-3.5 h-3.5 text-[#d4af37] shrink-0" />
                         <span>{scopeBadge}</span>
                       </div>
                     </div>
-                    <span className="px-2.5 py-1 rounded-lg bg-[#111c36] border border-[#d4af37]/30 text-[11px] font-bold font-mono-num text-[#f5d77a] shrink-0">
-                      {seatsCount} cadeira(s)
-                    </span>
                   </div>
 
                   <div className="flex flex-wrap gap-1.5 pt-0.5">
@@ -1384,7 +1409,7 @@ export function ElectionsView({
                 <div className="relative pl-7 space-y-4">
                   <div className="absolute left-[8px] top-2 bottom-2 w-0.5 bg-gradient-to-b from-[#d4af37] via-[#d4af37]/50 to-slate-700" />
                   {stages.map((st) => (
-                    <div key={st.key} className="relative space-y-1">
+                    <div key={st.key} className="relative space-y-2">
                       <span
                         className={`absolute -left-7 top-1 w-4 h-4 rounded-full border-2 ${st.dotClass}`}
                       />
@@ -1395,7 +1420,7 @@ export function ElectionsView({
                         <span
                           className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold tracking-wide ${st.badgeClass}`}
                         >
-                          {st.status}
+                          {getStageBadgeText(st)}
                         </span>
                       </div>
                       <div className="text-xs text-slate-300 font-mono-num">
@@ -1403,6 +1428,98 @@ export function ElectionsView({
                         <span className="mx-1.5 text-[#d4af37]/60">•</span>
                         <span>Fim: {st.endLabel}</span>
                       </div>
+
+                      {st.key === 'candidacy' && (
+                        <div className="mt-2 p-3.5 rounded-2xl bg-[#0e1a3a] border border-[#d4af37]/25 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="flex items-center gap-1.5 text-xs font-bold text-[#f5d77a]">
+                              <Users className="w-3.5 h-3.5 text-[#d4af37]" />
+                              <span>Candidaturas Inscritas ({(el.candidates || []).length})</span>
+                            </span>
+                            <span className="text-[10px] text-slate-400">
+                              Lista pública em tempo real
+                            </span>
+                          </div>
+
+                          <div className={`grid grid-cols-1 ${houseIds.length > 1 ? 'md:grid-cols-2' : ''} gap-3`}>
+                            {houseIds.map((hId) => {
+                              const list = (el.candidates || []).filter(
+                                (c) => (c.houseId || elFallbackHouseId) === hId
+                              );
+                              return (
+                                <div
+                                  key={hId}
+                                  className="rounded-xl bg-[#121F46]/90 border border-white/10 p-3 space-y-2"
+                                >
+                                  <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-1.5">
+                                    <span className="text-[11px] font-bold text-amber-200">
+                                      {getContestedHouseLabel(hId)}
+                                    </span>
+                                    <span className="text-[10px] font-mono-num text-slate-300">
+                                      {list.length} inscrito(s)
+                                    </span>
+                                  </div>
+                                  {list.length === 0 ? (
+                                    <p className="text-[11px] text-slate-400 py-1.5">
+                                      Nenhuma candidatura inscrita nesta casa ainda.
+                                    </p>
+                                  ) : (
+                                    <div className="space-y-2">
+                                      {list.map((cand) => {
+                                        const cit = citizensById.get(cand.userId);
+                                        const unaffiliated = isUnaffiliatedParty(cand.party);
+                                        const partyObj = getParty(cand.party);
+                                        const barColor = unaffiliated ? '#64748B' : partyObj.color;
+                                        const stMeta = CANDIDATE_STATUS_META[cand.status || 'pending'];
+                                        return (
+                                          <div
+                                            key={`${hId}-${cand.userId}`}
+                                            className="flex items-center gap-2.5 p-2 rounded-lg bg-[#0b1533] border border-white/10"
+                                          >
+                                            <CitizenAvatar
+                                              avatarUrl={cit?.avatarUrl}
+                                              avatar={cit?.avatar}
+                                              name={cand.politicalName}
+                                              partyColor={barColor}
+                                              sizeClass="w-9 h-9"
+                                              textClass="text-sm"
+                                              roundedClass="rounded-lg"
+                                            />
+                                            <div className="min-w-0 flex-1 space-y-1">
+                                              <div className="text-xs font-bold text-white truncate">
+                                                {cand.politicalName}
+                                              </div>
+                                              <div className="flex flex-wrap items-center gap-1.5">
+                                                {unaffiliated ? (
+                                                  <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-600 text-white">
+                                                    Independente
+                                                  </span>
+                                                ) : (
+                                                  <span
+                                                    className="px-1.5 py-0.5 rounded text-[9px] font-bold text-white"
+                                                    style={{ backgroundColor: partyObj.color }}
+                                                  >
+                                                    {partyObj.shortName}
+                                                  </span>
+                                                )}
+                                                <span
+                                                  className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${stMeta.className}`}
+                                                >
+                                                  {stMeta.label}
+                                                </span>
+                                              </div>
+                                            </div>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
