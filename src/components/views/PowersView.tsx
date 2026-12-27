@@ -15,6 +15,7 @@ import {
   Receipt,
   Scale,
   ScrollText,
+  ShieldAlert,
   ShieldCheck,
   TrendingUp,
   Users,
@@ -312,7 +313,7 @@ export function PowersView({
   const [cartorioInitialService, setCartorioInitialService] = useState<NotaryServiceId | undefined>(() =>
     extractCartorioService(initialSub)
   );
-  const [commonsSub, setCommonsSub] = useState<'plenario' | 'bancadas' | 'pauta' | 'sessoes'>('plenario');
+  const [commonsSub, setCommonsSub] = useState<'plenario' | 'bancadas' | 'mocoes' | 'pauta' | 'comites'>('plenario');
   const [lordsSub, setLordsSub] = useState<'plenario' | 'bancadas' | 'revisao' | 'sessoes'>('plenario');
 
   useEffect(() => {
@@ -767,9 +768,9 @@ export function PowersView({
       setCpiTitle('');
       setCpiTarget('');
       setCpiReason('');
-      onNotify('Requerimento de Comissão de Inquérito protocolado em Westminster!');
+      onNotify('Requerimento de Comitê Seleto (Inquérito Parlamentar) protocolado na Câmara dos Comuns!');
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao abrir comissão.');
+      onNotify(err instanceof Error ? err.message : 'Erro ao abrir inquérito parlamentar.');
     } finally {
       setBusy(false);
     }
@@ -780,9 +781,9 @@ export function PowersView({
     try {
       const next = await supportCPI(cpiId, sessionToken);
       onSnapshot(next);
-      onNotify('Apoio registrado na comissão de inquérito!');
+      onNotify('Apoio parlamentar registrado no Inquérito!');
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao apoiar comissão.');
+      onNotify(err instanceof Error ? err.message : 'Erro ao apoiar inquérito parlamentar.');
     } finally {
       setBusy(false);
     }
@@ -2244,17 +2245,6 @@ export function PowersView({
 
           {execSub === 'chefia' && (
             <>
-          <InstitutionInternalElectionBanner
-            institutionKeys={['union_pm']}
-            world={world}
-            me={me}
-            citizens={citizens}
-            internalElections={internalElections}
-            isRoyalAdmin={isRoyalAdmin}
-            sessionToken={sessionToken}
-            onSnapshot={onSnapshot}
-            onNotify={onNotify}
-          />
 
           {/* Convite Real Pendente para o Líder Parlamentar Aceitar */}
           {world.pmNomination?.status === 'invited' &&
@@ -4141,8 +4131,14 @@ export function PowersView({
             {[
               { id: 'plenario' as const, label: 'Plenário ao Vivo', icon: Landmark, iconColor: 'text-sky-400' },
               { id: 'bancadas' as const, label: `Bancadas & Mesa (${(world.commonsSeats || []).length}/${COMMONS_SEATS_CAPACITY})`, icon: Users, iconColor: 'text-sky-300' },
+              {
+                id: 'mocoes' as const,
+                label: `Moção de Desconfiança${world.commonsNoConfidence?.status === 'open' || world.governmentFormation?.status === 'open' ? ' (Ativa)' : ''}`,
+                icon: ShieldAlert,
+                iconColor: world.commonsNoConfidence?.status === 'open' || world.governmentFormation?.status === 'open' ? 'text-rose-400' : 'text-rose-400',
+              },
               { id: 'pauta' as const, label: `Pauta & Leis (${commonsBills.length})`, icon: ScrollText, iconColor: 'text-amber-400' },
-              { id: 'sessoes' as const, label: `Sessões, Atas & CPIs (${cpis.length})`, icon: CalendarClock, iconColor: 'text-sky-400' },
+              { id: 'comites' as const, label: `Comitê Seleto & Atas (${cpis.length})`, icon: CalendarClock, iconColor: 'text-sky-400' },
             ].map((tab) => {
               const Icon = tab.icon;
               const active = commonsSub === tab.id;
@@ -4166,160 +4162,200 @@ export function PowersView({
 
           {commonsSub === 'plenario' && (
             <>
-          {activeVotingBudget && (
-            <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-900/40 to-blue-900/40 border border-emerald-400/40 flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-0.5 text-xs">
-                <div className="font-bold text-emerald-300">
-                  Orçamento em Votação na Câmara dos Comuns · {activeVotingBudget.title}
-                </div>
-                <div className="text-[var(--ink-soft)] font-mono-num">
-                  Total: {formatGBP(activeVotingBudget.totalGBP)} · Sim {activeVotingBudget.yesVotes} / Reprovar {activeVotingBudget.noVotes}
-                </div>
-                {activeVotingBudget.auditOpinion && (
-                  <div className="text-[11px] text-emerald-200 pt-0.5">
-                    Parecer do Tribunal de Contas Nacional:{' '}
-                    <strong>
-                      {activeVotingBudget.auditOpinion.verdict === 'favorable'
-                        ? 'Favorável'
-                        : activeVotingBudget.auditOpinion.verdict === 'reservations'
-                        ? 'Com Ressalvas'
-                        : 'Contrário'}
-                    </strong>{' '}
-                    — {activeVotingBudget.auditOpinion.summary}
+              {/* Notificação urgente de Moção de Desconfiança aberta no Plenário */}
+              {world.commonsNoConfidence?.status === 'open' && (
+                <div className="p-4 rounded-2xl bg-rose-500/15 border border-rose-400/50 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div className="flex items-center gap-2 text-rose-200">
+                    <ShieldAlert className="w-5 h-5 shrink-0 text-rose-400" />
+                    <div>
+                      <strong className="text-white text-sm">Moção de Desconfiança em Votação (24h)!</strong>
+                      <div className="text-rose-200/90">A Câmara dos Comuns delibera a queda do Governo {world.commonsNoConfidence.targetPmName}. Maioria necessária: 4 de 7 deputados.</div>
+                    </div>
                   </div>
-                )}
-              </div>
-              {!isRoyalAdmin && !activeVotingBudget.votedBy.includes(me.userId) && (
-                <div className="flex gap-2">
                   <button
                     type="button"
-                    disabled={busy}
-                    onClick={() => handleVoteBudget(activeVotingBudget.id, true)}
-                    className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold"
+                    onClick={() => setCommonsSub('mocoes')}
+                    className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs shadow-sm"
                   >
-                    Aprovar Orçamento
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => handleVoteBudget(activeVotingBudget.id, false)}
-                    className="px-3.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-bold"
-                  >
-                    Reprovar (Refazer)
+                    Votar / Acompanhar Moção
                   </button>
                 </div>
               )}
-            </div>
-          )}
 
-          <InstitutionInternalElectionBanner
-            institutionKeys={['commons_leadership', 'union_pm']}
-            world={world}
-            me={me}
-            citizens={citizens}
-            internalElections={internalElections}
-            isRoyalAdmin={isRoyalAdmin}
-            sessionToken={sessionToken}
-            onSnapshot={onSnapshot}
-            onNotify={onNotify}
-          />
+              {/* Notificação urgente de Formação de Novo Governo */}
+              {world.governmentFormation?.status === 'open' && (
+                <div className="p-4 rounded-2xl bg-amber-500/15 border border-amber-400/50 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div className="flex items-center gap-2 text-amber-200">
+                    <Landmark className="w-5 h-5 shrink-0 text-amber-400" />
+                    <div>
+                      <strong className="text-white text-sm">Janela de Formação de Novo Governo Aberta (48h)!</strong>
+                      <div className="text-amber-200/90">O gabinete anterior caiu. Deputados dos Comuns articulam apoio formal de 4 de 7 assentos para empossar o novo Primeiro-Ministro.</div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCommonsSub('mocoes')}
+                    className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs shadow-sm"
+                  >
+                    Articular / Declarar Apoio
+                  </button>
+                </div>
+              )}
 
-          <CommonsNoConfidencePanel
-            world={world}
-            me={me}
-            citizens={citizens}
-            isRoyalAdmin={isRoyalAdmin}
-            onSnapshot={onSnapshot}
-            onNotify={onNotify}
-          />
+              {activeVotingBudget && (
+                <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-900/40 to-blue-900/40 border border-emerald-400/40 flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5 text-xs">
+                    <div className="font-bold text-emerald-300">
+                      Orçamento em Votação na Câmara dos Comuns · {activeVotingBudget.title}
+                    </div>
+                    <div className="text-[var(--ink-soft)] font-mono-num">
+                      Total: {formatGBP(activeVotingBudget.totalGBP)} · Sim {activeVotingBudget.yesVotes} / Reprovar {activeVotingBudget.noVotes}
+                    </div>
+                    {activeVotingBudget.auditOpinion && (
+                      <div className="text-[11px] text-emerald-200 pt-0.5">
+                        Parecer do Tribunal de Contas Nacional:{' '}
+                        <strong>
+                          {activeVotingBudget.auditOpinion.verdict === 'favorable'
+                            ? 'Favorável'
+                            : activeVotingBudget.auditOpinion.verdict === 'reservations'
+                            ? 'Com Ressalvas'
+                            : 'Contrário'}
+                        </strong>{' '}
+                        — {activeVotingBudget.auditOpinion.summary}
+                      </div>
+                    )}
+                  </div>
+                  {!isRoyalAdmin && !activeVotingBudget.votedBy.includes(me.userId) && (
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleVoteBudget(activeVotingBudget.id, true)}
+                        className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold"
+                      >
+                        Aprovar Orçamento
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleVoteBudget(activeVotingBudget.id, false)}
+                        className="px-3.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-bold"
+                      >
+                        Reprovar (Refazer)
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Plenário & Sessão ao Vivo (Voz + Texto) — Câmara dos Comuns */}
+              <LiveSessionPanel
+                institutionId="commons"
+                institutionName="Câmara dos Comuns"
+                me={me}
+                world={world}
+                citizens={citizens}
+                bills={bills}
+                isRoyalAdmin={isRoyalAdmin}
+                isPresident={world.speakerCommonsUserId === me.userId}
+                isVicePresident={world.viceSpeakerCommonsUserId === me.userId}
+                userRoleTitle={
+                  world.speakerCommonsUserId === me.userId
+                    ? 'Presidente da Câmara dos Comuns'
+                    : world.viceSpeakerCommonsUserId === me.userId
+                    ? 'Vice-Presidente da Câmara dos Comuns'
+                    : isCommonsMP
+                    ? 'Membro do Parlamento (Deputado)'
+                    : 'Cidadão Observador'
+                }
+                queueButtonLabel="Pedir a Palavra"
+                onSnapshot={onSnapshot}
+                onNotify={onNotify}
+              />
             </>
           )}
 
           {commonsSub === 'bancadas' && (
             <>
-          <HemicycleBar
-            title="Bancadas da Câmara dos Comuns"
-            subtitle={`Presidência: ${world.speakerCommonsName || 'Vaga'} · Vice-Presidência: ${world.viceSpeakerCommonsName || 'Vaga'}`}
-            capacity={COMMONS_SEATS_CAPACITY}
-            seats={world.commonsSeats || []}
-            citizens={citizens}
-            seatRoleLabel="Deputado(a) dos Comuns"
-            president={{
-              userId: world.speakerCommonsUserId,
-              nome: world.speakerCommonsName,
-              titleLabel: 'Presidente da Câmara dos Comuns',
-              emptyLabel: 'Vago — Deputados podem assumir',
-            }}
-            vicePresident={{
-              userId: world.viceSpeakerCommonsUserId,
-              nome: world.viceSpeakerCommonsName,
-              titleLabel: 'Vice-Presidente da Câmara dos Comuns',
-              emptyLabel: 'Cargo Vago',
-            }}
-            canClaimLeadership={isCommonsMP && !isRoyalAdmin}
-            onClaimPresident={() => handleClaimSpeaker('commons', 'president')}
-            onClaimVice={() => handleClaimSpeaker('commons', 'vice')}
-            accentColor="#047857"
-          />
+              <HemicycleBar
+                title="Bancadas da Câmara dos Comuns"
+                subtitle={`Presidência: ${world.speakerCommonsName || 'Vaga'} · Vice-Presidência: ${world.viceSpeakerCommonsName || 'Vaga'}`}
+                capacity={COMMONS_SEATS_CAPACITY}
+                seats={world.commonsSeats || []}
+                citizens={citizens}
+                seatRoleLabel="Deputado(a) dos Comuns"
+                president={{
+                  userId: world.speakerCommonsUserId,
+                  nome: world.speakerCommonsName,
+                  titleLabel: 'Presidente da Câmara dos Comuns',
+                  emptyLabel: 'Vago — Deputados podem assumir',
+                }}
+                vicePresident={{
+                  userId: world.viceSpeakerCommonsUserId,
+                  nome: world.viceSpeakerCommonsName,
+                  titleLabel: 'Vice-Presidente da Câmara dos Comuns',
+                  emptyLabel: 'Cargo Vago',
+                }}
+                canClaimLeadership={isCommonsMP && !isRoyalAdmin}
+                onClaimPresident={() => handleClaimSpeaker('commons', 'president')}
+                onClaimVice={() => handleClaimSpeaker('commons', 'vice')}
+                accentColor="#047857"
+              />
 
-          {isCommonsMP && (!world.speakerCommonsUserId || !world.viceSpeakerCommonsUserId) && (
-            <div className="p-4 rounded-2xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-100 flex flex-wrap items-center justify-between gap-3">
-              <div className="text-xs">
-                <strong>Você ocupa um assento na Câmara dos Comuns!</strong> Assuma um dos cargos vagos da Mesa Diretora para conduzir as sessões plenárias.
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {!world.speakerCommonsUserId && !isCommonsSpeaker && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => handleClaimSpeaker('commons', 'president')}
-                    className="px-3.5 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold whitespace-nowrap"
-                  >
-                    Assumir Presidência dos Comuns
-                  </button>
-                )}
-                {!world.viceSpeakerCommonsUserId && !isCommonsViceSpeaker && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => handleClaimSpeaker('commons', 'vice')}
-                    className="px-3.5 py-2 rounded-xl bg-sky-600 text-white text-xs font-bold whitespace-nowrap"
-                  >
-                    Assumir Vice-Presidência dos Comuns
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
+              <InstitutionInternalElectionBanner
+                institutionKeys={['commons_leadership']}
+                world={world}
+                me={me}
+                citizens={citizens}
+                internalElections={internalElections}
+                isRoyalAdmin={isRoyalAdmin}
+                sessionToken={sessionToken}
+                onSnapshot={onSnapshot}
+                onNotify={onNotify}
+              />
+
+              {isCommonsMP && (!world.speakerCommonsUserId || !world.viceSpeakerCommonsUserId) && (
+                <div className="p-4 rounded-2xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-100 flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-xs">
+                    <strong>Você ocupa um assento na Câmara dos Comuns!</strong> Assuma um dos cargos vagos da Mesa Diretora para conduzir as sessões plenárias.
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {!world.speakerCommonsUserId && !isCommonsSpeaker && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleClaimSpeaker('commons', 'president')}
+                        className="px-3.5 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold whitespace-nowrap"
+                      >
+                        Assumir Presidência dos Comuns
+                      </button>
+                    )}
+                    {!world.viceSpeakerCommonsUserId && !isCommonsViceSpeaker && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleClaimSpeaker('commons', 'vice')}
+                        className="px-3.5 py-2 rounded-xl bg-sky-600 text-white text-xs font-bold whitespace-nowrap"
+                      >
+                        Assumir Vice-Presidência dos Comuns
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
             </>
           )}
 
-          {commonsSub === 'plenario' && (
+          {commonsSub === 'mocoes' && (
             <>
-          {/* Plenário & Sessão ao Vivo (Voz + Texto) — Câmara dos Comuns */}
-          <LiveSessionPanel
-            institutionId="commons"
-            institutionName="Câmara dos Comuns"
-            me={me}
-            world={world}
-            citizens={citizens}
-            bills={bills}
-            isRoyalAdmin={isRoyalAdmin}
-            isPresident={world.speakerCommonsUserId === me.userId}
-            isVicePresident={world.viceSpeakerCommonsUserId === me.userId}
-            userRoleTitle={
-              world.speakerCommonsUserId === me.userId
-                ? 'Presidente da Câmara dos Comuns'
-                : world.viceSpeakerCommonsUserId === me.userId
-                ? 'Vice-Presidente da Câmara dos Comuns'
-                : isCommonsMP
-                ? 'Membro do Parlamento (Deputado)'
-                : 'Cidadão Observador'
-            }
-            queueButtonLabel="Pedir a Palavra"
-            onSnapshot={onSnapshot}
-            onNotify={onNotify}
-          />
+              <CommonsNoConfidencePanel
+                world={world}
+                me={me}
+                citizens={citizens}
+                isRoyalAdmin={isRoyalAdmin}
+                onSnapshot={onSnapshot}
+                onNotify={onNotify}
+              />
             </>
           )}
 
@@ -4471,7 +4507,7 @@ export function PowersView({
             </>
           )}
 
-          {commonsSub === 'sessoes' && (
+          {commonsSub === 'comites' && (
             <>
           {renderSessionPanel(
             'commons',
@@ -4481,75 +4517,95 @@ export function PowersView({
             isCommonsMP
           )}
 
-          {/* CPIs Section */}
+          {/* Comitês Seletos (Select Committees) & Inquéritos Parlamentares */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <form onSubmit={handleCreateCPI} className="lg:col-span-5 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 h-fit">
-              <h3 className="font-display text-lg font-bold">Abrir Comissão Parlamentar de Inquérito</h3>
-              {isRoyalAdmin ? (
-                <p className="text-xs text-[var(--ink-soft)]">Comissões de inquérito são instauradas por parlamentares e cidadãos.</p>
-              ) : (
-                <>
-                  <input
-                    type="text"
-                    required
-                    value={cpiTitle}
-                    onChange={(e) => setCpiTitle(e.target.value)}
-                    placeholder="Nome da Comissão Parlamentar de Inquérito"
-                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                  />
-                  <input
-                    type="text"
-                    required
-                    value={cpiTarget}
-                    onChange={(e) => setCpiTarget(e.target.value)}
-                    placeholder="Órgão ou autoridade investigada"
-                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                  />
-                  <textarea
-                    rows={2}
-                    value={cpiReason}
-                    onChange={(e) => setCpiReason(e.target.value)}
-                    placeholder="Fato determinado da investigação..."
-                    className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                  />
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="w-full py-2 px-4 rounded-xl bg-rose-600 text-white text-xs font-bold"
-                  >
-                    Protocolar Comissão
-                  </button>
-                </>
-              )}
-            </form>
+            {isCommonsMP && !isRoyalAdmin ? (
+              <form onSubmit={handleCreateCPI} className="lg:col-span-5 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 h-fit">
+                <div className="flex items-center gap-2 text-[#d4af37]">
+                  <ScrollText className="w-5 h-5 shrink-0" />
+                  <h3 className="font-display text-base sm:text-lg font-bold text-white">Instaurar Comitê Seleto (Inquérito)</h3>
+                </div>
+                <p className="text-xs text-[var(--ink-soft)]">
+                  Como deputado(a) da Câmara dos Comuns, protocole a abertura de um <strong>Comitê Seleto (Inquérito Parlamentar)</strong> para fiscalizar órgãos públicos, ministérios ou autoridades.
+                </p>
+                <input
+                  type="text"
+                  required
+                  value={cpiTitle}
+                  onChange={(e) => setCpiTitle(e.target.value)}
+                  placeholder="Assunto / Título do Comitê Seleto"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                />
+                <input
+                  type="text"
+                  required
+                  value={cpiTarget}
+                  onChange={(e) => setCpiTarget(e.target.value)}
+                  placeholder="Órgão, ministério ou autoridade investigada"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                />
+                <textarea
+                  rows={3}
+                  value={cpiReason}
+                  onChange={(e) => setCpiReason(e.target.value)}
+                  placeholder="Fato determinado e fundamentação do inquérito parlamentar..."
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                />
+                <button
+                  type="submit"
+                  disabled={busy || !cpiTitle.trim() || !cpiTarget.trim()}
+                  className="w-full py-2.5 px-4 rounded-xl bg-[#012169] hover:bg-[#1a388b] text-white text-xs font-bold disabled:opacity-50 shadow-sm"
+                >
+                  Protocolar Inquérito Parlamentar
+                </button>
+              </form>
+            ) : (
+              <div className="lg:col-span-5 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 h-fit">
+                <div className="flex items-center gap-2 text-[#d4af37]">
+                  <ShieldCheck className="w-5 h-5 shrink-0" />
+                  <h3 className="font-display text-base sm:text-lg font-bold text-white">Comitê Seleto (Select Committee)</h3>
+                </div>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  A instauração e a assinatura de <strong>Inquéritos Parlamentares (Comitês Seletos)</strong> é uma prerrogativa constitucional restrita exclusivamente aos <strong>7 deputados (MPs)</strong> com assento ativo na Câmara dos Comuns.
+                </p>
+                <div className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs text-slate-400">
+                  {isRoyalAdmin
+                    ? 'A Família Real e a Administração não interferem na abertura de inquéritos parlamentares.'
+                    : 'Cidadãos e membros de outras casas podem acompanhar os relatórios e comitês instaurados nesta seção.'}
+                </div>
+              </div>
+            )}
 
             <div className="lg:col-span-7 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
-              <h3 className="font-display text-lg font-bold">Comissões de Inquérito ({cpis.length})</h3>
+              <h3 className="font-display text-base sm:text-lg font-bold text-white">
+                Comitês Seletos &amp; Inquéritos Parlamentares ({cpis.length})
+              </h3>
               {cpis.length === 0 ? (
-                <p className="text-xs text-[var(--ink-soft)]">Nenhuma comissão de inquérito instaurada ainda.</p>
+                <p className="text-xs text-[var(--ink-soft)]">Nenhum inquérito parlamentar aberto no momento na Câmara dos Comuns.</p>
               ) : (
                 <div className="space-y-2.5">
                   {cpis.map((cpi) => {
                     const signed = cpi.supporters.includes(me.userId);
                     return (
-                      <div key={cpi.id} className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex items-center justify-between gap-3">
-                        <div>
-                          <div className="text-[11px] text-[var(--ink-soft)]">
-                            {cpi.status === 'active' ? 'COMISSÃO INSTAURADA' : 'Coletando assinaturas'} · Alvo: {cpi.target}
+                      <div key={cpi.id} className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex flex-wrap items-center justify-between gap-3">
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="text-[11px] font-bold text-[#d4af37]">
+                            {cpi.status === 'active' ? 'INQUÉRITO ATIVO (INSTAURADO)' : 'Coletando assinaturas parlamentares'} · Alvo: {cpi.target}
                           </div>
-                          <div className="text-sm font-bold">{cpi.title}</div>
-                          <div className="text-xs text-[var(--ink-soft)]">{cpi.reason}</div>
+                          <div className="text-sm font-bold text-white leading-snug">{cpi.title}</div>
+                          {cpi.reason && <div className="text-xs text-[var(--ink-soft)]">{cpi.reason}</div>}
+                          <div className="text-[10px] text-slate-400">Autor(a): {cpi.authorName}</div>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
-                          <span className="text-xs font-mono-num font-bold">{cpi.supporters.length}/3 assinaturas</span>
-                          {!isRoyalAdmin && !signed && (
+                          <span className="text-xs font-mono-num font-bold text-slate-200">{cpi.supporters.length}/3 assinaturas de MPs</span>
+                          {!isRoyalAdmin && isCommonsMP && !signed && (
                             <button
                               type="button"
                               disabled={busy}
                               onClick={() => handleSupportCPI(cpi.id)}
-                              className="px-3 py-1.5 rounded-lg bg-[#012169] text-white text-xs font-bold"
+                              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-xs"
                             >
-                              Assinar
+                              Apoiar Inquérito
                             </button>
                           )}
                         </div>

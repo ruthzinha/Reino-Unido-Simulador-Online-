@@ -342,21 +342,43 @@ export function PartyRebellionPanel({
         </div>
       )}
 
-      {/* Botão para Abrir Nova Moção de Desconfiança Interna */}
-      {canOpen && !showOpenForm && (
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <div className="text-xs text-slate-300">
-            Alvo atual: <strong className="text-white">{world.pmName}</strong> (Líder e PM)
-          </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => setShowOpenForm(true)}
-            className="px-4 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/35 border border-rose-400/50 text-rose-200 text-xs font-bold inline-flex items-center gap-1.5"
-          >
-            <AlertTriangle className="w-3.5 h-3.5" />
-            <span>Iniciar Moção de Desconfiança Interna</span>
-          </button>
+      {/* Estado e Ações quando não há rebelião nem eleição interna aberta */}
+      {motion?.status !== 'open' && leadershipEl?.status !== 'open' && (
+        <div className="pt-2 border-t border-white/10 space-y-2.5">
+          {!hasActivePmInParty && (
+            <div className="p-3 rounded-xl bg-[#172554] border border-blue-400/20 text-xs text-slate-300">
+              O Primeiro-Ministro atual não pertence a esta legenda. A Moção de Desconfiança Interna Partidária aplica-se exclusivamente à bancada do partido governista na Câmara dos Comuns.
+            </div>
+          )}
+
+          {hasActivePmInParty && cooldownLeftMs > 0 && (
+            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-200">
+              Trava de segurança ativa: É necessário aguardar o período de resfriamento de 7 dias após uma votação para abrir nova moção (restando {formatSuccessionDuration(cooldownLeftMs)}).
+            </div>
+          )}
+
+          {hasActivePmInParty && cooldownLeftMs === 0 && !myIsCommonsMp && (
+            <div className="p-3 rounded-xl bg-[#172554] border border-blue-400/20 text-xs text-slate-300">
+              Apenas deputados eleitos com assento na Câmara dos Comuns pertencentes a esta bancada podem protocolar e votar uma Moção de Desconfiança Interna contra o Líder.
+            </div>
+          )}
+
+          {canOpen && !showOpenForm && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs text-slate-300">
+                Alvo atual: <strong className="text-white">{world.pmName}</strong> (Líder do Partido e PM)
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setShowOpenForm(true)}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 border border-rose-400/50 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm"
+              >
+                <AlertTriangle className="w-3.5 h-3.5" />
+                <span>Iniciar Moção de Desconfiança Interna (24h)</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
 

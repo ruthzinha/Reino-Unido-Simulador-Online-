@@ -391,21 +391,49 @@ export function CommonsNoConfidencePanel({
         </div>
       )}
 
-      {/* Botão para Protocolar Moção */}
-      {canOpen && !showOpenForm && (
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <div className="text-xs text-slate-300">
-            Governo atual: <strong className="text-white">{world.pmName}</strong>
-          </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => setShowOpenForm(true)}
-            className="px-4 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/35 border border-rose-400/50 text-rose-200 text-xs font-bold inline-flex items-center gap-1.5"
-          >
-            <AlertTriangle className="w-3.5 h-3.5" />
-            <span>Protocolar Moção de Desconfiança</span>
-          </button>
+      {/* Estado e Ações quando não há moção nem janela de formação aberta */}
+      {motion?.status !== 'open' && formation?.status !== 'open' && (
+        <div className="pt-2 border-t border-white/10 space-y-2.5">
+          {!world.pmUserId && (
+            <div className="p-3 rounded-xl bg-[#172554] border border-blue-400/20 text-xs text-slate-300">
+              Não há Primeiro-Ministro ativo no momento (cargo vago). Moções de desconfiança contra o Governo só podem ser abertas quando há um Primeiro-Ministro empossado.
+            </div>
+          )}
+
+          {world.parliamentDissolved && (
+            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-400/30 text-xs text-rose-200">
+              A Câmara dos Comuns está dissolvida. Uma Eleição Geral Extraordinária foi convocada.
+            </div>
+          )}
+
+          {Boolean(world.pmUserId) && !world.parliamentDissolved && cooldownLeftMs > 0 && (
+            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-200">
+              Trava de segurança ativa: É necessário aguardar o período de resfriamento de 7 dias após uma votação para protocolar uma nova moção (restando {formatSuccessionDuration(cooldownLeftMs)}).
+            </div>
+          )}
+
+          {Boolean(world.pmUserId) && !world.parliamentDissolved && cooldownLeftMs === 0 && !myIsCommonsMp && !isRoyalAdmin && (
+            <div className="p-3 rounded-xl bg-[#172554] border border-blue-400/20 text-xs text-slate-300">
+              Apenas os <strong>7 deputados (MPs) eleitos</strong> com assento na Câmara dos Comuns têm a prerrogativa constitucional de protocolar e votar moções de desconfiança contra o Governo.
+            </div>
+          )}
+
+          {canOpen && !showOpenForm && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs text-slate-300">
+                Governo atual: <strong className="text-white">{world.pmName}</strong>
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setShowOpenForm(true)}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 border border-rose-400/50 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm"
+              >
+                <AlertTriangle className="w-3.5 h-3.5" />
+                <span>Protocolar Moção de Desconfiança (24h)</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
 

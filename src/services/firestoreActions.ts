@@ -4520,12 +4520,22 @@ export async function fsReviewMinuta(
 export async function fsCreateCPI(payload: { title: string; target: string; reason: string }): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
   assertNotImprisoned(me);
+  if (!isCommonsMember(snap.world, me.userId)) {
+    throw new Error('Apenas deputados (MPs) com assento ativo na Câmara dos Comuns podem protocolar a abertura de um Comitê Seleto / Inquérito Parlamentar.');
+  }
+  const cleanTitle = (payload.title || '').trim().slice(0, 120);
+  const cleanTarget = (payload.target || '').trim().slice(0, 120);
+  const cleanReason = (payload.reason || '').trim().slice(0, 400);
+  if (!cleanTitle || !cleanTarget) {
+    throw new Error('Preencha o título e o alvo do inquérito parlamentar.');
+  }
+
   const list = await getExtrasArray<ParliamentaryCPI>('cpis');
   const item: ParliamentaryCPI = {
     id: genId('cpi'),
-    title: payload.title.trim().slice(0, 120),
-    target: payload.target.trim().slice(0, 120),
-    reason: payload.reason.trim().slice(0, 400),
+    title: cleanTitle,
+    target: cleanTarget,
+    reason: cleanReason,
     authorId: me.userId,
     authorName: me.politicalName,
     supporters: [me.userId],
@@ -4538,8 +4548,11 @@ export async function fsCreateCPI(payload: { title: string; target: string; reas
 }
 
 export async function fsSupportCPI(cpiId: string): Promise<GameSnapshot> {
-  const { me } = requireSnapshotAndMe();
+  const { snap, me } = requireSnapshotAndMe();
   assertNotImprisoned(me);
+  if (!isCommonsMember(snap.world, me.userId)) {
+    throw new Error('Apenas deputados (MPs) com assento ativo na Câmara dos Comuns podem apoiar e assinar um Inquérito Parlamentar.');
+  }
   const list = await getExtrasArray<ParliamentaryCPI>('cpis');
   const next = list.map((c) => {
     if (c.id !== cpiId) return c;

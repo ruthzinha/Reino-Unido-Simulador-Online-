@@ -79,8 +79,6 @@ export function isRulingMajorityParty(
   const norm = (partyCode || '').trim().toUpperCase();
   if (!norm || norm === 'IND') return false;
   const seats = world.commonsSeats || [];
-  const partySeats = getPartyCommonsSeats(world, norm);
-  if (partySeats.length === 0) return false;
 
   if (world.pmUserId) {
     const pmSeat = seats.find((s) => s.userId === world.pmUserId);
@@ -89,8 +87,13 @@ export function isRulingMajorityParty(
     if (pmParty === norm) return true;
   }
 
+  const rulingCode = getRulingCommonsPartyCode(world, citizens);
+  if (rulingCode === norm) return true;
+
+  const partySeats = getPartyCommonsSeats(world, norm);
+  if (partySeats.length === 0) return false;
   const majorityParty = getMajorityCommonsPartyCode(world);
-  return majorityParty === norm && partySeats.length > seats.length / 2;
+  return majorityParty === norm;
 }
 
 export function getPmSuccessionCooldownRemainingMs(

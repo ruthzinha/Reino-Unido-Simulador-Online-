@@ -58,6 +58,7 @@ import {
   sanitizeElectionTitlePt,
 } from '../../utils/electionCalendar';
 import { isCitizenCurrentlyImprisoned } from '../../utils/moderation';
+import { isRulingMajorityParty } from '../../utils/pmSuccession';
 import { PartyRebellionPanel } from '../PartyRebellionPanel';
 import { PartyChatPanel } from '../PartyChatPanel';
 import { PartyLogoBadge } from '../PartyLogoBadge';
@@ -66,6 +67,7 @@ import { CitizenAvatar } from '../UkSymbols';
 
 type PartyInternalTab =
   | 'visao_geral'
+  | 'rebeliao'
   | 'filiados'
   | 'mesa'
   | 'chat'
@@ -515,8 +517,21 @@ export function PartyView({
   // =========================================================================
   // FLUXO B: JOGADOR FILIADO — PAINEL INTERNO "MEU PARTIDO"
   // =========================================================================
+  const isRulingParty = isRulingMajorityParty(world, myParty.code, citizens);
+  const partyMotion = myRec.rebellionMotion || null;
+  const partyElection = myRec.leadershipElection || null;
+  const showRebellionTab = isRulingParty || partyMotion !== null || partyElection !== null;
+
   const partyTabs: { id: PartyInternalTab; label: string }[] = [
     { id: 'visao_geral', label: 'Visão Geral' },
+    ...(showRebellionTab
+      ? [
+          {
+            id: 'rebeliao' as const,
+            label: `Rebelião & Liderança${partyMotion?.status === 'open' || partyElection?.status === 'open' ? ' (Ativa)' : ''}`,
+          },
+        ]
+      : []),
     { id: 'filiados', label: `Filiados (${myMembers.length})` },
     { id: 'mesa', label: 'Mesa Diretora' },
     { id: 'chat', label: 'Sede / Chat' },
@@ -778,6 +793,22 @@ export function PartyView({
           </div>
         </div>
       </div>
+      )}
+
+      {/* ABA REBELIÃO & LIDERANÇA PARTIDÁRIA */}
+      {activeTab === 'rebeliao' && (
+        <div className="space-y-5">
+          <PartyRebellionPanel
+            partyCode={myParty.code}
+            partyName={myParty.name}
+            partyRec={myRec}
+            world={world}
+            me={me}
+            citizens={citizens}
+            onSnapshot={onSnapshot}
+            onNotify={onNotify}
+          />
+        </div>
       )}
 
       {/* 2. ABA FILIADOS (X) */}

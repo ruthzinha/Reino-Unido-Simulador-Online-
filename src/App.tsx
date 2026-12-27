@@ -22,6 +22,7 @@ import {
 } from './services/firestoreActions';
 import {
   applySavingsYield,
+  checkAutoResolvePmSuccession,
   checkPlayerApproval,
   claimChristmasGift,
   cleanupExpiredNotifications,
@@ -659,6 +660,16 @@ function ReinoUnidoApp() {
         } finally {
           savingsYieldLockRef.current = false;
         }
+      }
+
+      // 3. Verificação e resolução automática de Moções e Eleições de Liderança do PM
+      try {
+        const pmResolvedSnap = await checkAutoResolvePmSuccession();
+        if (!cancelled && pmResolvedSnap) {
+          setSnapshot(pmResolvedSnap);
+        }
+      } catch {
+        // ignore transient error
       }
     };
 

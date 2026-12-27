@@ -101,7 +101,7 @@ const GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         heading: 'Câmara dos Comuns (Casa Baixa · 7 Cadeiras)',
-        body: 'Casa eleita pelo povo, conduzida exclusivamente por sua Presidência e Vice-Presidência. Debate e vota projetos de lei, analisa o Orçamento, abre Comissões Parlamentares de Inquérito (CPIs) e debate em plenário ao vivo.',
+        body: 'Casa eleita pelo povo, conduzida exclusivamente por sua Presidência e Vice-Presidência. Debate e vota projetos de lei, analisa o Orçamento, instaura Comitês Seletos (Select Committees / Inquéritos Parlamentares) e debate em plenário ao vivo.',
       },
       {
         heading: 'Casa dos Lordes (7 Cadeiras)',

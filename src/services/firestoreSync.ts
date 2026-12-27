@@ -2712,7 +2712,7 @@ export function getActiveBundleOrThrow(): FirebaseBundle {
 }
 
 export function buildCargosDocFromWorld(world: WorldState): Record<string, unknown> {
-  return splitWorldAndCargos(world).cargosDoc;
+  return sanitizeFirestorePayload(splitWorldAndCargos(world).cargosDoc);
 }
 
 export function buildMundoDocFromWorld(world: WorldState, existingMeta?: Record<string, unknown>): Record<string, unknown> {
@@ -2721,7 +2721,7 @@ export function buildMundoDocFromWorld(world: WorldState, existingMeta?: Record<
     adminUserId: typeof existingMeta?.adminUserId === 'string' ? existingMeta.adminUserId : '',
     adminEmail: typeof existingMeta?.adminEmail === 'string' ? existingMeta.adminEmail : '',
   });
-  return mundoDoc;
+  return sanitizeFirestorePayload(mundoDoc);
 }
 
 const LAST_ACCESS_HEARTBEAT_INTERVAL_MS = 3 * 60 * 1000;
