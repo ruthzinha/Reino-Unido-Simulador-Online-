@@ -386,7 +386,7 @@ export function CommonsNoConfidencePanel({
           <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" />
           <div>
             <strong>Câmara dos Comuns dissolvida automaticamente:</strong> o prazo de 48h expirou sem nova maioria
-            (4/7). Uma <strong>Eleição Geral Extraordinária</strong> foi convocada no calendário eleitoral (horário de Londres).
+            (4/7). Uma <strong>Eleição Geral Extraordinária</strong> foi convocada no calendário eleitoral (horário de Brasília).
           </div>
         </div>
       )}

@@ -116,7 +116,7 @@ export function formatSuccessionDuration(ms: number): string {
 }
 
 /**
- * Gera um cronograma eleitoral extraordinário completo no horário de Londres (Europe/London).
+ * Gera um cronograma eleitoral extraordinário completo no horário de Brasília (America/Sao_Paulo).
  * Candidaturas: 24h | Julgamento: 12h | Campanha: 24h | Votação: 24h.
  */
 export function buildExtraordinaryElectionSchedule(now: Date = new Date()): {

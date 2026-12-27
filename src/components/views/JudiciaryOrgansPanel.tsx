@@ -72,7 +72,7 @@ import {
   getContestedHouseLabel,
   getElectionContestedHouseIds,
   getHouseIdFromOffice,
-  getLondonClockFormatted,
+  getBrasiliaClockFormatted,
   getOverdueElectionAlert,
   getScopeBadgeFromHouseIds,
   sanitizeElectionTitlePt,
@@ -318,9 +318,9 @@ export function JudiciaryOrgansPanel({
   const [selectedElecId, setSelectedElecId] = useState<string>(elections[0]?.id || '');
   const [elecTitle, setElecTitle] = useState('Eleições Gerais do Reino Unido');
   const [selectedHouses, setSelectedHouses] = useState<ElectionContestedHouseId[]>(['commons']);
-  const [londonNow, setLondonNow] = useState<Date>(() => new Date());
+  const [brasiliaNow, setBrasiliaNow] = useState<Date>(() => new Date());
   useEffect(() => {
-    const id = window.setInterval(() => setLondonNow(new Date()), 30000);
+    const id = window.setInterval(() => setBrasiliaNow(new Date()), 30000);
     return () => window.clearInterval(id);
   }, []);
   const initialElecSchedule = buildDefaultElectionSchedule();
@@ -3518,7 +3518,7 @@ export function JudiciaryOrgansPanel({
                     ) : (
                       <div className="space-y-2 max-h-72 overflow-y-auto">
                         {elections.map((el) => {
-                          const elOverdue = getOverdueElectionAlert(el, londonNow);
+                          const elOverdue = getOverdueElectionAlert(el, brasiliaNow);
                           return (
                             <button
                               key={el.id}
@@ -3637,7 +3637,7 @@ export function JudiciaryOrgansPanel({
                         </div>
 
                         {(() => {
-                          const overdue = getOverdueElectionAlert(activeElection, londonNow);
+                          const overdue = getOverdueElectionAlert(activeElection, brasiliaNow);
                           const pendingCandsCount = (activeElection.candidates || []).filter(
                             (c) => (c.status || 'pending') === 'pending'
                           ).length;
@@ -3687,14 +3687,14 @@ export function JudiciaryOrgansPanel({
                           <div className="space-y-2 pt-2 border-t border-[var(--line)]">
                             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                               <span className="font-bold text-[#f5d77a]">
-                                Cronograma Vigente (Horário de Londres)
+                                Cronograma Vigente (Horário de Brasília)
                               </span>
                               <span className="font-mono-num text-slate-300">
-                                Londres: {getLondonClockFormatted(londonNow)}
+                                Brasília: {getBrasiliaClockFormatted(brasiliaNow)}
                               </span>
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
-                              {buildElectionTimelineStages(activeElection, londonNow).map((st) => (
+                              {buildElectionTimelineStages(activeElection, brasiliaNow).map((st) => (
                                 <div
                                   key={st.key}
                                   className="p-2.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-1"
@@ -3722,7 +3722,7 @@ export function JudiciaryOrgansPanel({
                           <form onSubmit={handleSaveCal} className="p-3.5 rounded-xl bg-[var(--paper)] border border-[var(--line)] space-y-2.5 text-xs">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="text-[11px] font-bold text-[#f5d77a]">
-                                Editar Cronograma Oficial (Horário de Londres)
+                                Editar Cronograma Oficial (Horário de Brasília)
                               </div>
                               <button
                                 type="button"
@@ -4058,7 +4058,7 @@ export function JudiciaryOrgansPanel({
                         <div className="space-y-2 pt-2 border-t border-white/10">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="font-bold text-[#f5d77a]">
-                              Calendário Oficial (4 Etapas · Horário de Londres)
+                              Calendário Oficial (4 Etapas · Horário de Brasília)
                             </div>
                             <button
                               type="button"

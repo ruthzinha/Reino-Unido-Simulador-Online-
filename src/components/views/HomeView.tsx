@@ -254,7 +254,7 @@ export function HomeView({
         badge: 'Urna',
         colorClass: 'bg-rose-500 text-white',
         title: el.title,
-        subtitle: 'Votação aberta agora (Horário de Londres).',
+        subtitle: 'Votação aberta agora (Horário de Brasília).',
         actionLabel: 'Votar',
         onClick: () => onNavigate('elections'),
       });

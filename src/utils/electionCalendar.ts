@@ -394,8 +394,8 @@ export function getLondonClockFormatted(now: Date = new Date()): string {
 
 /**
  * Normalizes any stored date string ("YYYY-MM-DDTHH:mm", "YYYY-MM-DD HH:mm",
- * "DD/MM/YYYY HH:mm", or full ISO timestamp) into "YYYY-MM-DDTHH:mm" in London time
- * (Europe/London) for <input type="datetime-local"> controls.
+ * "DD/MM/YYYY HH:mm", or full ISO timestamp) into "YYYY-MM-DDTHH:mm" in Brasília time
+ * (America/Sao_Paulo) for <input type="datetime-local"> controls.
  */
 export function toDatetimeLocalInputValue(raw?: string): string {
   if (!raw || !raw.trim()) return '';
@@ -415,8 +415,8 @@ export function toDatetimeLocalInputValue(raw?: string): string {
 
   const parsed = Date.parse(s);
   if (!Number.isNaN(parsed)) {
-    const londonMs = getLondonNowComparableMs(new Date(parsed));
-    const dt = new Date(londonMs);
+    const brasiliaMs = getBrasiliaNowComparableMs(new Date(parsed));
+    const dt = new Date(brasiliaMs);
     const y = dt.getUTCFullYear();
     const mo = String(dt.getUTCMonth() + 1).padStart(2, '0');
     const d = String(dt.getUTCDate()).padStart(2, '0');
@@ -451,21 +451,21 @@ function formatComparableMsToLocalInput(ms: number): string {
 
 /**
  * Generates a complete sequential 4-stage electoral schedule starting today (now)
- * in London time (Europe/London):
+ * in Brasília time (America/Sao_Paulo):
  * Candidacy: 24h | Judgment: 12h | Campaign: 24h | Voting: 24h.
  */
 export function buildDefaultElectionSchedule(now: Date = new Date()): ElectionScheduleFields {
-  const baseLondonMs = getLondonNowComparableMs(now);
+  const baseBrMs = getBrasiliaNowComparableMs(now);
   const H = 60 * 60 * 1000;
   return {
-    candidacyStart: formatComparableMsToLocalInput(baseLondonMs),
-    candidacyEnd: formatComparableMsToLocalInput(baseLondonMs + 24 * H),
-    judgmentStart: formatComparableMsToLocalInput(baseLondonMs + 24 * H),
-    judgmentEnd: formatComparableMsToLocalInput(baseLondonMs + 36 * H),
-    campaignStart: formatComparableMsToLocalInput(baseLondonMs + 36 * H),
-    campaignEnd: formatComparableMsToLocalInput(baseLondonMs + 60 * H),
-    votingStart: formatComparableMsToLocalInput(baseLondonMs + 60 * H),
-    votingEnd: formatComparableMsToLocalInput(baseLondonMs + 84 * H),
+    candidacyStart: formatComparableMsToLocalInput(baseBrMs),
+    candidacyEnd: formatComparableMsToLocalInput(baseBrMs + 24 * H),
+    judgmentStart: formatComparableMsToLocalInput(baseBrMs + 24 * H),
+    judgmentEnd: formatComparableMsToLocalInput(baseBrMs + 36 * H),
+    campaignStart: formatComparableMsToLocalInput(baseBrMs + 36 * H),
+    campaignEnd: formatComparableMsToLocalInput(baseBrMs + 60 * H),
+    votingStart: formatComparableMsToLocalInput(baseBrMs + 60 * H),
+    votingEnd: formatComparableMsToLocalInput(baseBrMs + 84 * H),
   };
 }
 
@@ -548,8 +548,8 @@ export function validateElectionSchedule(
 }
 
 /**
- * Parses a datetime-local string ("YYYY-MM-DDTHH:mm") or date ("DD/MM/YYYY HH:mm")
- * into the same comparable UTC-like millisecond space as getLondonNowComparableMs().
+ * Parses a datetime-local string ("YYYY-MM-DDTHH:mm") or Brazilian date ("DD/MM/YYYY HH:mm")
+ * into the same comparable UTC-like millisecond space as getBrasiliaNowComparableMs().
  */
 export function parseElectionDateTimeMs(raw?: string): number | null {
   if (!raw || !raw.trim()) return null;
@@ -569,10 +569,10 @@ export function parseElectionDateTimeMs(raw?: string): number | null {
     return Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), 0);
   }
 
-  // Full ISO timestamp with timezone offset (Z or ±HH:mm) -> convert instant to London wall clock
+  // Full ISO timestamp with timezone offset (Z or ±HH:mm) -> convert instant to Brasília wall clock
   const parsed = Date.parse(s);
   if (!Number.isNaN(parsed)) {
-    return getLondonNowComparableMs(new Date(parsed));
+    return getBrasiliaNowComparableMs(new Date(parsed));
   }
 
   return null;
@@ -614,7 +614,7 @@ function resolveStageBadge(
   electionStatus: Election['status'],
   startRaw: string,
   endRaw: string,
-  londonNowMs: number
+  brasiliaNowMs: number
 ): StageBadgeStatus {
   if (electionStatus === 'finished') return 'ENCERRADO';
 
@@ -622,12 +622,12 @@ function resolveStageBadge(
   const endMs = parseElectionDateTimeMs(endRaw);
 
   if (startMs !== null || endMs !== null) {
-    if (endMs !== null && londonNowMs > endMs) return 'ENCERRADO';
-    if (startMs !== null && londonNowMs < startMs) return 'AGUARDANDO';
-    if (startMs !== null && londonNowMs >= startMs && (endMs === null || londonNowMs <= endMs)) {
+    if (endMs !== null && brasiliaNowMs > endMs) return 'ENCERRADO';
+    if (startMs !== null && brasiliaNowMs < startMs) return 'AGUARDANDO';
+    if (startMs !== null && brasiliaNowMs >= startMs && (endMs === null || brasiliaNowMs <= endMs)) {
       return 'EM ANDAMENTO';
     }
-    if (startMs === null && endMs !== null && londonNowMs <= endMs) {
+    if (startMs === null && endMs !== null && brasiliaNowMs <= endMs) {
       return 'EM ANDAMENTO';
     }
   }
@@ -671,7 +671,7 @@ export function buildElectionTimelineStages(
   el: Election,
   now: Date = new Date()
 ): ElectionTimelineStage[] {
-  const londonNowMs = getLondonNowComparableMs(now);
+  const brasiliaNowMs = getBrasiliaNowComparableMs(now);
   const defs: Array<{
     key: ElectionTimelineStage['key'];
     number: number;
@@ -710,7 +710,7 @@ export function buildElectionTimelineStages(
   ];
 
   return defs.map((d) => {
-    const status = resolveStageBadge(d.key, el.status, d.startRaw, d.endRaw, londonNowMs);
+    const status = resolveStageBadge(d.key, el.status, d.startRaw, d.endRaw, brasiliaNowMs);
     const styles = styleForStatus(status);
     return {
       ...d,
@@ -736,8 +736,8 @@ export interface ElectionStageGateResult {
 
 /**
  * Evaluates whether candidacy registration and ballot voting are currently unlocked
- * according to both the election's active phase and the official London schedule dates
- * (Europe/London).
+ * according to both the election's active phase and the official Brasília schedule dates
+ * (America/Sao_Paulo).
  */
 export function getElectionStageGate(
   el: Election | null | undefined,
@@ -780,13 +780,13 @@ export function getElectionStageGate(
     candidacy = {
       allowed: false,
       status: 'AGUARDANDO',
-      reason: `O registro de candidaturas abre em ${candStage.startLabel} (Horário de Londres).`,
+      reason: `O registro de candidaturas abre em ${candStage.startLabel} (Horário de Brasília).`,
     };
   } else if (candStage.status === 'ENCERRADO') {
     candidacy = {
       allowed: false,
       status: 'ENCERRADO',
-      reason: `O prazo de registro de candidaturas encerrou em ${candStage.endLabel} (Horário de Londres).`,
+      reason: `O prazo de registro de candidaturas encerrou em ${candStage.endLabel} (Horário de Brasília).`,
     };
   } else {
     candidacy = {
@@ -809,20 +809,20 @@ export function getElectionStageGate(
       status: voteStage.status,
       reason:
         voteStage.status === 'AGUARDANDO' && voteStage.startRaw
-          ? `As urnas abrem em ${voteStage.startLabel} (Horário de Londres).`
+          ? `As urnas abrem em ${voteStage.startLabel} (Horário de Brasília).`
           : 'As urnas ainda não foram abertas pela Comissão Eleitoral.',
     };
   } else if (voteStage.status === 'AGUARDANDO') {
     voting = {
       allowed: false,
       status: 'AGUARDANDO',
-      reason: `As urnas abrem em ${voteStage.startLabel} (Horário de Londres).`,
+      reason: `As urnas abrem em ${voteStage.startLabel} (Horário de Brasília).`,
     };
   } else if (voteStage.status === 'ENCERRADO') {
     voting = {
       allowed: false,
       status: 'ENCERRADO',
-      reason: `O horário oficial de votação encerrou em ${voteStage.endLabel} (Horário de Londres).`,
+      reason: `O horário oficial de votação encerrou em ${voteStage.endLabel} (Horário de Brasília).`,
     };
   } else {
     voting = {
@@ -845,7 +845,7 @@ export interface OverdueElectionAlert {
 }
 
 /**
- * Checks whether the current London wall-clock time (Europe/London) has passed the scheduled end
+ * Checks whether the current Brasília wall-clock time (America/Sao_Paulo) has passed the scheduled end
  * of the election's active manual stage, prompting the Commission/Admin to advance or close it.
  */
 export function getOverdueElectionAlert(
@@ -853,28 +853,28 @@ export function getOverdueElectionAlert(
   now: Date = new Date()
 ): OverdueElectionAlert | null {
   if (!el || el.status === 'finished') return null;
-  const londonNowMs = getLondonNowComparableMs(now);
+  const brasiliaNowMs = getBrasiliaNowComparableMs(now);
 
   if (el.status === 'candidacy') {
     const judgEnd = parseElectionDateTimeMs(el.judgmentEnd);
     const candEnd = parseElectionDateTimeMs(el.candidacyEnd);
-    if (judgEnd !== null && londonNowMs > judgEnd) {
+    if (judgEnd !== null && brasiliaNowMs > judgEnd) {
       return {
         stageKey: 'judgment',
         stageTitle: 'Julgamento de Candidaturas',
         deadlineLabel: formatElectionDateTimePt(el.judgmentEnd),
-        message: `O prazo de Julgamento de Candidaturas encerrou em ${formatElectionDateTimePt(el.judgmentEnd)} (Horário de Londres). Revise as pendências e avance o pleito para Campanha ou Votação.`,
+        message: `O prazo de Julgamento de Candidaturas encerrou em ${formatElectionDateTimePt(el.judgmentEnd)} (Horário de Brasília). Revise as pendências e avance o pleito para Campanha ou Votação.`,
         recommendedAction: 'campaign',
         recommendedLabel: 'Iniciar Campanha',
       };
     }
-    if (candEnd !== null && londonNowMs > candEnd) {
-      if (judgEnd !== null && londonNowMs <= judgEnd) {
+    if (candEnd !== null && brasiliaNowMs > candEnd) {
+      if (judgEnd !== null && brasiliaNowMs <= judgEnd) {
         return {
           stageKey: 'judgment',
           stageTitle: 'Julgamento de Candidaturas',
           deadlineLabel: formatElectionDateTimePt(el.judgmentEnd),
-          message: `O prazo de inscrições encerrou em ${formatElectionDateTimePt(el.candidacyEnd)} (Horário de Londres). O julgamento das candidaturas está aberto até ${formatElectionDateTimePt(el.judgmentEnd)}.`,
+          message: `O prazo de inscrições encerrou em ${formatElectionDateTimePt(el.candidacyEnd)} (Horário de Brasília). O julgamento das candidaturas está aberto até ${formatElectionDateTimePt(el.judgmentEnd)}.`,
           recommendedAction: 'campaign',
           recommendedLabel: 'Iniciar Campanha',
         };
@@ -883,7 +883,7 @@ export function getOverdueElectionAlert(
         stageKey: 'candidacy',
         stageTitle: 'Registro de Candidaturas',
         deadlineLabel: formatElectionDateTimePt(el.candidacyEnd),
-        message: `O prazo de Registro de Candidaturas encerrou em ${formatElectionDateTimePt(el.candidacyEnd)} (Horário de Londres). Julgue os inscritos e avance para a próxima etapa.`,
+        message: `O prazo de Registro de Candidaturas encerrou em ${formatElectionDateTimePt(el.candidacyEnd)} (Horário de Brasília). Julgue os inscritos e avance para a próxima etapa.`,
         recommendedAction: 'campaign',
         recommendedLabel: 'Iniciar Campanha',
       };
@@ -892,12 +892,12 @@ export function getOverdueElectionAlert(
 
   if (el.status === 'campaign') {
     const campEnd = parseElectionDateTimeMs(el.campaignEnd);
-    if (campEnd !== null && londonNowMs > campEnd) {
+    if (campEnd !== null && brasiliaNowMs > campEnd) {
       return {
         stageKey: 'campaign',
         stageTitle: 'Campanha Eleitoral',
         deadlineLabel: formatElectionDateTimePt(el.campaignEnd),
-        message: `O prazo da Campanha Eleitoral encerrou em ${formatElectionDateTimePt(el.campaignEnd)} (Horário de Londres). Abra as urnas para votação ou ajuste o calendário.`,
+        message: `O prazo da Campanha Eleitoral encerrou em ${formatElectionDateTimePt(el.campaignEnd)} (Horário de Brasília). Abra as urnas para votação ou ajuste o calendário.`,
         recommendedAction: 'voting',
         recommendedLabel: 'Abrir Urnas para Votação',
       };
@@ -906,12 +906,12 @@ export function getOverdueElectionAlert(
 
   if (el.status === 'voting') {
     const voteEnd = parseElectionDateTimeMs(el.votingEnd);
-    if (voteEnd !== null && londonNowMs > voteEnd) {
+    if (voteEnd !== null && brasiliaNowMs > voteEnd) {
       return {
         stageKey: 'voting',
         stageTitle: 'Votação / Urnas',
         deadlineLabel: formatElectionDateTimePt(el.votingEnd),
-        message: `O horário previsto para encerramento das urnas (${formatElectionDateTimePt(el.votingEnd)} — Londres) já passou. Encerre a votação para apurar os votos oficiais e empossar os eleitos.`,
+        message: `O horário previsto para encerramento das urnas (${formatElectionDateTimePt(el.votingEnd)} — Brasília) já passou. Encerre a votação para apurar os votos oficiais e empossar os eleitos.`,
         recommendedAction: 'finished',
         recommendedLabel: 'Apurar & Empossar Eleitos',
       };

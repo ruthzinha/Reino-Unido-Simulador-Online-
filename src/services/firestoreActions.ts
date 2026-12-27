@@ -2000,7 +2000,7 @@ export async function fsCreateElection(payload: {
     id: genId('gaz'),
     type: 'electoral_commission',
     title: `Calendário & Convocação Eleitoral: ${elec.title}`,
-    body: `A Comissão Eleitoral do Reino Unido convocou o pleito "${elec.title}" para: ${housesText}. Cronograma oficial (horário de Londres) — ${calendarText}.`,
+    body: `A Comissão Eleitoral do Reino Unido convocou o pleito "${elec.title}" para: ${housesText}. Cronograma oficial (horário de Brasília) — ${calendarText}.`,
     authorId: me.userId,
     authorName: me.politicalName,
     createdAt: now,
@@ -2116,7 +2116,7 @@ export async function fsUpdateElectionCalendar(
     id: genId('gaz'),
     type: 'electoral_commission',
     title: `Calendário Eleitoral Atualizado: ${patch.title}`,
-    body: `A Comissão Eleitoral atualizou o calendário oficial de "${patch.title}" (horário de Londres) — ${calendarText}.`,
+    body: `A Comissão Eleitoral atualizou o calendário oficial de "${patch.title}" (horário de Brasília) — ${calendarText}.`,
     authorId: me.userId,
     authorName: me.politicalName,
     createdAt: now,
@@ -19230,7 +19230,7 @@ async function dissolveCommonsAndCallExtraordinaryElection(
   await persistWorldAndCargosForSuccession(nextWorld);
 
   const title = 'Dissolução dos Comuns & Eleição Geral Extraordinária';
-  const body = `O prazo de 48 horas expirou sem que nenhum líder reunisse apoio de 4 dos 7 deputados da Câmara dos Comuns. A Casa dos Comuns foi automaticamente dissolvida e uma Eleição Geral Extraordinária foi convocada (horário de Londres): Candidaturas de ${fmtStageDatePt(schedule.candidacyStart)} até ${fmtStageDatePt(schedule.candidacyEnd)} · Votação de ${fmtStageDatePt(schedule.votingStart)} até ${fmtStageDatePt(schedule.votingEnd)}.`;
+  const body = `O prazo de 48 horas expirou sem que nenhum líder reunisse apoio de 4 dos 7 deputados da Câmara dos Comuns. A Casa dos Comuns foi automaticamente dissolvida e uma Eleição Geral Extraordinária foi convocada (horário de Brasília): Candidaturas de ${fmtStageDatePt(schedule.candidacyStart)} até ${fmtStageDatePt(schedule.candidacyEnd)} · Votação de ${fmtStageDatePt(schedule.votingStart)} até ${fmtStageDatePt(schedule.votingEnd)}.`;
   await pushGazetteDoc({
     id: genId('gaz'),
     type: 'electoral_commission',

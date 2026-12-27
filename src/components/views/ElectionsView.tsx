@@ -42,7 +42,7 @@ import {
   getElectionStageGate,
   getHouseIdFromOffice,
   getHouseSeatCapacity,
-  getLondonClockFormatted,
+  getBrasiliaClockFormatted,
   getOverdueElectionAlert,
   isExcludedFromCalendar,
   isRegionalHouseId,
@@ -186,10 +186,10 @@ export function ElectionsView({
   const [busy, setBusy] = useState(false);
   const [activeHouseId, setActiveHouseId] = useState<ElectionContestedHouseId>('commons');
 
-  // Relógio oficial de Londres (Europe/London) atualizado a cada 1s para transições exatas de status e trava
-  const [londonNow, setLondonNow] = useState<Date>(() => new Date());
+  // Relógio oficial de Brasília (America/Sao_Paulo) atualizado a cada 1s para transições exatas de status e trava
+  const [brasiliaNow, setBrasiliaNow] = useState<Date>(() => new Date());
   useEffect(() => {
-    const id = window.setInterval(() => setLondonNow(new Date()), 1000);
+    const id = window.setInterval(() => setBrasiliaNow(new Date()), 1000);
     return () => window.clearInterval(id);
   }, []);
 
@@ -261,8 +261,8 @@ export function ElectionsView({
   }, [activeElection, effectiveElections]);
 
   const activeStageGate = useMemo(
-    () => getElectionStageGate(activeElection, londonNow),
-    [activeElection, londonNow]
+    () => getElectionStageGate(activeElection, brasiliaNow),
+    [activeElection, brasiliaNow]
   );
 
   const fallbackHouseId = getHouseIdFromOffice(activeElection?.office);
@@ -421,7 +421,7 @@ export function ElectionsView({
         </div>
         <div className="px-3 py-1.5 rounded-xl bg-[#121F46]/55 border border-[#d4af37]/30 text-[11px] text-slate-200 flex items-center gap-1.5 shrink-0">
           <Clock className="w-3.5 h-3.5 text-[#d4af37]" />
-          <span className="font-mono-num">Londres: {getLondonClockFormatted(londonNow)}</span>
+          <span className="font-mono-num">Brasília: {getBrasiliaClockFormatted(brasiliaNow)}</span>
         </div>
       </div>
 
@@ -628,13 +628,13 @@ export function ElectionsView({
                     const ongoingItems = effectiveElections.filter((e) => {
                       if (e.status === 'voting' || e.status === 'campaign') return true;
                       if (e.status === 'candidacy') {
-                        return getElectionStageGate(e, londonNow).candidacy.status !== 'AGUARDANDO';
+                        return getElectionStageGate(e, brasiliaNow).candidacy.status !== 'AGUARDANDO';
                       }
                       return false;
                     });
                     const upcomingItems = effectiveElections.filter((e) => {
                       if (e.status !== 'candidacy') return false;
-                      return getElectionStageGate(e, londonNow).candidacy.status === 'AGUARDANDO';
+                      return getElectionStageGate(e, brasiliaNow).candidacy.status === 'AGUARDANDO';
                     });
                     const finishedItems = effectiveElections.filter((e) => e.status === 'finished');
 
@@ -665,7 +665,7 @@ export function ElectionsView({
                     ];
 
                     const renderElectionItem = (el: Election) => {
-                      const elGate = getElectionStageGate(el, londonNow);
+                      const elGate = getElectionStageGate(el, brasiliaNow);
                       const statusMeta =
                         el.status === 'voting'
                           ? elGate.voting.allowed
@@ -839,7 +839,7 @@ export function ElectionsView({
                     </div>
                   )}
 
-                  {/* Resumo compacto das 4 etapas (Horário de Londres) */}
+                  {/* Resumo compacto das 4 etapas (Horário de Brasília) */}
                   {(() => {
                     const stages = activeStageGate.stages;
                     return (
@@ -867,7 +867,7 @@ export function ElectionsView({
                   })()}
 
                   {(() => {
-                    const overdue = getOverdueElectionAlert(activeElection, londonNow);
+                    const overdue = getOverdueElectionAlert(activeElection, brasiliaNow);
                     if (!overdue) return null;
                     return (
                       <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-400/40 text-xs text-amber-100 flex items-start gap-2.5">
@@ -962,7 +962,7 @@ export function ElectionsView({
                       </div>
                     )}
 
-                  {/* Registro de Candidatura pelo Cidadão (obedece Horário de Londres + Elegibilidade) */}
+                  {/* Registro de Candidatura pelo Cidadão (obedece Horário de Brasília + Elegibilidade) */}
                   {activeElection.status === 'candidacy' && !isMonarchOrCrown && !alreadyCandidate && (
                     !activeStageGate.candidacy.allowed ? (
                       <div className="p-4 rounded-2xl bg-[#121F46] border border-[#d4af37]/35 text-xs space-y-2.5">
@@ -1044,7 +1044,7 @@ export function ElectionsView({
                     </div>
                   )}
 
-                  {/* Votação Unificada — Cédula Oficial Britânica (voto secreto + trava de horário Londres) */}
+                  {/* Votação Unificada — Cédula Oficial Britânica (voto secreto + trava de horário Brasília) */}
                   {activeElection.status === 'voting' && (
                     <div className="space-y-4">
                       <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#121F46] border border-[#d4af37]/35 text-xs">
@@ -1054,7 +1054,7 @@ export function ElectionsView({
                         </span>
                         <span className="text-[11px] text-slate-300">
                           {activeStageGate.voting.allowed
-                            ? 'Urnas abertas (Horário de Londres)'
+                            ? 'Urnas abertas (Horário de Brasília)'
                             : `Votação ${activeStageGate.voting.status}`}
                         </span>
                       </div>
@@ -1071,7 +1071,7 @@ export function ElectionsView({
                                 <p>{activeStageGate.voting.reason}</p>
                                 {activeStageGate.stages[3] && (
                                   <p className="text-[11px] text-slate-400 font-mono-num">
-                                    Janela oficial: {activeStageGate.stages[3].startLabel} — {activeStageGate.stages[3].endLabel} (Londres)
+                                    Janela oficial: {activeStageGate.stages[3].startLabel} — {activeStageGate.stages[3].endLabel} (Brasília)
                                   </p>
                                 )}
                               </div>
@@ -1322,13 +1322,13 @@ export function ElectionsView({
                   Calendário Eleitoral Oficial
                 </h3>
                 <p className="text-xs text-slate-300">
-                  Acompanhe cada etapa em tempo real com status calculado pelo Horário de Londres.
+                  Acompanhe cada etapa em tempo real com status calculado pelo Horário de Brasília.
                 </p>
               </div>
             </div>
             <div className="px-3 py-1.5 rounded-xl bg-[#121F46]/55 border border-[#d4af37]/30 text-xs text-[#f5d77a] font-mono-num flex items-center gap-1.5">
               <Clock className="w-3.5 h-3.5" />
-              <span>Horário de Londres: {getLondonClockFormatted(londonNow)}</span>
+              <span>Horário de Brasília: {getBrasiliaClockFormatted(brasiliaNow)}</span>
             </div>
           </div>
 
@@ -1369,7 +1369,7 @@ export function ElectionsView({
             const elFallbackHouseId = getHouseIdFromOffice(el.office);
             const houseTags = getElectionHouseTags(el);
             const scopeBadge = getCalendarScopeBadgeLabel(el);
-            const calGate = getElectionStageGate(el, londonNow);
+            const calGate = getElectionStageGate(el, brasiliaNow);
             const stages = calGate.stages;
 
             return (
