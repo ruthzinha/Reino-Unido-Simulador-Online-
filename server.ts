@@ -4194,6 +4194,24 @@ async function startServer() {
     res.json(buildUserSnapshot(me));
   });
 
+  app.delete('/api/elections/:electionId/candidate', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    const el = dbState.elections.find((x) => x.id === req.params.electionId);
+    if (!el || el.status !== 'candidacy') {
+      res.status(400).json({ error: 'Só é possível retirar a candidatura durante a fase de registro de candidaturas.' });
+      return;
+    }
+    const before = el.candidates.length;
+    el.candidates = el.candidates.filter((c) => c.userId !== me.userId);
+    if (el.candidates.length === before) {
+      res.status(404).json({ error: 'Candidatura não encontrada.' });
+      return;
+    }
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
   app.post('/api/elections/:electionId/vote', (req: Request, res: Response) => {
     const me = requireAuth(req, res);
     if (!me || !requireNotImprisoned(me, res)) return;

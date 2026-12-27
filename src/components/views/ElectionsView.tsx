@@ -9,6 +9,7 @@ import {
   Lock,
   Scale,
   ShieldAlert,
+  UserMinus,
   Users,
   Vote,
 } from 'lucide-react';
@@ -57,6 +58,7 @@ import {
   proposeCoalition,
   registerAsCandidate,
   respondCoalition,
+  withdrawCandidacy,
 } from '../../services/worldService';
 import { BritishBallotPaper } from '../BritishBallotPaper';
 import { ElectionTallyPanel } from '../ElectionTallyPanel';
@@ -162,21 +164,10 @@ export function ElectionsView({
     return liveElections.map((liveEl) => {
       const propEl = propById.get(liveEl.id);
       if (!propEl) return liveEl;
-
-      const fallback = getHouseIdFromOffice(liveEl.office || propEl.office);
-      const mergedCandidatesMap = new Map<string, ElectionCandidate>();
-      for (const c of propEl.candidates || []) {
-        mergedCandidatesMap.set(`${c.houseId || fallback}-${c.userId}`, c);
-      }
-      for (const c of liveEl.candidates || []) {
-        mergedCandidatesMap.set(`${c.houseId || fallback}-${c.userId}`, c);
-      }
-      const mergedCandidates = Array.from(mergedCandidatesMap.values());
-
       if ((propEl.updatedAt || 0) > (liveEl.updatedAt || 0)) {
-        return { ...liveEl, ...propEl, candidates: mergedCandidates };
+        return { ...liveEl, ...propEl, candidates: liveEl.candidates };
       }
-      return { ...liveEl, candidates: mergedCandidates };
+      return liveEl;
     });
   }, [liveElections, elections]);
 
@@ -184,6 +175,7 @@ export function ElectionsView({
   const [manifesto, setManifesto] = useState('');
   const [coalitionTarget, setCoalitionTarget] = useState('LD');
   const [busy, setBusy] = useState(false);
+  const [confirmWithdrawKey, setConfirmWithdrawKey] = useState<string | null>(null);
   const [activeHouseId, setActiveHouseId] = useState<ElectionContestedHouseId>('commons');
 
   // Relógio oficial de Brasília (America/Sao_Paulo) atualizado a cada 1s para transições exatas de status e trava
@@ -310,6 +302,20 @@ export function ElectionsView({
       );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao registrar candidatura.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleWithdrawCandidate(electionId: string, houseId: ElectionContestedHouseId) {
+    setBusy(true);
+    try {
+      const next = await withdrawCandidacy(electionId, sessionToken, houseId);
+      onSnapshot(next);
+      setConfirmWithdrawKey(null);
+      onNotify(`Sua candidatura para ${getContestedHouseLabel(houseId)} foi retirada.`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao retirar candidatura.');
     } finally {
       setBusy(false);
     }
@@ -1038,6 +1044,61 @@ export function ElectionsView({
                     )
                   )}
 
+                  {activeElection.status === 'candidacy' && !isMonarchOrCrown && alreadyCandidate && (() => {
+                    const myCand = houseCandidates.find((c) => c.userId === me.userId);
+                    const myStatusMeta = CANDIDATE_STATUS_META[myCand?.status || 'pending'];
+                    const withdrawKey = `box_${activeElection.id}_${effectiveHouseId}`;
+                    const confirming = confirmWithdrawKey === withdrawKey;
+                    return (
+                      <div className="p-4 rounded-2xl bg-[#121F46] border border-[#d4af37]/40 text-xs flex flex-wrap items-center justify-between gap-3">
+                        <div className="space-y-1 min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-white">
+                              Sua candidatura em {getContestedHouseLabel(effectiveHouseId)} está registrada
+                            </span>
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${myStatusMeta.className}`}>
+                              {myStatusMeta.label}
+                            </span>
+                          </div>
+                          {myCand?.manifesto && (
+                            <p className="text-[11px] text-slate-300 truncate">{myCand.manifesto}</p>
+                          )}
+                        </div>
+                        {!confirming ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setConfirmWithdrawKey(withdrawKey)}
+                            className="px-3.5 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/35 border border-rose-400/50 text-rose-200 text-xs font-bold flex items-center gap-1.5 shrink-0 transition-colors"
+                          >
+                            <UserMinus className="w-3.5 h-3.5" />
+                            <span>Retirar Candidatura</span>
+                          </button>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <span className="text-[11px] text-rose-200 font-semibold">Confirmar retirada?</span>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleWithdrawCandidate(activeElection.id, effectiveHouseId)}
+                              className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold"
+                            >
+                              Sim, retirar
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => setConfirmWithdrawKey(null)}
+                              className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-slate-200 text-[11px] font-bold"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
                   {isMonarchOrCrown && activeElection.status === 'candidacy' && (
                     <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-100 text-xs">
                       A Coroa permanece suprapartidária e não concorre a cargos eletivos — outros cidadãos devem se candidatar antes de abrir as urnas.
@@ -1218,6 +1279,40 @@ export function ElectionsView({
                                       </div>
                                     </div>
                                   )}
+                                  {activeElection.status === 'candidacy' && cand.userId === me.userId && (() => {
+                                    const cardKey = `urna_${activeElection.id}_${candHouse}`;
+                                    const confirming = confirmWithdrawKey === cardKey;
+                                    return confirming ? (
+                                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() => handleWithdrawCandidate(activeElection.id, candHouse)}
+                                          className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold"
+                                        >
+                                          Confirmar
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() => setConfirmWithdrawKey(null)}
+                                          className="px-2.5 py-1 rounded-lg bg-white/10 text-slate-200 text-[10px] font-bold"
+                                        >
+                                          Cancelar
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => setConfirmWithdrawKey(cardKey)}
+                                        className="px-2.5 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/35 border border-rose-400/45 text-rose-200 text-[10px] font-bold flex items-center gap-1 shrink-0 transition-colors"
+                                      >
+                                        <UserMinus className="w-3 h-3" />
+                                        <span>Retirar</span>
+                                      </button>
+                                    );
+                                  })()}
                                 </div>
 
                                 {activeElection.status === 'finished' && (
@@ -1509,6 +1604,40 @@ export function ElectionsView({
                                                 </span>
                                               </div>
                                             </div>
+                                            {el.status === 'candidacy' && cand.userId === me.userId && (() => {
+                                              const calKey = `cal_${el.id}_${hId}`;
+                                              const confirming = confirmWithdrawKey === calKey;
+                                              return confirming ? (
+                                                <div className="flex flex-col gap-1 shrink-0">
+                                                  <button
+                                                    type="button"
+                                                    disabled={busy}
+                                                    onClick={() => handleWithdrawCandidate(el.id, hId)}
+                                                    className="px-2 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white text-[9px] font-bold"
+                                                  >
+                                                    Confirmar
+                                                  </button>
+                                                  <button
+                                                    type="button"
+                                                    disabled={busy}
+                                                    onClick={() => setConfirmWithdrawKey(null)}
+                                                    className="px-2 py-1 rounded bg-white/10 text-slate-200 text-[9px] font-bold"
+                                                  >
+                                                    Cancelar
+                                                  </button>
+                                                </div>
+                                              ) : (
+                                                <button
+                                                  type="button"
+                                                  disabled={busy}
+                                                  onClick={() => setConfirmWithdrawKey(calKey)}
+                                                  className="px-2 py-1 rounded-lg bg-rose-600/20 hover:bg-rose-600/35 border border-rose-400/45 text-rose-200 text-[9px] font-bold shrink-0"
+                                                  title="Retirar minha candidatura"
+                                                >
+                                                  Retirar
+                                                </button>
+                                              );
+                                            })()}
                                           </div>
                                         );
                                       })}

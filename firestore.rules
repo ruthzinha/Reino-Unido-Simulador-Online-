@@ -715,7 +715,15 @@ service cloud.firestore {
             incoming().votesCount == existing().votesCount + 1
           )
         );
-      allow delete: if isValidId(candidateId) && canManageElections();
+      allow delete: if isValidId(candidateId) && (
+        canManageElections() ||
+        (
+          isSignedIn() &&
+          existing().userId == request.auth.uid &&
+          exists(/databases/$(database)/documents/eleicoes/$(existing().electionId)) &&
+          get(/databases/$(database)/documents/eleicoes/$(existing().electionId)).data.status == 'candidacy'
+        )
+      );
     }
 
     match /votos/{voteId} {

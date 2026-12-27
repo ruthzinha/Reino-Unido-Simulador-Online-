@@ -2367,6 +2367,87 @@ export async function fsRegisterAsCandidate(
   });
 }
 
+export async function fsWithdrawCandidacy(
+  electionId: string,
+  houseId?: ElectionContestedHouseId
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+
+  let liveDocElection: Election | undefined;
+  try {
+    const liveSnap = await firestoreMod.getDoc(firestoreMod.doc(db, 'eleicoes', electionId));
+    if (liveSnap.exists()) {
+      liveDocElection = docToElection(liveSnap.id, liveSnap.data() as Record<string, unknown>);
+    }
+  } catch {
+    // fallback to cached snapshot copy if transient read error
+  }
+  const cachedElec = snap.elections?.find((e) => e.id === electionId);
+  const elec = liveDocElection
+    ? { ...(cachedElec || {}), ...liveDocElection }
+    : cachedElec;
+  if (!elec) throw new Error('Eleição não encontrada.');
+
+  if (elec.status !== 'candidacy') {
+    throw new Error('Só é possível retirar a candidatura durante a fase de registro de candidaturas.');
+  }
+
+  const contested = getNormalizedContestedHouses(elec);
+  const primaryHouse = inferPrimaryHouseForElection(elec);
+  const targetHouse: ElectionContestedHouseId =
+    houseId && contested.includes(houseId) ? houseId : contested[0];
+
+  const matchingDocs = new Set<string>([`${electionId}__${targetHouse}__${me.userId}`]);
+  for (const c of cachedElec?.candidates || []) {
+    if (c.userId === me.userId && (c.houseId || primaryHouse) === targetHouse && c.id) {
+      matchingDocs.add(c.id);
+    }
+  }
+
+  const legacyId = `${electionId}__${me.userId}`;
+  try {
+    const legacySnap = await firestoreMod.getDoc(firestoreMod.doc(db, 'candidatos', legacyId));
+    if (legacySnap.exists()) {
+      const legacyData = legacySnap.data() as Record<string, unknown>;
+      const legacyHouse = (legacyData.houseId as ElectionContestedHouseId | undefined) || primaryHouse;
+      if (legacyData.userId === me.userId && legacyHouse === targetHouse) {
+        matchingDocs.add(legacyId);
+      }
+    }
+  } catch {
+    // ignore missing legacy doc lookup error
+  }
+
+  let deletedAny = false;
+  for (const docId of matchingDocs) {
+    const ref = firestoreMod.doc(db, 'candidatos', docId);
+    try {
+      const existingSnap = await firestoreMod.getDoc(ref);
+      if (existingSnap.exists()) {
+        await firestoreMod.deleteDoc(ref);
+        deletedAny = true;
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `candidatos/${docId}`);
+    }
+  }
+
+  if (!deletedAny) {
+    throw new Error('Nenhuma candidatura sua foi encontrada nesta casa para retirada.');
+  }
+
+  const nextCandidates = (cachedElec?.candidates || []).filter(
+    (c) => !(c.userId === me.userId && (c.houseId || primaryHouse) === targetHouse)
+  );
+
+  return buildUpdatedSnapshot({
+    elections: (snap.elections || []).map((e) =>
+      e.id === electionId ? { ...e, candidates: nextCandidates } : e
+    ),
+  });
+}
+
 export interface UnifiedBallotReceipt {
   protocol: string;
   castAtMs: number;
