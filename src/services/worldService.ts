@@ -381,6 +381,7 @@ export function updateMyProfile(
     avatar: string;
     avatarUrl?: string;
     coverUrl?: string;
+    coverPosition?: 'top' | 'upper' | 'center';
     removeAvatar?: boolean;
     removeCover?: boolean;
   },

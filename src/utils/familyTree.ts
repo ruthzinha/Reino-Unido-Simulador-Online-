@@ -12,6 +12,7 @@ import type {
   Election,
   ElectionContestedHouseId,
   FictionalPerson,
+  NotaryDocument,
   WorldState,
 } from '../types/game';
 import type { GenderType } from './gender';
@@ -36,12 +37,43 @@ const HOUSE_LABEL_BY_ID: Record<ElectionContestedHouseId, (g?: GenderType) => st
 };
 
 function normKey(text: string): string {
-  return text
+  return (text || '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function buildCleanFullName(baseName: string, surname?: string): string {
+  const cleanBase = (baseName || '').trim().replace(/\s+/g, ' ');
+  const cleanSurname = (surname || '').trim().replace(/\s+/g, ' ');
+  if (!cleanBase) return cleanSurname;
+  if (!cleanSurname) return cleanBase;
+  const baseNorm = normKey(cleanBase);
+  const surnameNorm = normKey(cleanSurname);
+  if (baseNorm.includes(surnameNorm)) return cleanBase;
+  const baseTokens = baseNorm.split(' ');
+  const surnameTokens = cleanSurname.split(' ').filter((tok) => {
+    const tn = normKey(tok);
+    return tn && !baseTokens.includes(tn);
+  });
+  if (surnameTokens.length === 0) return cleanBase;
+  return `${cleanBase} ${surnameTokens.join(' ')}`.trim();
+}
+
+function isGenericPlaceholderName(name: string): boolean {
+  const n = normKey(name);
+  if (!n) return true;
+  return (
+    n === 'perfil ficticio' ||
+    n === 'ficticio' ||
+    n === 'desconhecido' ||
+    n === 'nao informado' ||
+    n.startsWith('pai de ') ||
+    n.startsWith('mae de ') ||
+    n.startsWith('genitor de ')
+  );
 }
 
 export function buildCitizenTrajectory(
@@ -71,10 +103,8 @@ export function buildCitizenTrajectory(
     }
   };
 
-  // Track which houses already have an active seat so the latest finished win doesn't double-count
   const activeHouses = new Set<ElectionContestedHouseId>();
 
-  // 1. Executivo
   if (world.pmUserId === uid) register(getGenderedPM(g), 'executivo', true);
   if (world.deputyPmUserId === uid) {
     register(
@@ -91,7 +121,6 @@ export function buildCitizenTrajectory(
     }
   }
 
-  // 2. Legislativo
   if (world.speakerCommonsUserId === uid) {
     register(
       inflectGender(g, 'Presidente da Câmara dos Comuns', 'Presidenta da Câmara dos Comuns', 'Presidente da Câmara dos Comuns'),
@@ -115,7 +144,6 @@ export function buildCitizenTrajectory(
     register(HOUSE_LABEL_BY_ID.lords(g), 'legislativo', true);
   }
 
-  // Regional executives & legislatures
   for (const natId of REGIONAL_PARLIAMENT_IDS as DevolvedNationId[]) {
     const nat = world.nations?.[natId];
     const natName = getNation(natId).name;
@@ -152,7 +180,6 @@ export function buildCitizenTrajectory(
     }
   }
 
-  // 3. Institucional
   if ((world.supremeCourt || []).some((j) => j.userId === uid)) {
     register(
       inflectGender(g, 'Juiz da Suprema Corte', 'Juíza da Suprema Corte', 'Juiz da Suprema Corte'),
@@ -170,7 +197,6 @@ export function buildCitizenTrajectory(
     register('Vice-Presidente da Ordem dos Advogados', 'institucional', true);
   }
 
-  // 4. Partidário (active board roles)
   if (world.parties) {
     for (const [pCode, pRec] of Object.entries(world.parties)) {
       if (pRec.presidentId === uid) {
@@ -185,7 +211,6 @@ export function buildCitizenTrajectory(
     }
   }
 
-  // 5. Historical finished elections (real wins only)
   const finishedSorted = [...elections]
     .filter((el) => el.status === 'finished')
     .sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
@@ -198,7 +223,7 @@ export function buildCitizenTrajectory(
         if (!(list || []).some((w) => w.userId === uid)) continue;
         if (activeHouses.has(hId) && !consumedActiveHouse.has(hId)) {
           consumedActiveHouse.add(hId);
-          continue; // Already counted as the active mandate
+          continue;
         }
         const label = HOUSE_LABEL_BY_ID[hId]?.(g) || el.title;
         register(label, 'legislativo', false, 1);
@@ -225,7 +250,6 @@ export function buildCitizenTrajectory(
     }
   }
 
-  // 6. Party leadership election history logs (if citizen won prior elections not already active)
   if (world.parties) {
     for (const [pCode, pRec] of Object.entries(world.parties)) {
       for (const entry of pRec.history || []) {
@@ -257,7 +281,7 @@ export function buildCitizenTrajectory(
 }
 
 // ============================================================
-// ÁRVORE GENEALÓGICA BIDIRECIONAL (MODELO A: CASA REAL | MODELO B: CIVIL)
+// ÁRVORE GENEALÓGICA BIDIRECIONAL + SELETOR DE LINHAGEM
 // ============================================================
 
 export type RoyalFrameKind = 'monarch' | 'heir' | 'royal_prince' | 'external_noble' | 'civil';
@@ -280,9 +304,18 @@ export interface FamilyTreeNode {
   citizen?: Citizen;
 }
 
+export interface LineageOption {
+  parentId: string;
+  parentName: string;
+  side: 'materna' | 'paterna' | 'parental';
+  label: string;
+}
+
 export interface FamilyTreeData {
   model: 'royal' | 'civil';
   royalHouseName: string;
+  lineages: LineageOption[];
+  activeLineageParentId: string | null;
   focusNode: FamilyTreeNode;
   grandparents: FamilyTreeNode[];
   parents: FamilyTreeNode[];
@@ -293,10 +326,7 @@ export interface FamilyTreeData {
   totalRelatives: number;
 }
 
-function getRoyalFrameKind(
-  citizen: Citizen | undefined,
-  _world: WorldState
-): RoyalFrameKind {
+function getRoyalFrameKind(citizen: Citizen | undefined): RoyalFrameKind {
   if (!citizen) return 'civil';
   if (isMonarchCitizen(citizen)) return 'monarch';
 
@@ -341,6 +371,7 @@ export function getDynamicRoyalHouseName(citizens: Citizen[], world: WorldState)
 interface InternalPerson {
   id: string;
   name: string;
+  surname?: string;
   gender: GenderType;
   citizen?: Citizen;
   fictional?: FictionalPerson;
@@ -349,29 +380,128 @@ interface InternalPerson {
 export function buildFamilyTreeData(
   focus: Citizen,
   citizens: Citizen[],
-  world: WorldState
+  world: WorldState,
+  notaryDocs: NotaryDocument[] = [],
+  selectedLineageParentId?: string | null
 ): FamilyTreeData {
   const people = new Map<string, InternalPerson>();
+  const citizenByNormName = new Map<string, Citizen>();
+  const citizenById = new Map<string, Citizen>();
+
+  // First pass: register all real citizens and build name lookup
   for (const c of citizens) {
+    citizenById.set(c.userId, c);
+    const fullName = buildCleanFullName(c.politicalName, c.familySurname);
+    const nFull = normKey(fullName);
+    const nPol = normKey(c.politicalName);
+    if (nFull) citizenByNormName.set(nFull, c);
+    if (nPol && !citizenByNormName.has(nPol)) citizenByNormName.set(nPol, c);
     people.set(c.userId, {
       id: c.userId,
-      name: `${c.politicalName}${c.familySurname ? ` ${c.familySurname}` : ''}`.trim(),
+      name: fullName,
+      surname: c.familySurname,
       gender: c.gender || 'masculino',
       citizen: c,
     });
   }
+
+  // Helper: resolve any id or name to its canonical id (preferring real Citizen if matched!)
+  const resolveCanonicalId = (rawId: string | undefined, rawName?: string): string => {
+    const id = (rawId || '').trim();
+    if (id && citizenById.has(id)) return id;
+    if (rawName) {
+      const n = normKey(rawName);
+      if (n && citizenByNormName.has(n)) return citizenByNormName.get(n)!.userId;
+      // Match ignoring titles like "Príncipe ", "Rei ", "Duque ", "Lorde "
+      const stripped = n.replace(
+        /^(rei|rainha|principe|princesa|duque|duquesa|marques|marquesa|conde|condessa|visconde|viscondessa|barao|baronesa|lorde|lady|sr\.?|sra\.?)\s+/,
+        ''
+      );
+      if (stripped && citizenByNormName.has(stripped)) {
+        return citizenByNormName.get(stripped)!.userId;
+      }
+    }
+    return id || (rawName ? `name:${normKey(rawName)}` : '');
+  };
+
+  // Second pass: fictional people (only if not resolved to a real citizen)
   for (const f of world.fictionalPeople || []) {
-    if (!people.has(f.id)) {
-      people.set(f.id, {
-        id: f.id,
-        name: `${f.name}${f.familySurname ? ` ${f.familySurname}` : ''}`.trim(),
-        gender: f.gender || 'masculino',
-        fictional: f,
-      });
+    const fullName = buildCleanFullName(f.name, f.familySurname);
+    const canonId = resolveCanonicalId(f.id, fullName);
+    if (!canonId) continue;
+    const existing = people.get(canonId);
+    if (existing) {
+      if (!existing.citizen && f.familySurname && !existing.surname) {
+        existing.surname = f.familySurname;
+        existing.name = buildCleanFullName(existing.name, f.familySurname);
+      }
+      continue;
+    }
+    people.set(canonId, {
+      id: canonId,
+      name: fullName,
+      surname: f.familySurname,
+      gender: f.gender || 'masculino',
+      fictional: f,
+    });
+  }
+
+  // Ensure person exists and upgrade name if a richer full name with surname is provided
+  const upsertPerson = (
+    canonId: string,
+    candidateName?: string,
+    candidateSurname?: string,
+    candidateGender?: GenderType
+  ) => {
+    if (!canonId) return;
+    const cleanCand = (candidateName || '').trim();
+    const isRealPlaceholder = isGenericPlaceholderName(cleanCand);
+    const fullCand = !isRealPlaceholder
+      ? buildCleanFullName(cleanCand, candidateSurname)
+      : '';
+
+    const existing = people.get(canonId);
+    if (existing) {
+      // Never overwrite a real citizen's registered full name with a shorter string
+      if (existing.citizen) {
+        if (!existing.surname && candidateSurname?.trim()) {
+          existing.surname = candidateSurname.trim();
+          existing.name = buildCleanFullName(existing.name, existing.surname);
+        }
+        return;
+      }
+      if (fullCand && (!existing.name || isGenericPlaceholderName(existing.name) || fullCand.length > existing.name.length)) {
+        existing.name = fullCand;
+      }
+      if (candidateSurname && !existing.surname) {
+        existing.surname = candidateSurname;
+        existing.name = buildCleanFullName(existing.name, candidateSurname);
+      }
+      if (candidateGender && !existing.gender) existing.gender = candidateGender;
+      return;
+    }
+
+    people.set(canonId, {
+      id: canonId,
+      name: fullCand || cleanCand || 'Membro Registrado',
+      surname: candidateSurname,
+      gender: candidateGender || 'masculino',
+    });
+  };
+
+  // Enrich married surname from spouse if a citizen is married and doesn't already carry the spouse's surname
+  for (const c of citizens) {
+    if (c.maritalStatus === 'casado' && c.spouseId) {
+      const spouse = citizenById.get(c.spouseId);
+      const p = people.get(c.userId);
+      if (spouse && p && !c.familySurname?.trim() && spouse.familySurname?.trim()) {
+        p.surname = spouse.familySurname.trim();
+        p.name = buildCleanFullName(p.name, spouse.familySurname.trim());
+      }
     }
   }
 
-  // Build bidirectional adjacency sets
+  // Bidirectional adjacency sets
   const parentsOf = new Map<string, Set<string>>();
   const childrenOf = new Map<string, Set<string>>();
   const siblingsOf = new Map<string, Set<string>>();
@@ -383,22 +513,20 @@ export function buildFamilyTreeData(
     map.get(a)!.add(b);
   };
 
+  // Edges from citizen profiles & familyLinks
   for (const c of citizens) {
-    if (c.spouseId && people.has(c.spouseId)) {
-      addEdge(partnersOf, c.userId, c.spouseId);
-      addEdge(partnersOf, c.spouseId, c.userId);
+    if (c.spouseId) {
+      const sid = resolveCanonicalId(c.spouseId, c.spouseName || undefined);
+      if (sid && sid !== c.userId) {
+        upsertPerson(sid, c.spouseName || undefined);
+        addEdge(partnersOf, c.userId, sid);
+        addEdge(partnersOf, sid, c.userId);
+      }
     }
     for (const l of c.familyLinks || []) {
-      const targetId = l.targetUserId;
-      if (!targetId) continue;
-      // Ensure fictional/unlisted target still shows up
-      if (!people.has(targetId)) {
-        people.set(targetId, {
-          id: targetId,
-          name: l.targetName,
-          gender: l.targetGender || 'masculino',
-        });
-      }
+      const targetId = resolveCanonicalId(l.targetUserId, l.targetName);
+      if (!targetId || targetId === c.userId) continue;
+      upsertPerson(targetId, l.targetName, l.adoptedSurname, l.targetGender);
       if (l.relation === 'pai_mae') {
         addEdge(parentsOf, c.userId, targetId);
         addEdge(childrenOf, targetId, c.userId);
@@ -408,6 +536,35 @@ export function buildFamilyTreeData(
       } else if (l.relation === 'irmao') {
         addEdge(siblingsOf, c.userId, targetId);
         addEdge(siblingsOf, targetId, c.userId);
+      }
+    }
+  }
+
+  // Enrich edges & real full names/surnames from notary documents (birth certificates & marriage certs)
+  for (const doc of notaryDocs || []) {
+    if ((doc.type === 'nascimento' || doc.type === 'filiacao') && doc.birthDetails) {
+      const bd = doc.birthDetails;
+      const childId = resolveCanonicalId(bd.childUserId, bd.childName);
+      if (childId) {
+        upsertPerson(childId, bd.childName, bd.inheritedSurname, bd.childGender);
+      }
+      const parentCanonIds: string[] = [];
+      for (const pRec of bd.parents || []) {
+        const pid = resolveCanonicalId(pRec.userId, buildCleanFullName(pRec.name, pRec.familySurname));
+        if (!pid) continue;
+        upsertPerson(pid, pRec.name, pRec.familySurname, pRec.gender);
+        parentCanonIds.push(pid);
+        if (childId && pid !== childId) {
+          addEdge(parentsOf, childId, pid);
+          addEdge(childrenOf, pid, childId);
+        }
+      }
+      // Co-parents registered on the same birth certificate
+      for (let i = 0; i < parentCanonIds.length; i++) {
+        for (let j = i + 1; j < parentCanonIds.length; j++) {
+          addEdge(partnersOf, parentCanonIds[i], parentCanonIds[j]);
+          addEdge(partnersOf, parentCanonIds[j], parentCanonIds[i]);
+        }
       }
     }
   }
@@ -442,7 +599,7 @@ export function buildFamilyTreeData(
     const isExternalNoble = !isRoyalHouse && Boolean(hasValidNobilityTitle(cit?.royalTitle));
     return {
       id: p.id,
-      name: p.name,
+      name: buildCleanFullName(p.name, p.surname),
       gender: p.gender,
       avatarUrl: cit?.avatarUrl,
       avatar: cit?.avatar,
@@ -451,7 +608,7 @@ export function buildFamilyTreeData(
       royalHouseRole: cit?.royalHouseRole,
       isRoyalHouse,
       isExternalNoble,
-      royalFrame: getRoyalFrameKind(cit, world),
+      royalFrame: getRoyalFrameKind(cit),
       isFictional: !cit,
       isFocus,
       relationLabel,
@@ -460,22 +617,74 @@ export function buildFamilyTreeData(
   };
 
   const focusNode = toNode(focus.userId, 'Em foco', true)!;
+  const usedIds = new Set<string>([focus.userId]);
+  const usedNames = new Set<string>([normKey(focusNode.name)]);
 
-  // Parents
-  const parentIds = Array.from(parentsOf.get(focus.userId) || []);
+  const registerUniqueNode = (
+    list: FamilyTreeNode[],
+    id: string,
+    relationLabel: string,
+    skipNameDedup = false
+  ) => {
+    if (!id || usedIds.has(id)) return;
+    const node = toNode(id, relationLabel);
+    if (!node) return;
+    const nKey = normKey(node.name);
+    if (!skipNameDedup && nKey && usedNames.has(nKey)) return;
+    usedIds.add(id);
+    if (nKey) usedNames.add(nKey);
+    list.push(node);
+  };
+
+  // All registered parents (deduplicated)
+  const rawParentIds = Array.from(parentsOf.get(focus.userId) || []).filter(
+    (pid) => pid !== focus.userId
+  );
+
+  // Build lineage options when focus has 2+ parents
+  const lineages: LineageOption[] = [];
+  if (rawParentIds.length >= 2) {
+    for (const pid of rawParentIds) {
+      const p = people.get(pid);
+      if (!p) continue;
+      const side: LineageOption['side'] =
+        p.gender === 'feminino' ? 'materna' : p.gender === 'masculino' ? 'paterna' : 'parental';
+      const sideWord =
+        side === 'materna' ? 'Materna' : side === 'paterna' ? 'Paterna' : 'Familiar';
+      const cleanName = buildCleanFullName(p.name, p.surname);
+      lineages.push({
+        parentId: pid,
+        parentName: cleanName,
+        side,
+        label: `${sideWord} · ${cleanName}`,
+      });
+    }
+  }
+
+  const activeLineageParentId =
+    lineages.length >= 2
+      ? lineages.some((l) => l.parentId === selectedLineageParentId)
+        ? selectedLineageParentId!
+        : lineages[0].parentId
+      : null;
+
+  // Determine which parent ids feed the ascending branch (grandparents & uncles/aunts)
+  const ascendingParentIds = activeLineageParentId
+    ? [activeLineageParentId]
+    : rawParentIds;
+
+  // Parents row (always show both parents side by side so the focus sees full filiation; highlight active lineage!)
   const parents: FamilyTreeNode[] = [];
-  for (const pid of parentIds) {
+  for (const pid of rawParentIds) {
     const p = people.get(pid);
     if (!p) continue;
     const label = p.gender === 'feminino' ? 'Mãe' : p.gender === 'masculino' ? 'Pai' : 'Genitor(a)';
-    const n = toNode(pid, label);
-    if (n) parents.push(n);
+    registerUniqueNode(parents, pid, label);
   }
 
-  // Grandparents (deduced by parent's gender!)
-  const gpSeen = new Set<string>();
+  // Grandparents (deduced by parent's gender; filtered to selected lineage when 2+ parents exist)
   const grandparents: FamilyTreeNode[] = [];
-  for (const pid of parentIds) {
+  for (const pid of ascendingParentIds) {
     const parentPerson = people.get(pid);
     if (!parentPerson) continue;
     const side =
@@ -485,8 +694,6 @@ export function buildFamilyTreeData(
         ? 'p'
         : 'n';
     for (const gpid of parentsOf.get(pid) || []) {
-      if (gpid === focus.userId || gpSeen.has(gpid)) continue;
-      gpSeen.add(gpid);
       const gp = people.get(gpid);
       if (!gp) continue;
       let label = 'Avô/Avó';
@@ -497,15 +704,13 @@ export function buildFamilyTreeData(
       } else {
         label = gp.gender === 'feminino' ? 'Avó' : gp.gender === 'masculino' ? 'Avô' : 'Avô/Avó';
       }
-      const n = toNode(gpid, label);
-      if (n) grandparents.push(n);
+      registerUniqueNode(grandparents, gpid, label);
     }
   }
 
-  // Uncles / Aunts (siblings of each parent, deduced by parent's gender!)
-  const uncleSeen = new Set<string>([...parentIds, focus.userId]);
+  // Uncles / Aunts (siblings of the selected lineage parent(s), strictly excluding focus & parents)
   const unclesAunts: FamilyTreeNode[] = [];
-  for (const pid of parentIds) {
+  for (const pid of ascendingParentIds) {
     const parentPerson = people.get(pid);
     if (!parentPerson) continue;
     const side =
@@ -515,8 +720,6 @@ export function buildFamilyTreeData(
         ? 'p'
         : 'n';
     for (const uid of siblingsOf.get(pid) || []) {
-      if (uncleSeen.has(uid)) continue;
-      uncleSeen.add(uid);
       const u = people.get(uid);
       if (!u) continue;
       let label = 'Tio/Tia';
@@ -527,14 +730,15 @@ export function buildFamilyTreeData(
       } else {
         label = u.gender === 'feminino' ? 'Tia' : u.gender === 'masculino' ? 'Tio' : 'Tio(a)';
       }
-      const n = toNode(uid, label);
-      if (n) unclesAunts.push(n);
+      registerUniqueNode(unclesAunts, uid, label);
     }
   }
 
-  // Spouses & Co-parents
-  const partnerIds = Array.from(partnersOf.get(focus.userId) || []);
+  // Spouses & Co-parents (always keep real registered names/surnames/photos/titles)
   const spousesAndCoParents: FamilyTreeNode[] = [];
+  const partnerIds = Array.from(partnersOf.get(focus.userId) || []).filter(
+    (sid) => sid !== focus.userId
+  );
   for (const sid of partnerIds) {
     const isMarriedSpouse = focus.maritalStatus === 'casado' && focus.spouseId === sid;
     const p = people.get(sid);
@@ -546,72 +750,66 @@ export function buildFamilyTreeData(
         ? 'Esposo'
         : 'Cônjuge'
       : 'Co-genitor(a)';
-    const n = toNode(sid, label);
-    if (n) spousesAndCoParents.push(n);
+    registerUniqueNode(spousesAndCoParents, sid, label);
   }
-  // If married with spouseName but no matching citizenId
   if (
     focus.maritalStatus === 'casado' &&
     focus.spouseName &&
-    (!focus.spouseId || !partnerIds.includes(focus.spouseId))
+    !isGenericPlaceholderName(focus.spouseName) &&
+    (!focus.spouseId || !partnerIds.includes(resolveCanonicalId(focus.spouseId, focus.spouseName)))
   ) {
-    spousesAndCoParents.push({
-      id: `spouse_text_${focus.userId}`,
-      name: focus.spouseName,
-      gender: 'masculino',
-      isRoyalHouse: false,
-      isExternalNoble: false,
-      royalFrame: 'civil',
-      isFictional: true,
-      isFocus: false,
-      relationLabel: 'Cônjuge',
-    });
+    const spouseNorm = normKey(focus.spouseName);
+    if (!usedNames.has(spouseNorm)) {
+      usedNames.add(spouseNorm);
+      spousesAndCoParents.push({
+        id: `spouse_text_${focus.userId}`,
+        name: focus.spouseName.trim(),
+        gender: 'masculino',
+        isRoyalHouse: false,
+        isExternalNoble: false,
+        royalFrame: 'civil',
+        isFictional: true,
+        isFocus: false,
+        relationLabel: 'Cônjuge',
+      });
+    }
   }
 
-  // Siblings
-  const siblingIds = Array.from(siblingsOf.get(focus.userId) || []).filter(
-    (id) => id !== focus.userId
-  );
+  // Siblings (strictly excluding focus & already-placed people)
   const siblings: FamilyTreeNode[] = [];
-  for (const sid of siblingIds) {
+  for (const sid of siblingsOf.get(focus.userId) || []) {
     const p = people.get(sid);
     if (!p) continue;
     const label = p.gender === 'feminino' ? 'Irmã' : p.gender === 'masculino' ? 'Irmão' : 'Irmão/Irmã';
-    const n = toNode(sid, label);
-    if (n) siblings.push(n);
+    registerUniqueNode(siblings, sid, label);
   }
 
-  // Children
-  const childIds = Array.from(childrenOf.get(focus.userId) || []);
+  // Children (strictly excluding focus & already-placed people)
   const children: FamilyTreeNode[] = [];
-  for (const cid of childIds) {
+  for (const cid of childrenOf.get(focus.userId) || []) {
     const p = people.get(cid);
     if (!p) continue;
     const label = p.gender === 'feminino' ? 'Filha' : p.gender === 'masculino' ? 'Filho' : 'Filho(a)';
-    const n = toNode(cid, label);
-    if (n) children.push(n);
+    registerUniqueNode(children, cid, label);
   }
 
-  const allNodes = [
-    focusNode,
-    ...grandparents,
-    ...parents,
-    ...unclesAunts,
-    ...spousesAndCoParents,
-    ...siblings,
-    ...children,
-  ];
+  // Determine Royal House vs Civil model based on focus or active lineage
+  const lineageBranchNodes = [...grandparents, ...unclesAunts];
   const hasRoyalHouseConnection =
     focusNode.isRoyalHouse ||
-    parents.some((n) => n.isRoyalHouse) ||
+    (activeLineageParentId
+      ? Boolean(people.get(activeLineageParentId)?.citizen?.isRoyalty || people.get(activeLineageParentId)?.citizen?.isRoyalMember) ||
+        lineageBranchNodes.some((n) => n.isRoyalHouse)
+      : parents.some((n) => n.isRoyalHouse) || grandparents.some((n) => n.isRoyalHouse)) ||
     children.some((n) => n.isRoyalHouse) ||
     spousesAndCoParents.some((n) => n.isRoyalHouse) ||
-    siblings.some((n) => n.isRoyalHouse) ||
-    grandparents.some((n) => n.isRoyalHouse);
+    siblings.some((n) => n.isRoyalHouse);
 
   return {
     model: hasRoyalHouseConnection ? 'royal' : 'civil',
     royalHouseName: getDynamicRoyalHouseName(citizens, world),
+    lineages,
+    activeLineageParentId,
     focusNode,
     grandparents,
     parents,

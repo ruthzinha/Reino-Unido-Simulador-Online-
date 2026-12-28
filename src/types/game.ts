@@ -1068,6 +1068,7 @@ export interface Citizen {
   avatar?: string;
   avatarUrl?: string;
   coverUrl?: string;
+  coverPosition?: 'top' | 'upper' | 'center';
   slogan?: string;
   bio?: string;
   royalTitle?: string;

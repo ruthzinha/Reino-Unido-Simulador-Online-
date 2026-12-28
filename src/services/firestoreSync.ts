@@ -568,6 +568,10 @@ export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen 
     avatar: avatarIcon,
     avatarUrl: imgs.avatarUrl,
     coverUrl: imgs.coverUrl,
+    coverPosition:
+      raw.coverPosition === 'upper' || raw.coverPosition === 'center' || raw.coverPosition === 'top'
+        ? raw.coverPosition
+        : 'top',
     slogan: typeof raw.slogan === 'string' ? raw.slogan : '',
     bio: typeof raw.bio === 'string' ? raw.bio : '',
     royalTitle: typeof raw.royalTitle === 'string' ? raw.royalTitle : '',
@@ -782,6 +786,7 @@ export function citizenToFirestoreDoc(c: Citizen, serverTimestampVal: unknown): 
     avatar: c.avatar || 'user',
     avatarUrl: c.avatarUrl || '',
     coverUrl: c.coverUrl || '',
+    coverPosition: c.coverPosition || 'top',
     slogan: c.slogan || '',
     bio: c.bio || '',
     royalTitle: c.royalTitle || '',
@@ -1605,6 +1610,7 @@ function assembleSnapshotFromSlices(
         ...rawCit,
         avatarUrl: isValidProfileImageUrl(rawCit.avatarUrl) ? rawCit.avatarUrl : prev.avatarUrl || '',
         coverUrl: isValidProfileImageUrl(rawCit.coverUrl) ? rawCit.coverUrl : prev.coverUrl || '',
+        coverPosition: rawCit.coverPosition || prev.coverPosition || 'top',
         balanceGBP: Math.max(prev.balanceGBP || 0, rawCit.balanceGBP || 0),
         ukIdNumber: rawCit.ukIdNumber || prev.ukIdNumber || '',
         approvedBar: Boolean(prev.approvedBar || rawCit.approvedBar),

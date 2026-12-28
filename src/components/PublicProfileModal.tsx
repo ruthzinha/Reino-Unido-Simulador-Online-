@@ -72,14 +72,8 @@ export function PublicProfileModal({
     treeFocusRef.current?.userId === citizen.userId ? treeFocusRef.current.tab : 'posts';
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-[#0F1A3B]/75 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
-      onClick={onClose}
-    >
-      <div
-        className="max-w-2xl w-full max-h-[92vh] overflow-y-auto rounded-3xl bg-[#0f172a] border border-[#D4AF37]/40 text-white shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <div className="fixed inset-0 z-50 bg-[#0f172a] text-white overflow-y-auto">
+      <div className="w-full min-h-screen bg-[#0f172a]">
         <UnifiedProfileView
           key={citizen.userId}
           citizen={citizen}

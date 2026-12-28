@@ -528,6 +528,7 @@ export function MoreView({
   const [profAvatar, setProfAvatar] = useState(me.avatar || '🇬🇧');
   const [profAvatarUrl, setProfAvatarUrl] = useState(me.avatarUrl || '');
   const [profCoverUrl, setProfCoverUrl] = useState(me.coverUrl || '');
+  const [profCoverPosition, setProfCoverPosition] = useState<'top' | 'upper' | 'center'>(me.coverPosition || 'top');
   const [profRemoveAvatar, setProfRemoveAvatar] = useState(false);
   const [profRemoveCover, setProfRemoveCover] = useState(false);
   const [confirmResign, setConfirmResign] = useState(false);
@@ -546,6 +547,7 @@ export function MoreView({
     setProfAvatar(me.avatar || '🇬🇧');
     setProfAvatarUrl(me.avatarUrl || '');
     setProfCoverUrl(me.coverUrl || '');
+    setProfCoverPosition(me.coverPosition || 'top');
     setProfRemoveAvatar(false);
     setProfRemoveCover(false);
   }, [me.userId, profileSubTab === 'edit']);
@@ -563,6 +565,7 @@ export function MoreView({
       avatar: profAvatar,
       avatarUrl: profRemoveAvatar ? '' : (profAvatarUrl || me.avatarUrl || ''),
       coverUrl: profRemoveCover ? '' : (profCoverUrl || me.coverUrl || ''),
+      coverPosition: profCoverPosition,
     }),
     [
       me,
@@ -576,6 +579,7 @@ export function MoreView({
       profAvatar,
       profAvatarUrl,
       profCoverUrl,
+      profCoverPosition,
       profRemoveAvatar,
       profRemoveCover,
     ]
@@ -1395,6 +1399,7 @@ export function MoreView({
           avatar: profAvatar,
           ...(profRemoveAvatar ? { avatarUrl: '', removeAvatar: true } : avatarChanged ? { avatarUrl: profAvatarUrl } : {}),
           ...(profRemoveCover ? { coverUrl: '', removeCover: true } : coverChanged ? { coverUrl: profCoverUrl } : {}),
+          coverPosition: profCoverPosition,
         },
         sessionToken
       );
@@ -5676,7 +5681,7 @@ export function MoreView({
         const currentEditAddress = getOfficialAddressLabel(liveMe, propertyRentals);
 
         return (
-          <div className="space-y-4">
+          <div className={profileSubTab !== 'edit' ? 'fixed inset-0 z-40 bg-[#0f172a] overflow-y-auto' : 'space-y-4'}>
             {profileSubTab !== 'edit' && (
               <UnifiedProfileView
                 citizen={liveMe}
@@ -5912,12 +5917,47 @@ export function MoreView({
                       </div>
                     </div>
                     {!profRemoveCover && profCoverUrl ? (
-                      <div className="rounded-xl overflow-hidden border border-[var(--line)] h-24 w-full bg-[#0b1938]">
-                        <img
-                          src={profCoverUrl}
-                          alt="Prévia da capa do perfil"
-                          className="w-full h-full object-cover"
-                        />
+                      <div className="space-y-2">
+                        <div className="rounded-xl overflow-hidden border border-[var(--line)] h-32 w-full bg-[#0b1938]">
+                          <img
+                            src={profCoverUrl}
+                            alt="Prévia da capa do perfil"
+                            className={`w-full h-full object-cover ${
+                              profCoverPosition === 'upper'
+                                ? 'object-[50%_25%]'
+                                : profCoverPosition === 'center'
+                                ? 'object-center'
+                                : 'object-top'
+                            }`}
+                          />
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] text-[var(--ink-soft)]">
+                            Enquadramento vertical da capa:
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            {(
+                              [
+                                { id: 'top', label: 'Topo' },
+                                { id: 'upper', label: 'Superior' },
+                                { id: 'center', label: 'Centro' },
+                              ] as const
+                            ).map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => setProfCoverPosition(opt.id)}
+                                className={`px-3 py-1 rounded-full text-[11px] font-bold border transition-colors ${
+                                  profCoverPosition === opt.id
+                                    ? 'bg-[#D4AF37] border-[#D4AF37] text-[#071124]'
+                                    : 'bg-slate-900/80 border-slate-600/70 text-slate-200 hover:border-[#D4AF37]/60'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
                       </div>
                     ) : (
                       <div className="rounded-xl border border-dashed border-[var(--line)] h-16 w-full flex items-center justify-center text-[11px] text-[var(--ink-soft)] bg-gradient-to-r from-[#172554]/20 to-[#3A0E20]/20">

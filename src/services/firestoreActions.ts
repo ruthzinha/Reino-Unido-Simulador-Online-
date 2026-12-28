@@ -1136,6 +1136,7 @@ export async function fsUpdateMyProfile(patch: {
   avatar: string;
   avatarUrl?: string;
   coverUrl?: string;
+  coverPosition?: 'top' | 'upper' | 'center';
   removeAvatar?: boolean;
   removeCover?: boolean;
 }): Promise<GameSnapshot> {
@@ -1168,6 +1169,10 @@ export async function fsUpdateMyProfile(patch: {
     avatar: patch.avatar || me.avatar || 'user',
     avatarUrl: nextAvatarUrl,
     coverUrl: nextCoverUrl,
+    coverPosition:
+      patch.coverPosition && ['top', 'upper', 'center'].includes(patch.coverPosition)
+        ? patch.coverPosition
+        : me.coverPosition || 'top',
     updatedAt: Date.now(),
   };
 
@@ -1189,6 +1194,9 @@ export async function fsUpdateMyProfile(patch: {
       : {}),
     ...(patch.removeCover || isValidProfileImageUrl(patch.coverUrl)
       ? { coverUrl: nextCoverUrl }
+      : {}),
+    ...(patch.coverPosition && ['top', 'upper', 'center'].includes(patch.coverPosition)
+      ? { coverPosition: patch.coverPosition }
       : {}),
     updatedAtMs: updated.updatedAt,
     updatedAt: firestoreMod.serverTimestamp(),

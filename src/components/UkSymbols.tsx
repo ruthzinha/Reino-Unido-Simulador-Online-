@@ -198,6 +198,7 @@ export function CitizenAvatar({
   sizeClass = 'w-12 h-12',
   textClass = 'text-xl',
   roundedClass = 'rounded-full',
+  hideBorder = false,
 }: {
   avatarUrl?: string;
   avatar?: string;
@@ -206,6 +207,7 @@ export function CitizenAvatar({
   sizeClass?: string;
   textClass?: string;
   roundedClass?: string;
+  hideBorder?: boolean;
 }) {
   const [imgErr, setImgErr] = useState(false);
 
@@ -220,16 +222,16 @@ export function CitizenAvatar({
         alt={name || 'Foto de perfil'}
         referrerPolicy="no-referrer"
         onError={() => setImgErr(true)}
-        className={`${sizeClass} ${roundedClass} object-cover shrink-0 border-2 shadow-xs bg-[#121F46]`}
-        style={{ borderColor: partyColor }}
+        className={`${sizeClass} ${roundedClass} object-cover object-top shrink-0 ${hideBorder ? '' : 'border-2'} shadow-xs bg-[#121F46]`}
+        style={hideBorder ? undefined : { borderColor: partyColor }}
       />
     );
   }
 
   return (
     <div
-      className={`${sizeClass} ${roundedClass} ${textClass} flex items-center justify-center shrink-0 border-2 bg-gradient-to-br from-[#172554] to-[#172554] text-[#D4AF37] select-none shadow-xs`}
-      style={{ borderColor: partyColor }}
+      className={`${sizeClass} ${roundedClass} ${textClass} flex items-center justify-center shrink-0 ${hideBorder ? '' : 'border-2'} bg-gradient-to-br from-[#172554] to-[#172554] text-[#D4AF37] select-none shadow-xs`}
+      style={hideBorder ? undefined : { borderColor: partyColor }}
     >
       <VectorAvatarIcon code={avatar} className="w-[52%] h-[52%] text-[#D4AF37]" />
     </div>

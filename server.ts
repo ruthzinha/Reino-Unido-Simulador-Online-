@@ -188,6 +188,7 @@ interface StoredCitizen {
   avatar: string;
   avatarUrl?: string;
   coverUrl?: string;
+  coverPosition?: 'top' | 'upper' | 'center';
   slogan: string;
   bio: string;
   royalTitle: string;
@@ -2603,6 +2604,9 @@ async function startServer() {
       if (nextCoverUrl && nextCoverUrl !== '') {
         me.coverUrl = nextCoverUrl;
       }
+    }
+    if (body.coverPosition === 'top' || body.coverPosition === 'upper' || body.coverPosition === 'center') {
+      me.coverPosition = body.coverPosition;
     }
     me.updatedAt = Date.now();
     commitAndBroadcast();
