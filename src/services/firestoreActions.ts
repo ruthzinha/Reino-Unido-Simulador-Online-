@@ -2448,6 +2448,106 @@ export async function fsWithdrawCandidacy(
   });
 }
 
+export async function fsAdminRegisterElectionCandidate(
+  electionId: string,
+  candidateUserId: string,
+  houseId: ElectionContestedHouseId,
+  manifesto = '',
+  initialStatus: 'pending' | 'approved' = 'pending'
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertCanManageElections(snap.world, me);
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+
+  let liveDocElection: Election | undefined;
+  try {
+    const liveSnap = await firestoreMod.getDoc(firestoreMod.doc(db, 'eleicoes', electionId));
+    if (liveSnap.exists()) {
+      liveDocElection = docToElection(liveSnap.id, liveSnap.data() as Record<string, unknown>);
+    }
+  } catch {
+    // fallback to cached snapshot copy if transient read error
+  }
+  const cachedElec = snap.elections?.find((e) => e.id === electionId);
+  const elec = liveDocElection
+    ? { ...(cachedElec || {}), ...liveDocElection }
+    : cachedElec;
+  if (!elec) throw new Error('Eleição não encontrada.');
+  if (elec.status === 'finished') {
+    throw new Error('Não é possível adicionar candidaturas a uma eleição encerrada.');
+  }
+
+  const contested = getNormalizedContestedHouses(elec);
+  const primaryHouse = inferPrimaryHouseForElection(elec);
+  const targetHouse: ElectionContestedHouseId = contested.includes(houseId)
+    ? houseId
+    : contested[0];
+
+  let targetCitizen = (snap.citizens || []).find((c) => c.userId === candidateUserId);
+  if (!targetCitizen) {
+    try {
+      const citSnap = await firestoreMod.getDoc(firestoreMod.doc(db, 'jogadores', candidateUserId));
+      if (citSnap.exists()) {
+        targetCitizen = docToCitizen(citSnap.id, citSnap.data() as Record<string, unknown>);
+      }
+    } catch {
+      // handled below
+    }
+  }
+  if (!targetCitizen) {
+    throw new Error('Cidadão não encontrado no registro oficial.');
+  }
+
+  const safeStatus: 'pending' | 'approved' = initialStatus === 'approved' ? 'approved' : 'pending';
+  const candId = `${electionId}__${targetHouse}__${targetCitizen.userId}`;
+  const now = Date.now();
+
+  const candidate: ElectionCandidate = {
+    id: candId,
+    electionId,
+    houseId: targetHouse,
+    userId: targetCitizen.userId,
+    politicalName: targetCitizen.politicalName,
+    party: targetCitizen.party || 'IND',
+    nation: targetCitizen.nation,
+    constituency: targetCitizen.constituency || getNation(targetCitizen.nation).capital,
+    manifesto: manifesto.trim().slice(0, 240) || 'Compromisso com o Reino Unido.',
+    votesCount: 0,
+    status: safeStatus,
+    ...(safeStatus === 'approved'
+      ? {
+          judgedBy: me.politicalName,
+          judgedAt: now,
+          judgmentReason: 'Candidatura deferida.',
+        }
+      : {}),
+    createdAt: now,
+  };
+
+  try {
+    await firestoreMod.setDoc(firestoreMod.doc(db, 'candidatos', candId), {
+      ...candidate,
+      createdAtMs: now,
+      createdAt: firestoreMod.serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `candidatos/${candId}`);
+  }
+
+  const nextCandidates: ElectionCandidate[] = [
+    ...(cachedElec?.candidates || []).filter(
+      (c) => !(c.userId === targetCitizen.userId && (c.houseId || primaryHouse) === targetHouse)
+    ),
+    candidate,
+  ];
+
+  return buildUpdatedSnapshot({
+    elections: (snap.elections || []).map((e) =>
+      e.id === electionId ? { ...e, candidates: nextCandidates } : e
+    ),
+  });
+}
+
 export interface UnifiedBallotReceipt {
   protocol: string;
   castAtMs: number;

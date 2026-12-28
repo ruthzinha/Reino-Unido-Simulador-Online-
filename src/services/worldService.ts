@@ -159,6 +159,7 @@ import {
   fsPublishCentralBankMinute,
   fsPublishGazette,
   fsRegionalSpeakerElectionAction,
+  fsAdminRegisterElectionCandidate,
   fsRegisterAsCandidate,
   fsWithdrawCandidacy,
   fsDeleteNotaryCertificate,
@@ -708,6 +709,31 @@ export function withdrawCandidacy(
 ): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsWithdrawCandidacy(electionId, houseId);
   return apiRequest<GameSnapshot>(`/api/elections/${electionId}/candidate`, 'DELETE', token, { houseId });
+}
+
+export function adminRegisterElectionCandidate(
+  electionId: string,
+  candidateUserId: string,
+  houseId: 'commons' | 'lords' | 'england' | 'scotland' | 'wales' | 'northern_ireland',
+  token?: string | null,
+  manifesto = '',
+  initialStatus: 'pending' | 'approved' = 'pending'
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) {
+    return fsAdminRegisterElectionCandidate(
+      electionId,
+      candidateUserId,
+      houseId,
+      manifesto,
+      initialStatus
+    );
+  }
+  return apiRequest<GameSnapshot>(`/api/elections/${electionId}/candidate/admin`, 'POST', token, {
+    candidateUserId,
+    houseId,
+    manifesto,
+    initialStatus,
+  });
 }
 
 export function castElectionBallot(

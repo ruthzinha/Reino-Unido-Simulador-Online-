@@ -11,6 +11,8 @@ import {
   getParty,
   getPartyCodeOrLabel,
   getSectorLabel,
+  hasValidNobilityTitle,
+  isUnaffiliatedParty,
   type SeasonalPreviewMode,
 } from '../../data/ukData';
 import {
@@ -32,7 +34,7 @@ import {
   WifiOff,
   XCircle,
 } from 'lucide-react';
-import type { Bill, Citizen, Company, GameSnapshot, GazetteEntry, MandateDurationsConfig, NotaryDocument, WorldState } from '../../types/game';
+import type { Bill, Citizen, Company, ElectionContestedHouseId, GameSnapshot, GazetteEntry, MandateDurationsConfig, NotaryDocument, WorldState } from '../../types/game';
 import {
   clearServerFirebaseConfig,
   connectFirebaseWithConfig,
@@ -60,6 +62,7 @@ import {
   adminDeleteNotaryDoc,
   adminDeleteSessionMinute,
   adminPurgeTestBarRecords,
+  adminRegisterElectionCandidate,
   authorizeCompany,
   createFictionalPerson,
   crownInvitePrimeMinister,
@@ -78,6 +81,11 @@ import {
   getMandateDurations,
   isElectoralCommissionVacant,
 } from '../../utils/mandates';
+import {
+  getContestedHouseLabel,
+  getElectionContestedHouseIds,
+  sanitizeElectionTitlePt,
+} from '../../utils/electionCalendar';
 import { CitizenAvatar, CrownSvg, InstitutionBanner, RoyalCoatOfArmsSvg } from '../UkSymbols';
 import { AccountModerationPanel } from './AccountModerationPanel';
 
@@ -155,6 +163,13 @@ export function RoyalAdminView({
   const [historyFilter, setHistoryFilter] = useState<'todos' | 'renuncias' | 'atas' | 'gazeta'>('todos');
   const [deleteSearch, setDeleteSearch] = useState('');
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
+
+  const [addCandElecId, setAddCandElecId] = useState('');
+  const [addCandUserId, setAddCandUserId] = useState('');
+  const [addCandHouseId, setAddCandHouseId] = useState<ElectionContestedHouseId | ''>('');
+  const [addCandManifesto, setAddCandManifesto] = useState('');
+  const [addCandStatus, setAddCandStatus] = useState<'pending' | 'approved'>('pending');
+  const [addCandFeedback, setAddCandFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const curMandates = getMandateDurations(world.mandateDurations);
   const [mandateDraft, setMandateDraft] = useState<Record<keyof MandateDurationsConfig, string>>({
@@ -1155,6 +1170,207 @@ export function RoyalAdminView({
               <span>Suprema Corte: <strong>{world.supremeCourt?.length || 0}/5</strong></span>
             </div>
           </div>
+
+          {/* Registro Manual de Candidatura (Silencioso — exclusivo do Painel da Coroa) */}
+          {(() => {
+            const openElections = (snapshot?.elections || []).filter((el) => el.status !== 'finished');
+            const targetEl =
+              openElections.find((el) => el.id === addCandElecId) || openElections[0];
+            const houses = targetEl ? getElectionContestedHouseIds(targetEl) : [];
+            const chosenHouse =
+              addCandHouseId && houses.includes(addCandHouseId)
+                ? addCandHouseId
+                : houses.includes('lords')
+                  ? 'lords'
+                  : houses[0];
+            const selectableCitizens = citizens
+              .filter((c) => !c.isRoyalty)
+              .sort((a, b) => (a.politicalName || '').localeCompare(b.politicalName || '', 'pt-BR'));
+            const selectedCit = selectableCitizens.find((c) => c.userId === addCandUserId);
+            const needsNobilityWarn =
+              Boolean(selectedCit) &&
+              chosenHouse === 'lords' &&
+              !hasValidNobilityTitle(selectedCit?.royalTitle);
+            const needsPartyWarn =
+              Boolean(selectedCit) && isUnaffiliatedParty(selectedCit?.party);
+
+            async function handleManualRegisterCandidate(e: React.FormEvent) {
+              e.preventDefault();
+              setAddCandFeedback(null);
+              if (!targetEl) {
+                setAddCandFeedback({ type: 'err', text: 'Não há pleito aberto no momento.' });
+                return;
+              }
+              if (!addCandUserId || !chosenHouse) {
+                setAddCandFeedback({ type: 'err', text: 'Selecione o cidadão e a Casa desejada.' });
+                return;
+              }
+              setBusy(true);
+              try {
+                const next = await adminRegisterElectionCandidate(
+                  targetEl.id,
+                  addCandUserId,
+                  chosenHouse,
+                  sessionToken,
+                  addCandManifesto,
+                  addCandStatus
+                );
+                onSnapshot(next);
+                const addedName = selectedCit?.politicalName || 'Cidadão';
+                setAddCandUserId('');
+                setAddCandManifesto('');
+                setAddCandFeedback({
+                  type: 'ok',
+                  text: `${addedName} adicionado(a) em ${getContestedHouseLabel(chosenHouse)} sem gerar notificação.`,
+                });
+              } catch (err) {
+                setAddCandFeedback({
+                  type: 'err',
+                  text: err instanceof Error ? err.message : 'Erro ao adicionar candidato.',
+                });
+              } finally {
+                setBusy(false);
+              }
+            }
+
+            return (
+              <div className="bg-[var(--card)] border border-[#d4af37]/35 rounded-2xl p-5 space-y-3 shadow-xs">
+                <div>
+                  <h3 className="font-display text-lg font-bold text-[#f5d77a]">
+                    Adicionar Candidato Manualmente
+                  </h3>
+                  <p className="text-xs text-[var(--ink-soft)]">
+                    Inclusão direta e silenciosa no registro do pleito (exclusiva deste painel — não aparece na Comissão Eleitoral e não publica aviso no Diário).
+                  </p>
+                </div>
+
+                {openElections.length === 0 ? (
+                  <p className="text-xs text-[var(--ink-soft)]">
+                    Não há eleições em aberto no momento.
+                  </p>
+                ) : (
+                  <form onSubmit={handleManualRegisterCandidate} className="space-y-3 text-xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <label className="space-y-1">
+                        <span className="text-[11px] font-bold text-[var(--ink-soft)]">
+                          Eleição
+                        </span>
+                        <select
+                          value={targetEl?.id || ''}
+                          onChange={(e) => {
+                            setAddCandElecId(e.target.value);
+                            setAddCandHouseId('');
+                            setAddCandFeedback(null);
+                          }}
+                          className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                        >
+                          {openElections.map((el) => (
+                            <option key={el.id} value={el.id}>
+                              {sanitizeElectionTitlePt(el.title)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[11px] font-bold text-[var(--ink-soft)]">
+                          Casa / Câmara
+                        </span>
+                        <select
+                          value={chosenHouse || ''}
+                          onChange={(e) => {
+                            setAddCandHouseId(e.target.value as ElectionContestedHouseId);
+                            setAddCandFeedback(null);
+                          }}
+                          className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                        >
+                          {houses.map((h) => (
+                            <option key={h} value={h}>
+                              {getContestedHouseLabel(h)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[11px] font-bold text-[var(--ink-soft)]">
+                          Cidadão
+                        </span>
+                        <select
+                          required
+                          value={addCandUserId}
+                          onChange={(e) => {
+                            setAddCandUserId(e.target.value);
+                            setAddCandFeedback(null);
+                          }}
+                          className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                        >
+                          <option value="">Selecione um cidadão...</option>
+                          {selectableCitizens.map((c) => (
+                            <option key={c.userId} value={c.userId}>
+                              {c.politicalName} ({isUnaffiliatedParty(c.party) ? 'Sem Partido' : c.party})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[11px] font-bold text-[var(--ink-soft)]">
+                          Situação inicial
+                        </span>
+                        <select
+                          value={addCandStatus}
+                          onChange={(e) =>
+                            setAddCandStatus(e.target.value as 'pending' | 'approved')
+                          }
+                          className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                        >
+                          <option value="pending">Inscrito / Aguardando julgamento</option>
+                          <option value="approved">Já Deferida</option>
+                        </select>
+                      </label>
+                    </div>
+                    <input
+                      type="text"
+                      value={addCandManifesto}
+                      onChange={(e) => setAddCandManifesto(e.target.value)}
+                      placeholder="Manifesto / observação (opcional)"
+                      className="w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
+                    />
+                    {(needsNobilityWarn || needsPartyWarn) && (
+                      <div className="p-2.5 rounded-xl bg-amber-950/45 border border-amber-500/40 text-[11px] text-amber-200 leading-snug">
+                        {needsNobilityWarn && (
+                          <div>
+                            Aviso: este cidadão ainda não possui Título de Nobreza/Pariato registrado.
+                          </div>
+                        )}
+                        {needsPartyWarn && (
+                          <div>
+                            Aviso: este cidadão está sem partido (a filiação partidária pode ser exigida para o cômputo da urna).
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {addCandFeedback && (
+                      <div
+                        className={`p-2.5 rounded-xl text-[11px] font-semibold ${
+                          addCandFeedback.type === 'ok'
+                            ? 'bg-emerald-950/50 border border-emerald-500/40 text-emerald-200'
+                            : 'bg-rose-950/50 border border-rose-500/40 text-rose-200'
+                        }`}
+                      >
+                        {addCandFeedback.text}
+                      </div>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={busy || !addCandUserId}
+                      className="px-4 py-2 rounded-xl bg-[#d4af37] hover:bg-[#e8c966] text-[#071124] font-extrabold disabled:opacity-50"
+                    >
+                      Registrar no Pleito
+                    </button>
+                  </form>
+                )}
+              </div>
+            );
+          })()}
 
           {world.pmNomination && world.pmNomination.status === 'awaiting_invite' && (
             <div className="p-4 rounded-2xl bg-amber-500/15 border border-amber-400/50 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-100">

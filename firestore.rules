@@ -697,12 +697,19 @@ service cloud.firestore {
       allow list: if isSignedIn();
       allow create: if isValidId(candidateId) &&
         isSignedIn() &&
-        incoming().userId == request.auth.uid &&
         incoming().votesCount == 0 &&
-        incoming().get('status', 'pending') == 'pending' &&
         incoming().createdAt == request.time &&
-        exists(/databases/$(database)/documents/eleicoes/$(incoming().electionId)) &&
-        get(/databases/$(database)/documents/eleicoes/$(incoming().electionId)).data.status == 'candidacy';
+        exists(/databases/$(database)/documents/eleicoes/$(incoming().electionId)) && (
+          (
+            canManageElections() &&
+            incoming().get('status', 'pending') in ['pending', 'approved'] &&
+            get(/databases/$(database)/documents/eleicoes/$(incoming().electionId)).data.status != 'finished'
+          ) || (
+            incoming().userId == request.auth.uid &&
+            incoming().get('status', 'pending') == 'pending' &&
+            get(/databases/$(database)/documents/eleicoes/$(incoming().electionId)).data.status == 'candidacy'
+          )
+        );
       allow update: if isValidId(candidateId) &&
         isSignedIn() &&
         incoming().userId == existing().userId && (

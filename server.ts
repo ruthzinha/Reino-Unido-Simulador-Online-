@@ -4212,6 +4212,51 @@ async function startServer() {
     res.json(buildUserSnapshot(me));
   });
 
+  app.post('/api/elections/:electionId/candidate/admin', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    if (!canManageElectionsServer(me)) {
+      res.status(403).json({ error: 'Apenas membros da Comissão Eleitoral ou a Coroa podem registrar candidaturas oficialmente.' });
+      return;
+    }
+    const el = dbState.elections.find((x) => x.id === req.params.electionId);
+    if (!el || el.status === 'finished') {
+      res.status(400).json({ error: 'Eleição não encontrada ou já encerrada.' });
+      return;
+    }
+    const candUid = cleanStr(req.body?.candidateUserId, 80);
+    const target = dbState.citizens[candUid];
+    if (!target) {
+      res.status(404).json({ error: 'Cidadão não encontrado no registro oficial.' });
+      return;
+    }
+    const initialStatus: 'pending' | 'approved' =
+      req.body?.initialStatus === 'approved' ? 'approved' : 'pending';
+    const now = Date.now();
+    const manifesto = cleanStr(req.body?.manifesto, 240) || 'Compromisso com o Reino Unido.';
+    el.candidates = el.candidates.filter((c) => c.userId !== target.userId);
+    el.candidates.push({
+      userId: target.userId,
+      politicalName: target.politicalName,
+      party: target.party || 'IND',
+      nation: target.nation,
+      constituency: target.constituency,
+      manifesto,
+      votesCount: 0,
+      status: initialStatus,
+      ...(initialStatus === 'approved'
+        ? {
+            judgedBy: me.politicalName,
+            judgedAt: now,
+            judgmentReason: 'Registro oficial efetuado pela Comissão Eleitoral / Coroa.',
+          }
+        : {}),
+      createdAt: now,
+    });
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
   app.post('/api/elections/:electionId/vote', (req: Request, res: Response) => {
     const me = requireAuth(req, res);
     if (!me || !requireNotImprisoned(me, res)) return;
