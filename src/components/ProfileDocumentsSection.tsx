@@ -437,8 +437,8 @@ export function ProfileDocumentsSection({
               </p>
             </div>
           ) : (
-            <div className={`grid ${cardGridClass} gap-3`}>
-              {linkedNotaryDocs.map((doc) => {
+            (() => {
+              const renderDocCard = (doc: NotaryDocument) => {
                 const shortLabel = NOTARY_SHORT_LABEL[doc.type] || doc.title;
                 const docHolder = resolveDocHolderCitizen(
                   doc,
@@ -561,20 +561,46 @@ export function ProfileDocumentsSection({
                     </div>
                   </div>
                 );
-              })}
-            </div>
+              };
+
+              const idDocs = linkedNotaryDocs.filter((d) => d.type === 'identidade_eleitoral');
+              const passportDocs = linkedNotaryDocs.filter((d) => d.type === 'passaporte');
+              const certDocs = linkedNotaryDocs.filter(
+                (d) => d.type !== 'identidade_eleitoral' && d.type !== 'passaporte'
+              );
+              const groups = [
+                { key: 'id', title: 'Identidade / Registro Civil', items: idDocs },
+                { key: 'pass', title: 'Passaporte Britânico', items: passportDocs },
+                { key: 'cert', title: 'Certidões & Atos Civis', items: certDocs },
+              ].filter((g) => g.items.length > 0);
+
+              return (
+                <div className="space-y-5">
+                  {groups.map((grp) => (
+                    <div key={grp.key} className="space-y-2.5">
+                      <h5 className="text-[10.5px] font-bold uppercase tracking-wider text-sky-200/90 border-b border-white/10 pb-1">
+                        {grp.title} ({grp.items.length})
+                      </h5>
+                      <div className={`grid ${cardGridClass} gap-3`}>
+                        {grp.items.map(renderDocCard)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()
           )}
         </div>
       )}
 
-      {/* ABA 2: CERTIFICADOS E DIPLOMAS (Separados em 2 grades compactas) */}
+      {/* ABA 2: CARTEIRINHAS / ORDENS E DIPLOMAS */}
       {activeTab === 'diplomas' && (
         <div className="space-y-5">
-          {/* Área 1: Certificados Profissionais & Acadêmicos */}
+          {/* Área 1: Carteirinhas / Ordens */}
           <div className="space-y-2.5">
             <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
               <Award className="w-3.5 h-3.5" />
-              <span>Certificados ({(isBarApproved ? 1 : 0) + legacyCourses.length})</span>
+              <span>Carteirinhas / Ordens ({(isBarApproved ? 1 : 0) + legacyCourses.length})</span>
             </h4>
 
             {!isBarApproved && legacyCourses.length === 0 ? (

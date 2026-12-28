@@ -1491,7 +1491,12 @@ function ReinoUnidoApp() {
 
       {/* Main Content */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 pb-28 md:pb-10">
-        {tab === 'more' && Boolean(subTarget) && subTarget !== 'hub' && !hideGlobalBack && (
+        {tab === 'more' &&
+          Boolean(subTarget) &&
+          subTarget !== 'hub' &&
+          subTarget !== 'profile' &&
+          subTarget !== 'profile_edit' &&
+          !hideGlobalBack && (
           <div className="mb-4 flex items-center justify-between">
             <button
               type="button"
@@ -1634,10 +1639,12 @@ function ReinoUnidoApp() {
             claims={claims}
             bills={bills}
             gazette={gazette}
+            posts={posts}
             isRoyalAdmin={isRoyalAdmin}
             isRealRoyalOwner={isRealRoyalOwner}
             citizenPreviewMode={citizenPreviewMode}
             snapshot={snapshot}
+            onOpenProfile={(c) => setProfileModalCitizen(c)}
             firebaseReady={firebaseReady}
             sessionToken={sessionToken}
             recoveryCode={recoveryCode}
@@ -1899,6 +1906,7 @@ function ReinoUnidoApp() {
         notaryDocs={notaryDocs}
         incorporationCertificates={snapshot?.incorporationCertificates || []}
         barExams={snapshot?.barExams || []}
+        propertyRentals={snapshot?.propertyRentals || []}
         sessionToken={sessionToken}
         onClose={() => setProfileModalCitizen(null)}
         onToggleFollow={handleToggleFollow}
@@ -1907,6 +1915,7 @@ function ReinoUnidoApp() {
           setDmPeer(target);
           setDmOpen(true);
         }}
+        onOpenProfile={(target) => setProfileModalCitizen(target)}
         onSnapshot={applySnapshot}
         onNotify={showToast}
       />

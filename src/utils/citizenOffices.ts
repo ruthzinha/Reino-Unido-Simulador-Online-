@@ -1,5 +1,5 @@
-import { UK_MINISTRIES, REGIONAL_MINISTRIES, REGIONAL_PARLIAMENT_IDS, getNation, type DevolvedNationId } from '../data/ukData';
-import type { Citizen, WorldState } from '../types/game';
+import { UK_MINISTRIES, UK_PROPERTIES_CATALOG, REGIONAL_MINISTRIES, REGIONAL_PARLIAMENT_IDS, getNation, type DevolvedNationId } from '../data/ukData';
+import type { Citizen, PropertyRentalListing, WorldState } from '../types/game';
 import {
   getGenderedCitizenNoun,
   getGenderedDeputyPM,
@@ -599,22 +599,133 @@ export function formatRelativeTime(ts?: number): string {
   return `há ${days}d`;
 }
 
-const ROYAL_NOBILITY_BADGE_RE =
-  /\b(rei|rainha|principe|princesa|duque|duquesa|marques|marquesa|conde|condessa|visconde|viscondessa|barao|baronesa|baronete|monarca|majestade|alteza|casa real|familia real|lorde|lady|nobreza|pariato|par do reino)\b/;
+const ROYAL_HOUSE_BADGE_RE =
+  /\b(rei|rainha|principe|princesa|monarca|majestade|alteza|casa real|familia real)\b/;
 
-export function isRoyalOrNobilityBadge(badge: string): boolean {
+const NOBILITY_BADGE_RE =
+  /\b(duque|duquesa|marques|marquesa|conde|condessa|visconde|viscondessa|barao|baronesa|baronete|lorde|lady|nobreza|pariato|par do reino)\b/;
+
+export type ProfileBadgeTier = 'royal_house' | 'nobility' | 'political';
+
+export function getProfileBadgeTier(
+  badge: string,
+  isRoyalHouseMember = false
+): ProfileBadgeTier {
   const norm = badge
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
-  return ROYAL_NOBILITY_BADGE_RE.test(norm);
+  if (ROYAL_HOUSE_BADGE_RE.test(norm)) return 'royal_house';
+  if (NOBILITY_BADGE_RE.test(norm)) {
+    return isRoyalHouseMember ? 'royal_house' : 'nobility';
+  }
+  return 'political';
 }
 
-export function getProfileTitleBadgeClass(badge: string): string {
-  if (isRoyalOrNobilityBadge(badge)) {
-    return 'bg-amber-500/20 border-amber-400/50 text-amber-300 backdrop-blur-xs';
+export function isRoyalOrNobilityBadge(badge: string): boolean {
+  const tier = getProfileBadgeTier(badge);
+  return tier === 'royal_house' || tier === 'nobility';
+}
+
+export function getProfileTitleBadgeClass(
+  badge: string,
+  isRoyalHouseMember = false
+): string {
+  const tier = getProfileBadgeTier(badge, isRoyalHouseMember);
+  if (tier === 'royal_house') {
+    return 'bg-[#1a1508]/85 border-[#D4AF37]/60 text-[#F3E5AB] backdrop-blur-xs';
   }
-  return 'bg-sky-500/20 border-sky-400/40 text-sky-200 backdrop-blur-xs';
+  if (tier === 'nobility') {
+    return 'bg-[#241026]/85 border-purple-400/50 text-purple-200 backdrop-blur-xs';
+  }
+  return 'bg-slate-800/85 border-sky-400/40 text-sky-200 backdrop-blur-xs';
+}
+
+export function sortProfileBadgesByHierarchy(
+  badges: string[],
+  isRoyalHouseMember = false
+): string[] {
+  const weight: Record<ProfileBadgeTier, number> = {
+    royal_house: 0,
+    nobility: 1,
+    political: 2,
+  };
+  return [...badges].sort(
+    (a, b) =>
+      weight[getProfileBadgeTier(a, isRoyalHouseMember)] -
+      weight[getProfileBadgeTier(b, isRoyalHouseMember)]
+  );
+}
+
+export function formatParliamentaryDisplayName(
+  citizen: Pick<Citizen, 'userId' | 'politicalName' | 'familySurname' | 'gender' | 'isRoyalty' | 'isRoyalMember'>,
+  world?: Pick<WorldState, 'commonsSeats' | 'lordsSeats'> | null
+): string {
+  const baseName = `${citizen.politicalName || ''}${citizen.familySurname ? ` ${citizen.familySurname}` : ''}`.trim();
+  if (!baseName) return '';
+  if (!world) return baseName;
+
+  const isFem = citizen.gender === 'feminino';
+  const norm = baseName
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+  const inLords = (world.lordsSeats || []).some((s) => s.userId === citizen.userId);
+  const inCommons = (world.commonsSeats || []).some((s) => s.userId === citizen.userId);
+
+  if (inLords) {
+    if (/^(lorde|lady|dom|dona|sua majestade|sua alteza|rei|rainha|principe|princesa)\b/.test(norm)) {
+      return baseName;
+    }
+    return `${isFem ? 'Lady' : 'Lorde'} ${baseName}`;
+  }
+  if (inCommons && !citizen.isRoyalty) {
+    if (/^(deputado|deputada|deputade|sua majestade|sua alteza|rei|rainha|principe|princesa)\b/.test(norm)) {
+      return baseName;
+    }
+    return `${isFem ? 'Deputada' : 'Deputado'} ${baseName}`;
+  }
+  return baseName;
+}
+
+export function getOfficialAddressLabel(
+  citizen: Pick<Citizen, 'nation' | 'constituency' | 'residencePropertyId' | 'residencePropertyName'>,
+  propertyRentals: PropertyRentalListing[] = []
+): string {
+  const nation = getNation(citizen.nation);
+  const district = (citizen.constituency || nation.capital || '').trim();
+
+  let residenceName = (citizen.residencePropertyName || '').trim();
+  let extraLocation = '';
+
+  if (citizen.residencePropertyId) {
+    const rentalMatch = propertyRentals.find(
+      (r) => r.propertyId === citizen.residencePropertyId || r.id === citizen.residencePropertyId
+    );
+    if (rentalMatch) {
+      if (!residenceName && rentalMatch.propertyName) residenceName = rentalMatch.propertyName.trim();
+      const locParts = [rentalMatch.address, rentalMatch.city].filter(Boolean);
+      if (locParts.length > 0) extraLocation = locParts.join(', ');
+    }
+    if (!residenceName) {
+      const assetMatch = UK_PROPERTIES_CATALOG.find((a) => a.id === citizen.residencePropertyId);
+      if (assetMatch) {
+        residenceName = assetMatch.name;
+        if (assetMatch.location && !extraLocation) extraLocation = assetMatch.location;
+      }
+    }
+  }
+
+  const regionLabel = district ? `${district}, ${nation.name}` : nation.name;
+  const parts: string[] = [];
+  if (residenceName) parts.push(residenceName);
+  if (extraLocation && !extraLocation.toLowerCase().includes(district.toLowerCase())) {
+    parts.push(extraLocation);
+  }
+  parts.push(regionLabel);
+
+  return parts.join(' · ');
 }
 
 function parseHexColor(hex?: string | null): [number, number, number] {
@@ -649,4 +760,5 @@ export function getPartyBadgeInlineStyle(hex?: string | null): {
     color: `rgb(${mix(r)}, ${mix(g)}, ${mix(b)})`,
   };
 }
+
 

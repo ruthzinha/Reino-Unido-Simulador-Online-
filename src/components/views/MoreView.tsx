@@ -20,6 +20,7 @@ import {
   Home,
   Landmark,
   LineChart,
+  Lock,
   LogOut,
   MapPin,
   Scale,
@@ -70,6 +71,7 @@ import type {
   OpinionPoll,
   PropertyRentalListing,
   WorldState,
+  AgoraPost,
 } from '../../types/game';
 import {
   affiliateParty,
@@ -123,9 +125,8 @@ import {
 import {
   formatRelativeTime,
   getCitizenOffices,
+  getOfficialAddressLabel,
   getResignableOffices,
-  getPartyBadgeInlineStyle,
-  getProfileTitleBadgeClass,
   getUniqueProfileBadges,
 } from '../../utils/citizenOffices';
 import {
@@ -162,6 +163,7 @@ import { StockExchangeView } from './StockExchangeView';
 import { CompaniesView } from './CompaniesView';
 import { PartyView } from './PartyView';
 import { RoyalAdminView } from './RoyalAdminView';
+import { UnifiedProfileView } from '../UnifiedProfileView';
 import { UniversitiesPanel } from './UniversitiesPanel';
 
 export type NotaryServiceId =
@@ -189,6 +191,7 @@ interface MoreViewProps {
   claims?: ChristmasClaim[];
   bills?: Bill[];
   gazette?: GazetteEntry[];
+  posts?: AgoraPost[];
   isRoyalAdmin: boolean;
   isRealRoyalOwner?: boolean;
   citizenPreviewMode?: boolean;
@@ -206,6 +209,7 @@ interface MoreViewProps {
   onOpenTutorial?: () => void;
   onClaimGift?: (giftKey: string, label: string, rewardGBP: number) => Promise<void>;
   onNavigate?: (tab: 'home' | 'comms' | 'powers' | 'elections' | 'gazette' | 'more', sub?: string) => void;
+  onOpenProfile?: (target: Citizen) => void;
   onHideGlobalBack?: (hide: boolean) => void;
   onNotify: (msg: string) => void;
 }
@@ -242,6 +246,7 @@ export function MoreView({
   claims = [],
   bills = [],
   gazette = [],
+  posts = [],
   isRoyalAdmin,
   isRealRoyalOwner = false,
   citizenPreviewMode = false,
@@ -259,6 +264,7 @@ export function MoreView({
   onOpenTutorial = () => {},
   onClaimGift = async () => {},
   onNavigate,
+  onOpenProfile,
   onHideGlobalBack,
   onNotify,
 }: MoreViewProps) {
@@ -5660,10 +5666,6 @@ export function MoreView({
 
       {/* MEU PERFIL, DOCUMENTOS & DIPLOMAS */}
       {sub === 'profile' && (() => {
-        const myLinkedDocsCount = getCitizenLinkedNotaryDocs(liveMe, notaryDocs, {
-          citizens,
-          fictionalPeople: world.fictionalPeople,
-        }).length;
         const canDeleteProfileDoc = (doc: NotaryDocument) =>
           isDocLinkedToCitizen(doc, liveMe, {
             citizens,
@@ -5671,437 +5673,148 @@ export function MoreView({
             notaryDocs,
           });
 
-        const profileParty = getParty(liveMe.party);
-        const profileNation = getNation(liveMe.nation);
-        const uniqueBadges = getUniqueProfileBadges(liveMe, world);
+        const currentEditAddress = getOfficialAddressLabel(liveMe, propertyRentals);
 
         return (
           <div className="space-y-4">
-            {/* Cartão Superior com Foto de Capa em Tela Cheia no Bloco */}
-            <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#172554] via-[#132B5E] to-[#3A0E20] border border-[#D4AF37]/35 text-white shadow-xl">
-              {liveMe.coverUrl ? (
-                <>
-                  <img
-                    src={liveMe.coverUrl}
-                    alt={`Capa de ${liveMe.politicalName}`}
-                    className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none select-none"
-                  />
-                  <div
-                    className="absolute inset-0 bg-gradient-to-b from-[#071124]/55 via-[#071124]/68 to-[#071124]/92 pointer-events-none"
-                    aria-hidden="true"
-                  />
-                </>
-              ) : (
-                <div
-                  className="absolute inset-0 bg-gradient-to-b from-[#071124]/25 via-transparent to-[#071124]/60 pointer-events-none"
-                  aria-hidden="true"
-                />
-              )}
-              <div className="relative z-10 p-4 sm:p-6 space-y-3.5">
-              {/* Foto à esquerda + Nome, Verificado/Coroa, @usuario e Região */}
-              <div className="flex items-center gap-3.5 min-w-0">
-                <CitizenAvatar
-                  avatarUrl={liveMe.avatarUrl}
-                  avatar={liveMe.avatar}
-                  name={liveMe.politicalName}
-                  partyColor={profileParty.color}
-                  sizeClass="w-14 h-14 sm:w-16 sm:h-16"
-                  textClass="text-2xl"
-                  roundedClass="rounded-full"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <h2 className="font-display text-xl sm:text-2xl font-bold text-white leading-tight truncate drop-shadow-xs">
-                      {liveMe.politicalName}
-                      {liveMe.familySurname ? ` ${liveMe.familySurname}` : ''}
-                    </h2>
-                    {liveMe.verified && (
-                      <BadgeCheck className="w-4 h-4 text-sky-400 shrink-0 drop-shadow-xs" aria-label="Perfil verificado" />
-                    )}
-                    {(liveMe.isRoyalty || liveMe.isRoyalMember) && (
-                      <CrownSvg className="w-4 h-4 shrink-0" />
-                    )}
-                  </div>
-                  <div className="text-xs text-blue-100/90 truncate mt-0.5 drop-shadow-xs">
-                    @{liveMe.handle || liveMe.userId.slice(0, 8)} ·{' '}
-                    {profileNation.name} ({liveMe.constituency || profileNation.capital})
-                  </div>
-                </div>
-              </div>
-
-              {/* Badges/Tags de Títulos e Partido Lado a Lado */}
-              <div className="flex flex-wrap items-center gap-2">
-                {uniqueBadges.map((cargo) => (
-                  <span
-                    key={cargo}
-                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[11px] font-bold border ${getProfileTitleBadgeClass(cargo)}`}
-                  >
-                    {cargo}
-                  </span>
-                ))}
-                {!isUnaffiliatedParty(liveMe.party) ? (
-                  <span
-                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-[11px] font-bold border backdrop-blur-xs"
-                    style={getPartyBadgeInlineStyle(profileParty.color)}
-                  >
-                    <span
-                      className="w-2 h-2 rounded-full shrink-0"
-                      style={{ backgroundColor: profileParty.color }}
-                      aria-hidden="true"
-                    />
-                    <span>{profileParty.shortName}</span>
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[11px] font-semibold border bg-slate-500/25 border-slate-400/40 text-slate-200 backdrop-blur-xs">
-                    Sem Partido
-                  </span>
-                )}
-              </div>
-
-              {/* Único Botão Discreto: Editar Perfil (+ Renunciar se aplicável) */}
-              <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                {profileSubTab === 'edit' ? (
-                  <button
-                    type="button"
-                    onClick={() => setProfileSubTab('docs')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#071124]/60 hover:bg-[#071124]/80 border border-white/25 text-white text-[11px] font-bold backdrop-blur-xs transition-colors"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5" />
-                    <span>Voltar ao Perfil</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setProfileSubTab('edit')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#071124]/60 hover:bg-[#071124]/80 border border-[#D4AF37]/50 text-[#F5D77A] text-[11px] font-bold backdrop-blur-xs transition-colors"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>Editar Perfil</span>
-                  </button>
-                )}
-
-                {!isRoyalAdmin && resignableOffices.length > 0 && profileSubTab !== 'edit' && !confirmResign && (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmResign(true)}
-                    className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-[11px] font-bold backdrop-blur-xs transition-colors"
-                  >
-                    Renunciar ao Cargo
-                  </button>
-                )}
-              </div>
-
-              {confirmResign && !isRoyalAdmin && resignableOffices.length > 0 && (
-                <div className="p-3 rounded-2xl bg-[#121F46]/55 border border-amber-400/40 space-y-2 text-xs">
-                  <p className="text-[11px] text-amber-100">
-                    Confirma sua renúncia de <strong>{resignableOffices.join(', ')}</strong>? O cargo ficará vago imediatamente e uma nota será publicada na Gazeta Oficial do Reino Unido.
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={handleResignOffice}
-                      className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold"
-                    >
-                      Confirmar Renúncia
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmResign(false)}
-                      className="px-3.5 py-1.5 rounded-lg border border-white/20 text-white text-[11px]"
-                    >
-                      Cancelar
-                    </button>
-                  </div>
-                </div>
-              )}
-              </div>
-            </div>
-
-            {/* Dados Civis & Biografia Integrados Diretamente no Corpo do Perfil */}
             {profileSubTab !== 'edit' && (
-              <div className="bg-[var(--card)] border border-[var(--line)] rounded-3xl p-4 sm:p-5 space-y-3.5">
-                {(liveMe.slogan || liveMe.bio) && (
-                  <div className="space-y-1 pb-3 border-b border-[var(--line)]">
-                    {liveMe.slogan && (
-                      <p className="text-xs italic text-[#F5D77A]">“{liveMe.slogan}”</p>
-                    )}
-                    <p className="text-xs text-[var(--ink-soft)] leading-relaxed whitespace-pre-line">
-                      {liveMe.bio?.trim() || 'Nenhuma biografia cadastrada ainda.'}
-                    </p>
-                  </div>
-                )}
-
-                {!liveMe.slogan && !liveMe.bio && (
-                  <p className="text-xs text-[var(--ink-soft)] pb-3 border-b border-[var(--line)]">
-                    Nenhuma biografia cadastrada ainda. Use o botão &quot;Editar Perfil&quot; para adicionar seu lema e apresentação.
-                  </p>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
-                  <div className="p-3 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-0.5">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      Registro Civil
-                    </div>
-                    <div className="font-mono-num font-bold text-white truncate">
-                      {liveMe.ukIdNumber || 'Aguardando emissão no Cartório'}
-                    </div>
-                  </div>
-                  <div className="p-3 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-0.5">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      Estado Civil
-                    </div>
-                    <div className="font-bold text-white">
-                      {getGenderedMaritalStatus(liveMe.maritalStatus, liveMe.gender, liveMe.spouseName)}
-                    </div>
-                  </div>
-                  <div className="p-3 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-0.5">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      Gênero
-                    </div>
-                    <div className="font-bold text-white">{getGenderLabel(liveMe.gender)}</div>
-                  </div>
-                  <div className="p-3 rounded-2xl bg-[var(--paper)] border border-[var(--line)] space-y-0.5">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      Filiação Partidária
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-white truncate">
-                        {isUnaffiliatedParty(liveMe.party) ? 'Sem Partido' : profileParty.name}
+              <UnifiedProfileView
+                citizen={liveMe}
+                isMe={true}
+                me={liveMe}
+                citizens={citizens}
+                world={world}
+                posts={posts}
+                companies={companies}
+                notaryDocs={notaryDocs}
+                incorporationCertificates={incorporationCerts}
+                barExams={snapshot?.barExams || []}
+                propertyRentals={propertyRentals}
+                variant="page"
+                initialTab={profileSubTab === 'diplomas' ? 'diplomas' : 'posts'}
+                resignableOffices={!isRoyalAdmin ? resignableOffices : []}
+                busy={busy}
+                onClose={() => {
+                  if (onNavigate) onNavigate('home');
+                  else goSub('hub');
+                }}
+                onEditProfile={() => setProfileSubTab('edit')}
+                onResignOffice={handleResignOffice}
+                onOpenProfile={onOpenProfile}
+                canDeleteDoc={canDeleteProfileDoc}
+                onDeleteCertificate={handleDeleteNotaryCert}
+                deletingDocId={deletingNotaryDocId}
+                onOpenNotary={() => {
+                  if (onNavigate) {
+                    onNavigate('more', 'notary_atos');
+                  } else {
+                    setNotType('identidade_eleitoral');
+                    setNotaryService('identidade');
+                    setSub('notary');
+                  }
+                }}
+                sessionToken={sessionToken}
+                onSnapshot={onSnapshot}
+                onNotify={onNotify}
+                footerSlot={
+                  <div className="pt-3 border-t border-white/10 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2.5">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                        Sessão &amp; Segurança
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => goSub('parties')}
-                        className="text-[11px] font-bold text-[#F5D77A] hover:underline shrink-0"
-                      >
-                        Partidos →
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {(liveMe.familyLinks || []).length > 0 && (
-                  <div className="pt-2 border-t border-[var(--line)] space-y-1.5">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#F5D77A]">
-                      Vínculos Familiares Registrados ({(liveMe.familyLinks || []).length})
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(liveMe.familyLinks || []).map((l) => (
-                        <span
-                          key={l.id}
-                          className="px-2.5 py-1 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-[11px] text-white"
+                      <div className="flex flex-wrap items-center gap-2">
+                        {isRealRoyalOwner && (
+                          <button
+                            type="button"
+                            onClick={onTogglePreviewMode}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#1B4299] hover:bg-[#2352BA] text-white text-xs font-bold"
+                          >
+                            <CrownSvg className="w-3.5 h-3.5" />
+                            <span>{citizenPreviewMode ? 'Voltar ao Modo Coroa Admin' : 'Simular Visão de Cidadão'}</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={onLogout}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-300/40 text-amber-200 text-xs font-bold hover:bg-amber-400/15"
                         >
-                          <strong className="text-[#F5D77A]">
-                            {l.relation === 'pai_mae'
-                              ? 'Filiação'
-                              : l.relation === 'filho'
-                              ? 'Filho(a)'
-                              : 'Irmão/Irmã'}
-                            :
-                          </strong>{' '}
-                          {l.targetName}
-                        </span>
-                      ))}
+                          <LogOut className="w-3.5 h-3.5" />
+                          <span>Sair da Sessão</span>
+                        </button>
+                        {!isRealRoyalOwner && deleteStep === 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setDeleteStep(1)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-400/45 text-rose-200 hover:bg-rose-600/20 text-xs font-bold"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Excluir Conta</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                )}
-              </div>
-            )}
 
-            {/* Apenas 2 Abas Principais: Documentos / Cartório e Certificados & Diplomas */}
-            {profileSubTab !== 'edit' && (
-              <div
-                className="flex flex-nowrap items-center gap-1.5 overflow-x-auto scrollbar-hide p-1.5 rounded-2xl bg-[#121F46] border border-[#d4af37]/25"
-                role="tablist"
-                aria-label="Seções do Perfil"
-              >
-                {[
-                  { id: 'docs' as const, label: `Documentos / Cartório (${myLinkedDocsCount})`, icon: FileCheck2 },
-                  { id: 'diplomas' as const, label: 'Certificados & Diplomas', icon: GraduationCap },
-                ].map((item) => {
-                  const Icon = item.icon;
-                  const active = profileSubTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => setProfileSubTab(item.id)}
-                      className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors border ${
-                        active
-                          ? 'bg-[#D4AF37] text-[#071124] border-[#F5D77A] shadow-xs'
-                          : 'bg-transparent border-transparent text-slate-300 hover:text-white hover:bg-white/5'
-                      }`}
-                    >
-                      <Icon className="w-3.5 h-3.5 shrink-0" />
-                      <span>{item.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* ABA 1: DOCUMENTOS / CARTÓRIO */}
-            {profileSubTab === 'docs' && (
-              <div className="bg-[var(--card)] border border-[var(--line)] rounded-3xl p-5 sm:p-6">
-                <ProfileDocumentsSection
-                  citizen={liveMe}
-                  citizens={citizens}
-                  fictionalPeople={world.fictionalPeople}
-                  companies={companies}
-                  notaryDocs={notaryDocs}
-                  incorporationCertificates={incorporationCerts}
-                  world={world}
-                  barExams={snapshot?.barExams || []}
-                  monarchName={world.monarchName}
-                  activeTab="docs"
-                  onTabChange={(nextTab) => setProfileSubTab(nextTab === 'diplomas' ? 'diplomas' : 'docs')}
-                  showTabsBar={false}
-                  variant="page"
-                  canDeleteDoc={canDeleteProfileDoc}
-                  onDeleteCertificate={handleDeleteNotaryCert}
-                  deletingDocId={deletingNotaryDocId}
-                  onOpenNotary={() => {
-                    if (onNavigate) {
-                      onNavigate('more', 'notary_atos');
-                    } else {
-                      setNotType('identidade_eleitoral');
-                      setNotaryService('identidade');
-                      setSub('notary');
-                    }
-                  }}
-                  viewerUserId={liveMe.userId}
-                  sessionToken={sessionToken}
-                  onSnapshot={onSnapshot}
-                  onNotify={onNotify}
-                />
-              </div>
-            )}
-
-            {/* ABA 2: CERTIFICADOS & DIPLOMAS */}
-            {profileSubTab === 'diplomas' && (
-              <div className="bg-[var(--card)] border border-[var(--line)] rounded-3xl p-5 sm:p-6">
-                <ProfileDocumentsSection
-                  citizen={liveMe}
-                  citizens={citizens}
-                  fictionalPeople={world.fictionalPeople}
-                  companies={companies}
-                  notaryDocs={notaryDocs}
-                  incorporationCertificates={incorporationCerts}
-                  world={world}
-                  barExams={snapshot?.barExams || []}
-                  monarchName={world.monarchName}
-                  activeTab="diplomas"
-                  onTabChange={(nextTab) => setProfileSubTab(nextTab === 'docs' ? 'docs' : 'diplomas')}
-                  showTabsBar={false}
-                  variant="page"
-                  viewerUserId={liveMe.userId}
-                  sessionToken={sessionToken}
-                  onSnapshot={onSnapshot}
-                  onNotify={onNotify}
-                />
-              </div>
-            )}
-
-            {/* Sessão & Segurança (Compacto no rodapé do perfil) */}
-            {profileSubTab !== 'edit' && (
-              <div className="bg-[var(--card)] border border-[var(--line)] rounded-3xl p-4 sm:p-5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
-                    Sessão &amp; Segurança
-                  </span>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {isRealRoyalOwner && (
-                      <button
-                        type="button"
-                        onClick={onTogglePreviewMode}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#1B4299] hover:bg-[#2352BA] text-white text-xs font-bold"
-                      >
-                        <CrownSvg className="w-3.5 h-3.5" />
-                        <span>{citizenPreviewMode ? 'Voltar ao Modo Coroa Admin' : 'Simular Visão de Cidadão'}</span>
-                      </button>
+                    {!isRealRoyalOwner && deleteStep === 1 && (
+                      <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 space-y-2 text-xs">
+                        <p className="text-[11px] text-rose-100">
+                          Tem certeza? Todos os seus cargos serão liberados e seus dados removidos permanentemente.
+                        </p>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setDeleteStep(2)}
+                            className="px-3.5 py-1.5 rounded-lg bg-rose-600 text-white font-bold"
+                          >
+                            Sim, Prosseguir
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteStep(0)}
+                            className="px-3 py-1.5 rounded-lg border border-[var(--line)]"
+                          >
+                            Voltar
+                          </button>
+                        </div>
+                      </div>
                     )}
-                    <button
-                      type="button"
-                      onClick={onLogout}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-300/40 text-amber-200 text-xs font-bold hover:bg-amber-400/15"
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                      <span>Sair da Sessão</span>
-                    </button>
-                    {!isRealRoyalOwner && deleteStep === 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setDeleteStep(1)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-400/45 text-rose-200 hover:bg-rose-600/20 text-xs font-bold"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Excluir Conta</span>
-                      </button>
+
+                    {!isRealRoyalOwner && deleteStep === 2 && (
+                      <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 space-y-2 text-xs">
+                        <p className="text-[11px] text-rose-100">
+                          Segunda confirmação: digite <strong>EXCLUIR</strong> abaixo para confirmar.
+                        </p>
+                        <input
+                          type="text"
+                          value={deleteText}
+                          onChange={(e) => setDeleteText(e.target.value)}
+                          placeholder="Digite EXCLUIR"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--paper)] border border-rose-400/50 text-white"
+                        />
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            disabled={busy || deleteText.trim().toUpperCase() !== 'EXCLUIR'}
+                            onClick={handleDeleteAccount}
+                            className="px-3.5 py-1.5 rounded-lg bg-rose-600 text-white font-bold disabled:opacity-45"
+                          >
+                            Confirmar Exclusão Definitiva
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeleteStep(0);
+                              setDeleteText('');
+                            }}
+                            className="px-3 py-1.5 rounded-lg border border-[var(--line)]"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      </div>
                     )}
                   </div>
-                </div>
-
-                {!isRealRoyalOwner && deleteStep === 1 && (
-                  <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 space-y-2 text-xs">
-                    <p className="text-[11px] text-rose-100">
-                      Tem certeza? Todos os seus cargos serão liberados e seus dados removidos permanentemente.
-                    </p>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setDeleteStep(2)}
-                        className="px-3.5 py-1.5 rounded-lg bg-rose-600 text-white font-bold"
-                      >
-                        Sim, Prosseguir
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeleteStep(0)}
-                        className="px-3 py-1.5 rounded-lg border border-[var(--line)]"
-                      >
-                        Voltar
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {!isRealRoyalOwner && deleteStep === 2 && (
-                  <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 space-y-2 text-xs">
-                    <p className="text-[11px] text-rose-100">
-                      Segunda confirmação: digite <strong>EXCLUIR</strong> abaixo para confirmar.
-                    </p>
-                    <input
-                      type="text"
-                      value={deleteText}
-                      onChange={(e) => setDeleteText(e.target.value)}
-                      placeholder="Digite EXCLUIR"
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--paper)] border border-rose-400/50 text-white"
-                    />
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        disabled={busy || deleteText.trim().toUpperCase() !== 'EXCLUIR'}
-                        onClick={handleDeleteAccount}
-                        className="px-3.5 py-1.5 rounded-lg bg-rose-600 text-white font-bold disabled:opacity-45"
-                      >
-                        Confirmar Exclusão Definitiva
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDeleteStep(0);
-                          setDeleteText('');
-                        }}
-                        className="px-3 py-1.5 rounded-lg border border-[var(--line)]"
-                      >
-                        Cancelar
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
+                }
+              />
             )}
 
             {/* TELA FOCADA DE EDIÇÃO DE PERFIL (aberta pelo botão único "Editar Perfil" no topo) */}
@@ -6309,6 +6022,26 @@ export function MoreView({
                         </option>
                       ))}
                     </select>
+                  </label>
+                  <label className="block sm:col-span-2">
+                    <span className="text-xs text-[var(--ink-soft)] inline-flex items-center gap-1.5">
+                      <Lock className="w-3 h-3 text-[#D4AF37]" />
+                      <span>Endereço / Residência Atual (somente leitura)</span>
+                    </span>
+                    <div className="relative mt-1">
+                      <input
+                        type="text"
+                        readOnly
+                        disabled
+                        value={currentEditAddress}
+                        className="w-full pl-9 pr-9 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)]/60 text-xs text-slate-300 cursor-not-allowed opacity-85"
+                      />
+                      <MapPin className="w-3.5 h-3.5 text-[#D4AF37] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <Lock className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    </div>
+                    <span className="block mt-1 text-[11px] text-[var(--ink-soft)]">
+                      Este campo é atualizado automaticamente quando você altera sua nação, distrito eleitoral ou imóvel de residência ativa.
+                    </span>
                   </label>
                 </div>
 
