@@ -124,6 +124,8 @@ import {
   formatRelativeTime,
   getCitizenOffices,
   getResignableOffices,
+  getPartyBadgeInlineStyle,
+  getProfileTitleBadgeClass,
   getUniqueProfileBadges,
 } from '../../utils/citizenOffices';
 import {
@@ -5675,67 +5677,85 @@ export function MoreView({
 
         return (
           <div className="space-y-4">
-            {/* Cartão Superior Compacto (com Banner de Capa quando disponível) */}
+            {/* Cartão Superior com Foto de Capa em Tela Cheia no Bloco */}
             <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#172554] via-[#132B5E] to-[#3A0E20] border border-[#D4AF37]/35 text-white shadow-xl">
               {liveMe.coverUrl ? (
-                <div className="relative h-24 sm:h-28 w-full overflow-hidden border-b border-[#D4AF37]/25">
+                <>
                   <img
                     src={liveMe.coverUrl}
                     alt={`Capa de ${liveMe.politicalName}`}
-                    className="w-full h-full object-cover"
+                    className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none select-none"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#172554]/85 via-[#172554]/25 to-transparent" />
-                </div>
-              ) : null}
-              <div className="p-4 sm:p-5 space-y-3">
-              {/* Foto à esquerda + Nome, Verificado/Coroa, @usuario, Partido e Região */}
-              <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className="absolute inset-0 bg-gradient-to-b from-[#071124]/55 via-[#071124]/68 to-[#071124]/92 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                </>
+              ) : (
+                <div
+                  className="absolute inset-0 bg-gradient-to-b from-[#071124]/25 via-transparent to-[#071124]/60 pointer-events-none"
+                  aria-hidden="true"
+                />
+              )}
+              <div className="relative z-10 p-4 sm:p-6 space-y-3.5">
+              {/* Foto à esquerda + Nome, Verificado/Coroa, @usuario e Região */}
+              <div className="flex items-center gap-3.5 min-w-0">
                 <CitizenAvatar
                   avatarUrl={liveMe.avatarUrl}
                   avatar={liveMe.avatar}
                   name={liveMe.politicalName}
                   partyColor={profileParty.color}
-                  sizeClass="w-13 h-13 sm:w-14 sm:h-14"
+                  sizeClass="w-14 h-14 sm:w-16 sm:h-16"
                   textClass="text-2xl"
                   roundedClass="rounded-full"
                 />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <h2 className="font-display text-xl sm:text-2xl font-bold text-white leading-tight truncate">
+                    <h2 className="font-display text-xl sm:text-2xl font-bold text-white leading-tight truncate drop-shadow-xs">
                       {liveMe.politicalName}
                       {liveMe.familySurname ? ` ${liveMe.familySurname}` : ''}
                     </h2>
                     {liveMe.verified && (
-                      <BadgeCheck className="w-4 h-4 text-sky-400 shrink-0" aria-label="Perfil verificado" />
+                      <BadgeCheck className="w-4 h-4 text-sky-400 shrink-0 drop-shadow-xs" aria-label="Perfil verificado" />
                     )}
                     {(liveMe.isRoyalty || liveMe.isRoyalMember) && (
                       <CrownSvg className="w-4 h-4 shrink-0" />
                     )}
                   </div>
-                  <div className="text-xs text-blue-100/85 truncate mt-0.5">
+                  <div className="text-xs text-blue-100/90 truncate mt-0.5 drop-shadow-xs">
                     @{liveMe.handle || liveMe.userId.slice(0, 8)} ·{' '}
-                    {isUnaffiliatedParty(liveMe.party) ? 'Sem Partido' : profileParty.shortName} ·{' '}
                     {profileNation.name} ({liveMe.constituency || profileNation.capital})
                   </div>
                 </div>
               </div>
 
-              {/* Etiquetas Compactas Lado a Lado (Sem Títulos Repetidos) */}
-              <div className="flex flex-wrap gap-1.5">
+              {/* Badges/Tags de Títulos e Partido Lado a Lado */}
+              <div className="flex flex-wrap items-center gap-2">
                 {uniqueBadges.map((cargo) => (
                   <span
                     key={cargo}
-                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[11px] font-bold border ${
-                      cargo.includes('Monarca') || cargo.includes('Casa Real') || cargo.includes('Família Real')
-                        ? 'bg-amber-400 text-slate-950 border-amber-300'
-                        : cargo.includes('Ordem dos Advogados')
-                        ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
-                        : 'bg-white/15 text-white border-white/15'
-                    }`}
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[11px] font-bold border ${getProfileTitleBadgeClass(cargo)}`}
                   >
                     {cargo}
                   </span>
                 ))}
+                {!isUnaffiliatedParty(liveMe.party) ? (
+                  <span
+                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-[11px] font-bold border backdrop-blur-xs"
+                    style={getPartyBadgeInlineStyle(profileParty.color)}
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: profileParty.color }}
+                      aria-hidden="true"
+                    />
+                    <span>{profileParty.shortName}</span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[11px] font-semibold border bg-slate-500/25 border-slate-400/40 text-slate-200 backdrop-blur-xs">
+                    Sem Partido
+                  </span>
+                )}
               </div>
 
               {/* Único Botão Discreto: Editar Perfil (+ Renunciar se aplicável) */}
@@ -5744,7 +5764,7 @@ export function MoreView({
                   <button
                     type="button"
                     onClick={() => setProfileSubTab('docs')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/12 hover:bg-white/20 border border-white/20 text-white text-[11px] font-bold transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#071124]/60 hover:bg-[#071124]/80 border border-white/25 text-white text-[11px] font-bold backdrop-blur-xs transition-colors"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
                     <span>Voltar ao Perfil</span>
@@ -5753,7 +5773,7 @@ export function MoreView({
                   <button
                     type="button"
                     onClick={() => setProfileSubTab('edit')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/12 hover:bg-white/20 border border-[#D4AF37]/40 text-[#F5D77A] text-[11px] font-bold transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#071124]/60 hover:bg-[#071124]/80 border border-[#D4AF37]/50 text-[#F5D77A] text-[11px] font-bold backdrop-blur-xs transition-colors"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
                     <span>Editar Perfil</span>
@@ -5764,7 +5784,7 @@ export function MoreView({
                   <button
                     type="button"
                     onClick={() => setConfirmResign(true)}
-                    className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-[11px] font-bold transition-colors"
+                    className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-[11px] font-bold backdrop-blur-xs transition-colors"
                   >
                     Renunciar ao Cargo
                   </button>

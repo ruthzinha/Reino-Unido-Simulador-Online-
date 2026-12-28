@@ -28,6 +28,8 @@ import { updateCitizenCover } from '../services/worldService';
 import {
   formatRelativeTime,
   getCitizenActivityDetails,
+  getPartyBadgeInlineStyle,
+  getProfileTitleBadgeClass,
   getUniqueProfileBadges,
 } from '../utils/citizenOffices';
 import { getGenderLabel, getGenderedMaritalStatus } from '../utils/gender';
@@ -156,27 +158,35 @@ export function PublicProfileModal({
         className="max-w-2xl w-full max-h-[92vh] overflow-y-auto rounded-3xl bg-[#172554] border border-[#D4AF37]/40 text-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Horizontal Cover Image (X/Twitter style) */}
-        <div className="relative h-36 sm:h-44 w-full overflow-hidden bg-gradient-to-br from-[#172554] via-[#172554] to-[#2B0F22]">
+        {/* Full-bleed Upper Profile Header with Cover Image & Dark Gradient */}
+        <div className="relative overflow-hidden bg-gradient-to-br from-[#172554] via-[#132B5E] to-[#2B0F22]">
           {citizen.coverUrl ? (
-            <img
-              src={citizen.coverUrl}
-              alt={`Capa de ${citizen.politicalName}`}
-              className="w-full h-full object-cover"
-            />
+            <>
+              <img
+                src={citizen.coverUrl}
+                alt={`Capa de ${citizen.politicalName}`}
+                className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none select-none"
+              />
+              <div
+                className="absolute inset-0 bg-gradient-to-b from-[#071124]/55 via-[#071124]/70 to-[#071124]/92 pointer-events-none"
+                aria-hidden="true"
+              />
+            </>
           ) : (
-            <div
-              className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(212,175,55,0.28),transparent_62%)]"
-              aria-hidden="true"
-            />
+            <>
+              <div
+                className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(212,175,55,0.28),transparent_62%)] pointer-events-none"
+                aria-hidden="true"
+              />
+              <div
+                className="absolute inset-0 bg-gradient-to-b from-[#071124]/30 via-transparent to-[#071124]/65 pointer-events-none"
+                aria-hidden="true"
+              />
+            </>
           )}
-          <div
-            className="absolute inset-0 bg-gradient-to-t from-[#121F46] via-transparent to-[#121F46]/55"
-            aria-hidden="true"
-          />
 
           {/* Top controls over cover */}
-          <div className="absolute top-3 right-3 flex items-center gap-2 z-10">
+          <div className="relative z-10 flex items-center justify-end gap-2 px-4 pt-3">
             {isMe && (
               <>
                 <input
@@ -190,7 +200,7 @@ export function PublicProfileModal({
                   type="button"
                   disabled={uploadingCover}
                   onClick={() => coverInputRef.current?.click()}
-                  className="px-3 py-1.5 rounded-full bg-[#121F46]/75 hover:bg-[#0F1A3B]/75 border border-[#D4AF37]/45 text-[11px] font-bold text-[#F5D77A] flex items-center gap-1.5 backdrop-blur-xs transition-colors"
+                  className="px-3 py-1.5 rounded-full bg-[#071124]/65 hover:bg-[#071124]/85 border border-[#D4AF37]/45 text-[11px] font-bold text-[#F5D77A] flex items-center gap-1.5 backdrop-blur-xs transition-colors"
                 >
                   <Camera className="w-3.5 h-3.5" />
                   <span>{uploadingCover ? 'Enviando...' : 'Alterar Capa'}</span>
@@ -200,127 +210,140 @@ export function PublicProfileModal({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-full bg-[#121F46]/75 hover:bg-[#0F1A3B]/80 border border-white/20 text-white backdrop-blur-xs transition-colors"
+              className="p-1.5 rounded-full bg-[#071124]/65 hover:bg-[#071124]/85 border border-white/25 text-white backdrop-blur-xs transition-colors"
               aria-label="Fechar perfil"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
+
+          <div className="relative z-10 px-4 sm:px-6 pt-3 pb-5 space-y-3.5">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div className="rounded-full p-1 bg-[#071124]/70 ring-2 ring-[#D4AF37]/70 shadow-xl backdrop-blur-xs">
+                <CitizenAvatar
+                  avatarUrl={citizen.avatarUrl}
+                  avatar={citizen.avatar}
+                  name={citizen.politicalName}
+                  partyColor={party.color}
+                  sizeClass="w-16 h-16 sm:w-20 sm:h-20"
+                  textClass="text-2xl sm:text-3xl"
+                  roundedClass="rounded-full"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 pb-1">
+                {!isMe && onOpenDirectMessage && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenDirectMessage(citizen);
+                    }}
+                    aria-label="Enviar mensagem direta"
+                    title="Enviar mensagem direta (DM)"
+                    className="w-9 h-9 rounded-full bg-[#071124]/65 hover:bg-[#071124]/85 border border-[#D4AF37]/45 text-[#F5D77A] flex items-center justify-center backdrop-blur-xs transition-colors"
+                  >
+                    <Mail className="w-4 h-4" />
+                  </button>
+                )}
+                {isMe && onEditProfile && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onEditProfile();
+                    }}
+                    className="px-3.5 py-1.5 rounded-xl bg-[#071124]/60 hover:bg-[#071124]/80 border border-[#D4AF37]/50 text-xs font-bold text-[#F5D77A] flex items-center gap-1.5 backdrop-blur-xs transition-colors"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>Editar Perfil</span>
+                  </button>
+                )}
+                {!isMe && onToggleFollow && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleFollow(citizen.userId)}
+                    className={`px-4 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors ${
+                      isFollowing
+                        ? 'bg-[#071124]/65 border border-[#D4AF37]/45 text-[#F5D77A] hover:bg-rose-500/25 hover:text-rose-200 hover:border-rose-400/50 backdrop-blur-xs'
+                        : 'bg-[#D4AF37] text-[#071124] hover:bg-[#E8C966]'
+                    }`}
+                  >
+                    {isFollowing ? (
+                      <>
+                        <UserCheck className="w-3.5 h-3.5" />
+                        <span>Seguindo</span>
+                      </>
+                    ) : (
+                      <>
+                        <UserPlus className="w-3.5 h-3.5" />
+                        <span>Seguir</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Name, handle & region */}
+            <div className="space-y-2.5">
+              <div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <h2 className="font-display text-xl sm:text-2xl font-bold text-white leading-tight drop-shadow-xs">
+                    {citizen.politicalName}
+                    {citizen.familySurname ? ` ${citizen.familySurname}` : ''}
+                  </h2>
+                  {citizen.verified && <BadgeCheck className="w-4 h-4 text-sky-400 shrink-0" />}
+                  {(citizen.isRoyalty || citizen.isRoyalMember) && (
+                    <CrownSvg className="w-4 h-4 shrink-0" />
+                  )}
+                  <span
+                    className={`ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold leading-tight ${activity.badgeClass}`}
+                  >
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activity.dotClass}`} />
+                    {activity.label}
+                  </span>
+                </div>
+                <div className="text-xs text-blue-100/90 mt-0.5 drop-shadow-xs">
+                  @{citizen.handle || citizen.userId.slice(0, 8)} ·{' '}
+                  {nation.name} ({citizen.constituency || nation.capital})
+                </div>
+              </div>
+
+              {/* Badges/Tags de Títulos e Partido Lado a Lado */}
+              <div className="flex flex-wrap items-center gap-2">
+                {uniqueBadges.map((cargo) => (
+                  <span
+                    key={cargo}
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[11px] font-bold border ${getProfileTitleBadgeClass(cargo)}`}
+                  >
+                    {cargo}
+                  </span>
+                ))}
+                {!isUnaffiliatedParty(citizen.party) ? (
+                  <span
+                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-[11px] font-bold border backdrop-blur-xs"
+                    style={getPartyBadgeInlineStyle(party.color)}
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: party.color }}
+                      aria-hidden="true"
+                    />
+                    <span>{party.shortName}</span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[11px] font-semibold border bg-slate-500/25 border-slate-400/40 text-slate-200 backdrop-blur-xs">
+                    Sem Partido
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
 
-        {/* Compact Left-Aligned Profile Header */}
-        <div className="px-4 sm:px-6 pb-5 space-y-4">
-          <div className="flex flex-wrap items-end justify-between gap-3 -mt-10 sm:-mt-12 relative z-10">
-            <div className="rounded-full p-1 bg-[#121F46] ring-2 ring-[#D4AF37]/70 shadow-xl">
-              <CitizenAvatar
-                avatarUrl={citizen.avatarUrl}
-                avatar={citizen.avatar}
-                name={citizen.politicalName}
-                partyColor={party.color}
-                sizeClass="w-16 h-16 sm:w-20 sm:h-20"
-                textClass="text-2xl sm:text-3xl"
-                roundedClass="rounded-full"
-              />
-            </div>
-
-            <div className="flex items-center gap-2 pb-1">
-              {!isMe && onOpenDirectMessage && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenDirectMessage(citizen);
-                  }}
-                  aria-label="Enviar mensagem direta"
-                  title="Enviar mensagem direta (DM)"
-                  className="w-9 h-9 rounded-full bg-[#172554] hover:bg-[#17305F] border border-[#D4AF37]/45 text-[#F5D77A] flex items-center justify-center transition-colors"
-                >
-                  <Mail className="w-4 h-4" />
-                </button>
-              )}
-              {isMe && onEditProfile && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onEditProfile();
-                  }}
-                  className="px-3.5 py-1.5 rounded-xl bg-white/12 hover:bg-white/20 border border-[#D4AF37]/40 text-xs font-bold text-[#F5D77A] flex items-center gap-1.5 transition-colors"
-                >
-                  <Edit3 className="w-3.5 h-3.5" />
-                  <span>Editar Perfil</span>
-                </button>
-              )}
-              {!isMe && onToggleFollow && (
-                <button
-                  type="button"
-                  onClick={() => onToggleFollow(citizen.userId)}
-                  className={`px-4 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors ${
-                    isFollowing
-                      ? 'bg-[#172554] border border-[#D4AF37]/45 text-[#F5D77A] hover:bg-rose-500/20 hover:text-rose-200 hover:border-rose-400/50'
-                      : 'bg-[#D4AF37] text-[#071124] hover:bg-[#E8C966]'
-                  }`}
-                >
-                  {isFollowing ? (
-                    <>
-                      <UserCheck className="w-3.5 h-3.5" />
-                      <span>Seguindo</span>
-                    </>
-                  ) : (
-                    <>
-                      <UserPlus className="w-3.5 h-3.5" />
-                      <span>Seguir</span>
-                    </>
-                  )}
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Name, handle, party & region */}
-          <div className="space-y-2.5">
-            <div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <h2 className="font-display text-xl sm:text-2xl font-bold text-white leading-tight">
-                  {citizen.politicalName}
-                  {citizen.familySurname ? ` ${citizen.familySurname}` : ''}
-                </h2>
-                {citizen.verified && <BadgeCheck className="w-4 h-4 text-sky-400 shrink-0" />}
-                {(citizen.isRoyalty || citizen.isRoyalMember) && (
-                  <CrownSvg className="w-4 h-4 shrink-0" />
-                )}
-                <span
-                  className={`ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold leading-tight ${activity.badgeClass}`}
-                >
-                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activity.dotClass}`} />
-                  {activity.label}
-                </span>
-              </div>
-              <div className="text-xs text-blue-100/85 mt-0.5">
-                @{citizen.handle || citizen.userId.slice(0, 8)} ·{' '}
-                {isUnaffiliatedParty(citizen.party) ? 'Sem Partido' : party.shortName} ·{' '}
-                {nation.name} ({citizen.constituency || nation.capital})
-              </div>
-            </div>
-
-            {/* Etiquetas Compactas Lado a Lado (Sem Títulos Repetidos) */}
-            <div className="flex flex-wrap gap-1.5">
-              {uniqueBadges.map((cargo) => (
-                <span
-                  key={cargo}
-                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[11px] font-bold border ${
-                    cargo.includes('Monarca') || cargo.includes('Casa Real') || cargo.includes('Família Real')
-                      ? 'bg-amber-400 text-slate-950 border-amber-300'
-                      : cargo.includes('Ordem dos Advogados')
-                      ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
-                      : 'bg-white/15 text-white border-white/15'
-                  }`}
-                >
-                  {cargo}
-                </span>
-              ))}
-            </div>
-          </div>
+        {/* Body */}
+        <div className="px-4 sm:px-6 pt-4 pb-5 space-y-4">
 
           {isCitizenCurrentlyImprisoned(citizen) && (
             <div className="p-3 rounded-2xl bg-rose-500/20 border border-rose-400/45 flex items-start gap-2.5 text-xs text-rose-100">

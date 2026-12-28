@@ -598,3 +598,55 @@ export function formatRelativeTime(ts?: number): string {
   const days = Math.floor(hrs / 24);
   return `há ${days}d`;
 }
+
+const ROYAL_NOBILITY_BADGE_RE =
+  /\b(rei|rainha|principe|princesa|duque|duquesa|marques|marquesa|conde|condessa|visconde|viscondessa|barao|baronesa|baronete|monarca|majestade|alteza|casa real|familia real|lorde|lady|nobreza|pariato|par do reino)\b/;
+
+export function isRoyalOrNobilityBadge(badge: string): boolean {
+  const norm = badge
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  return ROYAL_NOBILITY_BADGE_RE.test(norm);
+}
+
+export function getProfileTitleBadgeClass(badge: string): string {
+  if (isRoyalOrNobilityBadge(badge)) {
+    return 'bg-amber-500/20 border-amber-400/50 text-amber-300 backdrop-blur-xs';
+  }
+  return 'bg-sky-500/20 border-sky-400/40 text-sky-200 backdrop-blur-xs';
+}
+
+function parseHexColor(hex?: string | null): [number, number, number] {
+  const clean = (hex || '').trim().replace('#', '');
+  if (/^[0-9a-fA-F]{6}$/.test(clean)) {
+    return [
+      parseInt(clean.slice(0, 2), 16),
+      parseInt(clean.slice(2, 4), 16),
+      parseInt(clean.slice(4, 6), 16),
+    ];
+  }
+  if (/^[0-9a-fA-F]{3}$/.test(clean)) {
+    return [
+      parseInt(clean[0] + clean[0], 16),
+      parseInt(clean[1] + clean[1], 16),
+      parseInt(clean[2] + clean[2], 16),
+    ];
+  }
+  return [100, 116, 139]; // slate-500 fallback
+}
+
+export function getPartyBadgeInlineStyle(hex?: string | null): {
+  backgroundColor: string;
+  borderColor: string;
+  color: string;
+} {
+  const [r, g, b] = parseHexColor(hex);
+  const mix = (c: number) => Math.round(c + (255 - c) * 0.62);
+  return {
+    backgroundColor: `rgba(${r}, ${g}, ${b}, 0.24)`,
+    borderColor: `rgba(${r}, ${g}, ${b}, 0.65)`,
+    color: `rgb(${mix(r)}, ${mix(g)}, ${mix(b)})`,
+  };
+}
+
