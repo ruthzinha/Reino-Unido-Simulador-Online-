@@ -97,7 +97,14 @@ const SESSION_STORAGE_KEY = 'reino_unido_session_token';
 
 function readStoredToken(): string | null {
   try {
-    return window.localStorage.getItem(SESSION_STORAGE_KEY);
+    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed === 'null' || trimmed === 'undefined' || trimmed.length > 512) {
+      window.localStorage.removeItem(SESSION_STORAGE_KEY);
+      return null;
+    }
+    return trimmed;
   } catch {
     return null;
   }
@@ -119,6 +126,7 @@ function ReinoUnidoApp() {
   const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
   const [loadingStep, setLoadingStep] = useState(0);
   const [bootDone, setBootDone] = useState(false);
+  const [bootTimedOut, setBootTimedOut] = useState(false);
   const [loadingDurationMs] = useState<number>(() => getLoadingDurationMs());
 
   const [tab, setTab] = useState<MainTab>('home');
@@ -252,6 +260,14 @@ function ReinoUnidoApp() {
     const t3 = setTimeout(() => active && setLoadingStep(3), stepUnit * 3);
     const t4 = setTimeout(() => active && setLoadingStep(4), stepUnit * 4);
     const tDone = setTimeout(() => active && setBootDone(true), loadingDurationMs);
+    // Timeout de segurança de 6s: nunca deixa o jogador preso na tela azul
+    const tSafety = setTimeout(() => {
+      if (!active) return;
+      setBootTimedOut(true);
+      if (snapshotRef.current) {
+        setBootDone(true);
+      }
+    }, 6000);
 
     return () => {
       active = false;
@@ -260,6 +276,7 @@ function ReinoUnidoApp() {
       clearTimeout(t3);
       clearTimeout(t4);
       clearTimeout(tDone);
+      clearTimeout(tSafety);
     };
   }, []);
 
@@ -1063,13 +1080,16 @@ function ReinoUnidoApp() {
     setDmOpen(true);
   }
 
-  if (!bootDone || (firebaseReady && !snapshot)) {
+  if (!bootDone || (firebaseReady && !snapshot && !bootTimedOut)) {
     return (
       <ChristmasLoadingScreen
         stepIndex={loadingStep}
         ready={loadingStep >= 4}
         christmasMode={snapshot?.world?.christmasMode}
         durationMs={loadingDurationMs}
+        showBypassAction={bootTimedOut}
+        onBypass={() => setBootDone(true)}
+        onReload={() => window.location.reload()}
       />
     );
   }
@@ -1126,6 +1146,9 @@ function ReinoUnidoApp() {
         ready={false}
         christmasMode={snapshot?.world?.christmasMode}
         durationMs={loadingDurationMs}
+        showBypassAction={bootTimedOut}
+        onBypass={() => window.location.reload()}
+        onReload={() => window.location.reload()}
       />
     );
   }

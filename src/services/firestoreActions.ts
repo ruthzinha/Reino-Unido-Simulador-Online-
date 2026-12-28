@@ -4085,67 +4085,163 @@ export async function fsRoyalUpdateCitizen(payload: {
   royalTitle?: string;
   isRoyalMember?: boolean;
   royalHouseRole?: string;
+  revokeAllTitles?: boolean;
   verified?: boolean;
   grantGBP?: number;
   suspended?: boolean;
 }): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
-  if (!me.isRoyalty && !me.isRoyalMember) throw new Error('Apenas a Família Real pode conceder honrarias.');
-  const target = snap.citizens?.find((c) => c.userId === payload.userId);
+  const isViewerMonarch = Boolean(me.isRoyalty);
+  if (!isViewerMonarch && !me.isRoyalMember) {
+    throw new Error('Apenas a Família Real pode conceder ou revogar honrarias.');
+  }
+  const target = (snap.citizens || []).find((c) => c.userId === payload.userId);
   if (!target) throw new Error('Cidadão não encontrado.');
+  if (!isViewerMonarch && target.isRoyalty) {
+    throw new Error('Somente o Monarca administra a própria conta soberana.');
+  }
 
   const { firestoreMod, db } = getActiveBundleOrThrow();
+  const targetDocId = getResolvedPlayerDocId(target.userId);
   const updated: Citizen = { ...target, updatedAt: Date.now() };
   const world = { ...snap.world };
+  let shouldUpdateCargos = false;
+
+  const removeTemporaryLordsSeat = () => {
+    updated.lordsMandateCycle = undefined;
+    if ((world.lordsSeats || []).some((s) => s.userId === target.userId && s.roleTitle)) {
+      world.lordsSeats = (world.lordsSeats || []).filter(
+        (s) => !(s.userId === target.userId && s.roleTitle)
+      );
+      shouldUpdateCargos = true;
+    }
+  };
+
+  if (payload.revokeAllTitles) {
+    if (!isViewerMonarch) {
+      throw new Error('Apenas o Monarca reinante pode revogar todos os títulos de um cidadão.');
+    }
+    updated.royalTitle = '';
+    if (!target.isRoyalty) {
+      updated.royalHouseRole = '';
+      updated.isRoyalMember = false;
+    }
+    if (
+      updated.roleBadge &&
+      (updated.roleBadge === target.royalTitle ||
+        updated.roleBadge === target.royalHouseRole ||
+        isRoyalExclusiveTitle(updated.roleBadge) ||
+        hasValidNobilityTitle(updated.roleBadge))
+    ) {
+      updated.roleBadge = 'Cidadão Eleitor';
+    }
+    removeTemporaryLordsSeat();
+  }
+
   if (payload.royalTitle !== undefined) {
-    const nextTitle = payload.royalTitle;
-    if ((isRoyalExclusiveTitle(nextTitle) || isPeerageTitle(nextTitle)) && !me.isRoyalty) {
+    const nextTitle = payload.royalTitle.trim();
+    if (nextTitle && (isRoyalExclusiveTitle(nextTitle) || isPeerageTitle(nextTitle)) && !isViewerMonarch) {
       throw new Error('Apenas o Monarca pode conceder títulos exclusivos da Família Real ou o título temporário de Par do Reino (Barão/Baronesa).');
     }
+    const prevTitle = target.royalTitle || '';
     updated.royalTitle = nextTitle;
-    if (isRoyalExclusiveTitle(nextTitle) && !target.isRoyalty) {
+    if (nextTitle && isRoyalExclusiveTitle(nextTitle) && !target.isRoyalty) {
       updated.isRoyalMember = true;
       updated.royalHouseRole = nextTitle;
     }
     if (!nextTitle) {
-      updated.lordsMandateCycle = undefined;
-      if ((world.lordsSeats || []).some((s) => s.userId === target.userId)) {
-        world.lordsSeats = (world.lordsSeats || []).filter((s) => s.userId !== target.userId);
-        await firestoreMod.setDoc(
-          firestoreMod.doc(db, 'cargos', 'westminster'),
-          { ...buildCargosDocFromWorld(world), updatedAt: firestoreMod.serverTimestamp() },
-          { merge: true }
-        );
+      // Se revogou o título principal e o papel da Casa Real era o mesmo ou exclusivo, limpa também
+      if (!target.isRoyalty && updated.royalHouseRole && (updated.royalHouseRole === prevTitle || !payload.royalHouseRole)) {
+        if (updated.royalHouseRole === prevTitle) {
+          updated.royalHouseRole = '';
+          updated.isRoyalMember = false;
+        }
+      }
+      if (updated.roleBadge && updated.roleBadge === prevTitle) {
+        updated.roleBadge = 'Cidadão Eleitor';
+      }
+      removeTemporaryLordsSeat();
+    }
+  }
+
+  if (payload.isRoyalMember !== undefined) {
+    if (!isViewerMonarch && !payload.isRoyalMember) {
+      throw new Error('Apenas o Monarca pode remover membros da Casa Real.');
+    }
+    updated.isRoyalMember = target.isRoyalty ? true : payload.isRoyalMember;
+    if (!payload.isRoyalMember && !target.isRoyalty) {
+      updated.royalHouseRole = '';
+      if (isRoyalExclusiveTitle(updated.royalTitle)) {
+        updated.royalTitle = '';
       }
     }
   }
-  if (payload.isRoyalMember !== undefined) updated.isRoyalMember = payload.isRoyalMember;
+
   if (payload.royalHouseRole !== undefined) {
-    if (payload.royalHouseRole && !me.isRoyalty) {
+    const nextRole = payload.royalHouseRole.trim();
+    if (nextRole && !isViewerMonarch) {
       throw new Error('Apenas o Monarca define papéis oficiais da Família Real.');
     }
-    updated.royalHouseRole = payload.royalHouseRole;
-    if (payload.royalHouseRole && !target.isRoyalty) {
+    const prevRole = target.royalHouseRole || '';
+    updated.royalHouseRole = nextRole;
+    if (nextRole && !target.isRoyalty) {
       updated.isRoyalMember = true;
-      if (!updated.royalTitle || isRoyalExclusiveTitle(payload.royalHouseRole)) {
-        updated.royalTitle = payload.royalHouseRole;
+      if (!updated.royalTitle || isRoyalExclusiveTitle(nextRole)) {
+        updated.royalTitle = nextRole;
+      }
+    } else if (!nextRole && !target.isRoyalty) {
+      updated.isRoyalMember = false;
+      if (updated.royalTitle && (updated.royalTitle === prevRole || isRoyalExclusiveTitle(updated.royalTitle))) {
+        updated.royalTitle = '';
+      }
+      if (updated.roleBadge && updated.roleBadge === prevRole) {
+        updated.roleBadge = 'Cidadão Eleitor';
       }
     }
   }
+
   if (payload.verified !== undefined) updated.verified = payload.verified;
   if (payload.suspended !== undefined) updated.suspended = payload.suspended;
   if (typeof payload.grantGBP === 'number' && payload.grantGBP > 0) {
     updated.balanceGBP += payload.grantGBP;
   }
 
-  try {
+  if (shouldUpdateCargos) {
     await firestoreMod.setDoc(
-      firestoreMod.doc(db, 'jogadores', target.userId),
-      citizenToFirestoreDoc(updated, firestoreMod.serverTimestamp()),
+      firestoreMod.doc(db, 'cargos', 'westminster'),
+      { ...buildCargosDocFromWorld(world), updatedAt: firestoreMod.serverTimestamp() },
       { merge: true }
     );
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `jogadores/${target.userId}`);
+  }
+
+  const writePatch: Record<string, unknown> = {
+    royalTitle: updated.royalTitle || '',
+    royalHouseRole: updated.royalHouseRole || '',
+    isRoyalMember: Boolean(updated.isRoyalMember),
+    roleBadge: updated.roleBadge || 'Cidadão Eleitor',
+    verified: Boolean(updated.verified),
+    suspended: Boolean(updated.suspended),
+    balanceGBP: updated.balanceGBP,
+    updatedAtMs: updated.updatedAt,
+    updatedAt: firestoreMod.serverTimestamp(),
+    ...(updated.lordsMandateCycle !== undefined
+      ? { lordsMandateCycle: updated.lordsMandateCycle }
+      : { lordsMandateCycle: firestoreMod.deleteField() }),
+  };
+
+  const docRef = firestoreMod.doc(db, 'jogadores', targetDocId);
+  try {
+    await firestoreMod.updateDoc(docRef, writePatch);
+  } catch {
+    try {
+      await firestoreMod.setDoc(
+        docRef,
+        citizenToFirestoreDoc(updated, firestoreMod.serverTimestamp()),
+        { merge: true }
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `jogadores/${targetDocId}`);
+    }
   }
 
   return buildUpdatedSnapshot({

@@ -5681,7 +5681,7 @@ export function MoreView({
         const currentEditAddress = getOfficialAddressLabel(liveMe, propertyRentals);
 
         return (
-          <div className={profileSubTab !== 'edit' ? 'fixed inset-0 z-40 bg-[#0f172a] overflow-y-auto' : 'space-y-4'}>
+          <div className={profileSubTab !== 'edit' ? 'fixed inset-0 z-40 bg-[#090f1d] overflow-y-auto' : 'space-y-4'}>
             {profileSubTab !== 'edit' && (
               <UnifiedProfileView
                 citizen={liveMe}

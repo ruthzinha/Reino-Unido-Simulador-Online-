@@ -1711,6 +1711,7 @@ export function royalUpdateCitizen(
     royalTitle?: string;
     isRoyalMember?: boolean;
     royalHouseRole?: string;
+    revokeAllTitles?: boolean;
     verified?: boolean;
     grantGBP?: number;
     suspended?: boolean;

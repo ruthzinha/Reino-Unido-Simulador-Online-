@@ -480,6 +480,30 @@ export function RoyalAdminView({
     }
   }
 
+  async function handleRevokeAllTitles() {
+    const target = citizens.find((c) => c.userId === targetCitizenUid);
+    if (!target) return;
+    setBusy(true);
+    try {
+      const next = await royalUpdateCitizen(
+        {
+          userId: target.userId,
+          royalTitle: '',
+          royalHouseRole: '',
+          isRoyalMember: false,
+          revokeAllTitles: true,
+        },
+        sessionToken
+      );
+      onSnapshot(next);
+      onNotify(`Títulos de ${target.politicalName} revogados pela Coroa.`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao revogar título.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleAssignRoyalHouse(includeInHouse: boolean) {
     const target = citizens.find((c) => c.userId === targetCitizenUid);
     if (!target || target.isRoyalty) return;
@@ -1743,6 +1767,28 @@ export function RoyalAdminView({
               Conceder Título
             </button>
           </div>
+          {(() => {
+            const selectedCit = citizens.find((c) => c.userId === targetCitizenUid);
+            const hasAnyTitle = Boolean(
+              selectedCit && (selectedCit.royalTitle || selectedCit.royalHouseRole || selectedCit.isRoyalMember)
+            );
+            if (!selectedCit || !hasAnyTitle) return null;
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-400/35 text-[11px]">
+                <span className="text-rose-100 truncate">
+                  Título atual: <strong>{[selectedCit.royalTitle, selectedCit.royalHouseRole].filter(Boolean).join(' · ') || 'Membro da Casa Real'}</strong>
+                </span>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleRevokeAllTitles}
+                  className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold whitespace-nowrap transition-colors"
+                >
+                  Revogar Título
+                </button>
+              </div>
+            );
+          })()}
 
           <div className="pt-2 border-t border-[var(--line)] space-y-2">
             <div className="text-xs font-bold">Incluir na Família Real (Príncipes, Filhos & Casa Real)</div>

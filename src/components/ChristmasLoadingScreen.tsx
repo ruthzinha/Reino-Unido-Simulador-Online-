@@ -13,6 +13,9 @@ interface ChristmasLoadingScreenProps {
   ready: boolean;
   christmasMode?: boolean;
   durationMs?: number; // 80000 on Dec 31 (London time), 25000 otherwise
+  showBypassAction?: boolean;
+  onBypass?: () => void;
+  onReload?: () => void;
 }
 
 type ShellStyle = 'willow' | 'chrysanthemum' | 'peony' | 'strobe';
@@ -111,12 +114,17 @@ export function ChristmasLoadingScreen({
   stepIndex,
   ready,
   durationMs = 25000,
+  showBypassAction = false,
+  onBypass,
+  onReload,
 }: ChristmasLoadingScreenProps) {
   const [progress, setProgress] = useState(1);
   const [remainingMs, setRemainingMs] = useState(durationMs);
   const [triviaIndex, setTriviaIndex] = useState(-1);
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [soundMuted, setSoundMuted] = useState(false);
+  const [heroImgLoaded, setHeroImgLoaded] = useState(false);
+  const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [dialPulseTick, setDialPulseTick] = useState<{ id: number; strong: boolean } | null>(null);
   const [rings, setRings] = useState<SoundRing[]>([]);
 
@@ -624,13 +632,27 @@ export function ChristmasLoadingScreen({
 
       {/* Full-width 3:4 Starry London Background + Coordinate-Locked Big Ben Pulses + Fireworks Canvas */}
       <div className="relative min-h-[100dvh] w-full flex flex-col items-center bg-[#121F46]">
-        <div className="relative w-full max-w-[780px] aspect-[3/4] shrink-0 overflow-hidden bg-[#121F46]">
-          <img
-            src={LONDON_SKYLINE_SRC}
-            alt="Céu noturno estrelado de Londres com Big Ben, Palácio de Westminster, bandeira do Reino Unido, Coroa Real e London Eye"
-            className="w-full h-full object-fill block"
-            draggable={false}
-          />
+        <div
+          className="relative w-full max-w-[780px] aspect-[3/4] shrink-0 overflow-hidden bg-[#0B132B]"
+          style={{
+            background:
+              'radial-gradient(ellipse at 50% 24%, rgba(212,175,55,0.22) 0%, rgba(23,37,84,0.85) 45%, #0B132B 100%)',
+          }}
+        >
+          {!heroImgFailed && (
+            <img
+              src={LONDON_SKYLINE_SRC}
+              alt="Céu noturno estrelado de Londres com Big Ben, Palácio de Westminster, bandeira do Reino Unido, Coroa Real e London Eye"
+              className={`w-full h-full object-fill block transition-opacity duration-500 ${
+                heroImgLoaded ? 'opacity-100' : 'opacity-0'
+              }`}
+              decoding="async"
+              loading="eager"
+              onLoad={() => setHeroImgLoaded(true)}
+              onError={() => setHeroImgFailed(true)}
+              draggable={false}
+            />
+          )}
 
           {/* Subtle luminous vertical shimmer on Elizabeth Tower triggered on chimes/strikes */}
           {dialPulseTick && (
@@ -856,6 +878,29 @@ export function ChristmasLoadingScreen({
               <Volume2 className="w-3.5 h-3.5" />
               <span>Toque na tela para ativar o áudio real do Big Ben e fogos</span>
             </button>
+          )}
+
+          {showBypassAction && (
+            <div className="w-full flex items-center justify-center gap-2 pt-1">
+              {onReload && (
+                <button
+                  type="button"
+                  onClick={onReload}
+                  className="px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/20 text-[11px] font-semibold text-slate-100 backdrop-blur-xs transition-colors"
+                >
+                  Recarregar
+                </button>
+              )}
+              {onBypass && (
+                <button
+                  type="button"
+                  onClick={onBypass}
+                  className="px-4 py-1.5 rounded-full bg-[#D4AF37]/90 hover:bg-[#E8C966] text-[#071124] text-[11px] font-bold shadow-sm transition-colors"
+                >
+                  Entrar no Jogo
+                </button>
+              )}
+            </div>
           )}
         </main>
       </div>

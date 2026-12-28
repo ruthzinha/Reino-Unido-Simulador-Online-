@@ -455,7 +455,14 @@ export const PLAYER_UID_STORAGE_KEY = 'reino_unido_firestore_uid';
 
 export function readStoredPlayerUid(): string | null {
   try {
-    return window.localStorage.getItem(PLAYER_UID_STORAGE_KEY);
+    const raw = window.localStorage.getItem(PLAYER_UID_STORAGE_KEY);
+    if (!raw) return null;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed === 'null' || trimmed === 'undefined' || trimmed.length > 180) {
+      window.localStorage.removeItem(PLAYER_UID_STORAGE_KEY);
+      return null;
+    }
+    return trimmed;
   } catch {
     return null;
   }

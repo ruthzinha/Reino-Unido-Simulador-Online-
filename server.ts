@@ -9218,8 +9218,24 @@ async function startServer() {
       return;
     }
 
+    if (req.body?.revokeAllTitles === true) {
+      if (!me.isRoyalty) {
+        res.status(403).json({ error: 'Apenas o Monarca pode revogar todos os títulos.' });
+        return;
+      }
+      target.royalTitle = '';
+      if (!target.isRoyalty) {
+        target.royalHouseRole = '';
+        target.isRoyalMember = false;
+      }
+      target.roleBadge = 'Cidadão Eleitor';
+      target.lordsMandateCycle = undefined;
+      dbState.world.lordsSeats = dbState.world.lordsSeats.filter((s) => !(s.userId === target.userId && s.roleTitle));
+    }
+
     if (typeof req.body?.royalTitle === 'string') {
       const nextTitle = cleanStr(req.body.royalTitle, 80);
+      const prevTitle = target.royalTitle || '';
       target.royalTitle = nextTitle;
       if (isPeerageTitleServer(nextTitle)) {
         target.lordsMandateCycle = dbState.world.cycle;
@@ -9237,6 +9253,10 @@ async function startServer() {
       } else {
         target.lordsMandateCycle = undefined;
         dbState.world.lordsSeats = dbState.world.lordsSeats.filter((s) => !(s.userId === target.userId && s.roleTitle));
+        if (!nextTitle && !target.isRoyalty && target.royalHouseRole === prevTitle) {
+          target.royalHouseRole = '';
+          target.isRoyalMember = false;
+        }
       }
       dbState.gazette.unshift({
         id: newId('gaz'),
