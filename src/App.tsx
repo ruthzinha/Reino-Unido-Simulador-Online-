@@ -1900,6 +1900,7 @@ function ReinoUnidoApp() {
         me={me}
         citizens={visibleCitizens}
         world={world}
+        elections={snapshot?.elections || []}
         bills={bills}
         posts={posts}
         companies={companies}

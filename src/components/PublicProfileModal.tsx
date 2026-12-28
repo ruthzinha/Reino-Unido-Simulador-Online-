@@ -1,25 +1,25 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef } from 'react';
 import type {
   AgoraPost,
   BarExam,
   Bill,
   Citizen,
   Company,
+  Election,
   GameSnapshot,
   IncorporationCertificate,
   NotaryDocument,
   PropertyRentalListing,
   WorldState,
 } from '../types/game';
-import { updateCitizenCover } from '../services/worldService';
-import { resizeCoverToDataUrl } from '../utils/imageUpload';
-import { UnifiedProfileView } from './UnifiedProfileView';
+import { UnifiedProfileView, type UnifiedProfileTab } from './UnifiedProfileView';
 
 interface PublicProfileModalProps {
   citizen: Citizen | null;
   me?: Citizen | null;
   citizens?: Citizen[];
   world: WorldState;
+  elections?: Election[];
   bills: Bill[];
   posts?: AgoraPost[];
   companies?: Company[];
@@ -42,6 +42,7 @@ export function PublicProfileModal({
   me,
   citizens = [],
   world,
+  elections = [],
   bills: _bills,
   posts = [],
   companies = [],
@@ -58,30 +59,17 @@ export function PublicProfileModal({
   onSnapshot,
   onNotify,
 }: PublicProfileModalProps) {
-  const [uploadingCover, setUploadingCover] = useState(false);
-  const coverInputRef = useRef<HTMLInputElement | null>(null);
+  const treeFocusRef = useRef<{ userId: string; tab: UnifiedProfileTab } | null>(null);
 
-  if (!citizen) return null;
+  if (!citizen) {
+    treeFocusRef.current = null;
+    return null;
+  }
 
   const isMe = me?.userId === citizen.userId;
   const isFollowing = Boolean(me?.followingIds?.includes(citizen.userId));
-
-  async function handleCoverUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setUploadingCover(true);
-    try {
-      const dataUrl = await resizeCoverToDataUrl(file, 800, 300, 0.82);
-      const next = await updateCitizenCover(dataUrl, sessionToken);
-      onSnapshot?.(next);
-      onNotify?.('Capa do perfil atualizada e salva permanentemente!');
-    } catch (err) {
-      onNotify?.(err instanceof Error ? err.message : 'Erro ao atualizar imagem de capa.');
-    } finally {
-      setUploadingCover(false);
-    }
-  }
+  const initialTab: UnifiedProfileTab =
+    treeFocusRef.current?.userId === citizen.userId ? treeFocusRef.current.tab : 'posts';
 
   return (
     <div
@@ -89,18 +77,9 @@ export function PublicProfileModal({
       onClick={onClose}
     >
       <div
-        className="max-w-2xl w-full max-h-[92vh] overflow-y-auto rounded-3xl bg-[#121F46] border border-[#D4AF37]/40 text-white shadow-2xl"
+        className="max-w-2xl w-full max-h-[92vh] overflow-y-auto rounded-3xl bg-[#0f172a] border border-[#D4AF37]/40 text-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {isMe && (
-          <input
-            ref={coverInputRef}
-            type="file"
-            accept="image/*"
-            onChange={handleCoverUpload}
-            className="hidden"
-          />
-        )}
         <UnifiedProfileView
           key={citizen.userId}
           citizen={citizen}
@@ -108,6 +87,7 @@ export function PublicProfileModal({
           me={me}
           citizens={citizens}
           world={world}
+          elections={elections}
           posts={posts}
           companies={companies}
           notaryDocs={notaryDocs}
@@ -115,10 +95,8 @@ export function PublicProfileModal({
           barExams={barExams}
           propertyRentals={propertyRentals}
           variant="modal"
-          initialTab="posts"
+          initialTab={initialTab}
           isFollowing={isFollowing}
-          uploadingCover={uploadingCover}
-          onTriggerCoverUpload={isMe ? () => coverInputRef.current?.click() : undefined}
           onClose={onClose}
           onEditProfile={
             isMe && onEditProfile
@@ -138,6 +116,10 @@ export function PublicProfileModal({
               : undefined
           }
           onOpenProfile={onOpenProfile}
+          onSelectFamilyMember={(target) => {
+            treeFocusRef.current = { userId: target.userId, tab: 'family' };
+            onOpenProfile?.(target);
+          }}
           sessionToken={sessionToken}
           onSnapshot={onSnapshot}
           onNotify={onNotify}

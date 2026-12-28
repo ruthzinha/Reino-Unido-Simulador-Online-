@@ -605,7 +605,7 @@ export function ProfileDocumentsSection({
 
             {!isBarApproved && legacyCourses.length === 0 ? (
               <div className="p-4 rounded-2xl bg-[#121F46]/40 border border-white/10 text-xs text-blue-100/75">
-                Nenhum certificado profissional ou acadêmico registrado.
+                Nenhuma carteirinha ou ordem registrada até o momento.
               </div>
             ) : (
               <div className="space-y-3">

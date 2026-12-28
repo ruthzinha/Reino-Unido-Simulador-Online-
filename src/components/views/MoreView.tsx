@@ -5684,6 +5684,7 @@ export function MoreView({
                 me={liveMe}
                 citizens={citizens}
                 world={world}
+                elections={snapshot?.elections || []}
                 posts={posts}
                 companies={companies}
                 notaryDocs={notaryDocs}
