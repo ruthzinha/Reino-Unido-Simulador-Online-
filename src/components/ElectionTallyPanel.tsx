@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BarChart3, Lock, Map as MapIcon, Scale, Trophy } from 'lucide-react';
+import { BarChart3, Clock, Lock, Map as MapIcon, Scale, Trophy } from 'lucide-react';
 import {
   getNation,
   getParty,
@@ -15,6 +15,7 @@ import {
   getContestedHouseLabel,
   getElectionContestedHouseIds,
   getHouseIdFromOffice,
+  getHouseTallyReleaseState,
   sanitizeElectionTitlePt,
 } from '../utils/electionCalendar';
 import { CitizenAvatar } from './UkSymbols';
@@ -25,6 +26,7 @@ interface ElectionTallyPanelProps {
   activeHouseId?: ElectionContestedHouseId;
   onChangeHouseId?: (houseId: ElectionContestedHouseId) => void;
   onJumpToMap?: () => void;
+  now?: Date;
 }
 
 const NEUTRAL_UNAFFILIATED_BAR = '#64748B';
@@ -35,8 +37,18 @@ export function ElectionTallyPanel({
   activeHouseId,
   onChangeHouseId,
   onJumpToMap,
+  now,
 }: ElectionTallyPanelProps) {
   const [animateBars, setAnimateBars] = useState(false);
+  const [localNow, setLocalNow] = useState<Date>(() => new Date());
+
+  useEffect(() => {
+    if (now) return;
+    const id = window.setInterval(() => setLocalNow(new Date()), 5000);
+    return () => window.clearInterval(id);
+  }, [now]);
+
+  const effectiveNow = now || localNow;
 
   const contestedHouses = useMemo<ElectionContestedHouseId[]>(
     () => (election ? getElectionContestedHouseIds(election) : []),
@@ -132,12 +144,23 @@ export function ElectionTallyPanel({
   }
 
   const isSecretVoting = election.status === 'voting';
+  const houseRelease = getHouseTallyReleaseState(election, effectiveHouseId, effectiveNow);
+  const isHouseLockedTally = election.status === 'finished' && !houseRelease.released;
+  const isResultsHidden = isSecretVoting || isHouseLockedTally;
 
   const statusMeta =
     election.status === 'voting'
       ? { label: 'Voto Secreto · Urnas Abertas', cls: 'bg-amber-400 text-slate-950' }
       : election.status === 'finished'
-      ? { label: 'Resultado Oficial', cls: 'bg-emerald-400 text-slate-950' }
+      ? isHouseLockedTally
+        ? {
+            label:
+              houseRelease.status === 'AGENDADA'
+                ? 'Apuração Agendada'
+                : 'Aguardando Comissão',
+            cls: 'bg-sky-500 text-slate-950',
+          }
+        : { label: 'Resultado Oficial', cls: 'bg-emerald-400 text-slate-950' }
       : election.status === 'campaign'
       ? { label: 'Fase de Campanha', cls: 'bg-sky-500 text-slate-950' }
       : { label: 'Fase de Candidaturas', cls: 'bg-blue-600 text-white' };
@@ -170,10 +193,10 @@ export function ElectionTallyPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {isSecretVoting ? (
+          {isResultsHidden ? (
             <div className="px-3.5 py-2 rounded-xl bg-[#121F46]/55 border border-[#d4af37]/35 flex items-center gap-2 text-xs font-bold text-[#f5d77a]">
               <Lock className="w-3.5 h-3.5" />
-              <span>Apuração Sigilosa</span>
+              <span>{isHouseLockedTally ? 'Aguardando Liberação' : 'Apuração Sigilosa'}</span>
             </div>
           ) : (
             <>
@@ -215,6 +238,8 @@ export function ElectionTallyPanel({
         <div className="flex flex-wrap items-center gap-2">
           {contestedHouses.map((hId) => {
             const active = hId === effectiveHouseId;
+            const hRel = getHouseTallyReleaseState(election, hId, effectiveNow);
+            const hLocked = election.status === 'finished' && !hRel.released;
             const hVotes =
               typeof election.totalVotesByHouse?.[hId] === 'number'
                 ? election.totalVotesByHouse[hId]
@@ -242,7 +267,13 @@ export function ElectionTallyPanel({
                     active ? 'bg-[#121F46]/20 text-[#0b1120]' : 'bg-white/10 text-slate-300'
                   }`}
                 >
-                  {isSecretVoting ? 'Voto secreto' : hVotes}
+                  {isSecretVoting
+                    ? 'Voto secreto'
+                    : hLocked
+                    ? hRel.status === 'AGENDADA'
+                      ? 'Agendada'
+                      : 'Em apuração'
+                    : hVotes}
                 </span>
               </button>
             );
@@ -261,6 +292,24 @@ export function ElectionTallyPanel({
           <p className="text-xs text-slate-300 max-w-md mx-auto leading-relaxed">
             A contagem de votos, porcentagens e o mapa regional serão revelados somente após o encerramento oficial do pleito pela Comissão Eleitoral.
           </p>
+        </div>
+      ) : isHouseLockedTally ? (
+        <div className="rounded-2xl bg-[#121F46]/55 border border-sky-400/35 px-5 py-10 text-center space-y-3">
+          <div className="w-12 h-12 rounded-2xl bg-sky-500/15 border border-sky-400/40 flex items-center justify-center mx-auto">
+            <Clock className="w-6 h-6 text-sky-300" />
+          </div>
+          <h4 className="font-display text-lg font-bold text-white">
+            Apuração em Andamento — {getContestedHouseLabel(effectiveHouseId)}
+          </h4>
+          <p className="text-xs text-slate-300 max-w-md mx-auto leading-relaxed">
+            As urnas foram encerradas. A Comissão Eleitoral libera o resultado de cada Casa separadamente — esta seção ainda aguarda divulgação oficial.
+          </p>
+          {houseRelease.scheduledLabel && (
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/15 border border-sky-400/35 text-xs font-bold text-sky-200 font-mono-num">
+              <Clock className="w-3.5 h-3.5" />
+              <span>Previsão: {houseRelease.scheduledLabel} (Brasília)</span>
+            </div>
+          )}
         </div>
       ) : validCandidates.length === 0 ? (
         <div className="py-8 text-center text-xs text-blue-100/75">

@@ -1262,6 +1262,14 @@ export interface ElectionWinner {
   tieBreakReason?: string;
 }
 
+export interface HouseTallyRelease {
+  released: boolean;
+  /** Brasília datetime-local string "YYYY-MM-DDTHH:mm" scheduled by the Electoral Commission */
+  releaseAt?: string;
+  releasedAtMs?: number;
+  releasedBy?: string;
+}
+
 export interface Election {
   id: string;
   title: string;
@@ -1284,6 +1292,7 @@ export interface Election {
   winnerParty?: string;
   winners?: ElectionWinner[];
   winnersByHouse?: Partial<Record<ElectionContestedHouseId, ElectionWinner[]>>;
+  tallyReleaseByHouse?: Partial<Record<ElectionContestedHouseId, HouseTallyRelease>>;
   createdBy: string;
   candidates?: ElectionCandidate[];
   votesByHouse?: Partial<Record<ElectionContestedHouseId, Record<string, number>>>;

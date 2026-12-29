@@ -962,3 +962,81 @@ export function getOverdueElectionAlert(
   return null;
 }
 
+export interface HouseTallyReleaseState {
+  released: boolean;
+  status: 'LIBERADA' | 'AGENDADA' | 'AGUARDANDO';
+  scheduledRaw: string;
+  scheduledLabel: string | null;
+}
+
+/**
+ * Evaluates whether a house's final election tally (winners, vote counts, percentages)
+ * has been released publicly by the Electoral Commission either manually (`released: true`)
+ * or automatically once the Brasília clock reaches the scheduled `releaseAt`.
+ * Legacy finished elections with no `tallyReleaseByHouse` map remain publicly visible.
+ */
+export function getHouseTallyReleaseState(
+  el: Election | null | undefined,
+  houseId: ElectionContestedHouseId,
+  now: Date = new Date()
+): HouseTallyReleaseState {
+  if (!el || el.status !== 'finished') {
+    return {
+      released: false,
+      status: 'AGUARDANDO',
+      scheduledRaw: '',
+      scheduledLabel: null,
+    };
+  }
+
+  // Legacy finished elections created before house-by-house release stay visible
+  if (!el.tallyReleaseByHouse) {
+    return {
+      released: true,
+      status: 'LIBERADA',
+      scheduledRaw: '',
+      scheduledLabel: null,
+    };
+  }
+
+  const entry = el.tallyReleaseByHouse[houseId];
+  const scheduledRaw = entry?.releaseAt?.trim() || '';
+  const scheduledLabel = scheduledRaw ? formatElectionDateTimePt(scheduledRaw) : null;
+
+  if (entry?.released === true) {
+    return {
+      released: true,
+      status: 'LIBERADA',
+      scheduledRaw,
+      scheduledLabel,
+    };
+  }
+
+  if (scheduledRaw) {
+    const releaseMs = parseElectionDateTimeMs(scheduledRaw);
+    if (releaseMs !== null) {
+      const brasiliaNowMs = getBrasiliaNowComparableMs(now);
+      if (brasiliaNowMs >= releaseMs) {
+        return {
+          released: true,
+          status: 'LIBERADA',
+          scheduledRaw,
+          scheduledLabel,
+        };
+      }
+      return {
+        released: false,
+        status: 'AGENDADA',
+        scheduledRaw,
+        scheduledLabel,
+      };
+    }
+  }
+
+  return {
+    released: false,
+    status: 'AGUARDANDO',
+    scheduledRaw,
+    scheduledLabel,
+  };
+}

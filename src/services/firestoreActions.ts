@@ -2909,6 +2909,7 @@ export async function fsAdvanceElectionPhase(
     electionPatch.votesByNation = {};
     electionPatch.hasVoted = false;
     electionPatch.votedHouses = [];
+    electionPatch.tallyReleaseByHouse = {};
 
     try {
       const candDocsSnap = await firestoreMod.getDocs(
@@ -3051,6 +3052,62 @@ export async function fsAdvanceElectionPhase(
       electionPatch.blankVotesByHouse = ballotBlankByHouse;
       electionPatch.votesByHouse = ballotByHouse;
       electionPatch.votesByNation = ballotByNation;
+    }
+
+    // Regra de piso mínimo: ao encerrar as eleições, candidatos deferidos (filiados a partido)
+    // que ficaram com 0 votos recebem exatamente 1 voto (nada além disso) para garantir resultado.
+    const nextTotalVotesByHouse: Partial<Record<ElectionContestedHouseId, number>> = {
+      ...(readBallotsOk ? ballotTotalsByHouse : elec.totalVotesByHouse || {}),
+    };
+    const nextVotesByHouse: Partial<Record<ElectionContestedHouseId, Record<string, number>>> = {
+      ...(readBallotsOk ? ballotByHouse : elec.votesByHouse || {}),
+    };
+    const nextVotesByNation: Partial<Record<NationId, Record<string, number>>> = {
+      ...(readBallotsOk ? ballotByNation : elec.votesByNation || {}),
+    };
+    const boostedCandRefs: Array<ReturnType<typeof firestoreMod.doc>> = [];
+
+    officialCandidates = officialCandidates.map((c) => {
+      const cHouse = (c.houseId || primaryHouse) as ElectionContestedHouseId;
+      const eligibleApproved =
+        contestedHouses.includes(cHouse) &&
+        c.status === 'approved' &&
+        !isUnaffiliatedParty(c.party);
+      if (eligibleApproved && (c.votesCount || 0) === 0) {
+        nextTotalVotesByHouse[cHouse] = (nextTotalVotesByHouse[cHouse] || 0) + 1;
+        nextVotesByHouse[cHouse] = {
+          ...(nextVotesByHouse[cHouse] || {}),
+          [c.userId]: 1,
+        };
+        if (c.nation) {
+          nextVotesByNation[c.nation] = {
+            ...(nextVotesByNation[c.nation] || {}),
+            [c.userId]: ((nextVotesByNation[c.nation] || {})[c.userId] || 0) + 1,
+          };
+        }
+        const candDocId = c.id || `${electionId}__${cHouse}__${c.userId}`;
+        boostedCandRefs.push(firestoreMod.doc(db, 'candidatos', candDocId));
+        return { ...c, votesCount: 1 };
+      }
+      return c;
+    });
+
+    if (boostedCandRefs.length > 0) {
+      try {
+        const boostBatch = firestoreMod.writeBatch(db);
+        for (const ref of boostedCandRefs) {
+          boostBatch.update(ref, { votesCount: 1 });
+        }
+        await boostBatch.commit();
+      } catch {
+        // fallback individually so existing docs still persist
+        for (const ref of boostedCandRefs) {
+          await firestoreMod.updateDoc(ref, { votesCount: 1 }).catch(() => {});
+        }
+      }
+      electionPatch.totalVotesByHouse = nextTotalVotesByHouse;
+      electionPatch.votesByHouse = nextVotesByHouse;
+      electionPatch.votesByNation = nextVotesByNation;
     }
 
     const winnersByHouse: Partial<Record<ElectionContestedHouseId, ElectionWinner[]>> = {};
@@ -3325,16 +3382,44 @@ export async function fsAdvanceElectionPhase(
       });
     }
 
+    // Inicializa todas as Casas aguardando liberação manual ou agendada pela Comissão Eleitoral
+    const initialTallyRelease: NonNullable<Election['tallyReleaseByHouse']> = {};
+    for (const hId of contestedHouses) {
+      initialTallyRelease[hId] = {
+        released: false,
+        releaseAt: elec.tallyReleaseByHouse?.[hId]?.releaseAt || '',
+      };
+    }
+    electionPatch.tallyReleaseByHouse = initialTallyRelease;
+
     await pushGazetteDoc({
       id: genId('gaz'),
       type: 'electoral_commission',
-      title: `Resultado Oficial: ${elec.title}`,
-      body:
-        gazetteSummaryLines.join(' ') ||
-        `Pleito encerrado sem candidatos deferidos aptos para posse.`,
+      title: `Urnas Encerradas · Apuração Iniciada: ${elec.title}`,
+      body: `As urnas foram encerradas oficialmente. A Comissão Eleitoral divulgará os resultados e a posse casa por casa conforme o cronograma de apuração (${contestedHouses.map((h) => CONTESTED_HOUSE_LABELS_PT[h]).join(', ')}).`,
       authorId: me.userId,
       authorName: me.politicalName,
       createdAt: now,
+    });
+
+    try {
+      await firestoreMod.updateDoc(firestoreMod.doc(db, 'eleicoes', electionId), {
+        ...electionPatch,
+        updatedAtMs: now,
+        updatedAt: firestoreMod.serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `eleicoes/${electionId}`);
+    }
+
+    return buildUpdatedSnapshot({
+      world: updatedWorld,
+      citizens: nextCitizens,
+      elections: (snap.elections || []).map((e) =>
+        e.id === electionId
+          ? { ...e, ...electionPatch, candidates: officialCandidates }
+          : e
+      ),
     });
   }
 
@@ -3352,6 +3437,81 @@ export async function fsAdvanceElectionPhase(
     world: updatedWorld,
     citizens: nextCitizens,
     elections: (snap.elections || []).map((e) => (e.id === electionId ? { ...e, ...electionPatch } : e)),
+  });
+}
+
+export async function fsUpdateElectionHouseTallyRelease(
+  electionId: string,
+  houseId: ElectionContestedHouseId,
+  payload: { released?: boolean; releaseAt?: string; announce?: boolean }
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertCanManageElections(snap.world, me);
+  const elec = snap.elections?.find((e) => e.id === electionId);
+  if (!elec) throw new Error('Eleição não encontrada.');
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const now = Date.now();
+  const currentMap = { ...(elec.tallyReleaseByHouse || {}) };
+  const prevEntry = currentMap[houseId] || { released: false };
+  const nextReleased =
+    typeof payload.released === 'boolean' ? payload.released : prevEntry.released;
+  const nextReleaseAt =
+    payload.releaseAt !== undefined
+      ? toDatetimeLocalInputValue(payload.releaseAt) || payload.releaseAt.trim()
+      : prevEntry.releaseAt || '';
+
+  currentMap[houseId] = {
+    released: nextReleased,
+    releaseAt: nextReleaseAt,
+    ...(nextReleased
+      ? {
+          releasedAtMs: prevEntry.released && prevEntry.releasedAtMs ? prevEntry.releasedAtMs : now,
+          releasedBy: prevEntry.released && prevEntry.releasedBy ? prevEntry.releasedBy : me.politicalName,
+        }
+      : {}),
+  };
+
+  try {
+    await firestoreMod.updateDoc(firestoreMod.doc(db, 'eleicoes', electionId), {
+      tallyReleaseByHouse: currentMap,
+      updatedAtMs: now,
+      updatedAt: firestoreMod.serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `eleicoes/${electionId}`);
+  }
+
+  if (nextReleased && !prevEntry.released && payload.announce !== false) {
+    const houseWinners = elec.winnersByHouse?.[houseId] || [];
+    const blankCount = elec.blankVotesByHouse?.[houseId] || 0;
+    const blankNote = blankCount > 0 ? ` (Votos em branco: ${blankCount})` : '';
+    const desc =
+      houseWinners.length > 0
+        ? houseWinners
+            .map(
+              (w) =>
+                `${w.politicalName} (${getParty(w.party).shortName}, ${w.votesCount} voto(s))`
+            )
+            .join('; ')
+        : 'nenhum candidato deferido/eleito.';
+    await pushGazetteDoc({
+      id: genId('gaz'),
+      type: 'electoral_commission',
+      title: `Apuração Liberada — ${CONTESTED_HOUSE_LABELS_PT[houseId]}: ${elec.title}`,
+      body: `A Comissão Eleitoral liberou oficialmente o resultado de ${CONTESTED_HOUSE_LABELS_PT[houseId]}: ${desc}${blankNote}.`,
+      authorId: me.userId,
+      authorName: me.politicalName,
+      createdAt: now,
+    });
+  }
+
+  return buildUpdatedSnapshot({
+    elections: (snap.elections || []).map((e) =>
+      e.id === electionId
+        ? { ...e, tallyReleaseByHouse: currentMap, updatedAt: now }
+        : e
+    ),
   });
 }
 

@@ -43,6 +43,7 @@ import {
   getElectionStageGate,
   getHouseIdFromOffice,
   getHouseSeatCapacity,
+  getHouseTallyReleaseState,
   getBrasiliaClockFormatted,
   getOverdueElectionAlert,
   isExcludedFromCalendar,
@@ -288,6 +289,13 @@ export function ElectionsView({
     () => getElectionStageGate(activeElection, brasiliaNow),
     [activeElection, brasiliaNow]
   );
+
+  const activeHouseTallyRelease = useMemo(
+    () => getHouseTallyReleaseState(activeElection, effectiveHouseId, brasiliaNow),
+    [activeElection, effectiveHouseId, brasiliaNow]
+  );
+  const showFinishedHouseResults =
+    activeElection?.status === 'finished' && activeHouseTallyRelease.released;
 
   const fallbackHouseId = getHouseIdFromOffice(activeElection?.office);
   const houseCandidates = useMemo(() => {
@@ -869,7 +877,9 @@ export function ElectionsView({
                                 {activeElection.status === 'voting'
                                   ? `${getHouseSeatCapacity(hId)} vag. · Voto secreto`
                                   : activeElection.status === 'finished'
-                                  ? `${getHouseSeatCapacity(hId)} vag. · ${hVotes} voto(s)`
+                                  ? getHouseTallyReleaseState(activeElection, hId, brasiliaNow).released
+                                    ? `${getHouseSeatCapacity(hId)} vag. · ${hVotes} voto(s)`
+                                    : `${getHouseSeatCapacity(hId)} vag. · Em apuração`
                                   : `${getHouseSeatCapacity(hId)} vag. · ${hCandCount} inscrito(s)`}
                               </span>
                               {voted && (
@@ -931,8 +941,28 @@ export function ElectionsView({
                     );
                   })()}
 
+                  {/* Aviso de Apuração em Andamento quando a Casa ainda não foi liberada pela Comissão */}
+                  {activeElection.status === 'finished' && !activeHouseTallyRelease.released && (
+                    <div className="p-4 rounded-2xl bg-sky-500/15 border border-sky-400/40 text-xs text-sky-100 space-y-1.5">
+                      <div className="flex items-center gap-2 font-bold text-sky-200">
+                        <Clock className="w-4 h-4" />
+                        <span>
+                          Apuração em Andamento — {getContestedHouseLabel(effectiveHouseId)}
+                        </span>
+                      </div>
+                      <p className="leading-relaxed">
+                        As urnas foram encerradas. Os votos, porcentagens e eleitos desta Casa serão revelados assim que a Comissão Eleitoral liberar a apuração oficial.
+                      </p>
+                      {activeHouseTallyRelease.scheduledLabel && (
+                        <div className="font-mono-num text-[11px] font-bold text-sky-200">
+                          Liberação prevista: {activeHouseTallyRelease.scheduledLabel} (Horário de Brasília)
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {/* Resultado final dos eleitos */}
-                  {activeElection.status === 'finished' &&
+                  {showFinishedHouseResults &&
                     (activeElection.winners?.length ||
                       activeElection.winnersByHouse ||
                       activeElection.winnerName) && (
@@ -1344,7 +1374,7 @@ export function ElectionsView({
                             Candidaturas Registradas — {getContestedHouseLabel(effectiveHouseId)} ({houseCandidates.length})
                           </span>
                         </span>
-                        {activeElection.status === 'finished' && (
+                        {showFinishedHouseResults && (
                           <span className="font-mono-num font-bold">Total de votos: {totalVotes}</span>
                         )}
                       </div>
@@ -1420,7 +1450,7 @@ export function ElectionsView({
                                       )}
                                     </div>
                                   </div>
-                                  {activeElection.status === 'finished' && (
+                                  {showFinishedHouseResults && (
                                     <div className="text-right shrink-0">
                                       <div className="font-mono-num text-sm font-bold">
                                         {candVotes} votos
@@ -1466,7 +1496,7 @@ export function ElectionsView({
                                   })()}
                                 </div>
 
-                                {activeElection.status === 'finished' && (
+                                {showFinishedHouseResults && (
                                   <div className="w-full h-2 rounded-full bg-[var(--line)] overflow-hidden">
                                     <div
                                       className="h-full transition-all duration-300"
@@ -1526,6 +1556,7 @@ export function ElectionsView({
               citizens={citizens}
               activeHouseId={effectiveHouseId}
               onChangeHouseId={setActiveHouseId}
+              now={brasiliaNow}
               onJumpToMap={() =>
                 mapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
               }
@@ -1541,16 +1572,28 @@ export function ElectionsView({
           )}
 
           <div id="election-map-section" ref={mapSectionRef}>
-            <UkMap
-              world={world}
-              citizens={citizens}
-              election={activeElection}
-              initialNation={
-                activeElection && activeElection.nationScope !== 'uk'
-                  ? activeElection.nationScope
-                  : me.nation
-              }
-            />
+            {activeElection?.status === 'finished' && !activeHouseTallyRelease.released ? (
+              <div className="bg-[#121F46] border border-sky-400/35 rounded-2xl p-6 text-center space-y-2">
+                <Lock className="w-6 h-6 text-sky-300 mx-auto" />
+                <p className="text-sm font-bold text-white">
+                  Mapa de Resultados Bloqueado — {getContestedHouseLabel(effectiveHouseId)}
+                </p>
+                <p className="text-xs text-slate-300 max-w-md mx-auto">
+                  O mapa regional desta Casa será exibido assim que a Comissão Eleitoral liberar a apuração oficial.
+                </p>
+              </div>
+            ) : (
+              <UkMap
+                world={world}
+                citizens={citizens}
+                election={activeElection}
+                initialNation={
+                  activeElection && activeElection.nationScope !== 'uk'
+                    ? activeElection.nationScope
+                    : me.nation
+                }
+              />
+            )}
           </div>
         </div>
       )}

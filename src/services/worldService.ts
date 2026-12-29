@@ -13,6 +13,7 @@ import type {
   CompanySector,
   CourtCase,
   Election,
+  ElectionContestedHouseId,
   ElectionOffice,
   GameSnapshot,
   GazetteEntry,
@@ -35,6 +36,7 @@ import {
   fsAcceptPrimeMinisterInvite,
   fsAddBillAmendment,
   fsAdvanceElectionPhase,
+  fsUpdateElectionHouseTallyRelease,
   fsAddPoliceInquiryNote,
   fsApplyForOrgan,
   fsAppointCabinetMinister,
@@ -770,6 +772,21 @@ export function advanceElectionPhase(
 ): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsAdvanceElectionPhase(electionId, status);
   return apiRequest<GameSnapshot>(`/api/elections/${electionId}/phase`, 'POST', token, { status });
+}
+
+export function updateElectionHouseTallyRelease(
+  electionId: string,
+  houseId: ElectionContestedHouseId,
+  payload: { released?: boolean; releaseAt?: string; announce?: boolean },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) {
+    return fsUpdateElectionHouseTallyRelease(electionId, houseId, payload);
+  }
+  return apiRequest<GameSnapshot>(`/api/elections/${electionId}/tally-release`, 'POST', token, {
+    houseId,
+    ...payload,
+  });
 }
 
 export function updateElectionCalendar(

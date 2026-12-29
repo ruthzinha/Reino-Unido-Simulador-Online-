@@ -72,6 +72,7 @@ import {
   getContestedHouseLabel,
   getElectionContestedHouseIds,
   getHouseIdFromOffice,
+  getHouseTallyReleaseState,
   getBrasiliaClockFormatted,
   getOverdueElectionAlert,
   getScopeBadgeFromHouseIds,
@@ -105,6 +106,7 @@ import {
   supremeCourtAnnulLaw,
   supremeCourtRevokeMandate,
   updateElectionCalendar,
+  updateElectionHouseTallyRelease,
   voteSabatina,
 } from '../../services/worldService';
 import { getCitizenBarStatus, getRegisteredBarLawyers, isActiveBarLawyer } from '../../utils/barAssociation';
@@ -1378,9 +1380,43 @@ export function JudiciaryOrgansPanel({
     try {
       const next = await advanceElectionPhase(activeElection.id, status, sessionToken);
       onSnapshot(next);
-      onNotify('Fase eleitoral avançada pela Comissão Eleitoral!');
+      onNotify(
+        status === 'finished'
+          ? 'Urnas encerradas! Candidatos com 0 votos receberam 1 voto mínimo. Libere a apuração casa por casa abaixo.'
+          : 'Fase eleitoral avançada pela Comissão Eleitoral!'
+      );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao avançar fase.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const [tallyDrafts, setTallyDrafts] = useState<Record<string, string>>({});
+
+  async function handleSaveTallyRelease(
+    houseId: ElectionContestedHouseId,
+    opts: { released?: boolean; releaseAt?: string }
+  ) {
+    if (!activeElection) return;
+    setBusy(true);
+    try {
+      const next = await updateElectionHouseTallyRelease(
+        activeElection.id,
+        houseId,
+        opts,
+        sessionToken
+      );
+      onSnapshot(next);
+      if (opts.released === true) {
+        onNotify(`Apuração liberada oficialmente para ${getContestedHouseLabel(houseId)}!`);
+      } else if (opts.released === false) {
+        onNotify(`Apuração de ${getContestedHouseLabel(houseId)} ocultada do público.`);
+      } else {
+        onNotify(`Horário de apuração salvo para ${getContestedHouseLabel(houseId)} (Brasília)!`);
+      }
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao atualizar apuração da Casa.');
     } finally {
       setBusy(false);
     }
@@ -3635,6 +3671,124 @@ export function JudiciaryOrgansPanel({
                             </div>
                           )}
                         </div>
+
+                        {/* Controle de Liberação de Apuração Casa por Casa (Exclusivo Comissão Eleitoral) */}
+                        {canManageElections && activeElection.status === 'finished' && (
+                          <div className="p-4 rounded-xl bg-[#0b1530] border border-[#d4af37]/40 space-y-3">
+                            <div className="space-y-0.5">
+                              <div className="text-xs font-bold text-[#f5d77a] uppercase tracking-wider">
+                                Controle de Apuração Casa por Casa
+                              </div>
+                              <p className="text-[11px] text-slate-300">
+                                Defina o horário de divulgação (Horário de Brasília) ou libere imediatamente cada Casa. Candidatos deferidos com 0 votos receberam automaticamente 1 voto mínimo ao encerrar.
+                              </p>
+                            </div>
+                            <div className="space-y-2">
+                              {getElectionContestedHouseIds(activeElection).map((hId) => {
+                                const rel = getHouseTallyReleaseState(
+                                  activeElection,
+                                  hId,
+                                  brasiliaNow
+                                );
+                                const draftKey = `${activeElection.id}__${hId}`;
+                                const inputVal =
+                                  tallyDrafts[draftKey] !== undefined
+                                    ? tallyDrafts[draftKey]
+                                    : toDatetimeLocalInputValue(rel.scheduledRaw);
+                                const badgeCls =
+                                  rel.status === 'LIBERADA'
+                                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/45'
+                                    : rel.status === 'AGENDADA'
+                                    ? 'bg-sky-500/20 text-sky-300 border-sky-400/45'
+                                    : 'bg-amber-500/20 text-amber-200 border-amber-400/45';
+                                const badgeText =
+                                  rel.status === 'LIBERADA'
+                                    ? 'Liberada'
+                                    : rel.status === 'AGENDADA'
+                                    ? 'Agendada'
+                                    : 'Aguardando';
+                                return (
+                                  <div
+                                    key={hId}
+                                    className="p-3 rounded-xl bg-[#121F46] border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs"
+                                  >
+                                    <div className="space-y-1 min-w-0">
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <span className="font-bold text-white">
+                                          {getContestedHouseLabel(hId)}
+                                        </span>
+                                        <span
+                                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${badgeCls}`}
+                                        >
+                                          {badgeText}
+                                        </span>
+                                      </div>
+                                      {rel.scheduledLabel && (
+                                        <div className="text-[11px] text-slate-300 font-mono-num">
+                                          Horário marcado: {rel.scheduledLabel} (Brasília)
+                                        </div>
+                                      )}
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <input
+                                        type="datetime-local"
+                                        value={inputVal}
+                                        onChange={(e) =>
+                                          setTallyDrafts((p) => ({
+                                            ...p,
+                                            [draftKey]: e.target.value,
+                                          }))
+                                        }
+                                        aria-label={`Horário da apuração para ${getContestedHouseLabel(hId)}`}
+                                        className="px-2 py-1.5 rounded-lg bg-[#0b1530] border border-[#d4af37]/35 text-[11px] text-white font-mono-num"
+                                      />
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() =>
+                                          void handleSaveTallyRelease(hId, {
+                                            releaseAt: inputVal,
+                                          })
+                                        }
+                                        className="px-2.5 py-1.5 rounded-lg bg-sky-600/30 hover:bg-sky-600/45 border border-sky-400/45 text-sky-100 text-[11px] font-bold"
+                                      >
+                                        Salvar Horário
+                                      </button>
+                                      {rel.released ? (
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() =>
+                                            void handleSaveTallyRelease(hId, {
+                                              released: false,
+                                              releaseAt: '',
+                                            })
+                                          }
+                                          className="px-2.5 py-1.5 rounded-lg bg-slate-600/40 hover:bg-slate-600/60 border border-slate-400/35 text-slate-200 text-[11px] font-bold"
+                                        >
+                                          Ocultar
+                                        </button>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() =>
+                                            void handleSaveTallyRelease(hId, {
+                                              released: true,
+                                            })
+                                          }
+                                          className="px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#071124] text-[11px] font-extrabold"
+                                        >
+                                          Liberar Agora
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
 
                         {(() => {
                           const overdue = getOverdueElectionAlert(activeElection, brasiliaNow);
