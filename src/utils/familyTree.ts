@@ -17,6 +17,7 @@ import type {
 } from '../types/game';
 import type { GenderType } from './gender';
 import { getGenderedMinistryTitle, getGenderedPM, inflectGender } from './gender';
+import { resolveOfficialPortraitUrl } from './royalPortraitOverrides';
 
 export interface TrajectoryItem {
   label: string;
@@ -326,30 +327,69 @@ export interface FamilyTreeData {
   totalRelatives: number;
 }
 
-function getRoyalFrameKind(citizen: Citizen | undefined): RoyalFrameKind {
-  if (!citizen) return 'civil';
-  if (isMonarchCitizen(citizen)) return 'monarch';
+function getRoyalFrameKind(
+  citizen: Citizen | undefined,
+  personId: string,
+  personName: string,
+  parentsOf: Map<string, Set<string>>,
+  childrenOf: Map<string, Set<string>>,
+  monarchIds: Set<string>,
+  royalMemberIds: Set<string>
+): RoyalFrameKind {
+  if (citizen && isMonarchCitizen(citizen)) return 'monarch';
 
-  const combined = `${citizen.royalHouseRole || ''} ${citizen.royalTitle || ''}`
+  const combined = `${citizen?.royalHouseRole || ''} ${citizen?.royalTitle || ''}`
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
 
-  const inRoyalHouse = Boolean(citizen.isRoyalty || citizen.isRoyalMember);
-  if (inRoyalHouse) {
-    if (
-      combined.includes('herdeir') ||
-      combined.includes('gales') ||
-      combined.includes('wales') ||
-      combined.includes('sucessor')
-    ) {
-      return 'heir';
-    }
-    return 'royal_prince';
+  // Príncipe / Princesa Herdeiro(a) — explícito ou filho(a) direto(a) do Monarca reinante
+  if (
+    combined.includes('herdeir') ||
+    combined.includes('gales') ||
+    combined.includes('wales') ||
+    combined.includes('sucessor')
+  ) {
+    return 'heir';
   }
-  if (hasValidNobilityTitle(citizen.royalTitle)) {
+  const parentSet = parentsOf.get(personId);
+  if (parentSet) {
+    for (const pid of parentSet) {
+      if (monarchIds.has(pid)) {
+        return 'heir';
+      }
+    }
+  }
+
+  // Nobreza titulada fora da Coroa (Eduardo VIII, Paula Windsor, Rodrigo Windsor, Duques, etc.)
+  const nName = normKey(personName);
+  const isRoyalTitled =
+    Boolean(citizen && (citizen.isRoyalty || citizen.isRoyalMember || citizen.royalHouseRole)) ||
+    Boolean(hasValidNobilityTitle(citizen?.royalTitle)) ||
+    /\b(rei|rainha|principe|princesa|duque|duquesa|marques|marquesa|conde|condessa|visconde|viscondessa|barao|baronesa|lorde|lady|viii|vii|vi|iv|iii|ii)\b/.test(nName);
+  if (isRoyalTitled) {
+    return citizen?.isRoyalMember || citizen?.isRoyalty ? 'royal_prince' : 'external_noble';
+  }
+
+  // Pais e irmãos de membros da Casa Real (ex: Paula Windsor, Eduardo VIII, Rodrigo Windsor mesmo sem royalTitle salvo)
+  // mas NÃO o co-genitor civil externo (ex: Nicolas Sarkozy)
+  const myChildren = childrenOf.get(personId);
+  if (myChildren) {
+    for (const cid of myChildren) {
+      if (monarchIds.has(cid)) return 'external_noble';
+    }
+  }
+  if (parentSet) {
+    for (const pid of parentSet) {
+      if (royalMemberIds.has(pid)) return 'external_noble';
+    }
+  }
+  const surname = (citizen?.familySurname || '').toLowerCase();
+  if (surname.includes('windsor') || nName.includes('windsor')) {
     return 'external_noble';
   }
+
+  // Co-genitor / Civil sem título: círculo fino liso sem ornamentos e sem coroa
   return 'civil';
 }
 
@@ -591,24 +631,40 @@ export function buildFamilyTreeData(
     }
   }
 
+  const monarchIds = new Set<string>();
+  const royalMemberIds = new Set<string>();
+  for (const c of citizens) {
+    if (isMonarchCitizen(c)) monarchIds.add(c.userId);
+    if (c.isRoyalty || c.isRoyalMember) royalMemberIds.add(c.userId);
+  }
+
   const toNode = (id: string, relationLabel: string, isFocus = false): FamilyTreeNode | null => {
     const p = people.get(id);
     if (!p) return null;
     const cit = p.citizen;
+    const fullName = buildCleanFullName(p.name, p.surname);
     const isRoyalHouse = Boolean(cit?.isRoyalty || cit?.isRoyalMember);
     const isExternalNoble = !isRoyalHouse && Boolean(hasValidNobilityTitle(cit?.royalTitle));
     return {
       id: p.id,
-      name: buildCleanFullName(p.name, p.surname),
+      name: fullName,
       gender: p.gender,
-      avatarUrl: cit?.avatarUrl,
+      avatarUrl: resolveOfficialPortraitUrl(fullName, cit?.avatarUrl),
       avatar: cit?.avatar,
       party: cit?.party,
       royalTitle: cit?.royalTitle,
       royalHouseRole: cit?.royalHouseRole,
       isRoyalHouse,
       isExternalNoble,
-      royalFrame: getRoyalFrameKind(cit),
+      royalFrame: getRoyalFrameKind(
+        cit,
+        p.id,
+        fullName,
+        parentsOf,
+        childrenOf,
+        monarchIds,
+        royalMemberIds
+      ),
       isFictional: !cit,
       isFocus,
       relationLabel,
@@ -641,10 +697,24 @@ export function buildFamilyTreeData(
     (pid) => pid !== focus.userId
   );
 
+  // Ordena os genitores priorizando quem pertence à Casa Real / tem mais ancestrais/irmãos registrados
+  // (ex.: Camila Windsor vem antes de Nicolas Sarkozy como linhagem principal)
+  const scoreLineageParent = (pid: string): number => {
+    let score = 0;
+    const cit = people.get(pid)?.citizen;
+    if (cit && isMonarchCitizen(cit)) score += 100;
+    if (cit && (cit.isRoyalty || cit.isRoyalMember)) score += 50;
+    if (cit && hasValidNobilityTitle(cit.royalTitle)) score += 20;
+    score += (parentsOf.get(pid)?.size || 0) * 10;
+    score += (siblingsOf.get(pid)?.size || 0) * 8;
+    return score;
+  };
+  const sortedParentIds = [...rawParentIds].sort((a, b) => scoreLineageParent(b) - scoreLineageParent(a));
+
   // Build lineage options when focus has 2+ parents
   const lineages: LineageOption[] = [];
-  if (rawParentIds.length >= 2) {
-    for (const pid of rawParentIds) {
+  if (sortedParentIds.length >= 2) {
+    for (const pid of sortedParentIds) {
       const p = people.get(pid);
       if (!p) continue;
       const side: LineageOption['side'] =
@@ -671,11 +741,14 @@ export function buildFamilyTreeData(
   // Determine which parent ids feed the ascending branch (grandparents & uncles/aunts)
   const ascendingParentIds = activeLineageParentId
     ? [activeLineageParentId]
-    : rawParentIds;
+    : sortedParentIds;
 
-  // Parents row (always show both parents side by side so the focus sees full filiation; highlight active lineage!)
+  // Parents row: sempre com o genitor da linhagem ativa PRIMEIRO (centro) e o co-genitor externo na EXTREMA DIREITA
+  const orderedParentsForDisplay = activeLineageParentId
+    ? [activeLineageParentId, ...sortedParentIds.filter((pid) => pid !== activeLineageParentId)]
+    : sortedParentIds;
   const parents: FamilyTreeNode[] = [];
-  for (const pid of rawParentIds) {
+  for (const pid of orderedParentsForDisplay) {
     const p = people.get(pid);
     if (!p) continue;
     const label = p.gender === 'feminino' ? 'Mãe' : p.gender === 'masculino' ? 'Pai' : 'Genitor(a)';

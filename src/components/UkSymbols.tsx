@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { resolveOfficialPortraitUrl } from '../utils/royalPortraitOverrides';
 import { Award, Compass, Crown, Landmark, Scale, ScrollText, Shield, User } from 'lucide-react';
 
 export function UnionJackSvg({
@@ -211,14 +212,16 @@ export function CitizenAvatar({
 }) {
   const [imgErr, setImgErr] = useState(false);
 
+  const resolvedAvatarUrl = resolveOfficialPortraitUrl(name, avatarUrl);
+
   React.useEffect(() => {
     setImgErr(false);
-  }, [avatarUrl]);
+  }, [resolvedAvatarUrl]);
 
-  if (avatarUrl && !imgErr) {
+  if (resolvedAvatarUrl && !imgErr) {
     return (
       <img
-        src={avatarUrl}
+        src={resolvedAvatarUrl}
         alt={name || 'Foto de perfil'}
         referrerPolicy="no-referrer"
         onError={() => setImgErr(true)}

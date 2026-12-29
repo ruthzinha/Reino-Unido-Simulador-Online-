@@ -5,6 +5,7 @@ import {
   isLegacyRemovedNotaryDoc,
   type NationId,
 } from '../data/ukData';
+import { resolveOfficialPortraitUrl } from '../utils/royalPortraitOverrides';
 import type {
   AccountabilityReport,
   AgoraPost,
@@ -573,7 +574,11 @@ export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen 
         ? raw.originalConstituency.trim()
         : undefined,
     avatar: avatarIcon,
-    avatarUrl: imgs.avatarUrl,
+    avatarUrl:
+      resolveOfficialPortraitUrl(
+        `${String(raw.politicalName || raw.nome || '')} ${String(raw.familySurname || '')}`.trim(),
+        imgs.avatarUrl
+      ) || imgs.avatarUrl,
     coverUrl: imgs.coverUrl,
     coverPosition:
       raw.coverPosition === 'upper' || raw.coverPosition === 'center' || raw.coverPosition === 'top'
@@ -1615,7 +1620,11 @@ function assembleSnapshotFromSlices(
       mergedCitizensMap.set(rawCit.userId, {
         ...prev,
         ...rawCit,
-        avatarUrl: isValidProfileImageUrl(rawCit.avatarUrl) ? rawCit.avatarUrl : prev.avatarUrl || '',
+        avatarUrl:
+          resolveOfficialPortraitUrl(
+            `${rawCit.politicalName || prev.politicalName || ''} ${rawCit.familySurname || prev.familySurname || ''}`.trim(),
+            isValidProfileImageUrl(rawCit.avatarUrl) ? rawCit.avatarUrl : prev.avatarUrl || ''
+          ) || '',
         coverUrl: isValidProfileImageUrl(rawCit.coverUrl) ? rawCit.coverUrl : prev.coverUrl || '',
         coverPosition: rawCit.coverPosition || prev.coverPosition || 'top',
         balanceGBP: Math.max(prev.balanceGBP || 0, rawCit.balanceGBP || 0),
