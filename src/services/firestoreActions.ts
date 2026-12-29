@@ -240,6 +240,7 @@ import {
 } from '../utils/profileMedia';
 import {
   buildDefaultElectionSchedule,
+  buildImmediateVotingWindowPatch,
   getElectionStageGate,
   toDatetimeLocalInputValue,
   validateElectionSchedule,
@@ -2883,6 +2884,14 @@ export async function fsAdvanceElectionPhase(
     status,
     updatedAt: now,
   };
+
+  if (status === 'voting') {
+    const windowPatch = buildImmediateVotingWindowPatch(elec, new Date(now));
+    if (windowPatch) {
+      electionPatch.votingStart = windowPatch.votingStart;
+      electionPatch.votingEnd = windowPatch.votingEnd;
+    }
+  }
 
   if (status === 'candidacy') {
     // Reabertura segura: incrementa a rodada (`round`) para invalidar votos antigos sem apagar documentos imutáveis,

@@ -55,6 +55,7 @@ import { isCitizenCurrentlyImprisoned } from '../../utils/moderation';
 import { isFirebaseConnected } from '../../services/firebaseCdn';
 import { subscribeToLiveElections } from '../../services/firestoreSync';
 import {
+  advanceElectionPhase,
   proposeCoalition,
   registerAsCandidate,
   respondCoalition,
@@ -171,12 +172,37 @@ export function ElectionsView({
     });
   }, [liveElections, elections]);
 
-  const [selectedElectionId, setSelectedElectionId] = useState<string>(elections[0]?.id || '');
+  const pickPreferredElection = (list: Election[]): string => {
+    const voting = list.find((e) => e.status === 'voting');
+    if (voting) return voting.id;
+    const campaign = list.find((e) => e.status === 'campaign');
+    if (campaign) return campaign.id;
+    const candidacy = list.find((e) => e.status === 'candidacy');
+    if (candidacy) return candidacy.id;
+    return list[0]?.id || '';
+  };
+
+  const [selectedElectionId, setSelectedElectionId] = useState<string>(() =>
+    pickPreferredElection(elections)
+  );
+  const [showBallotPreview, setShowBallotPreview] = useState(false);
   const [manifesto, setManifesto] = useState('');
   const [coalitionTarget, setCoalitionTarget] = useState('LD');
   const [busy, setBusy] = useState(false);
   const [confirmWithdrawKey, setConfirmWithdrawKey] = useState<string | null>(null);
   const [activeHouseId, setActiveHouseId] = useState<ElectionContestedHouseId>('commons');
+
+  useEffect(() => {
+    if (effectiveElections.length === 0) return;
+    const exists = selectedElectionId && effectiveElections.some((e) => e.id === selectedElectionId);
+    if (!exists) {
+      setSelectedElectionId(pickPreferredElection(effectiveElections));
+    }
+  }, [effectiveElections, selectedElectionId]);
+
+  useEffect(() => {
+    setShowBallotPreview(false);
+  }, [selectedElectionId]);
 
   // Relógio oficial de Brasília (America/Sao_Paulo) atualizado a cada 1s para transições exatas de status e trava
   const [brasiliaNow, setBrasiliaNow] = useState<Date>(() => new Date());
@@ -186,6 +212,12 @@ export function ElectionsView({
   }, []);
 
   const isMonarchOrCrown = isMonarchCitizen(me) || Boolean(me.isRoyalty);
+  const isElectoralCommissioner =
+    !isRoyalAdmin &&
+    ((world.electoralCommission || []).some((s) => s.userId === me.userId) ||
+      world.electoralCommissionPresidentId === me.userId ||
+      world.electoralCommissionVicePresidentId === me.userId);
+  const canManageElections = Boolean(isRoyalAdmin || isElectoralCommissioner);
   const hasCivilRegistry = hasUnifiedIdentityDoc(me, notaryDocs);
   const hasNobilityTitle = hasValidNobilityTitle(me.royalTitle);
   const isImprisoned = isCitizenCurrentlyImprisoned(me);
@@ -316,6 +348,19 @@ export function ElectionsView({
       onNotify(`Sua candidatura para ${getContestedHouseLabel(houseId)} foi retirada.`);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao retirar candidatura.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleOpenPollsNow(electionId: string) {
+    setBusy(true);
+    try {
+      const next = await advanceElectionPhase(electionId, 'voting', sessionToken);
+      onSnapshot(next);
+      onNotify('Urnas abertas oficialmente! A Cédula Oficial Britânica já está liberada para votação.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao abrir as urnas.');
     } finally {
       setBusy(false);
     }
@@ -1105,6 +1150,72 @@ export function ElectionsView({
                     </div>
                   )}
 
+                  {/* Aviso quando o horário de votação já começou em Brasília mas as urnas ainda não foram abertas */}
+                  {activeElection.status !== 'voting' && activeElection.status !== 'finished' && (
+                    <div className="space-y-3">
+                      <div
+                        className={`p-3.5 rounded-2xl border text-xs flex flex-wrap items-center justify-between gap-3 ${
+                          activeStageGate.stages[3]?.status === 'EM ANDAMENTO'
+                            ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-100'
+                            : 'bg-[#121F46] border-[#d4af37]/35 text-slate-200'
+                        }`}
+                      >
+                        <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                          <Vote className="w-4 h-4 text-[#f5d77a] shrink-0 mt-0.5" />
+                          <div className="space-y-0.5">
+                            <div className="font-bold text-white">
+                              {activeStageGate.stages[3]?.status === 'EM ANDAMENTO'
+                                ? 'Horário oficial de votação iniciado — urnas aguardando abertura!'
+                                : 'Urna Oficial (Cédula Britânica)'}
+                            </div>
+                            <p className="text-[11px] opacity-90">
+                              {activeStageGate.stages[3]?.status === 'EM ANDAMENTO'
+                                ? 'A etapa de votação já começou pelo relógio de Brasília, mas o status do pleito ainda não foi avançado para Votação.'
+                                : 'A votação secreta abre oficialmente na etapa 4. Você pode pré-visualizar a Cédula Oficial abaixo enquanto aguarda.'}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setShowBallotPreview((v) => !v)}
+                            className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-[#d4af37]/45 text-[#f5d77a] text-[11px] font-bold transition-colors"
+                          >
+                            {showBallotPreview ? 'Ocultar Prévia da Urna' : 'Pré-visualizar Urna'}
+                          </button>
+                          {canManageElections && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleOpenPollsNow(activeElection.id)}
+                              className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-[#071124] text-[11px] font-extrabold transition-colors"
+                            >
+                              {busy ? 'Abrindo...' : 'Abrir Urnas Agora'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {showBallotPreview && (
+                        <BritishBallotPaper
+                          election={activeElection}
+                          world={world}
+                          me={me}
+                          citizens={citizens}
+                          sessionToken={sessionToken}
+                          onSnapshot={onSnapshot}
+                          onNotify={onNotify}
+                          readOnlyPreview
+                          previewBanner={
+                            activeStageGate.stages[3]?.status === 'EM ANDAMENTO'
+                              ? 'Pré-visualização — Aguardando Abertura Oficial das Urnas'
+                              : 'Pré-visualização da Cédula Oficial — Votação Ainda Fechada'
+                          }
+                        />
+                      )}
+                    </div>
+                  )}
+
                   {/* Votação Unificada — Cédula Oficial Britânica (voto secreto + trava de horário Brasília) */}
                   {activeElection.status === 'voting' && (
                     <div className="space-y-4">
@@ -1121,53 +1232,93 @@ export function ElectionsView({
                       </div>
 
                       {!activeStageGate.voting.allowed ? (
-                        <div className="p-5 rounded-2xl bg-[#121F46] border border-[#d4af37]/40 text-xs space-y-3">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                              <Clock className="w-4 h-4 text-[#d4af37] shrink-0 mt-0.5" />
-                              <div className="space-y-1 text-slate-200">
-                                <div className="font-bold text-white">
-                                  Urna indisponível fora do horário oficial ({activeStageGate.voting.status})
+                        <div className="space-y-4">
+                          <div className="p-5 rounded-2xl bg-[#121F46] border border-[#d4af37]/40 text-xs space-y-3">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                                <Clock className="w-4 h-4 text-[#d4af37] shrink-0 mt-0.5" />
+                                <div className="space-y-1 text-slate-200">
+                                  <div className="font-bold text-white">
+                                    Urna indisponível fora do horário oficial ({activeStageGate.voting.status})
+                                  </div>
+                                  <p>{activeStageGate.voting.reason}</p>
+                                  {activeStageGate.stages[3] && (
+                                    <p className="text-[11px] text-slate-400 font-mono-num">
+                                      Janela oficial: {activeStageGate.stages[3].startLabel} — {activeStageGate.stages[3].endLabel} (Brasília)
+                                    </p>
+                                  )}
                                 </div>
-                                <p>{activeStageGate.voting.reason}</p>
-                                {activeStageGate.stages[3] && (
-                                  <p className="text-[11px] text-slate-400 font-mono-num">
-                                    Janela oficial: {activeStageGate.stages[3].startLabel} — {activeStageGate.stages[3].endLabel} (Brasília)
-                                  </p>
-                                )}
                               </div>
+                              <span
+                                className={`px-2 py-0.5 rounded text-[9px] font-extrabold shrink-0 ${
+                                  activeStageGate.stages[3]?.badgeClass || ''
+                                }`}
+                              >
+                                {activeStageGate.voting.status}
+                              </span>
                             </div>
-                            <span
-                              className={`px-2 py-0.5 rounded text-[9px] font-extrabold shrink-0 ${
-                                activeStageGate.stages[3]?.badgeClass || ''
-                              }`}
-                            >
-                              {activeStageGate.voting.status}
-                            </span>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                disabled
+                                className="px-4 py-2 rounded-xl bg-slate-700/60 text-slate-400 border border-slate-600/50 text-xs font-bold cursor-not-allowed"
+                              >
+                                Votar ({activeStageGate.voting.status})
+                              </button>
+                              {canManageElections && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handleOpenPollsNow(activeElection.id)}
+                                  className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-[#071124] text-xs font-extrabold transition-colors"
+                                >
+                                  {busy ? 'Liberando...' : 'Liberar Janela & Abrir Urnas Agora'}
+                                </button>
+                              )}
+                            </div>
                           </div>
-                          <button
-                            type="button"
-                            disabled
-                            className="px-4 py-2 rounded-xl bg-slate-700/60 text-slate-400 border border-slate-600/50 text-xs font-bold cursor-not-allowed"
-                          >
-                            Votar ({activeStageGate.voting.status})
-                          </button>
+
+                          <BritishBallotPaper
+                            election={activeElection}
+                            world={world}
+                            me={me}
+                            citizens={citizens}
+                            sessionToken={sessionToken}
+                            onSnapshot={onSnapshot}
+                            onNotify={onNotify}
+                            readOnlyPreview
+                            previewBanner={`Pré-visualização — Fora da Janela (${activeStageGate.voting.status})`}
+                          />
                         </div>
                       ) : ballotGlobalBlockReason ? (
-                        <div className="p-3.5 rounded-2xl bg-amber-500/15 border border-amber-400/45 text-amber-100 text-xs flex flex-wrap items-center justify-between gap-3">
-                          <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                            <ShieldAlert className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
-                            <span className="font-semibold">{ballotGlobalBlockReason}</span>
+                        <div className="space-y-4">
+                          <div className="p-3.5 rounded-2xl bg-amber-500/15 border border-amber-400/45 text-amber-100 text-xs flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                              <ShieldAlert className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                              <span className="font-semibold">{ballotGlobalBlockReason}</span>
+                            </div>
+                            {!hasCivilRegistry && !isMonarchOrCrown && !isImprisoned && onNavigate && (
+                              <button
+                                type="button"
+                                onClick={() => onNavigate('more', 'notary_atos')}
+                                className="px-3 py-1.5 rounded-xl bg-[#D4AF37] hover:bg-[#F2D388] text-[#071124] text-[11px] font-bold shrink-0 transition-colors"
+                              >
+                                Emitir no Cartório Real
+                              </button>
+                            )}
                           </div>
-                          {!hasCivilRegistry && !isMonarchOrCrown && !isImprisoned && onNavigate && (
-                            <button
-                              type="button"
-                              onClick={() => onNavigate('more', 'notary_atos')}
-                              className="px-3 py-1.5 rounded-xl bg-[#D4AF37] hover:bg-[#F2D388] text-[#071124] text-[11px] font-bold shrink-0 transition-colors"
-                            >
-                              Emitir no Cartório Real
-                            </button>
-                          )}
+
+                          <BritishBallotPaper
+                            election={activeElection}
+                            world={world}
+                            me={me}
+                            citizens={citizens}
+                            sessionToken={sessionToken}
+                            onSnapshot={onSnapshot}
+                            onNotify={onNotify}
+                            readOnlyPreview
+                            previewBanner="Visualização Oficial — Seu Perfil Está Bloqueado para Votar"
+                          />
                         </div>
                       ) : (
                         <BritishBallotPaper

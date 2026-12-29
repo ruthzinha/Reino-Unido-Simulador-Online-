@@ -1563,11 +1563,18 @@ export function PartyView({
                           {/* Caso 1: 2+ candidatos deferidos -> Divisão Estratégica de Votos */}
                           {ownCandidates.length >= 2 && (
                             <div className="space-y-3">
+                              <div className="p-2.5 rounded-xl bg-[#d4af37]/10 border border-[#d4af37]/30 text-[11px] text-[#f5d77a]">
+                                <strong>Divisão automática para candidatos:</strong> quem está concorrendo nesta Casa aparece automaticamente com sua própria candidatura na urna (concorrendo junto contra os demais partidos e o Voto em Branco), sem precisar ser dividido manualmente pela mesa diretora.
+                              </div>
                               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                                 {ownCandidates.map((cand) => {
-                                  const assignedCount = eligibleVoters.filter(
-                                    (m) => splitsForHouse[m.userId] === cand.userId
-                                  ).length;
+                                  const assignedCount = eligibleVoters.filter((m) => {
+                                    const isSelf = ownCandidates.some((c) => c.userId === m.userId);
+                                    const effectiveId = isSelf
+                                      ? m.userId
+                                      : splitsForHouse[m.userId] || '';
+                                    return effectiveId === cand.userId;
+                                  }).length;
                                   return (
                                     <div
                                       key={cand.userId}
@@ -1592,6 +1599,9 @@ export function PartyView({
                                 ) : (
                                   <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
                                     {eligibleVoters.map((member) => {
+                                      const isSelfCandidate = ownCandidates.some(
+                                        (c) => c.userId === member.userId
+                                      );
                                       const assigned = splitsForHouse[member.userId] || '';
                                       return (
                                         <div
@@ -1617,26 +1627,32 @@ export function PartyView({
                                               </div>
                                             </div>
                                           </div>
-                                          <select
-                                            disabled={busy}
-                                            value={assigned}
-                                            onChange={(e) =>
-                                              handleAssignVoteSplit(
-                                                el.id,
-                                                hId,
-                                                member.userId,
-                                                e.target.value
-                                              )
-                                            }
-                                            className="px-2.5 py-1.5 rounded-lg bg-[#111c36] border border-[#d4af37]/35 text-[11px] text-white font-semibold max-w-[220px]"
-                                          >
-                                            <option value="">Livre (exibir todos do partido)</option>
-                                            {ownCandidates.map((cand) => (
-                                              <option key={cand.userId} value={cand.userId}>
-                                                Direcionar para: {cand.politicalName}
-                                              </option>
-                                            ))}
-                                          </select>
+                                          {isSelfCandidate ? (
+                                            <span className="px-2.5 py-1.5 rounded-lg bg-[#d4af37]/15 border border-[#d4af37]/45 text-[11px] text-[#f5d77a] font-bold">
+                                              Automático: própria candidatura
+                                            </span>
+                                          ) : (
+                                            <select
+                                              disabled={busy}
+                                              value={assigned}
+                                              onChange={(e) =>
+                                                handleAssignVoteSplit(
+                                                  el.id,
+                                                  hId,
+                                                  member.userId,
+                                                  e.target.value
+                                                )
+                                              }
+                                              className="px-2.5 py-1.5 rounded-lg bg-[#111c36] border border-[#d4af37]/35 text-[11px] text-white font-semibold max-w-[220px]"
+                                            >
+                                              <option value="">Livre (exibir todos do partido)</option>
+                                              {ownCandidates.map((cand) => (
+                                                <option key={cand.userId} value={cand.userId}>
+                                                  Direcionar para: {cand.politicalName}
+                                                </option>
+                                              ))}
+                                            </select>
+                                          )}
                                         </div>
                                       );
                                     })}
@@ -1644,7 +1660,12 @@ export function PartyView({
                                 )
                               ) : (
                                 <div className="p-3 rounded-xl bg-[#121F46]/70 border border-white/10 text-xs text-slate-200">
-                                  {splitsForHouse[me.userId] ? (
+                                  {ownCandidates.some((c) => c.userId === me.userId) ? (
+                                    <>
+                                      Como você é candidato(a) deferido(a) nesta Casa, sua cédula exibirá automaticamente a sua própria candidatura ({' '}
+                                      <strong className="text-[#f5d77a]">{me.politicalName}</strong> ) pelo {myParty.shortName}, concorrendo junto contra os demais partidos e o Voto em Branco.
+                                    </>
+                                  ) : splitsForHouse[me.userId] ? (
                                     <>
                                       A direção do partido designou sua cédula nesta Casa para{' '}
                                       <strong className="text-[#f5d77a]">

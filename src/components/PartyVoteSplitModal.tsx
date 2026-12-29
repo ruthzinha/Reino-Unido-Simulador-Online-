@@ -147,14 +147,19 @@ export function PartyVoteSplitModal({
   const visibleVoters = useMemo(() => {
     const q = search.trim().toLowerCase();
     return eligibleVoters.filter((m) => {
-      if (memberFilter === 'unassigned' && splitsForHouse[m.userId]) return false;
+      const isSelfCandidate = Boolean(
+        activeOpt?.ownCandidates.some((c) => c.userId === m.userId)
+      );
+      if (memberFilter === 'unassigned' && (splitsForHouse[m.userId] || isSelfCandidate)) {
+        return false;
+      }
       if (!q) return true;
       return (
         m.politicalName.toLowerCase().includes(q) ||
         getMemberRoleLabel(m.userId).toLowerCase().includes(q)
       );
     });
-  }, [eligibleVoters, memberFilter, search, splitsForHouse, getMemberRoleLabel]);
+  }, [eligibleVoters, memberFilter, search, splitsForHouse, getMemberRoleLabel, activeOpt]);
 
   if (!open) return null;
 
@@ -170,7 +175,12 @@ export function PartyVoteSplitModal({
   function handleSelectAllVisible() {
     setSelectedMemberIds((prev) => {
       const next = new Set(prev);
-      visibleVoters.forEach((m) => next.add(m.userId));
+      visibleVoters.forEach((m) => {
+        const isSelfCandidate = Boolean(
+          activeOpt?.ownCandidates.some((c) => c.userId === m.userId)
+        );
+        if (!isSelfCandidate) next.add(m.userId);
+      });
       return next;
     });
   }
@@ -402,6 +412,9 @@ export function PartyVoteSplitModal({
                     </div>
                   ) : (
                     visibleVoters.map((member) => {
+                      const isSelfCandidate = activeOpt.ownCandidates.some(
+                        (c) => c.userId === member.userId
+                      );
                       const checked = selectedMemberIds.has(member.userId);
                       const assignedId = splitsForHouse[member.userId];
                       const assignedCand = assignedId
@@ -411,15 +424,20 @@ export function PartyVoteSplitModal({
                         <button
                           key={member.userId}
                           type="button"
-                          onClick={() => toggleMember(member.userId)}
+                          disabled={isSelfCandidate}
+                          onClick={() => !isSelfCandidate && toggleMember(member.userId)}
                           className={`w-full p-2.5 rounded-xl border text-left flex items-center justify-between gap-2.5 transition-colors ${
-                            checked
+                            isSelfCandidate
+                              ? 'bg-[#d4af37]/10 border-[#d4af37]/30 opacity-90 cursor-default'
+                              : checked
                               ? 'bg-[#d4af37]/15 border-[#d4af37]/60'
                               : 'bg-[#172554]/80 border-white/10 hover:border-white/25'
                           }`}
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
-                            {checked ? (
+                            {isSelfCandidate ? (
+                              <CheckSquare className="w-4 h-4 text-[#f5d77a] shrink-0" />
+                            ) : checked ? (
                               <CheckSquare className="w-4 h-4 text-[#d4af37] shrink-0" />
                             ) : (
                               <Square className="w-4 h-4 text-slate-400 shrink-0" />
@@ -443,13 +461,19 @@ export function PartyVoteSplitModal({
                             </div>
                           </div>
                           <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 max-w-[140px] truncate ${
-                              assignedCand
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 max-w-[160px] truncate ${
+                              isSelfCandidate
+                                ? 'bg-[#d4af37]/20 text-[#f5d77a] border border-[#d4af37]/45'
+                                : assignedCand
                                 ? 'bg-emerald-500/15 text-emerald-200 border border-emerald-400/35'
                                 : 'bg-white/5 text-slate-400 border border-white/10'
                             }`}
                           >
-                            {assignedCand ? assignedCand.politicalName : 'Não atribuído'}
+                            {isSelfCandidate
+                              ? 'Auto: própria candidatura'
+                              : assignedCand
+                              ? assignedCand.politicalName
+                              : 'Não atribuído'}
                           </span>
                         </button>
                       );

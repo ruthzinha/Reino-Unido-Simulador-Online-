@@ -439,7 +439,7 @@ export interface ElectionScheduleFields {
   votingEnd: string;
 }
 
-function formatComparableMsToLocalInput(ms: number): string {
+export function formatComparableMsToLocalInput(ms: number): string {
   const dt = new Date(ms);
   const y = dt.getUTCFullYear();
   const mo = String(dt.getUTCMonth() + 1).padStart(2, '0');
@@ -466,6 +466,47 @@ export function buildDefaultElectionSchedule(now: Date = new Date()): ElectionSc
     campaignEnd: formatComparableMsToLocalInput(baseBrMs + 60 * H),
     votingStart: formatComparableMsToLocalInput(baseBrMs + 60 * H),
     votingEnd: formatComparableMsToLocalInput(baseBrMs + 84 * H),
+  };
+}
+
+/**
+ * When the Electoral Commission manually opens the polls (`status: 'voting'`),
+ * ensures the Brasília voting window includes "now" so voters are never locked
+ * out by a future `votingStart` or expired `votingEnd`.
+ * Returns `null` when the current window is already open.
+ */
+export function buildImmediateVotingWindowPatch(
+  el: Pick<Election, 'votingStart' | 'votingEnd'>,
+  now: Date = new Date()
+): { votingStart: string; votingEnd: string } | null {
+  const nowBrMs = getBrasiliaNowComparableMs(now);
+  const startMs = parseElectionDateTimeMs(el.votingStart);
+  const endMs = parseElectionDateTimeMs(el.votingEnd);
+  const H = 60 * 60 * 1000;
+
+  if (
+    startMs !== null &&
+    endMs !== null &&
+    nowBrMs >= startMs &&
+    nowBrMs <= endMs
+  ) {
+    return null;
+  }
+
+  const originalDurationMs =
+    startMs !== null && endMs !== null && endMs > startMs ? endMs - startMs : 24 * H;
+  const safeDurationMs = Math.max(H, originalDurationMs);
+
+  const nextStartMs =
+    startMs !== null && startMs <= nowBrMs ? startMs : nowBrMs;
+  const nextEndMs =
+    endMs !== null && endMs > nowBrMs && nextStartMs <= nowBrMs
+      ? endMs
+      : nextStartMs + safeDurationMs;
+
+  return {
+    votingStart: formatComparableMsToLocalInput(nextStartMs),
+    votingEnd: formatComparableMsToLocalInput(nextEndMs),
   };
 }
 

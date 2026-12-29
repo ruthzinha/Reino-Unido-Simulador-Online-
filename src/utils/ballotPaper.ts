@@ -45,10 +45,14 @@ export function getEligibleBallotHousesForVoter(
  * Filters approved, party-affiliated candidates for a specific house on the voter's ballot,
  * enforcing the party strategic vote-split rule:
  * - Independent/unaffiliated candidates are NEVER shown.
- * - If voter's party has 2+ approved candidates in this house AND party officers assigned
- *   a specific candidate to this member, ONLY that assigned candidate from the voter's
- *   party is shown (plus ALL approved candidates from other parties).
- * - If the party has 0 or 1 candidate (or no assignment was made), ALL approved candidates
+ * - If voter's party has 2+ approved candidates in this house AND the voter is themselves
+ *   one of those approved candidates, AUTOMATICALLY show only their own candidacy from
+ *   their party (competing alongside all approved candidates from other parties and Blank Vote),
+ *   so the party board does not have to manually assign candidates in the first election.
+ * - Otherwise, if party officers manually assigned a specific candidate to this member,
+ *   ONLY that assigned candidate from the voter's party is shown (plus ALL approved
+ *   candidates from other parties).
+ * - If the party has 0 or 1 candidate (or no assignment applies), ALL approved candidates
  *   from all parties are shown freely.
  */
 export function getVisibleCandidatesForVoterHouse(
@@ -59,6 +63,7 @@ export function getVisibleCandidatesForVoterHouse(
 ): {
   candidates: ElectionCandidate[];
   strategicAssignedCandidateId: string | null;
+  autoSelfAssigned: boolean;
   partyHasZeroCandidates: boolean;
   partyCandidateCount: number;
 } {
@@ -77,6 +82,7 @@ export function getVisibleCandidatesForVoterHouse(
     return {
       candidates: allApproved,
       strategicAssignedCandidateId: null,
+      autoSelfAssigned: false,
       partyHasZeroCandidates: true,
       partyCandidateCount: 0,
     };
@@ -89,12 +95,27 @@ export function getVisibleCandidatesForVoterHouse(
     return {
       candidates: allApproved,
       strategicAssignedCandidateId: null,
+      autoSelfAssigned: false,
       partyHasZeroCandidates: true,
       partyCandidateCount: 0,
     };
   }
 
   if (partyCandidateCount >= 2) {
+    const isSelfCandidate = ownPartyApproved.some((c) => c.userId === voter.userId);
+    if (isSelfCandidate) {
+      const filtered = allApproved.filter(
+        (c) => c.party !== voter.party || c.userId === voter.userId
+      );
+      return {
+        candidates: filtered,
+        strategicAssignedCandidateId: voter.userId,
+        autoSelfAssigned: true,
+        partyHasZeroCandidates: false,
+        partyCandidateCount,
+      };
+    }
+
     const assignedId =
       parties?.[voter.party]?.voteSplits?.[election.id]?.[houseId]?.[voter.userId] || null;
     const assignedValid =
@@ -107,6 +128,7 @@ export function getVisibleCandidatesForVoterHouse(
       return {
         candidates: filtered,
         strategicAssignedCandidateId: assignedValid,
+        autoSelfAssigned: false,
         partyHasZeroCandidates: false,
         partyCandidateCount,
       };
@@ -116,6 +138,7 @@ export function getVisibleCandidatesForVoterHouse(
   return {
     candidates: allApproved,
     strategicAssignedCandidateId: null,
+    autoSelfAssigned: false,
     partyHasZeroCandidates: false,
     partyCandidateCount,
   };

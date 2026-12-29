@@ -48,6 +48,8 @@ interface BritishBallotPaperProps {
   sessionToken: string | null;
   onSnapshot: (snap: GameSnapshot) => void;
   onNotify: (msg: string) => void;
+  readOnlyPreview?: boolean;
+  previewBanner?: string;
 }
 
 type BallotStage = 'fill' | 'folding' | 'drag' | 'depositing' | 'receipt';
@@ -98,6 +100,8 @@ export function BritishBallotPaper({
   sessionToken,
   onSnapshot,
   onNotify,
+  readOnlyPreview = false,
+  previewBanner,
 }: BritishBallotPaperProps) {
   const [stage, setStage] = useState<BallotStage>('fill');
   const [foldStep, setFoldStep] = useState<0 | 1 | 2>(0);
@@ -152,7 +156,7 @@ export function BritishBallotPaper({
     pendingHouses.length > 0 && pendingHouses.every((h) => Boolean(selections[h]));
 
   function selectChoice(houseId: ElectionContestedHouseId, choiceId: string) {
-    if (stage !== 'fill' || busy) return;
+    if (readOnlyPreview || stage !== 'fill' || busy) return;
     setErrorMsg(null);
     setSelections((prev) => ({
       ...prev,
@@ -161,7 +165,7 @@ export function BritishBallotPaper({
   }
 
   function handleConfirmAndFold() {
-    if (!allPendingSelected || busy) return;
+    if (readOnlyPreview || !allPendingSelected || busy) return;
     setErrorMsg(null);
     setStage('folding');
     setFoldStep(1);
@@ -189,7 +193,7 @@ export function BritishBallotPaper({
   }
 
   async function commitBallotIntoUrn() {
-    if (depositingRef.current || busy) return;
+    if (readOnlyPreview || depositingRef.current || busy) return;
     depositingRef.current = true;
     setStage('depositing');
     setIsDragging(false);
@@ -631,6 +635,12 @@ export function BritishBallotPaper({
             <p className="text-[11px] text-[#64748B] max-w-lg mx-auto">
               Marque um <strong>“X”</strong> em apenas uma opção (candidato ou Voto em Branco) em cada seção abaixo. Seu voto é secreto.
             </p>
+            {readOnlyPreview && (
+              <div className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#112240] border border-[#C5A059] text-[#F5D77A] text-[10px] font-bold uppercase tracking-wider">
+                <Lock className="w-3 h-3" />
+                <span>{previewBanner || 'Pré-visualização Oficial — Votação Bloqueada'}</span>
+              </div>
+            )}
           </div>
 
           {/* Seções ordenadas: Câmara dos Comuns -> Casa dos Lordes -> Parlamento Regional do eleitor */}
@@ -640,6 +650,7 @@ export function BritishBallotPaper({
               const {
                 candidates: visibleCands,
                 strategicAssignedCandidateId,
+                autoSelfAssigned,
                 partyHasZeroCandidates,
               } = getVisibleCandidatesForVoterHouse(election, houseId, me, world.parties);
               const endorsement = partyHasZeroCandidates
@@ -679,12 +690,20 @@ export function BritishBallotPaper({
                     </div>
                   ) : (
                     <>
-                      {/* Aviso de Divisão Estratégica */}
+                      {/* Aviso de Divisão Estratégica / Candidatura Própria Automática */}
                       {strategicAssignedCandidateId && (
                         <div className="p-2.5 rounded-lg bg-[#F4EEDB] border border-[#C5A059] text-[11px] text-[#112240] flex items-center gap-2">
                           <ShieldCheck className="w-4 h-4 text-[#9A7428] shrink-0" />
                           <span>
-                            <strong>Divisão Estratégica de Votos:</strong> a direção do seu partido ({getParty(me.party).shortName}) designou seu voto interno para este candidato. Os demais partidos e o Voto em Branco aparecem livremente.
+                            {autoSelfAssigned ? (
+                              <>
+                                <strong>Candidatura Própria Automática:</strong> como você está concorrendo nesta Casa pelo {getParty(me.party).shortName}, sua própria candidatura foi selecionada automaticamente. Os demais partidos e o Voto em Branco aparecem livremente para concorrência.
+                              </>
+                            ) : (
+                              <>
+                                <strong>Divisão Estratégica de Votos:</strong> a direção do seu partido ({getParty(me.party).shortName}) designou seu voto interno para este candidato. Os demais partidos e o Voto em Branco aparecem livremente.
+                              </>
+                            )}
                           </span>
                         </div>
                       )}
@@ -724,9 +743,12 @@ export function BritishBallotPaper({
                               <button
                                 key={cand.userId}
                                 type="button"
+                                disabled={readOnlyPreview}
                                 onClick={() => selectChoice(houseId, cand.userId)}
                                 className={`w-full text-left px-3.5 py-3 sm:px-4 sm:py-3.5 flex items-center justify-between gap-3 transition-colors ${
-                                  isChecked
+                                  readOnlyPreview
+                                    ? 'cursor-default opacity-95'
+                                    : isChecked
                                     ? 'bg-[#F5E9C4]'
                                     : 'hover:bg-[#F7F1DF]'
                                 }`}
@@ -789,9 +811,12 @@ export function BritishBallotPaper({
                         {/* Opção Obrigatória: Voto em Branco */}
                         <button
                           type="button"
+                          disabled={readOnlyPreview}
                           onClick={() => selectChoice(houseId, BLANK_VOTE_CANDIDATE_ID)}
                           className={`w-full text-left px-3.5 py-3 sm:px-4 sm:py-3.5 flex items-center justify-between gap-3 border-t-2 border-dashed border-[#8B1E24]/35 transition-colors ${
-                            selectedId === BLANK_VOTE_CANDIDATE_ID
+                            readOnlyPreview
+                              ? 'bg-[#F6F2E7] cursor-default opacity-95'
+                              : selectedId === BLANK_VOTE_CANDIDATE_ID
                               ? 'bg-[#EAE4D3]'
                               : 'bg-[#F6F2E7] hover:bg-[#EFE9D8]'
                           }`}
@@ -822,7 +847,9 @@ export function BritishBallotPaper({
             <div className="flex items-center gap-2 text-[11px] text-[#334155]">
               <Lock className="w-4 h-4 text-[#8B1E24] shrink-0" />
               <span>
-                {allPendingSelected
+                {readOnlyPreview
+                  ? 'Modo somente leitura: esta visualização não registra votos.'
+                  : allPendingSelected
                   ? 'Todas as seções marcadas. Confirme para dobrar e lacrar a cédula.'
                   : `Faltam ${pendingHouses.filter((h) => !selections[h]).length} seção(ões) para marcar na cédula.`}
               </span>
@@ -830,11 +857,13 @@ export function BritishBallotPaper({
 
             <button
               type="button"
-              disabled={!allPendingSelected || busy}
+              disabled={readOnlyPreview || !allPendingSelected || busy}
               onClick={handleConfirmAndFold}
               className="w-full sm:w-auto px-5 py-3 rounded-xl bg-gradient-to-r from-[#C5A059] via-[#D4AF37] to-[#E5C068] hover:brightness-105 disabled:opacity-45 disabled:cursor-not-allowed text-[#0B1120] text-xs sm:text-sm font-extrabold shadow-md transition-all"
             >
-              Confirmar Cédula e Preparar Voto
+              {readOnlyPreview
+                ? 'Urna em Visualização (Bloqueada)'
+                : 'Confirmar Cédula e Preparar Voto'}
             </button>
           </div>
         </div>
