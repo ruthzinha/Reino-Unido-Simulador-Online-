@@ -3,7 +3,7 @@
  * da Casa Real e vínculos familiares (garante exibição em árvore, perfis e documentos).
  */
 export const OFFICIAL_AVATAR_OVERRIDES = {
-  paulaWindsor: '/assets/aistudio/IMG_8f22bd73-759e-4ef7-b6a1-39e7960c5360_2bd98998.jpg',
+  paulaWindsor: '/assets/aistudio/IMG_24c22e32-b902-44c1-974a-7c639eb27d3e_8b2cf5fb.jpg',
   nicolasSarkozy: '/assets/aistudio/IMG_3f0eef94-1ada-4459-88b8-478e29d35d0f_ee8a2f32.jpg',
 } as const;
 

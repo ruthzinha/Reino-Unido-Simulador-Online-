@@ -200,6 +200,7 @@ export function CitizenAvatar({
   textClass = 'text-xl',
   roundedClass = 'rounded-full',
   hideBorder = false,
+  imgPositionClass = 'object-top',
 }: {
   avatarUrl?: string;
   avatar?: string;
@@ -209,6 +210,7 @@ export function CitizenAvatar({
   textClass?: string;
   roundedClass?: string;
   hideBorder?: boolean;
+  imgPositionClass?: string;
 }) {
   const [imgErr, setImgErr] = useState(false);
 
@@ -225,7 +227,7 @@ export function CitizenAvatar({
         alt={name || 'Foto de perfil'}
         referrerPolicy="no-referrer"
         onError={() => setImgErr(true)}
-        className={`${sizeClass} ${roundedClass} object-cover object-top shrink-0 ${hideBorder ? '' : 'border-2'} shadow-xs bg-[#121F46]`}
+        className={`${sizeClass} ${roundedClass} object-cover ${imgPositionClass} shrink-0 ${hideBorder ? '' : 'border-2'} shadow-xs bg-[#121F46]`}
         style={hideBorder ? undefined : { borderColor: partyColor }}
       />
     );

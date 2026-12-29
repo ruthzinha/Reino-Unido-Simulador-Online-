@@ -23,17 +23,14 @@ function StEdwardCrownSvg({ className = 'w-11 h-7' }: { className?: string }) {
           <stop offset="100%" stopColor="#8C620E" />
         </linearGradient>
       </defs>
-      {/* Cruz e monde */}
       <circle cx="27" cy="6.2" r="2.5" fill="url(#rcStEdGold)" stroke="#704B08" strokeWidth="0.6" />
       <path d="M27 0.9V4.5M25 2.6H29" stroke="#B8860B" strokeWidth="1.6" strokeLinecap="round" />
-      {/* Veludo carmesim real */}
       <path
         d="M11 23C11.8 14 18 10.2 27 10.2C36 10.2 42.2 14 43 23H11Z"
         fill="#7F1D1D"
         stroke="#591212"
         strokeWidth="0.6"
       />
-      {/* Arcos imperiais */}
       <path
         d="M9 23C9 12.2 17 7.2 27 7.2C37 7.2 45 12.2 45 23"
         stroke="url(#rcStEdGold)"
@@ -47,7 +44,6 @@ function StEdwardCrownSvg({ className = 'w-11 h-7' }: { className?: string }) {
         fill="none"
         strokeOpacity="0.9"
       />
-      {/* Florões e cruzes */}
       <path
         d="M8 23L5.2 12.5L13 16.5L18.5 10L27 15.2L35.5 10L41 16.5L48.8 12.5L46 23H8Z"
         fill="url(#rcStEdGold)"
@@ -55,14 +51,12 @@ function StEdwardCrownSvg({ className = 'w-11 h-7' }: { className?: string }) {
         strokeWidth="0.7"
         strokeLinejoin="round"
       />
-      {/* Aro com arminho e pedrarias */}
       <rect x="7.5" y="23" width="39" height="5.8" rx="2.2" fill="url(#rcStEdGold)" stroke="#704B08" strokeWidth="0.7" />
       <circle cx="14.5" cy="25.9" r="1.4" fill="#1D4ED8" />
       <circle cx="20.8" cy="25.9" r="1.15" fill="#F7F2E4" />
       <circle cx="27" cy="25.9" r="1.6" fill="#991B1B" />
       <circle cx="33.2" cy="25.9" r="1.15" fill="#F7F2E4" />
       <circle cx="39.5" cy="25.9" r="1.4" fill="#047857" />
-      {/* Base branca de arminho */}
       <rect x="9" y="28.6" width="36" height="2.4" rx="1.2" fill="#FBF8F1" stroke="#B8860B" strokeWidth="0.5" />
     </svg>
   );
@@ -81,9 +75,7 @@ function PrinceOfWalesCoronetSvg({ className = 'w-10 h-6' }: { className?: strin
       </defs>
       <circle cx="24" cy="4.8" r="2" fill="url(#rcPowGold)" stroke="#704B08" strokeWidth="0.55" />
       <path d="M24 0.8V3.5M22.3 2.1H25.7" stroke="#B8860B" strokeWidth="1.35" strokeLinecap="round" />
-      {/* Veludo carmesim */}
       <path d="M11 20C12 12.2 17 9 24 9C31 9 36 12.2 37 20H11Z" fill="#7F1D1D" fillOpacity="0.95" />
-      {/* Arco único do Príncipe de Gales */}
       <path d="M9.5 20C10.5 10.2 16.5 6.8 24 6.8C31.5 6.8 37.5 10.2 38.5 20" stroke="url(#rcPowGold)" strokeWidth="2.1" fill="none" />
       <path
         d="M7.5 20L5.2 12L12 15L17.5 9.8L24 14L30.5 9.8L36 15L42.8 12L40.5 20H7.5Z"
@@ -113,16 +105,14 @@ function HeraldicLaurelBranchesSvg({
   const r = outer / 2 - 4;
   const colorMain = variant === 'monarch' ? '#B8860B' : '#A67C1E';
   const colorHighlight = variant === 'monarch' ? '#D4AF37' : '#C9A23F';
-
-  // Posições simétricas de folhas ao longo dos arcos esquerdo e direito
   const angles = [115, 132, 150, 168, 186, 204, 222];
+
   return (
     <svg
       viewBox={`0 0 ${outer} ${outer}`}
       className="absolute inset-0 w-full h-full pointer-events-none z-10"
       aria-hidden="true"
     >
-      {/* Ramo esquerdo e direito (louro / carvalho) */}
       <path
         d={`M ${c - 8} ${c + r - 1} A ${r} ${r} 0 0 1 ${c - r + 4} ${c - r * 0.58}`}
         stroke={colorMain}
@@ -168,144 +158,8 @@ function HeraldicLaurelBranchesSvg({
           </React.Fragment>
         );
       })}
-      {/* Nozinho de base */}
       <circle cx={c} cy={c + r - 1} r="2.2" fill="#7F1D1D" stroke={colorMain} strokeWidth="0.7" />
     </svg>
-  );
-}
-
-/** Moldura de retrato Royal Collection SVG */
-function RoyalCameoFrame({
-  frame,
-  isFocus,
-  isRoyalModel,
-  sizePx,
-  ribbonTitle,
-  children,
-}: {
-  frame: RoyalFrameKind;
-  isFocus: boolean;
-  isRoyalModel: boolean;
-  sizePx: number;
-  ribbonTitle?: string;
-  children: React.ReactNode;
-}) {
-  // Co-genitor civil sem título (Nicolas Sarkozy): círculo fino liso border-stone-400, sem ornamentos, sem ramos e sem coroa
-  if (frame === 'civil') {
-    const focusCls = isFocus
-      ? isRoyalModel
-        ? 'ring-2 ring-[#7F1D1D]/70 shadow-md'
-        : 'ring-2 ring-emerald-400 shadow-[0_0_16px_rgba(52,211,153,0.4)]'
-      : '';
-    return (
-      <div
-        className={`relative rounded-full flex items-center justify-center shrink-0 p-[2px] border border-stone-400 ${
-          isRoyalModel ? 'bg-[#FBF8F1]' : 'bg-[#0c1a14]'
-        } ${focusCls}`}
-        style={{ width: sizePx + 6, height: sizePx + 6 }}
-      >
-        <div className="w-full h-full rounded-full overflow-hidden">{children}</div>
-      </div>
-    );
-  }
-
-  // Nobreza titulada fora da Coroa (Eduardo VIII, Paula Windsor, Rodrigo Windsor):
-  // camafeu circular clássico em bronze-dourado fosco com filete duplo vitoriano, sem coroa real no topo
-  if (frame === 'external_noble' || frame === 'royal_prince') {
-    const outer = sizePx + 14;
-    const c = outer / 2;
-    return (
-      <div
-        className={`relative flex items-center justify-center shrink-0 ${
-          isFocus ? 'drop-shadow-[0_2px_10px_rgba(127,29,29,0.35)]' : 'drop-shadow-xs'
-        }`}
-        style={{ width: outer, height: outer }}
-      >
-        <svg viewBox={`0 0 ${outer} ${outer}`} className="absolute inset-0 w-full h-full pointer-events-none z-10" aria-hidden="true">
-          {/* Aro externo bronze-dourado fosco */}
-          <circle cx={c} cy={c} r={outer / 2 - 1.5} fill="none" stroke="#9C7A3C" strokeWidth="1.9" />
-          {/* Filete duplo vitoriano interno */}
-          <circle cx={c} cy={c} r={sizePx / 2 + 2.4} fill="none" stroke="#B8860B" strokeWidth="1" strokeOpacity="0.88" />
-          <circle cx={c} cy={c} r={outer / 2 - 4} fill="none" stroke="#785B27" strokeWidth="0.6" strokeOpacity="0.6" />
-        </svg>
-        <div className="relative z-0 rounded-full overflow-hidden bg-[#EFE6D2]" style={{ width: sizePx, height: sizePx }}>
-          {children}
-        </div>
-      </div>
-    );
-  }
-
-  // Monarca Reinante (Camila Windsor) & Príncipe Herdeiro (William Windsor):
-  // Camafeu dourado 24k + ramos de louro/carvalho heráldicos + coroa + fita de pergaminho dourado
-  const isMonarch = frame === 'monarch';
-  const outer = sizePx + (isMonarch ? 32 : 28);
-  const c = outer / 2;
-  const rInner = sizePx / 2 + 2.2;
-
-  return (
-    <div
-      className={`relative flex items-center justify-center shrink-0 ${
-        isFocus
-          ? 'drop-shadow-[0_3px_14px_rgba(184,134,11,0.5)]'
-          : 'drop-shadow-[0_2px_8px_rgba(120,86,18,0.28)]'
-      }`}
-      style={{ width: outer, height: outer }}
-    >
-      {/* Coroa encimando o camafeu */}
-      <div
-        className={`absolute left-1/2 -translate-x-1/2 z-20 pointer-events-none drop-shadow-sm ${
-          isMonarch ? '-top-5' : '-top-4'
-        }`}
-      >
-        {isMonarch ? (
-          <StEdwardCrownSvg className="w-11 h-7" />
-        ) : (
-          <PrinceOfWalesCoronetSvg className="w-10 h-6" />
-        )}
-      </div>
-
-      {/* Ramos de louro e carvalho heráldicos */}
-      <HeraldicLaurelBranchesSvg outer={outer} variant={isMonarch ? 'monarch' : 'heir'} />
-
-      {/* Aro dourado 24k interno */}
-      <svg viewBox={`0 0 ${outer} ${outer}`} className="absolute inset-0 w-full h-full pointer-events-none z-10" aria-hidden="true">
-        <circle
-          cx={c}
-          cy={c}
-          r={rInner}
-          fill="none"
-          stroke={isMonarch ? '#D4AF37' : '#C9A23F'}
-          strokeWidth={isMonarch ? 2.5 : 2}
-        />
-        <circle
-          cx={c}
-          cy={c}
-          r={rInner + 2.4}
-          fill="none"
-          stroke="#704B08"
-          strokeWidth="0.7"
-          strokeOpacity="0.65"
-        />
-      </svg>
-
-      <div className="relative z-0 rounded-full overflow-hidden bg-[#EFE6D2]" style={{ width: sizePx, height: sizePx }}>
-        {children}
-      </div>
-
-      {/* Fita de pergaminho dourado abaixo para o título */}
-      <div className="absolute -bottom-2.5 left-1/2 -translate-x-1/2 z-20 pointer-events-none">
-        <div
-          className="px-2 py-0.5 rounded-sm border text-[7.5px] font-bold uppercase tracking-[0.08em] whitespace-nowrap shadow-xs"
-          style={{
-            background: 'linear-gradient(180deg, #F5E6B3 0%, #D4AF37 100%)',
-            borderColor: '#704B08',
-            color: '#2B1D05',
-          }}
-        >
-          {ribbonTitle || (isMonarch ? 'Monarca' : 'Herdeiro')}
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -338,6 +192,53 @@ function VictorianCornerOrnament({ className = '' }: { className?: string }) {
   );
 }
 
+// Dimensões matemáticas fixas (garantem alinhamento físico perfeito de TODAS as linhas e ZERO sobreposição!)
+const NODE_W = 136;
+const NODE_H = 196;
+const PORTRAIT_SLOT_H = 98; // altura da zona circular (centrada em Y = 26 + 49 = 75px)
+const CROWN_ZONE_H = 26;    // espaço reservado acima do retrato para coroas (sem colidir com linhas!)
+const PORTRAIT_CENTER_Y = CROWN_ZONE_H + PORTRAIT_SLOT_H / 2; // 75px exatos do topo do node
+const COUPLE_GAP = 42;
+const SIBLING_GAP = 30;
+const ROW_GAP = 44;         // vão vertical entre o fim do texto de uma geração e o topo da coroa da próxima
+
+function getFrameTopOffset(frame: RoyalFrameKind): number {
+  if (frame === 'monarch') return 2;   // topo da Coroa de Santo Eduardo
+  if (frame === 'heir') return 6;      // topo da Coroa de Príncipe de Gales
+  return CROWN_ZONE_H + 12;            // topo do aro circular (sem coroa)
+}
+
+function getFramePortraitSize(frame: RoyalFrameKind, isFocus: boolean): number {
+  if (frame === 'monarch') return 64;
+  if (frame === 'heir') return 60;
+  return isFocus ? 60 : 58;
+}
+
+function getFrameOuterDiameter(frame: RoyalFrameKind, isFocus: boolean): number {
+  const s = getFramePortraitSize(frame, isFocus);
+  if (frame === 'monarch') return s + 32; // 96px
+  if (frame === 'heir') return s + 28;    // 88px
+  if (frame === 'civil') return s + 6;    // 64px
+  return s + 14;                          // 72px
+}
+
+function getPortraitImgPositionClass(name: string): string {
+  const n = (name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  if (n.includes('paula') && n.includes('windsor')) {
+    return 'object-[50%_22%]';
+  }
+  return 'object-center';
+}
+
+interface PlacedNode {
+  node: FamilyTreeNode;
+  cx: number;
+  y: number;
+}
+
 export function FamilyTreePanel({
   focusCitizen,
   citizens,
@@ -357,8 +258,8 @@ export function FamilyTreePanel({
   );
 
   const isRoyalModel = tree.model === 'royal';
-  const strokeColor = isRoyalModel ? '#7F1D1D' : '#B69B5D';
-  const lineBg = isRoyalModel ? 'bg-[#8C6B1F]' : 'bg-[#B69B5D]/65';
+  const strokeColor = isRoyalModel ? '#B8860B' : '#B69B5D';
+  const strokeColorDark = isRoyalModel ? '#8C620E' : '#967F4A';
   const textPrimary = isRoyalModel ? 'text-[#1C1917]' : 'text-white';
   const textRelation = isRoyalModel ? 'text-[#7F1D1D]' : 'text-[#D6BF82]';
   const textSub = isRoyalModel ? 'text-[#57534E]' : 'text-slate-300/80';
@@ -373,7 +274,215 @@ export function FamilyTreePanel({
     return undefined;
   };
 
-  const renderMedallion = (node: FamilyTreeNode) => {
+  // Calcula o layout em coordenadas absolutas exatas (SVG + HTML compartilham o MESMO plano!)
+  const layout = React.useMemo(() => {
+    const isChildViewWithUncles = tree.parents.length >= 1 && tree.unclesAunts.length >= 1;
+
+    const topCouple = isChildViewWithUncles ? tree.grandparents : tree.parents;
+    const lineageLeft = isChildViewWithUncles ? tree.unclesAunts : tree.siblings;
+    const lineageCenter = isChildViewWithUncles ? tree.parents[0] : tree.focusNode;
+    const externalPartners = isChildViewWithUncles ? tree.parents.slice(1) : tree.spousesAndCoParents;
+    const bottomChildren = isChildViewWithUncles ? [tree.focusNode] : tree.children;
+
+    const placed: PlacedNode[] = [];
+    const lines: Array<{ x1: number; y1: number; x2: number; y2: number; dashed?: boolean }> = [];
+
+    const hasTop = topCouple.length > 0;
+    const hasBottom = bottomChildren.length > 0;
+
+    const yTop = 0;
+    const yMid = hasTop ? NODE_H + ROW_GAP : 0;
+    const yBot = yMid + NODE_H + ROW_GAP;
+
+    // 1. Posiciona a linha principal da esquerda para a direita:
+    //    [Irmãos da linhagem] — [Genitor/Foco principal] ——— [Co-genitor externo na extrema direita]
+    let cursorX = NODE_W / 2;
+    const lineageMidPlaced: PlacedNode[] = [];
+
+    for (const leftNode of lineageLeft) {
+      const p: PlacedNode = { node: leftNode, cx: cursorX, y: yMid };
+      placed.push(p);
+      lineageMidPlaced.push(p);
+      cursorX += NODE_W + SIBLING_GAP;
+    }
+
+    const centerPlaced: PlacedNode = { node: lineageCenter, cx: cursorX, y: yMid };
+    placed.push(centerPlaced);
+    lineageMidPlaced.push(centerPlaced);
+
+    const partnerPlaced: PlacedNode[] = [];
+    let partnerCursor = centerPlaced.cx + NODE_W + COUPLE_GAP;
+    for (const partnerNode of externalPartners) {
+      const p: PlacedNode = { node: partnerNode, cx: partnerCursor, y: yMid };
+      placed.push(p);
+      partnerPlaced.push(p);
+      partnerCursor += NODE_W + COUPLE_GAP;
+    }
+
+    // Centro exato do grupo da linhagem (exclui o co-genitor externo!)
+    const lineageStartX = lineageMidPlaced[0].cx;
+    const lineageEndX = centerPlaced.cx;
+    const lineageMidX = (lineageStartX + lineageEndX) / 2;
+
+    // 2. Posiciona o casal superior (Eduardo VIII + Paula Windsor) CENTRALIZADO exatamente acima de lineageMidX
+    const topPlaced: PlacedNode[] = [];
+    if (hasTop) {
+      const totalTopSpan = (topCouple.length - 1) * (NODE_W + COUPLE_GAP);
+      let topX = lineageMidX - totalTopSpan / 2;
+      for (const tNode of topCouple) {
+        const p: PlacedNode = { node: tNode, cx: topX, y: yTop };
+        placed.push(p);
+        topPlaced.push(p);
+        topX += NODE_W + COUPLE_GAP;
+      }
+    }
+
+    // 3. Posiciona os filhos (William Windsor Sarkozy) CENTRALIZADOS no ponto médio exato entre Camila e Nicolas
+    const pairMidX =
+      partnerPlaced.length > 0
+        ? (centerPlaced.cx + partnerPlaced[0].cx) / 2
+        : centerPlaced.cx;
+
+    const botPlaced: PlacedNode[] = [];
+    if (hasBottom) {
+      const totalBotSpan = (bottomChildren.length - 1) * (NODE_W + SIBLING_GAP);
+      let botX = pairMidX - totalBotSpan / 2;
+      for (const bNode of bottomChildren) {
+        const p: PlacedNode = { node: bNode, cx: botX, y: yBot };
+        placed.push(p);
+        botPlaced.push(p);
+        botX += NODE_W + SIBLING_GAP;
+      }
+    }
+
+    // 4. Se algum nó ficou com borda esquerda negativa, desloca tudo para começar com margem limpa
+    const minLeft = Math.min(...placed.map((p) => p.cx - NODE_W / 2));
+    const padX = 16;
+    const shiftX = padX - minLeft;
+    for (const p of placed) p.cx += shiftX;
+
+    const maxRight = Math.max(...placed.map((p) => p.cx + NODE_W / 2));
+    const totalW = Math.ceil(maxRight + padX);
+    const totalH = Math.ceil((hasBottom ? yBot : yMid) + NODE_H + 8);
+
+    // Recalcula X deslocados
+    const shiftedLineageMidX = lineageMidX + shiftX;
+    const shiftedLineageStartX = lineageStartX + shiftX;
+    const shiftedLineageEndX = lineageEndX + shiftX;
+    const shiftedPairMidX = pairMidX + shiftX;
+
+    // --- LINHA A: Casal Superior (Eduardo VIII ——— Paula Windsor) + tronco vertical até a barra dos filhos ---
+    if (hasTop) {
+      const yTopCenter = yTop + PORTRAIT_CENTER_Y;
+      if (topPlaced.length >= 2) {
+        const firstTop = topPlaced[0];
+        const lastTop = topPlaced[topPlaced.length - 1];
+        const rFirst = getFrameOuterDiameter(firstTop.node.royalFrame, firstTop.node.isFocus) / 2;
+        const rLast = getFrameOuterDiameter(lastTop.node.royalFrame, lastTop.node.isFocus) / 2;
+        // Liga fisicamente os aros dos dois retratos (sem atravessar as fotos)
+        lines.push({
+          x1: firstTop.cx + rFirst - 2,
+          y1: yTopCenter,
+          x2: lastTop.cx - rLast + 2,
+          y2: yTopCenter,
+        });
+      }
+
+      // --- LINHA B: Descida vertical exata do centro do casal até a barra horizontal dos filhos (Rodrigo e Camila) ---
+      const yBracket = yMid - 20;
+      const startStemY = topPlaced.length >= 2 ? yTopCenter : yTop + PORTRAIT_CENTER_Y + getFrameOuterDiameter(topPlaced[0].node.royalFrame, topPlaced[0].node.isFocus) / 2;
+
+      lines.push({
+        x1: shiftedLineageMidX,
+        y1: startStemY,
+        x2: shiftedLineageMidX,
+        y2: yBracket,
+      });
+
+      if (lineageMidPlaced.length >= 2) {
+        lines.push({
+          x1: shiftedLineageStartX,
+          y1: yBracket,
+          x2: shiftedLineageEndX,
+          y2: yBracket,
+        });
+      }
+
+      // Hastes verticais de cada filho (Rodrigo e Camila) saindo da barra até tocar o topo de seus retratos/coroas!
+      for (const child of lineageMidPlaced) {
+        const childTopY = child.y + getFrameTopOffset(child.node.royalFrame);
+        lines.push({
+          x1: child.cx,
+          y1: yBracket,
+          x2: child.cx,
+          y2: childTopY + 3,
+        });
+      }
+    }
+
+    // --- LINHA C: Casal Camila ——— Nicolas + descida vertical EXATA do meio até o topo da coroa de William ---
+    const yMidCenter = yMid + PORTRAIT_CENTER_Y;
+    if (partnerPlaced.length > 0) {
+      let prev = centerPlaced;
+      for (const partner of partnerPlaced) {
+        const rPrev = getFrameOuterDiameter(prev.node.royalFrame, prev.node.isFocus) / 2;
+        const rNext = getFrameOuterDiameter(partner.node.royalFrame, partner.node.isFocus) / 2;
+        lines.push({
+          x1: prev.cx + rPrev - 2,
+          y1: yMidCenter,
+          x2: partner.cx - rNext + 2,
+          y2: yMidCenter,
+        });
+        prev = partner;
+      }
+    }
+
+    if (hasBottom) {
+      const yChildBracket = yBot - 18;
+      const stemStartY =
+        partnerPlaced.length > 0
+          ? yMidCenter
+          : yMid + PORTRAIT_CENTER_Y + getFrameOuterDiameter(centerPlaced.node.royalFrame, centerPlaced.node.isFocus) / 2;
+
+      if (botPlaced.length === 1) {
+        const onlyChild = botPlaced[0];
+        const childCrownTopY = onlyChild.y + getFrameTopOffset(onlyChild.node.royalFrame);
+        lines.push({
+          x1: shiftedPairMidX,
+          y1: stemStartY,
+          x2: shiftedPairMidX,
+          y2: childCrownTopY + 4,
+        });
+      } else {
+        lines.push({
+          x1: shiftedPairMidX,
+          y1: stemStartY,
+          x2: shiftedPairMidX,
+          y2: yChildBracket,
+        });
+        lines.push({
+          x1: botPlaced[0].cx,
+          y1: yChildBracket,
+          x2: botPlaced[botPlaced.length - 1].cx,
+          y2: yChildBracket,
+        });
+        for (const ch of botPlaced) {
+          const chTopY = ch.y + getFrameTopOffset(ch.node.royalFrame);
+          lines.push({
+            x1: ch.cx,
+            y1: yChildBracket,
+            x2: ch.cx,
+            y2: chTopY + 4,
+          });
+        }
+      }
+    }
+
+    return { placed, lines, totalW, totalH };
+  }, [tree]);
+
+  const renderNodeCard = (p: PlacedNode) => {
+    const { node, cx, y } = p;
     const clickable = Boolean(node.citizen && onSelectCitizen && !node.isFocus);
     const party = getParty(node.party);
     const frame: RoyalFrameKind = isRoyalModel
@@ -382,51 +491,180 @@ export function FamilyTreePanel({
       ? 'external_noble'
       : 'civil';
 
-    const sizePx = node.isFocus || frame === 'monarch' ? 62 : frame === 'heir' ? 58 : 54;
+    const sizePx = getFramePortraitSize(frame, node.isFocus);
+    const outer = getFrameOuterDiameter(frame, node.isFocus);
+    const ribbonTitle = isRoyalModel ? getRibbonLabel(node) : undefined;
     const subtitle =
       node.royalTitle ||
       node.royalHouseRole ||
       (!isUnaffiliatedParty(node.party) && node.citizen ? party.shortName : '');
+    const imgPosClass = getPortraitImgPositionClass(node.name);
 
-    const inner = (
+    const isMonarchOrHeir = frame === 'monarch' || frame === 'heir';
+    const isNobleFillet = frame === 'external_noble' || frame === 'royal_prince';
+
+    const content = (
       <div
-        className={`flex flex-col items-center text-center w-[108px] sm:w-[124px] shrink-0 transition-transform ${
+        className={`flex flex-col items-center text-center transition-transform ${
           clickable ? 'hover:-translate-y-0.5 cursor-pointer' : ''
         }`}
+        style={{ width: NODE_W }}
       >
-        <div className="h-[104px] flex items-center justify-center pt-3">
-          <RoyalCameoFrame
-            frame={frame}
-            isFocus={node.isFocus}
-            isRoyalModel={isRoyalModel}
-            sizePx={sizePx}
-            ribbonTitle={getRibbonLabel(node)}
-          >
-            <CitizenAvatar
-              avatarUrl={node.avatarUrl}
-              avatar={node.avatar}
-              name={node.name}
-              partyColor={frame === 'civil' ? '#78716C' : party.color}
-              sizeClass="w-full h-full"
-              textClass="text-lg"
-              roundedClass="rounded-full"
-              hideBorder
-            />
-          </RoyalCameoFrame>
+        {/* Zona superior reservada exclusivamente para a coroa (nunca sobrepõe linhas!) */}
+        <div
+          className="flex items-end justify-center w-full shrink-0"
+          style={{ height: CROWN_ZONE_H }}
+        >
+          {frame === 'monarch' && <StEdwardCrownSvg className="w-11 h-7 -mb-1.5 relative z-20 drop-shadow-sm" />}
+          {frame === 'heir' && <PrinceOfWalesCoronetSvg className="w-10 h-6 -mb-1 relative z-20 drop-shadow-sm" />}
         </div>
-        <div className={`mt-1 font-display text-[11px] sm:text-[11.5px] font-bold leading-tight line-clamp-2 px-0.5 ${textPrimary}`}>
+
+        {/* Zona circular centralizada exatamente em PORTRAIT_CENTER_Y = 75px */}
+        <div
+          className="relative flex items-center justify-center w-full shrink-0"
+          style={{ height: PORTRAIT_SLOT_H }}
+        >
+          {frame === 'civil' && (
+            <div
+              className={`relative rounded-full flex items-center justify-center p-[2px] border border-stone-400 ${
+                isRoyalModel ? 'bg-[#FBF8F1]' : 'bg-[#0c1a14]'
+              } ${
+                node.isFocus
+                  ? isRoyalModel
+                    ? 'ring-2 ring-[#7F1D1D]/70 shadow-md'
+                    : 'ring-2 ring-emerald-400'
+                  : ''
+              }`}
+              style={{ width: outer, height: outer }}
+            >
+              <div className="w-full h-full rounded-full overflow-hidden">
+                <CitizenAvatar
+                  avatarUrl={node.avatarUrl}
+                  avatar={node.avatar}
+                  name={node.name}
+                  partyColor="#78716C"
+                  sizeClass="w-full h-full"
+                  textClass="text-lg"
+                  roundedClass="rounded-full"
+                  hideBorder
+                  imgPositionClass={imgPosClass}
+                />
+              </div>
+            </div>
+          )}
+
+          {isNobleFillet && (
+            <div
+              className={`relative flex items-center justify-center ${
+                node.isFocus ? 'drop-shadow-[0_2px_10px_rgba(127,29,29,0.35)]' : 'drop-shadow-xs'
+              }`}
+              style={{ width: outer, height: outer }}
+            >
+              <svg viewBox={`0 0 ${outer} ${outer}`} className="absolute inset-0 w-full h-full pointer-events-none z-10" aria-hidden="true">
+                <circle cx={outer / 2} cy={outer / 2} r={outer / 2 - 1.5} fill="none" stroke="#9C7A3C" strokeWidth="1.9" />
+                <circle cx={outer / 2} cy={outer / 2} r={sizePx / 2 + 2.4} fill="none" stroke="#B8860B" strokeWidth="1" strokeOpacity="0.88" />
+                <circle cx={outer / 2} cy={outer / 2} r={outer / 2 - 4} fill="none" stroke="#785B27" strokeWidth="0.6" strokeOpacity="0.6" />
+              </svg>
+              <div className="relative z-0 rounded-full overflow-hidden bg-[#EFE6D2]" style={{ width: sizePx, height: sizePx }}>
+                <CitizenAvatar
+                  avatarUrl={node.avatarUrl}
+                  avatar={node.avatar}
+                  name={node.name}
+                  partyColor={party.color}
+                  sizeClass="w-full h-full"
+                  textClass="text-lg"
+                  roundedClass="rounded-full"
+                  hideBorder
+                  imgPositionClass={imgPosClass}
+                />
+              </div>
+            </div>
+          )}
+
+          {isMonarchOrHeir && (
+            <div
+              className={`relative flex items-center justify-center ${
+                node.isFocus
+                  ? 'drop-shadow-[0_3px_12px_rgba(184,134,11,0.48)]'
+                  : 'drop-shadow-[0_2px_8px_rgba(120,86,18,0.28)]'
+              }`}
+              style={{ width: outer, height: outer }}
+            >
+              <HeraldicLaurelBranchesSvg outer={outer} variant={frame === 'monarch' ? 'monarch' : 'heir'} />
+              <svg viewBox={`0 0 ${outer} ${outer}`} className="absolute inset-0 w-full h-full pointer-events-none z-10" aria-hidden="true">
+                <circle
+                  cx={outer / 2}
+                  cy={outer / 2}
+                  r={sizePx / 2 + 2.2}
+                  fill="none"
+                  stroke={frame === 'monarch' ? '#D4AF37' : '#C9A23F'}
+                  strokeWidth={frame === 'monarch' ? 2.5 : 2}
+                />
+                <circle
+                  cx={outer / 2}
+                  cy={outer / 2}
+                  r={sizePx / 2 + 4.6}
+                  fill="none"
+                  stroke="#704B08"
+                  strokeWidth="0.7"
+                  strokeOpacity="0.65"
+                />
+              </svg>
+              <div className="relative z-0 rounded-full overflow-hidden bg-[#EFE6D2]" style={{ width: sizePx, height: sizePx }}>
+                <CitizenAvatar
+                  avatarUrl={node.avatarUrl}
+                  avatar={node.avatar}
+                  name={node.name}
+                  partyColor={party.color}
+                  sizeClass="w-full h-full"
+                  textClass="text-lg"
+                  roundedClass="rounded-full"
+                  hideBorder
+                  imgPositionClass={imgPosClass}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Slot em fluxo normal reservado para o selo dourado ("RAINHA" / "PRÍNCIPE HERDEIRO"): ZERO sobreposição com o nome! */}
+        <div className="min-h-[20px] mt-1 mb-1 flex items-center justify-center w-full">
+          {ribbonTitle && (
+            <span
+              className="inline-block px-2.5 py-[2px] rounded-sm border text-[7.5px] font-bold uppercase tracking-[0.09em] whitespace-nowrap shadow-xs leading-none"
+              style={{
+                background: 'linear-gradient(180deg, #F5E6B3 0%, #D4AF37 100%)',
+                borderColor: '#704B08',
+                color: '#2B1D05',
+              }}
+            >
+              {ribbonTitle}
+            </span>
+          )}
+        </div>
+
+        {/* Nome completo com espaçamento limpo abaixo do selo */}
+        <div className={`font-display text-[11px] sm:text-[11.5px] font-bold leading-snug line-clamp-2 px-1 ${textPrimary}`}>
           {node.name}
         </div>
         <div className={`text-[9.5px] font-semibold mt-0.5 leading-tight ${textRelation}`}>
           {node.relationLabel}
         </div>
         {subtitle && (
-          <div className={`text-[8.5px] mt-0.5 line-clamp-1 px-0.5 ${textSub}`}>
+          <div className={`text-[8.5px] mt-0.5 line-clamp-1 px-1 ${textSub}`}>
             {subtitle}
           </div>
         )}
       </div>
     );
+
+    const style: React.CSSProperties = {
+      position: 'absolute',
+      left: cx - NODE_W / 2,
+      top: y,
+      width: NODE_W,
+      zIndex: 10,
+    };
 
     if (clickable && node.citizen) {
       return (
@@ -434,241 +672,17 @@ export function FamilyTreePanel({
           key={node.id}
           type="button"
           onClick={() => onSelectCitizen?.(node.citizen!)}
-          className="bg-transparent border-0 p-0 focus:outline-none shrink-0"
+          style={style}
+          className="bg-transparent border-0 p-0 focus:outline-none"
           title={`Abrir perfil de ${node.name}`}
         >
-          {inner}
+          {content}
         </button>
       );
     }
     return (
-      <div key={node.id} className="shrink-0">
-        {inner}
-      </div>
-    );
-  };
-
-  // Detecta se estamos olhando pelo ponto de vista do FILHO (ex: William -> avós Eduardo VIII & Paula, pais Camila & Nicolas, tio Rodrigo)
-  const isChildViewWithUncles = tree.parents.length >= 1 && tree.unclesAunts.length >= 1;
-
-  // Renderiza um casal horizontal conectado com uma barra de casamento + tronco vertical no meio exato
-  const renderOrthogonalRow = () => {
-    // CASO B: Visualizando William (avós em cima -> [Tio Rodrigo] [Mãe Camila] ——— [Pai Nicolas] -> [William])
-    if (isChildViewWithUncles) {
-      const primaryParent = tree.parents[0]; // Camila Windsor (linhagem ativa)
-      const externalCoParents = tree.parents.slice(1); // Nicolas Sarkozy (extrema direita)
-      return (
-        <div className="flex flex-col items-center min-w-fit mx-auto">
-          {/* Topo: Eduardo VIII ——— Paula Windsor */}
-          {tree.grandparents.length > 0 && (
-            <>
-              <div className="flex items-start justify-center flex-nowrap">
-                {tree.grandparents.map((gp, idx) => (
-                  <React.Fragment key={gp.id}>
-                    {idx > 0 && (
-                      <div className="flex items-center h-[104px] pt-3 shrink-0 -mx-1" aria-hidden="true">
-                        <span className={`w-10 h-[2px] ${lineBg}`} />
-                      </div>
-                    )}
-                    {renderMedallion(gp)}
-                  </React.Fragment>
-                ))}
-              </div>
-              {/* Tronco vertical + bifurcação exclusiva para irmãos da linhagem (Rodrigo e Camila) */}
-              <div className="flex flex-col items-center">
-                <div className={`w-[2px] h-5 ${lineBg}`} aria-hidden="true" />
-                <div
-                  className={`h-[2px] ${lineBg}`}
-                  style={{
-                    width: `calc(${tree.unclesAunts.length} * 130px)`,
-                    marginRight: externalCoParents.length > 0 ? `calc(${externalCoParents.length} * 144px)` : '0px',
-                  }}
-                  aria-hidden="true"
-                />
-              </div>
-            </>
-          )}
-
-          {/* Linha fixa da geração dos pais: Esquerda [Rodrigo] · Centro [Camila] ——— Direita [Nicolas] */}
-          <div className="flex items-start justify-center flex-nowrap">
-            {/* Esquerda: Irmãos/Irmãs da linhagem (tios) */}
-            {tree.unclesAunts.map((u) => (
-              <React.Fragment key={u.id}>
-                <div className="flex flex-col items-center shrink-0">
-                  {tree.grandparents.length > 0 && (
-                    <div className={`w-[2px] h-3 ${lineBg}`} aria-hidden="true" />
-                  )}
-                  {renderMedallion(u)}
-                </div>
-                <div className="w-4 shrink-0" aria-hidden="true" />
-              </React.Fragment>
-            ))}
-
-            {/* Centro + Extremidade Direita: [Camila ——— Nicolas] com tronco vertical para [William] no meio exato */}
-            <div className="flex flex-col items-center shrink-0">
-              <div className="flex items-start justify-center flex-nowrap">
-                <div className="flex flex-col items-center shrink-0">
-                  {tree.grandparents.length > 0 && (
-                    <div className={`w-[2px] h-3 ${lineBg}`} aria-hidden="true" />
-                  )}
-                  {renderMedallion(primaryParent)}
-                </div>
-                {externalCoParents.map((cp) => (
-                  <React.Fragment key={cp.id}>
-                    <div
-                      className="flex items-center h-[104px] shrink-0 -mx-1"
-                      style={{ paddingTop: tree.grandparents.length > 0 ? '24px' : '12px' }}
-                      aria-hidden="true"
-                    >
-                      <span className={`w-10 h-[2px] ${lineBg}`} />
-                    </div>
-                    <div style={{ paddingTop: tree.grandparents.length > 0 ? '12px' : '0px' }}>
-                      {renderMedallion(cp)}
-                    </div>
-                  </React.Fragment>
-                ))}
-              </div>
-              {/* Descendência EXCLUSIVA de Camila ——— Nicolas descendo do ponto médio exato */}
-              <div className={`w-[2px] h-6 ${lineBg}`} aria-hidden="true" />
-              {renderMedallion(tree.focusNode)}
-            </div>
-          </div>
-        </div>
-      );
-    }
-
-    // CASO A: Visualizando Camila (ou outro foco): [Avós] -> [Eduardo VIII ——— Paula Windsor] -> Esquerda [Rodrigo] · Centro [Camila] ——— Direita [Nicolas] -> [William]
-    return (
-      <div className="flex flex-col items-center min-w-fit mx-auto">
-        {tree.grandparents.length > 0 && (
-          <>
-            <div className="flex items-start justify-center flex-nowrap">
-              {tree.grandparents.map((gp, idx) => (
-                <React.Fragment key={gp.id}>
-                  {idx > 0 && (
-                    <div className="flex items-center h-[104px] pt-3 shrink-0 -mx-1" aria-hidden="true">
-                      <span className={`w-10 h-[2px] ${lineBg}`} />
-                    </div>
-                  )}
-                  {renderMedallion(gp)}
-                </React.Fragment>
-              ))}
-            </div>
-            <div className={`w-[2px] h-5 ${lineBg}`} aria-hidden="true" />
-          </>
-        )}
-
-        {/* Pais horizontais conectados por linha de casamento */}
-        {(tree.parents.length > 0 || tree.unclesAunts.length > 0) && (
-          <>
-            <div className="flex items-start justify-center flex-nowrap gap-3">
-              {tree.parents.length > 0 && (
-                <div className="flex items-start justify-center flex-nowrap">
-                  {tree.parents.map((p, idx) => (
-                    <React.Fragment key={p.id}>
-                      {idx > 0 && (
-                        <div className="flex items-center h-[104px] pt-3 shrink-0 -mx-1" aria-hidden="true">
-                          <span className={`w-10 h-[2px] ${lineBg}`} />
-                        </div>
-                      )}
-                      {renderMedallion(p)}
-                    </React.Fragment>
-                  ))}
-                </div>
-              )}
-              {tree.unclesAunts.map((u) => (
-                <React.Fragment key={u.id}>
-                  <div className="flex items-center h-[104px] pt-3 shrink-0 -mx-1" aria-hidden="true">
-                    <span className="w-5 border-t border-dashed" style={{ borderColor: strokeColor }} />
-                  </div>
-                  {renderMedallion(u)}
-                </React.Fragment>
-              ))}
-            </div>
-
-            {/* Tronco vertical + bifurcação ortogonal exclusiva para irmãos da linhagem (nunca o co-genitor!) */}
-            <div className="flex flex-col items-center">
-              <div className={`w-[2px] h-5 ${lineBg}`} aria-hidden="true" />
-              {tree.siblings.length > 0 && (
-                <div
-                  className={`h-[2px] ${lineBg}`}
-                  style={{
-                    width: `calc(${tree.siblings.length} * 130px)`,
-                    marginRight:
-                      tree.spousesAndCoParents.length > 0
-                        ? `calc(${tree.spousesAndCoParents.length} * 144px)`
-                        : '0px',
-                  }}
-                  aria-hidden="true"
-                />
-              )}
-            </div>
-          </>
-        )}
-
-        {/* Linha fixa da geração principal: Esquerda [Rodrigo] · Centro [Camila] ——— Direita [Nicolas] */}
-        <div className="flex items-start justify-center flex-nowrap">
-          {tree.siblings.map((sib) => (
-            <React.Fragment key={sib.id}>
-              <div className="flex flex-col items-center shrink-0">
-                {tree.parents.length > 0 && (
-                  <div className={`w-[2px] h-3 ${lineBg}`} aria-hidden="true" />
-                )}
-                {renderMedallion(sib)}
-              </div>
-              <div className="w-4 shrink-0" aria-hidden="true" />
-            </React.Fragment>
-          ))}
-
-          {/* Centro [Foco] ——— Direita [Co-genitor externo] -> Filho desce do meio exato */}
-          <div className="flex flex-col items-center shrink-0">
-            <div className="flex items-start justify-center flex-nowrap">
-              <div className="flex flex-col items-center shrink-0">
-                {tree.parents.length > 0 && tree.siblings.length > 0 && (
-                  <div className={`w-[2px] h-3 ${lineBg}`} aria-hidden="true" />
-                )}
-                {renderMedallion(tree.focusNode)}
-              </div>
-              {tree.spousesAndCoParents.map((sp) => (
-                <React.Fragment key={sp.id}>
-                  <div
-                    className="flex items-center h-[104px] shrink-0 -mx-1"
-                    style={{ paddingTop: tree.parents.length > 0 && tree.siblings.length > 0 ? '24px' : '12px' }}
-                    aria-hidden="true"
-                  >
-                    <span className={`w-10 h-[2px] ${lineBg}`} />
-                  </div>
-                  <div style={{ paddingTop: tree.parents.length > 0 && tree.siblings.length > 0 ? '12px' : '0px' }}>
-                    {renderMedallion(sp)}
-                  </div>
-                </React.Fragment>
-              ))}
-            </div>
-
-            {tree.children.length > 0 && (
-              <div className="flex flex-col items-center">
-                <div className={`w-[2px] h-6 ${lineBg}`} aria-hidden="true" />
-                {tree.children.length > 1 && (
-                  <div
-                    className={`h-[2px] ${lineBg}`}
-                    style={{ width: `calc(${tree.children.length - 1} * 124px)` }}
-                    aria-hidden="true"
-                  />
-                )}
-                <div className="flex items-start justify-center flex-nowrap gap-2">
-                  {tree.children.map((ch) => (
-                    <div key={ch.id} className="flex flex-col items-center">
-                      {tree.children.length > 1 && (
-                        <div className={`w-[2px] h-2.5 ${lineBg}`} aria-hidden="true" />
-                      )}
-                      {renderMedallion(ch)}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
+      <div key={node.id} style={style}>
+        {content}
       </div>
     );
   };
@@ -688,7 +702,6 @@ export function FamilyTreePanel({
           : undefined
       }
     >
-      {/* Ornamentos vitorianos nos 4 cantos (apenas Modelo Royal Collection) */}
       {isRoyalModel && (
         <>
           <VictorianCornerOrnament className="absolute top-2.5 left-2.5" />
@@ -724,7 +737,7 @@ export function FamilyTreePanel({
         )}
       </div>
 
-      {/* Seletor de Linhagem (quando o usuário possui 2+ genitores registrados) */}
+      {/* Seletor de Linhagem */}
       {tree.lineages.length >= 2 && (
         <div className="flex flex-wrap items-center justify-center gap-2">
           {tree.lineages.map((lin) => {
@@ -752,15 +765,55 @@ export function FamilyTreePanel({
       )}
 
       {tree.totalRelatives === 0 ? (
-        <div className="flex flex-col items-center gap-2 py-2">
-          {renderMedallion(tree.focusNode)}
-          <p className={`text-xs text-center ${isRoyalModel ? 'text-[#57534E]' : 'text-slate-300/80'}`}>
-            Nenhum vínculo familiar registrado neste perfil até o momento.
-          </p>
+        <div className="relative flex justify-center py-2">
+          <div className="relative" style={{ width: NODE_W, height: NODE_H }}>
+            {renderNodeCard({ node: tree.focusNode, cx: NODE_W / 2, y: 0 })}
+          </div>
         </div>
       ) : (
         <div className="overflow-x-auto pb-2 -mx-1 px-1">
-          {renderOrthogonalRow()}
+          <div
+            className="relative mx-auto"
+            style={{ width: layout.totalW, height: layout.totalH }}
+          >
+            {/* Camada única de linhas conectoras SVG em ouro envelhecido com coordenadas idênticas aos nós */}
+            <svg
+              width={layout.totalW}
+              height={layout.totalH}
+              viewBox={`0 0 ${layout.totalW} ${layout.totalH}`}
+              className="absolute inset-0 pointer-events-none"
+              style={{ zIndex: 1 }}
+              aria-hidden="true"
+            >
+              {layout.lines.map((ln, idx) => (
+                <React.Fragment key={idx}>
+                  <line
+                    x1={ln.x1}
+                    y1={ln.y1}
+                    x2={ln.x2}
+                    y2={ln.y2}
+                    stroke={strokeColorDark}
+                    strokeWidth="3"
+                    strokeLinecap="round"
+                    strokeOpacity="0.28"
+                  />
+                  <line
+                    x1={ln.x1}
+                    y1={ln.y1}
+                    x2={ln.x2}
+                    y2={ln.y2}
+                    stroke={strokeColor}
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeDasharray={ln.dashed ? '4 3' : undefined}
+                  />
+                </React.Fragment>
+              ))}
+            </svg>
+
+            {/* Nós posicionados exatamente nas mesmas coordenadas */}
+            {layout.placed.map(renderNodeCard)}
+          </div>
         </div>
       )}
 
