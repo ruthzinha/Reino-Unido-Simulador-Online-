@@ -15582,6 +15582,69 @@ export async function fsAcceptPrimeMinisterInvite(): Promise<GameSnapshot> {
     authorName: me.politicalName,
     createdAt: now,
   });
+  for (const mon of (snap.citizens || []).filter((c) => c.isRoyalty)) {
+    await pushNotificationDoc(
+      mon.userId,
+      'Convite Real Aceito · Novo Primeiro-Ministro',
+      `${me.politicalName} (${getPartyCodeOrLabel(me.party)}) aceitou o Convite Real e assumiu 10 Downing Street para formar o novo Governo.`,
+      'powers'
+    ).catch(() => {});
+  }
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+export async function fsDeclinePrimeMinisterInvite(reason?: string): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  if (me.isRoyalty) throw new Error('A Monarca não pode recusar um convite de Primeiro-Ministro.');
+  const nom = snap.world.pmNomination;
+  if (!nom || nom.status !== 'invited' || nom.userId !== me.userId) {
+    throw new Error('Não há convite real pendente em seu nome para recusar.');
+  }
+
+  const now = Date.now();
+  const cleanReason = (reason || '').trim().slice(0, 280);
+  const nextWorld: WorldState = {
+    ...snap.world,
+    pmNomination: {
+      ...nom,
+      status: 'declined',
+      declinedAt: now,
+      ...(cleanReason ? { declinedReason: cleanReason } : {}),
+    },
+  };
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'cargos', 'westminster'),
+    { ...buildCargosDocFromWorld(nextWorld), updatedAt: firestoreMod.serverTimestamp() },
+    { merge: true }
+  );
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    { ...buildMundoDocFromWorld(nextWorld), updatedAt: firestoreMod.serverTimestamp() },
+    { merge: true }
+  );
+  for (const mon of (snap.citizens || []).filter((c) => c.isRoyalty)) {
+    await pushNotificationDoc(
+      mon.userId,
+      'Convite Real Recusado',
+      `${me.politicalName} (${getPartyCodeOrLabel(me.party)}) recusou o convite para formar governo${
+        cleanReason ? `. Motivo: "${cleanReason}".` : '.'
+      } Você pode convidar outro(a) líder parlamentar.`,
+      'powers'
+    ).catch(() => {});
+  }
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: 'royal_proclamation',
+    title: 'Convite Real Recusado · Palácio de Buckingham',
+    body: `${me.politicalName} (${getPartyCodeOrLabel(me.party)}) recusou formalmente o convite de Sua Majestade para formar o Governo em 10 Downing Street${
+      cleanReason ? `. Justificativa: "${cleanReason}".` : '.'
+    } A Coroa poderá convocar outro(a) líder parlamentar.`,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: now,
+  });
   return buildUpdatedSnapshot({ world: nextWorld });
 }
 

@@ -69,6 +69,7 @@ import type {
 } from '../../types/game';
 import {
   acceptPrimeMinisterInvite,
+  declinePrimeMinisterInvite,
   appointCabinetMinister,
   appointDeputyPM,
   appointNotaryStaff,
@@ -717,6 +718,19 @@ export function PowersView({
       onNotify('Você aceitou o Convite Real e assumiu como Primeiro-Ministro do Reino Unido!');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Não foi possível aceitar o Convite Real.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDeclinePMInvite() {
+    setBusy(true);
+    try {
+      const next = await declinePrimeMinisterInvite(undefined, sessionToken);
+      onSnapshot(next);
+      onNotify('Você recusou o Convite Real. A Monarca foi notificada para convidar outro líder.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Não foi possível recusar o Convite Real.');
     } finally {
       setBusy(false);
     }
@@ -1747,6 +1761,8 @@ export function PowersView({
                           ? 'bg-emerald-600 text-white'
                           : nom.status === 'invited'
                           ? 'bg-sky-600 text-white'
+                          : nom.status === 'declined'
+                          ? 'bg-rose-600 text-white'
                           : 'bg-amber-400 text-slate-950'
                       }`}
                     >
@@ -1754,6 +1770,8 @@ export function PowersView({
                         ? 'Convite Aceito · Empossado'
                         : nom.status === 'invited'
                         ? 'Convite Real Enviado · Aguardando Aceite'
+                        : nom.status === 'declined'
+                        ? 'Convite Recusado · Convocar Outro Líder'
                         : 'Maioria Definida · Aguardando Convite Real'}
                     </span>
                   )}
@@ -2260,14 +2278,24 @@ export function PowersView({
                     A Coroa convidou você para formar o Governo em 10 Downing Street ({world.pmNomination.reason}).
                   </div>
                 </div>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleAcceptPMInvite}
-                  className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold whitespace-nowrap shadow-xs"
-                >
-                  Aceitar Convite Real e Assumir Primeiro-Ministro
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleDeclinePMInvite}
+                    className="px-4 py-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/50 text-rose-100 text-xs font-bold whitespace-nowrap"
+                  >
+                    Recusar Convite
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleAcceptPMInvite}
+                    className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold whitespace-nowrap shadow-xs"
+                  >
+                    Aceitar Convite Real e Assumir Primeiro-Ministro
+                  </button>
+                </div>
               </div>
             )}
 
@@ -2276,6 +2304,8 @@ export function PowersView({
               <strong>Transição Parlamentar em Andamento:</strong> {world.pmNomination.nome} ({getPartyCodeOrLabel(world.pmNomination.party)}) —{' '}
               {world.pmNomination.status === 'invited'
                 ? 'Convite Real enviado pela Monarca; aguardando aceite para posse como Primeiro-Ministro do Reino Unido.'
+                : world.pmNomination.status === 'declined'
+                ? `Convite Real recusado${world.pmNomination.declinedReason ? ` ("${world.pmNomination.declinedReason}")` : ''}. A Coroa pode convocar outro(a) líder parlamentar.`
                 : 'Aguardando o Convite Real da Monarca para formar o Governo.'}
             </div>
           )}

@@ -49,9 +49,34 @@
     -webkit-font-smoothing: antialiased;
   }
 
-  /* Evita zoom automático no Safari / iPhone ao focar em inputs */
-  input, select, textarea {
-    font-size: 16px;
+  /* Evita zoom automático no Safari / iPhone ao focar em inputs, mantendo tipografia proporcional no computador */
+  @media (max-width: 767px) {
+    input, select, textarea {
+      font-size: 16px;
+    }
+  }
+
+  /* Barra de rolagem discreta para navegadores desktop */
+  @media (min-width: 768px) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: rgba(212, 175, 55, 0.35) rgba(16, 27, 61, 0.65);
+    }
+    ::-webkit-scrollbar {
+      width: 9px;
+      height: 9px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(16, 27, 61, 0.75);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(212, 175, 55, 0.35);
+      border-radius: 999px;
+      border: 2px solid rgba(16, 27, 61, 0.75);
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(212, 175, 55, 0.6);
+    }
   }
 
   .dark body {

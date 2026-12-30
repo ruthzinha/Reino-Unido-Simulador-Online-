@@ -443,8 +443,10 @@ export interface WorldState {
     invitedAt?: number;
     nominatedAt?: number;
     acceptedAt?: number;
+    declinedAt?: number;
+    declinedReason?: string;
     createdAt?: number;
-    status: 'awaiting_invite' | 'invited' | 'accepted';
+    status: 'awaiting_invite' | 'invited' | 'accepted' | 'declined';
   } | null;
   speakerCommonsUserId?: string | null;
   speakerCommonsName?: string | null;

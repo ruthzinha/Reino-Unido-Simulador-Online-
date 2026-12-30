@@ -919,7 +919,7 @@ export function NewYear2027SideMarginsOverlay() {
 
   const renderRail = (side: 'left' | 'right') => (
     <div
-      className={`fixed inset-y-0 ${side === 'left' ? 'left-0' : 'right-0'} w-8 sm:w-14 lg:w-24 pointer-events-none z-20 overflow-hidden select-none`}
+      className={`fixed inset-y-0 ${side === 'left' ? 'left-0' : 'right-0'} w-5 sm:w-10 xl:w-20 pointer-events-none z-10 overflow-hidden select-none opacity-45 xl:opacity-65`}
       aria-hidden="true"
     >
       {/* Subtle vertical metallic gold & silver serpentine ribbons hugging the outer margin */}

@@ -68,7 +68,6 @@ import {
   withdrawCandidacy,
 } from '../../services/worldService';
 import { BritishBallotPaper } from '../BritishBallotPaper';
-import { ElectionBallotAuditPanel } from '../ElectionBallotAuditPanel';
 import { ElectionTallyPanel } from '../ElectionTallyPanel';
 import { InternalElectionsHub } from '../InternalElectionPanel';
 import { UkMap } from '../UkMap';
@@ -406,8 +405,6 @@ export function ElectionsView({
       setBusy(false);
     }
   }
-
-  const [showBallotAudit, setShowBallotAudit] = useState(true);
 
   async function handleSaveTallyRelease(
     electionId: string,
@@ -1725,42 +1722,14 @@ export function ElectionsView({
 
           {canManageElections && activeElection && activeElection.status === 'finished' && (
             <div className="bg-[#0b1530] border border-[#d4af37]/45 rounded-2xl p-4 sm:p-5 space-y-3">
-              <div className="flex flex-wrap items-start justify-between gap-2.5">
-                <div className="space-y-0.5">
-                  <div className="text-xs font-bold text-[#f5d77a] uppercase tracking-wider">
-                    Controle de Apuração Casa por Casa (Administração / Comissão Eleitoral)
-                  </div>
-                  <p className="text-[11px] text-slate-300">
-                    Defina o horário de Brasília para liberar cada Casa automaticamente ou clique em <strong>Liberar Agora</strong>.
-                  </p>
+              <div className="space-y-0.5">
+                <div className="text-xs font-bold text-[#f5d77a] uppercase tracking-wider">
+                  Controle de Apuração Casa por Casa (Administração / Comissão Eleitoral)
                 </div>
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setShowBallotAudit((v) => !v)}
-                    className="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-sky-200 text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 transition-colors"
-                  >
-                    <span>{showBallotAudit ? 'Ocultar Auditoria' : 'Auditar Votos Reais'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleClosePollsAndTally(activeElection.id, true)}
-                    className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50 transition-colors"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>{busy ? 'Recontando...' : 'Recontar Votos'}</span>
-                  </button>
-                </div>
+                <p className="text-[11px] text-slate-300">
+                  Defina o horário de Brasília para liberar cada Casa automaticamente ou clique em <strong>Liberar Agora</strong>.
+                </p>
               </div>
-              {showBallotAudit && (
-                <ElectionBallotAuditPanel
-                  electionId={activeElection.id}
-                  sessionToken={sessionToken}
-                  onSnapshot={onSnapshot}
-                  onNotify={onNotify}
-                />
-              )}
               <div className="space-y-2">
                 {getElectionContestedHouseIds(activeElection).map((hId) => {
                   const rel = getHouseTallyReleaseState(activeElection, hId, brasiliaNow);

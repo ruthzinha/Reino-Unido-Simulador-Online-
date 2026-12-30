@@ -1424,6 +1424,16 @@ export function RoyalAdminView({
             </div>
           )}
 
+          {world.pmNomination && world.pmNomination.status === 'declined' && (
+            <div className="p-4 rounded-2xl bg-rose-500/15 border border-rose-400/50 flex flex-wrap items-center justify-between gap-3 text-xs text-rose-100">
+              <div>
+                <strong>Convite Real Recusado:</strong>{' '}
+                {world.pmNomination.nome} ({getPartyCodeOrLabel(world.pmNomination.party)}) recusou o convite para formar governo
+                {world.pmNomination.declinedReason ? ` ("${world.pmNomination.declinedReason}")` : ''}. Convide outro(a) líder parlamentar em <strong>Poderes → Coroa Real</strong>.
+              </div>
+            </div>
+          )}
+
           {awaitingAssent.length > 0 && (
             <div className="p-4 rounded-2xl bg-amber-500/15 border border-amber-400/40 text-amber-100 text-xs">
               <strong>Atenção, Majestade:</strong> Há {awaitingAssent.length} projeto(s) aprovados por Comuns e Lordes aguardando sua <strong>Sanção Real</strong> na aba <strong>Poderes → Coroa Real</strong>.

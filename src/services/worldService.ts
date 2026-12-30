@@ -34,6 +34,7 @@ import { isFirebaseConnected, connectFirebaseWithConfig, getDefaultAppletFirebas
 import { defaultWorldState } from './firestoreSync';
 import {
   fsAcceptPrimeMinisterInvite,
+  fsDeclinePrimeMinisterInvite,
   fsAddBillAmendment,
   fsAdvanceElectionPhase,
   fsAuditElectionBallots,
@@ -2361,6 +2362,11 @@ export function crownInvitePrimeMinister(targetUserId?: string, token?: string |
 export function acceptPrimeMinisterInvite(token?: string | null): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsAcceptPrimeMinisterInvite();
   return apiRequest<GameSnapshot>('/api/executive/accept-pm', 'POST', token, {});
+}
+
+export function declinePrimeMinisterInvite(reason?: string, token?: string | null): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsDeclinePrimeMinisterInvite(reason);
+  return apiRequest<GameSnapshot>('/api/executive/decline-pm', 'POST', token, { reason });
 }
 
 export function appointDeputyPM(userId: string | null, token?: string | null): Promise<GameSnapshot> {

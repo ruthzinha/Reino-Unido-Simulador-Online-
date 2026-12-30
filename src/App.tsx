@@ -78,6 +78,7 @@ import { DirectMessageModal } from './components/DirectMessageModal';
 import { CreateActionModal, type CreateActionTarget } from './components/CreateActionModal';
 import { DirectoryModal } from './components/DirectoryModal';
 import { TutorialModal } from './components/TutorialModal';
+import { RoyalPmInviteModal } from './components/RoyalPmInviteModal';
 import { FloatingVoiceBar, VoiceProvider } from './contexts/VoiceContext';
 import {
   CrownSvg,
@@ -140,6 +141,7 @@ function ReinoUnidoApp() {
   const [directoryOpen, setDirectoryOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [dismissedPmInviteKey, setDismissedPmInviteKey] = useState<string | null>(null);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileModalCitizen, setProfileModalCitizen] = useState<Citizen | null>(null);
   const [dmOpen, setDmOpen] = useState(false);
@@ -1265,19 +1267,31 @@ function ReinoUnidoApp() {
       profileModalCitizen
     : null;
 
+  const hasPendingPmInvite =
+    !isRoyalAdmin &&
+    !isCitizenCurrentlyImprisoned(me, nowMs) &&
+    world.pmNomination?.status === 'invited' &&
+    world.pmNomination.userId === me.userId;
+  const pmInviteKey = hasPendingPmInvite
+    ? `${world.pmNomination?.userId}__${world.pmNomination?.invitedAt || world.pmNomination?.nominatedAt || 'pending'}`
+    : null;
+  const showPmInviteModal = Boolean(
+    hasPendingPmInvite && pmInviteKey && dismissedPmInviteKey !== pmInviteKey
+  );
+
   return (
     <VoiceProvider
       myUserId={me.userId}
       livePlenarySessions={snapshot?.livePlenarySessions}
       onNotify={showToast}
     >
-    <div className="min-h-screen bg-[var(--paper)] text-[var(--ink)] flex flex-col relative">
+    <div className="min-h-screen bg-[var(--paper)] text-[var(--ink)] flex flex-col relative overflow-x-hidden">
       {/* Lateral New Year 2027 decoration ONLY on general app shell/social screens (never inside State Institutions) */}
       {tab !== 'powers' && <NewYear2027SideMarginsOverlay />}
 
       {/* Governa-style Deep Royal Navy Topbar with Gold Bottom Border */}
       <header className="sticky top-0 z-30 bg-[#172554]/96 backdrop-blur-md border-b-[3px] border-[#E0AE49] shadow-md overflow-hidden">
-        <div className="max-w-6xl mx-auto px-3 sm:px-6 h-16 grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-4 relative z-20">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-4 relative z-20">
           {/* Esquerda: Metade dos ícones e ações */}
           <div className="flex items-center justify-start gap-1.5 sm:gap-2 min-w-0">
             <button
@@ -1408,7 +1422,7 @@ function ReinoUnidoApp() {
         </div>
 
         {/* Barra de Navegação Desktop Centralizada */}
-        <nav className="hidden md:flex items-center justify-center gap-6 border-t border-white/10 bg-[#121F46]/90 h-9 px-6 text-xs font-medium relative z-20">
+        <nav className="hidden md:flex items-center justify-center gap-5 lg:gap-7 border-t border-white/10 bg-[#121F46]/90 h-10 px-6 text-xs font-medium relative z-20">
           {[
             { id: 'home', label: 'Início' },
             { id: 'powers', label: 'Poderes' },
@@ -1416,12 +1430,13 @@ function ReinoUnidoApp() {
             { id: 'elections', label: 'Eleições' },
             { id: 'gazette', label: 'Gazeta' },
             { id: 'nations', label: 'Nações & Regiões' },
+            { id: 'more', label: 'Serviços' },
           ].map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => navigateToRoot(item.id as MainTab)}
-              className={`h-full px-1 inline-flex items-center transition-colors whitespace-nowrap shrink-0 border-b-2 ${
+              className={`h-full px-1.5 inline-flex items-center transition-colors whitespace-nowrap shrink-0 border-b-2 ${
                 !fromQuickAccess && tab === item.id
                   ? 'border-[#E0AE49] text-white font-bold'
                   : 'border-transparent text-blue-100/75 hover:text-white'
@@ -1432,6 +1447,27 @@ function ReinoUnidoApp() {
           ))}
         </nav>
       </header>
+
+      {/* Persistent Banner if player temporarily dismissed the Royal PM Invitation */}
+      {hasPendingPmInvite && !showPmInviteModal && (
+        <div className="bg-gradient-to-r from-amber-600/30 via-amber-500/25 to-[#172554] border-b border-amber-400/60 px-4 py-2.5 text-xs text-amber-100">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 font-semibold">
+              <CrownSvg className="w-4 h-4 shrink-0" />
+              <span>
+                <strong>Convite Real Pendente:</strong> Sua Majestade convidou você para assumir como <strong>Primeiro-Ministro(a)</strong> e formar o Governo.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDismissedPmInviteKey(null)}
+              className="px-3.5 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-extrabold whitespace-nowrap shrink-0"
+            >
+              Abrir Convite Real
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Global Floating Voice Indicator (shown only when mic is active outside the plenary tab) */}
       <FloatingVoiceBar onReturnToPlenary={handleReturnToPlenary} />
@@ -1513,7 +1549,7 @@ function ReinoUnidoApp() {
       )}
 
       {/* Main Content */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 pb-28 md:pb-10">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 lg:py-6 pb-28 md:pb-12">
         {tab === 'more' &&
           Boolean(subTarget) &&
           subTarget !== 'hub' &&
@@ -1955,6 +1991,25 @@ function ReinoUnidoApp() {
         onClose={() => setDmOpen(false)}
         onSnapshot={applySnapshot}
         onOpenProfile={(c) => setProfileModalCitizen(c)}
+        onNotify={showToast}
+      />
+
+      {/* Auto-Opening Royal PM Invitation Modal (Buckingham Palace · Kissing Hands) */}
+      <RoyalPmInviteModal
+        open={showPmInviteModal}
+        world={world}
+        me={me}
+        sessionToken={sessionToken}
+        onDismissTemporarily={() => pmInviteKey && setDismissedPmInviteKey(pmInviteKey)}
+        onAccepted={(next) => {
+          applySnapshot(next);
+          setDismissedPmInviteKey(null);
+          navigateTo('powers', 'executive');
+        }}
+        onDeclined={(next) => {
+          applySnapshot(next);
+          setDismissedPmInviteKey(null);
+        }}
         onNotify={showToast}
       />
 
