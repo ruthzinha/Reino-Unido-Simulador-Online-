@@ -73,7 +73,7 @@ import {
   appointDeputyPM,
   appointNotaryStaff,
   awardPublicTender,
-  claimHouseSpeaker,
+  removeHouseSpeaker,
   claimOrAssignOrganLeadership,
   closeSessionAndGenerateMinutes,
   configureBankParameters,
@@ -675,22 +675,22 @@ export function PowersView({
     }
   }
 
-  async function handleClaimSpeaker(house: 'commons' | 'lords', role: 'president' | 'vice' = 'president') {
+  async function handleRemoveSpeaker(house: 'commons' | 'lords', role: 'president' | 'vice' = 'president') {
     setBusy(true);
     try {
-      const next = await claimHouseSpeaker(house, role, sessionToken);
+      const next = await removeHouseSpeaker(house, role, sessionToken);
       onSnapshot(next);
       onNotify(
         house === 'commons'
           ? role === 'vice'
-            ? 'Você assumiu a Vice-Presidência da Câmara dos Comuns!'
-            : 'Você assumiu a Presidência da Câmara dos Comuns!'
+            ? 'Vice-Presidência da Câmara dos Comuns liberada; parlamentar retornou à bancada.'
+            : 'Presidência da Câmara dos Comuns liberada; parlamentar retornou à bancada.'
           : role === 'vice'
-          ? 'Você assumiu a Vice-Presidência da Casa dos Lordes!'
-          : 'Você assumiu a Presidência da Casa dos Lordes!'
+          ? 'Vice-Presidência da Casa dos Lordes liberada; Par retornou às vagas da Casa.'
+          : 'Presidência da Casa dos Lordes liberada; Par retornou às vagas da Casa.'
       );
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Não foi possível assumir o cargo de liderança.');
+      onNotify(err instanceof Error ? err.message : 'Não foi possível devolver o integrante à bancada.');
     } finally {
       setBusy(false);
     }
@@ -4288,17 +4288,18 @@ export function PowersView({
                   userId: world.speakerCommonsUserId,
                   nome: world.speakerCommonsName,
                   titleLabel: 'Presidente da Câmara dos Comuns',
-                  emptyLabel: 'Vago — Deputados podem assumir',
+                  emptyLabel: 'Vago — Eleição Interna obrigatória',
                 }}
                 vicePresident={{
                   userId: world.viceSpeakerCommonsUserId,
                   nome: world.viceSpeakerCommonsName,
                   titleLabel: 'Vice-Presidente da Câmara dos Comuns',
-                  emptyLabel: 'Cargo Vago',
+                  emptyLabel: 'Vago — Eleição Interna obrigatória',
                 }}
-                canClaimLeadership={isCommonsMP && !isRoyalAdmin}
-                onClaimPresident={() => handleClaimSpeaker('commons', 'president')}
-                onClaimVice={() => handleClaimSpeaker('commons', 'vice')}
+                canRemoveLeadership={isRoyalAdmin}
+                onRemovePresident={() => handleRemoveSpeaker('commons', 'president')}
+                onRemoveVice={() => handleRemoveSpeaker('commons', 'vice')}
+                removeLabel="Voltar à Bancada"
                 accentColor="#047857"
               />
 
@@ -4314,33 +4315,9 @@ export function PowersView({
                 onNotify={onNotify}
               />
 
-              {isCommonsMP && (!world.speakerCommonsUserId || !world.viceSpeakerCommonsUserId) && (
-                <div className="p-4 rounded-2xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-100 flex flex-wrap items-center justify-between gap-3">
-                  <div className="text-xs">
-                    <strong>Você ocupa um assento na Câmara dos Comuns!</strong> Assuma um dos cargos vagos da Mesa Diretora para conduzir as sessões plenárias.
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {!world.speakerCommonsUserId && !isCommonsSpeaker && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => handleClaimSpeaker('commons', 'president')}
-                        className="px-3.5 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold whitespace-nowrap"
-                      >
-                        Assumir Presidência dos Comuns
-                      </button>
-                    )}
-                    {!world.viceSpeakerCommonsUserId && !isCommonsViceSpeaker && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => handleClaimSpeaker('commons', 'vice')}
-                        className="px-3.5 py-2 rounded-xl bg-sky-600 text-white text-xs font-bold whitespace-nowrap"
-                      >
-                        Assumir Vice-Presidência dos Comuns
-                      </button>
-                    )}
-                  </div>
+              {(!world.speakerCommonsUserId || !world.viceSpeakerCommonsUserId) && (
+                <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-400/35 text-emerald-100 text-xs leading-relaxed">
+                  <strong>Regra Parlamentar de Westminster:</strong> A Presidência (<em>Speaker</em>) e a Vice-Presidência da Câmara dos Comuns não podem ser assumidas diretamente. Os cargos vagos da Mesa Diretora são preenchidos exclusivamente por <strong>Eleição Interna</strong> entre os deputados eleitos.
                 </div>
               )}
             </>
@@ -4693,47 +4670,36 @@ export function PowersView({
               userId: world.lordSpeakerUserId,
               nome: world.lordSpeakerName,
               titleLabel: 'Presidente da Casa dos Lordes',
-              emptyLabel: 'Vago — Pares nobres podem assumir',
+              emptyLabel: 'Vago — Eleição Interna obrigatória',
             }}
             vicePresident={{
               userId: world.viceLordSpeakerUserId,
               nome: world.viceLordSpeakerName,
               titleLabel: 'Vice-Presidente da Casa dos Lordes',
-              emptyLabel: 'Cargo Vago',
+              emptyLabel: 'Vago — Eleição Interna obrigatória',
             }}
-            canClaimLeadership={isLordsPeer && !isRoyalAdmin}
-            onClaimPresident={() => handleClaimSpeaker('lords', 'president')}
-            onClaimVice={() => handleClaimSpeaker('lords', 'vice')}
+            canRemoveLeadership={isRoyalAdmin}
+            onRemovePresident={() => handleRemoveSpeaker('lords', 'president')}
+            onRemoveVice={() => handleRemoveSpeaker('lords', 'vice')}
+            removeLabel="Voltar à Bancada"
             accentColor="#B91C1C"
           />
 
-          {isLordsPeer && (!world.lordSpeakerUserId || !world.viceLordSpeakerUserId) && (
-            <div className="p-4 rounded-2xl bg-rose-500/15 border border-rose-400/40 text-rose-100 flex flex-wrap items-center justify-between gap-3">
-              <div className="text-xs">
-                <strong>Você integra a Casa dos Lordes!</strong> Assuma a Presidência ou Vice-Presidência vaga para conduzir a Casa Alta.
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {!world.lordSpeakerUserId && !isLordSpeaker && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => handleClaimSpeaker('lords', 'president')}
-                    className="px-3.5 py-2 rounded-xl bg-rose-700 text-white text-xs font-bold whitespace-nowrap"
-                  >
-                    Assumir Presidência dos Lordes
-                  </button>
-                )}
-                {!world.viceLordSpeakerUserId && !isLordViceSpeaker && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => handleClaimSpeaker('lords', 'vice')}
-                    className="px-3.5 py-2 rounded-xl bg-sky-600 text-white text-xs font-bold whitespace-nowrap"
-                  >
-                    Assumir Vice-Presidência dos Lordes
-                  </button>
-                )}
-              </div>
+          <InstitutionInternalElectionBanner
+            institutionKeys={['lords_leadership']}
+            world={world}
+            me={me}
+            citizens={citizens}
+            internalElections={internalElections}
+            isRoyalAdmin={isRoyalAdmin}
+            sessionToken={sessionToken}
+            onSnapshot={onSnapshot}
+            onNotify={onNotify}
+          />
+
+          {(!world.lordSpeakerUserId || !world.viceLordSpeakerUserId) && (
+            <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-400/35 text-rose-100 text-xs leading-relaxed">
+              <strong>Regra Parlamentar do Reino Unido:</strong> A Presidência (<em>Lord Speaker</em>) e a Vice-Presidência da Casa dos Lordes não podem ser assumidas diretamente. Os cargos vagos da Mesa Diretora são definidos exclusivamente por <strong>Eleição Interna</strong> entre os Pares da Casa Alta.
             </div>
           )}
             </>

@@ -2882,8 +2882,10 @@ function resolveTieBreakReason(
 
 export async function fsAdvanceElectionPhase(
   electionId: string,
-  status: Election['status']
+  status: Election['status'],
+  opts?: { forceOneVotePerCandidate?: boolean }
 ): Promise<GameSnapshot> {
+  const forceOneVote = Boolean(opts?.forceOneVotePerCandidate);
   const { snap, me } = requireSnapshotAndMe();
   assertCanManageElections(snap.world, me);
   const elec = snap.elections?.find((e) => e.id === electionId);
@@ -3142,8 +3144,13 @@ export async function fsAdvanceElectionPhase(
         contestedHouses.includes(cHouse) &&
         c.status === 'approved' &&
         !isUnaffiliatedParty(c.party);
-      const finalVotes =
-        eligibleApproved && (c.votesCount || 0) === 0 ? 1 : Math.max(0, Number(c.votesCount || 0));
+      const finalVotes = forceOneVote
+        ? eligibleApproved
+          ? 1
+          : 0
+        : eligibleApproved && (c.votesCount || 0) === 0
+        ? 1
+        : Math.max(0, Number(c.votesCount || 0));
       if (eligibleApproved) {
         nextVotesByHouse[cHouse] = {
           ...(nextVotesByHouse[cHouse] || {}),
@@ -3151,7 +3158,7 @@ export async function fsAdvanceElectionPhase(
         };
         nextTotalVotesByHouse[cHouse] = (nextTotalVotesByHouse[cHouse] || 0) + finalVotes;
         if (cHouse === nationStatsHouse) {
-          if (readBallotsOk && (c.votesCount || 0) > 0) {
+          if (!forceOneVote && readBallotsOk && (c.votesCount || 0) > 0) {
             // Preserve ballot-by-nation breakdown from real ballots for this candidate
           } else if (c.nation) {
             nextVotesByNation[c.nation] = {
@@ -3171,7 +3178,7 @@ export async function fsAdvanceElectionPhase(
         nextTotalVotesByHouse[hId] = (nextTotalVotesByHouse[hId] || 0) + blanks;
       }
     }
-    if (readBallotsOk) {
+    if (readBallotsOk && !forceOneVote) {
       for (const [natKey, rec] of Object.entries(ballotByNation)) {
         const nat = natKey as NationId;
         if (!rec) continue;
@@ -3566,10 +3573,14 @@ export async function fsAdvanceElectionPhase(
     await pushGazetteDoc({
       id: genId('gaz'),
       type: 'electoral_commission',
-      title: isRecount
+      title: forceOneVote
+        ? `Apuração Ajustada (1 Voto/Candidato): ${elec.title}`
+        : isRecount
         ? `Recontagem Oficial Concluída: ${elec.title}`
         : `Urnas Encerradas · Apuração Iniciada: ${elec.title}`,
-      body: isRecount
+      body: forceOneVote
+        ? `Todos os candidatos deferidos em todas as Casas (${contestedHouses.map((h) => CONTESTED_HOUSE_LABELS_PT[h]).join(', ')}) foram ajustados para exatamente 1 voto cada, e a maioria na Câmara dos Comuns foi atualizada.`
+        : isRecount
         ? `Os votos foram recontados e deduplicados por Casa (${contestedHouses.map((h) => CONTESTED_HOUSE_LABELS_PT[h]).join(', ')}), aplicando o piso mínimo de 1 voto aos candidatos deferidos sem votos e atualizando a maioria na Câmara dos Comuns.`
         : `As urnas foram encerradas oficialmente. A Comissão Eleitoral divulgará os resultados e a posse casa por casa conforme o cronograma de apuração (${contestedHouses.map((h) => CONTESTED_HOUSE_LABELS_PT[h]).join(', ')}).`,
       authorId: me.userId,
@@ -3613,6 +3624,12 @@ export async function fsAdvanceElectionPhase(
     citizens: nextCitizens,
     elections: (snap.elections || []).map((e) => (e.id === electionId ? { ...e, ...electionPatch } : e)),
   });
+}
+
+export async function fsSetElectionOneVotePerCandidate(
+  electionId: string
+): Promise<GameSnapshot> {
+  return fsAdvanceElectionPhase(electionId, 'finished', { forceOneVotePerCandidate: true });
 }
 
 export async function fsUpdateElectionHouseTallyRelease(
@@ -4249,49 +4266,108 @@ export async function fsClaimHouseSpeaker(
   house: 'commons' | 'lords',
   role: 'president' | 'vice' = 'president'
 ): Promise<GameSnapshot> {
+  const houseLabel = house === 'commons' ? 'Câmara dos Comuns' : 'Casa dos Lordes';
+  const roleLabel = role === 'vice' ? 'Vice-Presidência' : 'Presidência';
+  throw new Error(
+    `A ${roleLabel} da ${houseLabel} não pode ser assumida diretamente. No sistema parlamentarista britânico, a Mesa Diretora é definida exclusivamente por Eleição Interna da própria Casa.`
+  );
+}
+
+export async function fsRemoveHouseSpeaker(
+  house: 'commons' | 'lords',
+  role: 'president' | 'vice' = 'president'
+): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
-  if (me.isRoyalty) throw new Error('Os Presidentes e Vice-Presidentes das Casas são escolhidos pelos parlamentares.');
+  let isMasterEmail = false;
+  try {
+    const email = (getActiveBundleOrThrow().auth?.currentUser?.email || '').trim().toLowerCase();
+    isMasterEmail = email === ROYAL_ADMIN_EMAIL.toLowerCase();
+  } catch {
+    isMasterEmail = false;
+  }
+  if (!me.isRoyalty && !isMasterEmail) {
+    throw new Error('Somente a Administradora / Coroa pode remover integrantes da Mesa Diretora e retorná-los à bancada.');
+  }
+
   const { firestoreMod, db } = getActiveBundleOrThrow();
-  let world = { ...snap.world };
+  const now = Date.now();
+  const world: WorldState = {
+    ...snap.world,
+    officeMandates: { ...(snap.world.officeMandates || {}) },
+  };
+
+  let removedUserId: string | null = null;
+  let removedUserName = '';
+  const houseLabel = house === 'commons' ? 'Câmara dos Comuns' : 'Casa dos Lordes';
+  const roleLabel = role === 'vice' ? 'Vice-Presidência' : 'Presidência';
+
   if (house === 'commons') {
-    if (!isCommonsMember(world, me.userId)) {
-      throw new Error('Apenas Deputados eleitos da Câmara dos Comuns podem ocupar a Mesa Diretora dos Comuns.');
-    }
     if (role === 'vice') {
-      if (world.viceSpeakerCommonsUserId && world.viceSpeakerCommonsUserId !== me.userId) {
-        throw new Error('A Vice-Presidência da Câmara dos Comuns já está ocupada.');
-      }
-      world.viceSpeakerCommonsUserId = me.userId;
-      world.viceSpeakerCommonsName = me.politicalName;
-      world = withRecordedMandate(world, 'viceSpeakerCommons', me.userId, me.politicalName, 'leadershipBoardDays');
+      removedUserId = world.viceSpeakerCommonsUserId || null;
+      removedUserName = world.viceSpeakerCommonsName || '';
+      world.viceSpeakerCommonsUserId = null;
+      world.viceSpeakerCommonsName = null;
+      delete world.officeMandates!.viceSpeakerCommons;
     } else {
-      if (world.speakerCommonsUserId && world.speakerCommonsUserId !== me.userId) {
-        throw new Error('A Presidência da Câmara dos Comuns já está ocupada.');
-      }
-      world.speakerCommonsUserId = me.userId;
-      world.speakerCommonsName = me.politicalName;
-      world = withRecordedMandate(world, 'speakerCommons', me.userId, me.politicalName, 'leadershipBoardDays');
+      removedUserId = world.speakerCommonsUserId || null;
+      removedUserName = world.speakerCommonsName || '';
+      world.speakerCommonsUserId = null;
+      world.speakerCommonsName = null;
+      delete world.officeMandates!.speakerCommons;
     }
   } else {
-    if (!isLordsMember(world, me)) {
-      throw new Error('Apenas Pares com título nobiliárquico na Casa dos Lordes podem assumir a Mesa Diretora dos Lordes.');
-    }
     if (role === 'vice') {
-      if (world.viceLordSpeakerUserId && world.viceLordSpeakerUserId !== me.userId) {
-        throw new Error('A Vice-Presidência da Casa dos Lordes já está ocupada.');
-      }
-      world.viceLordSpeakerUserId = me.userId;
-      world.viceLordSpeakerName = me.politicalName;
-      world = withRecordedMandate(world, 'viceLordSpeaker', me.userId, me.politicalName, 'leadershipBoardDays');
+      removedUserId = world.viceLordSpeakerUserId || null;
+      removedUserName = world.viceLordSpeakerName || '';
+      world.viceLordSpeakerUserId = null;
+      world.viceLordSpeakerName = null;
+      delete world.officeMandates!.viceLordSpeaker;
     } else {
-      if (world.lordSpeakerUserId && world.lordSpeakerUserId !== me.userId) {
-        throw new Error('A Presidência da Casa dos Lordes já está ocupada.');
-      }
-      world.lordSpeakerUserId = me.userId;
-      world.lordSpeakerName = me.politicalName;
-      world = withRecordedMandate(world, 'lordSpeaker', me.userId, me.politicalName, 'leadershipBoardDays');
+      removedUserId = world.lordSpeakerUserId || null;
+      removedUserName = world.lordSpeakerName || '';
+      world.lordSpeakerUserId = null;
+      world.lordSpeakerName = null;
+      delete world.officeMandates!.lordSpeaker;
     }
   }
+
+  if (!removedUserId) {
+    throw new Error(`A ${roleLabel} da ${houseLabel} já está vaga.`);
+  }
+
+  // Garante que a pessoa removida continue/volte às cadeiras regulares da Casa
+  const cit = (snap.citizens || []).find((c) => c.userId === removedUserId);
+  const resolvedName = cit?.politicalName || removedUserName || 'Parlamentar';
+  if (house === 'lords') {
+    const seats = [...(world.lordsSeats || [])];
+    if (!seats.some((s) => s.userId === removedUserId)) {
+      seats.push({
+        userId: removedUserId,
+        nome: resolvedName,
+        party: cit?.party || 'IND',
+        nation: cit?.nation || 'england',
+        constituency: cit?.constituency || getNation(cit?.nation || 'england').capital,
+        roleTitle: 'Par dos Lordes',
+        appointedDay: world.day,
+      });
+    }
+    world.lordsSeats = seats;
+  } else {
+    const seats = [...(world.commonsSeats || [])];
+    if (!seats.some((s) => s.userId === removedUserId)) {
+      seats.push({
+        userId: removedUserId,
+        nome: resolvedName,
+        party: cit?.party || 'IND',
+        nation: cit?.nation || 'england',
+        constituency: cit?.constituency || getNation(cit?.nation || 'england').capital,
+        roleTitle: 'Deputado(a) dos Comuns',
+        appointedDay: world.day,
+      });
+    }
+    world.commonsSeats = seats;
+  }
+
   try {
     await firestoreMod.setDoc(
       firestoreMod.doc(db, 'cargos', 'westminster'),
@@ -4306,6 +4382,24 @@ export async function fsClaimHouseSpeaker(
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, 'cargos/westminster');
   }
+
+  await pushNotificationDoc(
+    removedUserId,
+    `Retorno à Bancada — ${houseLabel}`,
+    `Sua ocupação na ${roleLabel} da ${houseLabel} foi encerrada pela Administração porque o cargo exige eleição interna. Seu assento na Casa foi mantido.`,
+    'powers'
+  ).catch(() => {});
+
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: 'act_of_parliament',
+    title: `Mesa Diretora Vaga — ${houseLabel}`,
+    body: `${resolvedName} retornou às cadeiras regulares da ${houseLabel}. A ${roleLabel} agora aguarda Eleição Interna pelos membros da Casa, conforme a tradição parlamentar britânica.`,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: now,
+  }).catch(() => {});
+
   return buildUpdatedSnapshot({ world });
 }
 

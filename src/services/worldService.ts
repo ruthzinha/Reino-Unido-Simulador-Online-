@@ -36,6 +36,7 @@ import {
   fsAcceptPrimeMinisterInvite,
   fsAddBillAmendment,
   fsAdvanceElectionPhase,
+  fsSetElectionOneVotePerCandidate,
   fsUpdateElectionHouseTallyRelease,
   fsAddPoliceInquiryNote,
   fsApplyForOrgan,
@@ -67,6 +68,7 @@ import {
   fsCheckPlayerApproval,
   fsClaimChristmasGift,
   fsClaimHouseSpeaker,
+  fsRemoveHouseSpeaker,
   fsClaimOrAssignOrganLeadership,
   fsClaimRegionalViceSpeaker,
   fsCleanupExpiredNotifications,
@@ -466,6 +468,15 @@ export function claimHouseSpeaker(
   return apiRequest<GameSnapshot>('/api/parliament/speaker', 'POST', token, { house, role });
 }
 
+export function removeHouseSpeaker(
+  house: 'commons' | 'lords',
+  role: 'president' | 'vice' = 'president',
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsRemoveHouseSpeaker(house, role);
+  return apiRequest<GameSnapshot>('/api/parliament/speaker', 'DELETE', token, { house, role });
+}
+
 export function createCPI(
   payload: { title: string; target: string; reason: string },
   token?: string | null
@@ -772,6 +783,17 @@ export function advanceElectionPhase(
 ): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsAdvanceElectionPhase(electionId, status);
   return apiRequest<GameSnapshot>(`/api/elections/${electionId}/phase`, 'POST', token, { status });
+}
+
+export function setElectionOneVotePerCandidate(
+  electionId: string,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsSetElectionOneVotePerCandidate(electionId);
+  return apiRequest<GameSnapshot>(`/api/elections/${electionId}/phase`, 'POST', token, {
+    status: 'finished',
+    forceOneVotePerCandidate: true,
+  });
 }
 
 export function updateElectionHouseTallyRelease(

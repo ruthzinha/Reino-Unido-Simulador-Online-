@@ -105,6 +105,7 @@ import {
   submitElectoralComplaint,
   supremeCourtAnnulLaw,
   supremeCourtRevokeMandate,
+  setElectionOneVotePerCandidate,
   updateElectionCalendar,
   updateElectionHouseTallyRelease,
   voteSabatina,
@@ -1387,6 +1388,22 @@ export function JudiciaryOrgansPanel({
       );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao avançar fase.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleForceOneVote() {
+    if (!activeElection) return;
+    setBusy(true);
+    try {
+      const next = await setElectionOneVotePerCandidate(activeElection.id, sessionToken);
+      onSnapshot(next);
+      onNotify(
+        'Votos ajustados! Todos os candidatos deferidos em todas as Casas estão com exatamente 1 voto cada, e a maioria nos Comuns foi atualizada.'
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao ajustar votos para 1 por candidato.');
     } finally {
       setBusy(false);
     }
@@ -3684,15 +3701,25 @@ export function JudiciaryOrgansPanel({
                                   Defina o horário de divulgação (Horário de Brasília) ou libere imediatamente cada Casa. Candidatos deferidos com 0 votos receberam automaticamente 1 voto mínimo ao encerrar.
                                 </p>
                               </div>
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => handleAdvanceElec('finished')}
-                                className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50"
-                              >
-                                <RotateCcw className="w-3.5 h-3.5" />
-                                <span>{busy ? 'Recontando...' : 'Recontar Votos'}</span>
-                              </button>
+                              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handleForceOneVote()}
+                                  className="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/50 text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50"
+                                >
+                                  <span>{busy ? 'Ajustando...' : 'Corrigir: 1 voto cada'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => handleAdvanceElec('finished')}
+                                  className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                  <span>{busy ? 'Recontando...' : 'Recontar Votos'}</span>
+                                </button>
+                              </div>
                             </div>
                             <div className="space-y-2">
                               {getElectionContestedHouseIds(activeElection).map((hId) => {

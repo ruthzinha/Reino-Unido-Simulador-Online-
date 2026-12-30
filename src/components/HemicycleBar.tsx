@@ -23,6 +23,10 @@ interface HemicycleBarProps {
   onClaimPresident?: () => void;
   onClaimVice?: () => void;
   canClaimLeadership?: boolean;
+  onRemovePresident?: () => void;
+  onRemoveVice?: () => void;
+  canRemoveLeadership?: boolean;
+  removeLabel?: string;
   accentColor?: string;
   onSeatClick?: (seat: SeatHolder) => void;
 }
@@ -39,6 +43,10 @@ export function HemicycleBar({
   onClaimPresident,
   onClaimVice,
   canClaimLeadership = false,
+  onRemovePresident,
+  onRemoveVice,
+  canRemoveLeadership = false,
+  removeLabel = 'Voltar à Bancada',
   accentColor = '#012169',
   onSeatClick,
 }: HemicycleBarProps) {
@@ -102,7 +110,8 @@ export function HemicycleBar({
   const renderLeadershipCard = (
     info: LeadershipHighlight,
     variant: 'president' | 'vice',
-    onClaim?: () => void
+    onClaim?: () => void,
+    onRemove?: () => void
   ) => {
     const cit = findCitizen(info.userId);
     const rawParty = resolveParty(info.userId, info.party);
@@ -179,6 +188,15 @@ export function HemicycleBar({
             Assumir
           </button>
         )}
+        {isOccupied && canRemoveLeadership && onRemove && (
+          <button
+            type="button"
+            onClick={onRemove}
+            className="px-2.5 py-1.5 rounded-lg bg-rose-600/25 hover:bg-rose-600/45 border border-rose-400/45 text-rose-200 text-[10px] font-bold whitespace-nowrap shrink-0 transition-colors"
+          >
+            {removeLabel}
+          </button>
+        )}
       </div>
     );
   };
@@ -206,8 +224,8 @@ export function HemicycleBar({
       {/* Presidência & Vice-Presidência em destaque (1º e 2º assentos) */}
       {(president || vicePresident) && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {president && renderLeadershipCard(president, 'president', onClaimPresident)}
-          {vicePresident && renderLeadershipCard(vicePresident, 'vice', onClaimVice)}
+          {president && renderLeadershipCard(president, 'president', onClaimPresident, onRemovePresident)}
+          {vicePresident && renderLeadershipCard(vicePresident, 'vice', onClaimVice, onRemoveVice)}
         </div>
       )}
 

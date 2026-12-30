@@ -64,6 +64,7 @@ import {
   proposeCoalition,
   registerAsCandidate,
   respondCoalition,
+  setElectionOneVotePerCandidate,
   updateElectionHouseTallyRelease,
   withdrawCandidacy,
 } from '../../services/worldService';
@@ -401,6 +402,22 @@ export function ElectionsView({
       );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao encerrar e apurar as eleições.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleForceOneVotePerCandidate(electionId: string) {
+    setBusy(true);
+    try {
+      const next = await setElectionOneVotePerCandidate(electionId, sessionToken);
+      onSnapshot(next);
+      setElecTab('apuracao');
+      onNotify(
+        'Votos ajustados! Todos os candidatos deferidos de todas as Casas estão com exatamente 1 voto cada, e a maioria nos Comuns foi atualizada.'
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao ajustar votos para 1 por candidato.');
     } finally {
       setBusy(false);
     }
@@ -1731,15 +1748,25 @@ export function ElectionsView({
                     Defina o horário de Brasília para liberar cada Casa automaticamente ou clique em <strong>Liberar Agora</strong>.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleClosePollsAndTally(activeElection.id, true)}
-                  className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50 transition-colors"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>{busy ? 'Recontando...' : 'Recontar Votos'}</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleForceOneVotePerCandidate(activeElection.id)}
+                    className="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/50 text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50 transition-colors"
+                  >
+                    <span>{busy ? 'Ajustando...' : 'Corrigir: 1 voto cada'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleClosePollsAndTally(activeElection.id, true)}
+                    className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50 transition-colors"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>{busy ? 'Recontando...' : 'Recontar Votos'}</span>
+                  </button>
+                </div>
               </div>
               <div className="space-y-2">
                 {getElectionContestedHouseIds(activeElection).map((hId) => {

@@ -2961,45 +2961,14 @@ async function startServer() {
     res.json(buildUserSnapshot(me));
   });
 
-  // Elect House Speaker / Lord Speaker (Only when vacant or renewing same occupant)
+  // Speaker / Lord Speaker MUST be chosen via internal election (UK Westminster rule)
   app.post('/api/parliament/speaker', (req: Request, res: Response) => {
     const me = requireAuth(req, res);
     if (!me) return;
-    if (me.isRoyalty) {
-      res.status(403).json({ error: 'Os Presidentes das Casas são escolhidos pelos parlamentares, não pela Coroa.' });
-      return;
-    }
-    const house = req.body?.house;
-    if (house === 'commons') {
-      if (!isCommonsMember(me.userId)) {
-        res.status(403).json({ error: 'Apenas Deputados eleitos da Câmara dos Comuns podem assumir a Presidência.' });
-        return;
-      }
-      if (dbState.world.speakerCommonsUserId && dbState.world.speakerCommonsUserId !== me.userId) {
-        res.status(403).json({ error: 'A Presidência da Câmara dos Comuns já está ocupada.' });
-        return;
-      }
-      dbState.world.speakerCommonsUserId = me.userId;
-      dbState.world.speakerCommonsName = me.politicalName;
-      me.roleBadge = 'Presidência da Câmara dos Comuns';
-    } else if (house === 'lords') {
-      if (!isLordsMember(me.userId) && !isPeerageTitleServer(me.royalTitle)) {
-        res.status(403).json({ error: 'Apenas Lordes com título nobiliárquico podem assumir a Presidência dos Lordes.' });
-        return;
-      }
-      if (dbState.world.lordSpeakerUserId && dbState.world.lordSpeakerUserId !== me.userId) {
-        res.status(403).json({ error: 'A Presidência da Casa dos Lordes já está ocupada.' });
-        return;
-      }
-      dbState.world.lordSpeakerUserId = me.userId;
-      dbState.world.lordSpeakerName = me.politicalName;
-      me.roleBadge = 'Presidência da Casa dos Lordes';
-    } else {
-      res.status(400).json({ error: 'Casa inválida.' });
-      return;
-    }
-    commitAndBroadcast();
-    res.json(buildUserSnapshot(me));
+    res.status(403).json({
+      error:
+        'A Presidência e a Vice-Presidência da Câmara dos Comuns e da Casa dos Lordes não podem ser assumidas diretamente. A Mesa Diretora deve ser escolhida por Eleição Interna da própria Casa.',
+    });
   });
 
   // Legislative Sessions (Date/Time, Attendance Quorum, Open Voting, Auto Minutes)
