@@ -328,7 +328,9 @@ export function PowersView({
       if (initialSub === 'legislation') {
         setCrownSub('leis');
       }
-      if (isBankInitialSub(initialSub)) {
+      if (initialSub === 'executive') {
+        setExecSub('chefia');
+      } else if (isBankInitialSub(initialSub)) {
         setExecSub('banco');
       } else if (isTaxInitialSub(initialSub)) {
         setExecSub('receita');
@@ -1799,14 +1801,14 @@ export function PowersView({
                         </div>
                       </div>
                     </div>
-                    {isRoyalAdmin && nom.status === 'awaiting_invite' && (
+                    {isRoyalAdmin && (nom.status === 'awaiting_invite' || nom.status === 'invited') && (
                       <button
                         type="button"
                         disabled={busy}
                         onClick={() => handleCrownInvitePM(nom.userId)}
                         className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold whitespace-nowrap"
                       >
-                        Enviar Convite Real ao Líder
+                        {nom.status === 'invited' ? 'Reenviar Convite Real' : 'Enviar Convite Real ao Líder'}
                       </button>
                     )}
                   </div>

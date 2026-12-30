@@ -1424,6 +1424,34 @@ export function RoyalAdminView({
             </div>
           )}
 
+          {world.pmNomination && world.pmNomination.status === 'invited' && (
+            <div className="p-4 rounded-2xl bg-sky-500/15 border border-sky-400/50 flex flex-wrap items-center justify-between gap-3 text-xs text-sky-100">
+              <div>
+                <strong>Convite Real Enviado ao Líder:</strong>{' '}
+                {world.pmNomination.nome} ({getPartyCodeOrLabel(world.pmNomination.party)}) — aguardando aceite ou recusa na tela do jogador.
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    const next = await crownInvitePrimeMinister(world.pmNomination?.userId, sessionToken);
+                    onSnapshot(next);
+                    onNotify('Convite Real reenviado diretamente para a tela do líder parlamentar!');
+                  } catch (err) {
+                    onNotify(err instanceof Error ? err.message : 'Erro ao reenviar Convite Real.');
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="px-3.5 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold whitespace-nowrap"
+              >
+                Reenviar Convite Real
+              </button>
+            </div>
+          )}
+
           {world.pmNomination && world.pmNomination.status === 'declined' && (
             <div className="p-4 rounded-2xl bg-rose-500/15 border border-rose-400/50 flex flex-wrap items-center justify-between gap-3 text-xs text-rose-100">
               <div>

@@ -15532,15 +15532,24 @@ export async function fsCrownInvitePrimeMinister(targetUserId?: string): Promise
 
   const { firestoreMod, db } = getActiveBundleOrThrow();
   await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'cargos', 'westminster'),
+    { ...buildCargosDocFromWorld(nextWorld), updatedAt: firestoreMod.serverTimestamp() },
+    { merge: true }
+  );
+  await firestoreMod.setDoc(
     firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
-    { ...buildMundoDocFromWorld(nextWorld), updatedAt: firestoreMod.serverTimestamp() },
+    {
+      ...buildMundoDocFromWorld(nextWorld),
+      pmNomination: nextWorld.pmNomination ?? null,
+      updatedAt: firestoreMod.serverTimestamp(),
+    },
     { merge: true }
   );
   await pushNotificationDoc(
     candidate.userId,
     'Convite Real para Formar Governo',
-    `Sua Majestade ${me.politicalName} convidou você para assumir o cargo de Primeiro-Ministro(a) do Reino Unido. Aceite o convite na aba Executivo.`,
-    'powers'
+    `Sua Majestade ${me.politicalName} convidou você para assumir o cargo de Primeiro-Ministro(a) do Reino Unido. Aceite ou recuse na tela do Convite Real.`,
+    'powers:executive'
   ).catch(() => {});
   await pushGazetteDoc({
     id: genId('gaz'),
@@ -15564,6 +15573,7 @@ export async function fsAcceptPrimeMinisterInvite(): Promise<GameSnapshot> {
   }
 
   const now = Date.now();
+  const oldPmId = snap.world.pmUserId;
   const nextWorld = withRecordedMandate(
     {
       ...snap.world,
@@ -15589,9 +15599,19 @@ export async function fsAcceptPrimeMinisterInvite(): Promise<GameSnapshot> {
   );
   await firestoreMod.setDoc(
     firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
-    { ...buildMundoDocFromWorld(nextWorld), updatedAt: firestoreMod.serverTimestamp() },
+    {
+      ...buildMundoDocFromWorld(nextWorld),
+      pmNomination: nextWorld.pmNomination ?? null,
+      updatedAt: firestoreMod.serverTimestamp(),
+    },
     { merge: true }
   );
+  const resTransition = await syncPmOfficialResidenceTransition({
+    snap,
+    oldPmUserId: oldPmId,
+    newPmUserId: me.userId,
+    now,
+  });
   await pushGazetteDoc({
     id: genId('gaz'),
     type: 'downing_street',
@@ -15606,10 +15626,14 @@ export async function fsAcceptPrimeMinisterInvite(): Promise<GameSnapshot> {
       mon.userId,
       'Convite Real Aceito · Novo Primeiro-Ministro',
       `${me.politicalName} (${getPartyCodeOrLabel(me.party)}) aceitou o Convite Real e assumiu 10 Downing Street para formar o novo Governo.`,
-      'powers'
+      'powers:executive'
     ).catch(() => {});
   }
-  return buildUpdatedSnapshot({ world: nextWorld });
+  return buildUpdatedSnapshot({
+    world: nextWorld,
+    citizens: resTransition.citizens,
+    currentUser: resTransition.currentUser,
+  });
 }
 
 export async function fsDeclinePrimeMinisterInvite(reason?: string): Promise<GameSnapshot> {
@@ -15640,7 +15664,11 @@ export async function fsDeclinePrimeMinisterInvite(reason?: string): Promise<Gam
   );
   await firestoreMod.setDoc(
     firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
-    { ...buildMundoDocFromWorld(nextWorld), updatedAt: firestoreMod.serverTimestamp() },
+    {
+      ...buildMundoDocFromWorld(nextWorld),
+      pmNomination: nextWorld.pmNomination ?? null,
+      updatedAt: firestoreMod.serverTimestamp(),
+    },
     { merge: true }
   );
   for (const mon of (snap.citizens || []).filter((c) => c.isRoyalty)) {

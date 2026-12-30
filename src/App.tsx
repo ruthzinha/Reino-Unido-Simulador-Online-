@@ -1264,6 +1264,7 @@ function ReinoUnidoApp() {
 
   const hasPendingPmInvite =
     !isRoyalAdmin &&
+    !me.isRoyalty &&
     !isCitizenCurrentlyImprisoned(me, nowMs) &&
     world.pmNomination?.status === 'invited' &&
     world.pmNomination.userId === me.userId;
@@ -1931,17 +1932,48 @@ function ReinoUnidoApp() {
                   Nenhuma notificação recente no Reino Unido.
                 </p>
               ) : (
-                notifications.slice(0, 25).map((n) => (
-                  <div key={n.id} className="py-3 first:pt-0 last:pb-0 space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-amber-200">{n.title}</span>
-                      <span className="text-[10px] text-[var(--ink-soft)]">
-                        {formatRelativeTime(n.createdAt)}
-                      </span>
+                notifications.slice(0, 25).map((n) => {
+                  const isPmInviteNotif =
+                    hasPendingPmInvite &&
+                    /Convite Real/i.test(n.title);
+                  const canNavigate = Boolean(n.tabTarget);
+                  return (
+                    <div key={n.id} className="py-3 first:pt-0 last:pb-0 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-amber-200">{n.title}</span>
+                        <span className="text-[10px] text-[var(--ink-soft)]">
+                          {formatRelativeTime(n.createdAt)}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[var(--ink)]">{n.body}</p>
+                      {(isPmInviteNotif || canNavigate) && (
+                        <div className="pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNotificationsOpen(false);
+                              if (isPmInviteNotif) {
+                                setDismissedPmInviteKey(null);
+                                return;
+                              }
+                              const [targetTab, targetSub] = String(n.tabTarget || '').split(':');
+                              if (targetTab) {
+                                navigateTo(targetTab as MainTab, targetSub);
+                              }
+                            }}
+                            className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                              isPmInviteNotif
+                                ? 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+                                : 'bg-white/10 hover:bg-white/15 text-amber-200 border border-amber-400/30'
+                            }`}
+                          >
+                            {isPmInviteNotif ? 'Responder Convite Real (Aceitar / Recusar)' : 'Abrir seção'}
+                          </button>
+                        </div>
+                      )}
                     </div>
-                    <p className="text-xs text-[var(--ink)]">{n.body}</p>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>

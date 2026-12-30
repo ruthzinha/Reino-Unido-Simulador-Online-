@@ -1532,7 +1532,10 @@ function assembleSnapshotFromSlices(
     pmName: (cg.pmName as string | null) ?? null,
     deputyPmUserId: (cg.deputyPmUserId as string | null) ?? null,
     deputyPmName: (cg.deputyPmName as string | null) ?? null,
-    pmNomination: (cg.pmNomination as WorldState['pmNomination']) ?? null,
+    pmNomination:
+      'pmNomination' in cg
+        ? ((cg.pmNomination as WorldState['pmNomination']) ?? null)
+        : ((m.pmNomination as WorldState['pmNomination']) ?? null),
     speakerCommonsUserId: (cg.speakerCommonsUserId as string | null) ?? null,
     speakerCommonsName: (cg.speakerCommonsName as string | null) ?? null,
     viceSpeakerCommonsUserId: (cg.viceSpeakerCommonsUserId as string | null) ?? null,
