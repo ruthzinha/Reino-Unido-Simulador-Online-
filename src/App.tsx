@@ -10,7 +10,9 @@ import {
   type FirebaseRuntimeConfig,
 } from './services/firebaseCdn';
 import {
+  collectActiveOfficeUserIds,
   fetchFirestoreSnapshotOnce,
+  readStoredPlayerEmailFallback,
   readStoredPlayerUid,
   recordUserLastAccess,
   subscribeToFirestoreWorld,
@@ -124,6 +126,7 @@ function ReinoUnidoApp() {
   const [snapshot, setSnapshot] = useState<GameSnapshot | null>(null);
   const [sessionToken, setSessionToken] = useState<string | null>(() => readStoredToken());
   const [firebaseReady, setFirebaseReady] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
   const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
   const [loadingStep, setLoadingStep] = useState(0);
   const [bootDone, setBootDone] = useState(false);
@@ -313,6 +316,7 @@ function ReinoUnidoApp() {
               ? 'Rodrigo Windsor'
               : null),
           photoURL: authUser.photoURL || null,
+          isAnonymous: Boolean(authUser.isAnonymous),
         });
         if (!active) return;
         if (recovered) {
@@ -323,37 +327,39 @@ function ReinoUnidoApp() {
             setFirebaseReady(true);
           }
         } else {
-          // Processa dados de registro do sessionStorage salvos antes do redirecionamento
+          // Só cria nova conta se o jogador iniciou explicitamente o fluxo de cadastro (explicitRegister === true)
           try {
             const raw = window.sessionStorage.getItem('reino_unido_redirect_reg');
             if (raw) {
               window.sessionStorage.removeItem('reino_unido_redirect_reg');
-              const reg = JSON.parse(raw);
-              const cleanEmail = normalizePlayerEmail(authUser.email || reg.email || '');
-              const isAdmin = cleanEmail === ROYAL_ADMIN_EMAIL;
-              const snap = await registerCitizen({
-                name:
-                  reg.name ||
-                  authUser.displayName ||
-                  (cleanEmail === WILLIAM_WINDSOR_EMAIL
-                    ? 'William Windsor'
-                    : cleanEmail === RODRIGO_WINDSOR_EMAIL
-                    ? 'Rodrigo Windsor'
-                    : 'Cidadão'),
-                email: cleanEmail,
-                gender: reg.gender,
-                party: reg.party,
-                nation: reg.nation,
-                constituency: reg.constituency,
-                avatar: isAdmin ? 'crown' : reg.avatar,
-                avatarUrl: reg.avatarUrl || authUser.photoURL || undefined,
-                slogan: reg.slogan,
-                claimRoyalAdmin: isAdmin,
-                deviceId: isAdmin ? undefined : getOrCreateDeviceId(),
-              });
-              if (active) {
-                setSnapshot(snap);
-                setFirebaseReady(true);
+              const reg = JSON.parse(raw) as Record<string, unknown>;
+              if (reg && reg.explicitRegister === true) {
+                const cleanEmail = normalizePlayerEmail(authUser.email || String(reg.email || ''));
+                const isAdmin = cleanEmail === ROYAL_ADMIN_EMAIL;
+                const snap = await registerCitizen({
+                  name:
+                    String(reg.name || '') ||
+                    authUser.displayName ||
+                    (cleanEmail === WILLIAM_WINDSOR_EMAIL
+                      ? 'William Windsor'
+                      : cleanEmail === RODRIGO_WINDSOR_EMAIL
+                      ? 'Rodrigo Windsor'
+                      : 'Cidadão'),
+                  email: cleanEmail,
+                  gender: reg.gender as 'masculino' | 'feminino' | 'nao_binario' | undefined,
+                  party: typeof reg.party === 'string' ? reg.party : undefined,
+                  nation: reg.nation as 'england' | 'scotland' | 'wales' | 'northern_ireland' | undefined,
+                  constituency: typeof reg.constituency === 'string' ? reg.constituency : undefined,
+                  avatar: isAdmin ? 'crown' : typeof reg.avatar === 'string' ? reg.avatar : undefined,
+                  avatarUrl: (typeof reg.avatarUrl === 'string' && reg.avatarUrl) || authUser.photoURL || undefined,
+                  slogan: typeof reg.slogan === 'string' ? reg.slogan : undefined,
+                  claimRoyalAdmin: isAdmin,
+                  deviceId: isAdmin ? undefined : getOrCreateDeviceId(),
+                });
+                if (active) {
+                  setSnapshot(snap);
+                  setFirebaseReady(true);
+                }
               }
             }
           } catch (regErr) {
@@ -383,73 +389,91 @@ function ReinoUnidoApp() {
     };
   }, []);
 
-  // Sessão Permanente: aguarda onAuthStateChanged terminar de restaurar o usuário salvo no dispositivo
+  // Sessão Permanente: aguarda authStateReady + onAuthStateChanged restaurarem a conta sem voltar ao cadastro após atualizações
   useEffect(() => {
     let active = true;
-    const unsub = onAuthStateChanged(auth, async (authUser) => {
+    const safetyTimer = setTimeout(() => {
+      if (active) setAuthReady(true);
+    }, 4500);
+
+    let unsub: (() => void) | undefined;
+    void (async () => {
+      await ensureAuthPersistence().catch(() => {});
+      await auth.authStateReady().catch(() => {});
       if (!active) return;
 
-      if (authUser && !authUser.isAnonymous) {
-        // Usuário conectado (Google ou E-mail/Senha): executa migração/deduplicação e carrega perfil original direto
+      unsub = onAuthStateChanged(auth, async (authUser) => {
+        if (!active) return;
+
         try {
-          if (!isFirebaseConnected()) {
-            await connectFirebaseWithConfig(getDefaultAppletFirebaseConfig()).catch(() => {});
-          }
-          if (authUser.email) {
-            const banned = await fsCheckEmailBanned(authUser.email).catch(() => null);
-            if (banned && active) {
-              writeStoredPlayerUid(null);
-              writeStoredToken(null);
-              setBannedRecord(banned);
-              setSnapshot((prev) => (prev ? { ...prev, currentUser: null } : null));
-              await signOut(auth).catch(() => {});
-              return;
+          if (authUser && !authUser.isAnonymous) {
+            if (!isFirebaseConnected()) {
+              await connectFirebaseWithConfig(getDefaultAppletFirebaseConfig()).catch(() => {});
             }
-          }
-          const cleanAuthEmail = normalizePlayerEmail(authUser.email || '');
-          const recovered = await recoverAndDeduplicatePlayer({
-            uid: authUser.uid,
-            email: cleanAuthEmail || null,
-            displayName:
-              authUser.displayName ||
-              (cleanAuthEmail === WILLIAM_WINDSOR_EMAIL
-                ? 'William Windsor'
-                : cleanAuthEmail === RODRIGO_WINDSOR_EMAIL
-                ? 'Rodrigo Windsor'
-                : null),
-            photoURL: authUser.photoURL || null,
-          });
-          if (!active) return;
-          if (recovered) {
-            writeStoredPlayerUid(recovered.userId);
-            window.localStorage.setItem('reino_unido_local_citizen_v1', JSON.stringify(recovered));
-            if (cleanAuthEmail === ROYAL_ADMIN_EMAIL && !playersHealDoneRef.current) {
-              playersHealDoneRef.current = true;
-              void healAndReconstructMissingPlayers()
-                .then(async (res) => {
-                  if (!active || (res.healedCount === 0 && res.reconstructedNames.length === 0)) return;
-                  const refreshed = await fetchFirestoreSnapshotOnce(() => recovered.userId).catch(() => null);
-                  if (active && refreshed) {
-                    setSnapshot(refreshed);
-                    if (res.reconstructedNames.length > 0) {
-                      const shown = res.reconstructedNames.slice(0, 6).join(', ');
-                      const suffix = res.reconstructedNames.length > 6 ? '...' : '';
-                      showToast(`Perfis recuperados automaticamente: ${shown}${suffix}`);
-                    } else {
-                      showToast(`Contas sincronizadas automaticamente (${res.healedCount}).`);
+            if (authUser.email) {
+              const banned = await fsCheckEmailBanned(authUser.email).catch(() => null);
+              if (banned && active) {
+                writeStoredPlayerUid(null);
+                writeStoredToken(null);
+                setBannedRecord(banned);
+                setSnapshot((prev) => (prev ? { ...prev, currentUser: null } : null));
+                await signOut(auth).catch(() => {});
+                return;
+              }
+            }
+            const cleanAuthEmail = normalizePlayerEmail(authUser.email || '');
+            const recovered = await recoverAndDeduplicatePlayer({
+              uid: authUser.uid,
+              email: cleanAuthEmail || null,
+              displayName:
+                authUser.displayName ||
+                (cleanAuthEmail === WILLIAM_WINDSOR_EMAIL
+                  ? 'William Windsor'
+                  : cleanAuthEmail === RODRIGO_WINDSOR_EMAIL
+                  ? 'Rodrigo Windsor'
+                  : null),
+              photoURL: authUser.photoURL || null,
+              isAnonymous: false,
+            });
+            if (!active) return;
+            if (recovered) {
+              writeStoredPlayerUid(recovered.userId);
+              try {
+                window.localStorage.setItem('reino_unido_local_citizen_v1', JSON.stringify(recovered));
+              } catch {
+                // ignore
+              }
+              if (cleanAuthEmail === ROYAL_ADMIN_EMAIL && !playersHealDoneRef.current) {
+                playersHealDoneRef.current = true;
+                void healAndReconstructMissingPlayers()
+                  .then(async (res) => {
+                    if (!active || (res.healedCount === 0 && res.reconstructedNames.length === 0)) return;
+                    const refreshed = await fetchFirestoreSnapshotOnce(() => recovered.userId).catch(() => null);
+                    if (active && refreshed) {
+                      setSnapshot(refreshed);
+                      if (res.reconstructedNames.length > 0) {
+                        const shown = res.reconstructedNames.slice(0, 6).join(', ');
+                        const suffix = res.reconstructedNames.length > 6 ? '...' : '';
+                        showToast(`Perfis recuperados automaticamente: ${shown}${suffix}`);
+                      } else {
+                        showToast(`Contas sincronizadas automaticamente (${res.healedCount}).`);
+                      }
                     }
-                  }
-                })
-                .catch(() => {});
-            }
-            const fullSnap = await fetchFirestoreSnapshotOnce(() => recovered.userId).catch(() => null);
-            if (active && fullSnap) {
-              const creditedSnap = await ensureWilliamAndRodrigoCredit(fullSnap);
-              setSnapshot(creditedSnap);
-              setFirebaseReady(true);
-            }
-          } else {
-            if (cleanAuthEmail === ROYAL_ADMIN_EMAIL) {
+                  })
+                  .catch(() => {});
+              }
+              const fullSnap = await fetchFirestoreSnapshotOnce(() => recovered.userId).catch(() => null);
+              if (active && fullSnap) {
+                const preferredSnap =
+                  !fullSnap.currentUser ||
+                  (fullSnap.currentUser.approvalStatus === 'pending' && recovered.approvalStatus === 'approved')
+                    ? { ...fullSnap, currentUser: recovered }
+                    : fullSnap;
+                const creditedSnap = await ensureWilliamAndRodrigoCredit(preferredSnap);
+                setSnapshot(creditedSnap);
+                setFirebaseReady(true);
+              }
+            } else if (cleanAuthEmail === ROYAL_ADMIN_EMAIL) {
               const royalSnap = await registerCitizen({
                 name: authUser.displayName || 'Rainha Camila Windsor',
                 email: cleanAuthEmail,
@@ -460,34 +484,54 @@ function ReinoUnidoApp() {
                 setFirebaseReady(true);
               }
             }
+          } else {
+            // Trata tanto authUser === null quanto sessões anônimas preservadas (login por e-mail sem senha)
+            if (!authUser) {
+              await signInAnonymously(auth).catch(() => {});
+            }
+            if (!isFirebaseConnected()) {
+              await connectFirebaseWithConfig(getDefaultAppletFirebaseConfig()).catch(() => {});
+            }
+            const localUid = readStoredPlayerUid();
+            if (localUid) {
+              const fullSnap = await fetchFirestoreSnapshotOnce(() => localUid).catch(() => null);
+              if (active && fullSnap?.currentUser) {
+                const creditedSnap = await ensureWilliamAndRodrigoCredit(fullSnap);
+                setSnapshot(creditedSnap);
+                setFirebaseReady(true);
+                return;
+              }
+            }
+            const fallbackEmail = readStoredPlayerEmailFallback();
+            if (fallbackEmail) {
+              const recovered = await recoverAndDeduplicatePlayer({
+                uid: auth.currentUser?.uid || 'cit_rest',
+                email: fallbackEmail,
+                isAnonymous: true,
+              }).catch(() => null);
+              if (active && recovered) {
+                writeStoredPlayerUid(recovered.userId);
+                const fullSnap = await fetchFirestoreSnapshotOnce(() => recovered.userId).catch(() => null);
+                if (active && fullSnap?.currentUser) {
+                  const creditedSnap = await ensureWilliamAndRodrigoCredit(fullSnap);
+                  setSnapshot(creditedSnap);
+                  setFirebaseReady(true);
+                }
+              }
+            }
           }
         } catch (err) {
           console.warn('onAuthStateChanged restore:', err);
+        } finally {
+          if (active) setAuthReady(true);
         }
-      } else if (authUser === null) {
-        // Só usa signInAnonymously se authUser for estritamente null para nunca sobrescrever uma conta real
-        if (!auth.currentUser) {
-          await signInAnonymously(auth).catch(() => {});
-        }
-        if (!isFirebaseConnected()) {
-          await connectFirebaseWithConfig(getDefaultAppletFirebaseConfig()).catch(() => {});
-        }
-        const localUid = readStoredPlayerUid();
-        if (localUid) {
-          const fullSnap = await fetchFirestoreSnapshotOnce(() => localUid).catch(() => null);
-          if (active && fullSnap?.currentUser) {
-            const creditedSnap = await ensureWilliamAndRodrigoCredit(fullSnap);
-            setSnapshot(creditedSnap);
-            setFirebaseReady(true);
-            return;
-          }
-        }
-      }
-    });
+      });
+    })();
 
     return () => {
       active = false;
-      unsub();
+      clearTimeout(safetyTimer);
+      unsub?.();
     };
   }, []);
 
@@ -857,6 +901,7 @@ function ReinoUnidoApp() {
     () => filterFreshNotifications(rawNotifications),
     [rawNotifications]
   );
+  const activeOfficeIds = useMemo(() => collectActiveOfficeUserIds(world), [world]);
 
   const isRealRoyalOwner = Boolean(me?.isRoyalty);
   const isRoyalAdmin = isRealRoyalOwner && !citizenPreviewMode;
@@ -1079,7 +1124,7 @@ function ReinoUnidoApp() {
     setDmOpen(true);
   }
 
-  if (!bootDone || (firebaseReady && !snapshot)) {
+  if (!bootDone || !authReady || (firebaseReady && !snapshot)) {
     return (
       <ChristmasLoadingScreen
         stepIndex={loadingStep}
@@ -1150,8 +1195,10 @@ function ReinoUnidoApp() {
     );
   }
 
+  const hasActiveOfficeInWorld = activeOfficeIds.has(me.userId);
   const isPendingApproval =
     !isRealRoyalOwner &&
+    !hasActiveOfficeInWorld &&
     (me.approvalStatus === 'pending' ||
       (me as unknown as Record<string, unknown>).status === 'pendente' ||
       (me as unknown as Record<string, unknown>).aprovado === false);

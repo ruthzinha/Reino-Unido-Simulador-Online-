@@ -203,11 +203,24 @@ export function RoyalAdminView({
     const unsub = firestoreMod.onSnapshot(
       firestoreMod.collection(db, 'jogadores'),
       (snap) => {
+        const approvedEmails = new Set<string>();
+        for (const d of snap.docs) {
+          const raw = d.data() as Record<string, unknown>;
+          const cit = docToCitizen(d.id, raw);
+          if ((cit.isRoyalty || cit.approvalStatus === 'approved') && cit.email) {
+            approvedEmails.add(cit.email.trim().toLowerCase());
+          }
+        }
+
         const list: Citizen[] = [];
         for (const d of snap.docs) {
           const raw = d.data() as Record<string, unknown>;
           const rawStatus = String(raw.status || raw.Status || '').trim().toLowerCase();
           const cit = docToCitizen(d.id, raw);
+          const cleanEmail = (cit.email || '').trim().toLowerCase();
+          if (cleanEmail && approvedEmails.has(cleanEmail)) {
+            continue;
+          }
           const isPending =
             !cit.isRoyalty &&
             (rawStatus === 'pendente' || raw.aprovado === false || cit.approvalStatus === 'pending') &&

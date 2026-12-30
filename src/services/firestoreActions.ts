@@ -222,6 +222,7 @@ import {
   buildCargosDocFromWorld,
   buildMundoDocFromWorld,
   citizenToFirestoreDoc,
+  collectActiveOfficeUserIdsFromRawDocs,
   defaultWorldState,
   docToCitizen,
   docToElection,
@@ -605,8 +606,12 @@ export async function fsRegisterCitizen(payload: {
   claimRoyalAdmin?: boolean;
   deviceId?: string;
 }): Promise<GameSnapshot> {
-  const { firestoreMod, db, auth } = getActiveBundleOrThrow();
+  const { firestoreMod, authMod, db, auth } = getActiveBundleOrThrow();
   const { collection, doc, getDoc, getDocs, setDoc, serverTimestamp } = firestoreMod;
+
+  if (!auth.currentUser && typeof authMod?.signInAnonymously === 'function') {
+    await authMod.signInAnonymously(auth).catch(() => {});
+  }
 
   let rawName = (payload.name || '').trim().slice(0, 80);
   let rawEmail = normalizePlayerEmail(payload.email || '').slice(0, 120);
@@ -630,13 +635,15 @@ export async function fsRegisterCitizen(payload: {
     auth.currentUser?.displayName ||
     null;
 
-  // Antes de qualquer criação, verifica e unifica contas existentes por e-mail (todas as coleções legadas)
+  // Antes de qualquer criação, verifica conta existente por e-mail (todas as coleções legadas)
   if (rawEmail) {
+    const isRealAuthUid = Boolean(auth.currentUser && !auth.currentUser.isAnonymous);
     const recovered = await recoverAndDeduplicatePlayer({
-      uid: auth.currentUser?.uid || genId('cit'),
+      uid: isRealAuthUid && auth.currentUser ? auth.currentUser.uid : genId('cit'),
       email: rawEmail,
       displayName: effectiveDisplayName,
       photoURL: (payload.avatarUrl || '').trim() || auth.currentUser?.photoURL || null,
+      isAnonymous: !isRealAuthUid,
     }).catch(() => null);
     if (recovered) {
       const refreshedSnap = await getDocs(collection(db, 'jogadores')).catch(() => null);
@@ -659,7 +666,17 @@ export async function fsRegisterCitizen(payload: {
     handleFirestoreError(err, OperationType.LIST, 'jogadores');
   }
 
-  const allCitizens = jogadoresSnap.docs.map((d) => docToCitizen(d.id, d.data() as Record<string, unknown>));
+  const [cargosSnapForReg, mundoSnapForReg] = await Promise.all([
+    getDoc(doc(db, 'cargos', 'westminster')).catch(() => null),
+    getDoc(doc(db, 'mundo_estado', 'reino_unido')).catch(() => null),
+  ]);
+  const activeOfficeIdsForReg = collectActiveOfficeUserIdsFromRawDocs(
+    cargosSnapForReg && cargosSnapForReg.exists() ? (cargosSnapForReg.data() as Record<string, unknown>) : null,
+    mundoSnapForReg && mundoSnapForReg.exists() ? (mundoSnapForReg.data() as Record<string, unknown>) : null
+  );
+
+  const allCitizens = jogadoresSnap.docs
+    .map((d) => docToCitizen(d.id, d.data() as Record<string, unknown>));
 
   // Varredura adicional em coleções legadas (citizens / citizens_private) antes de criar novo registro
   if (rawEmail) {
@@ -870,8 +887,20 @@ export async function fsRegisterCitizen(payload: {
       });
     }
 
-    // Re-login existing citizen by normalized email
-    const byEmail = allCitizens.find((c) => c.email && c.email.trim().toLowerCase() === rawEmail);
+    // Re-login existing citizen by normalized email (always choosing canonical approved / office-holding record)
+    const emailMatches = allCitizens
+      .filter((c) => c.email && c.email.trim().toLowerCase() === rawEmail)
+      .sort((a, b) => {
+        const aOffice = activeOfficeIdsForReg.has(a.userId) ? 1 : 0;
+        const bOffice = activeOfficeIdsForReg.has(b.userId) ? 1 : 0;
+        if (bOffice !== aOffice) return bOffice - aOffice;
+        const aApp = a.approvalStatus === 'approved' ? 1 : 0;
+        const bApp = b.approvalStatus === 'approved' ? 1 : 0;
+        if (bApp !== aApp) return bApp - aApp;
+        if ((b.balanceGBP || 0) !== (a.balanceGBP || 0)) return (b.balanceGBP || 0) - (a.balanceGBP || 0);
+        return (a.createdAt || Number.MAX_SAFE_INTEGER) - (b.createdAt || Number.MAX_SAFE_INTEGER);
+      });
+    const byEmail = emailMatches[0];
     if (byEmail) {
       writeStoredPlayerUid(byEmail.userId);
       return buildUpdatedSnapshot({
@@ -895,6 +924,12 @@ export async function fsRegisterCitizen(payload: {
   if (byName) {
     if (byName.isRoyalty) {
       throw new Error('Este nome pertence à Família Real. Digite o e-mail de administrador para entrar.');
+    }
+    const existingNameEmail = (byName.email || '').trim().toLowerCase();
+    if (existingNameEmail && rawEmail && existingNameEmail !== rawEmail) {
+      throw new Error(
+        'Este Nome Político já pertence a outro cidadão cadastrado. Escolha outro nome político ou entre com o e-mail original.'
+      );
     }
     writeStoredPlayerUid(byName.userId);
     return buildUpdatedSnapshot({
@@ -1040,30 +1075,60 @@ export async function fsCheckPlayerApproval(userId: string, email?: string): Pro
   const { firestoreMod, db } = getActiveBundleOrThrow();
   const { doc, getDoc, collection, getDocs } = firestoreMod;
 
-  let playerDoc = await getDoc(doc(db, 'jogadores', userId)).catch(() => null);
-  let docData: Record<string, unknown> | null =
-    playerDoc && playerDoc.exists() ? (playerDoc.data() as Record<string, unknown>) : null;
-  let foundId = userId;
+  const [playerDoc, allSnap, cargosSnap, mundoSnap] = await Promise.all([
+    getDoc(doc(db, 'jogadores', userId)).catch(() => null),
+    getDocs(collection(db, 'jogadores')).catch(() => null),
+    getDoc(doc(db, 'cargos', 'westminster')).catch(() => null),
+    getDoc(doc(db, 'mundo_estado', 'reino_unido')).catch(() => null),
+  ]);
 
-  if (!docData && email) {
-    const cleanEmail = email.trim().toLowerCase();
-    const snap = await getDocs(collection(db, 'jogadores')).catch(() => null);
-    if (snap) {
-      for (const d of snap.docs) {
-        const data = d.data() as Record<string, unknown>;
-        const docEmail = String(data.email || data.Email || data['e-mail'] || '').trim().toLowerCase();
-        if (docEmail && docEmail === cleanEmail) {
-          docData = data;
-          foundId = d.id;
-          break;
-        }
+  const activeOfficeIds = collectActiveOfficeUserIdsFromRawDocs(
+    cargosSnap && cargosSnap.exists() ? (cargosSnap.data() as Record<string, unknown>) : null,
+    mundoSnap && mundoSnap.exists() ? (mundoSnap.data() as Record<string, unknown>) : null
+  );
+
+  const cleanEmail = (email || '').trim().toLowerCase();
+  const candidates: Citizen[] = [];
+
+  if (allSnap) {
+    for (const d of allSnap.docs) {
+      const data = d.data() as Record<string, unknown>;
+      const cit = docToCitizen(d.id, data);
+      const docEmail = (cit.email || '').trim().toLowerCase();
+      if (
+        d.id === userId ||
+        cit.userId === userId ||
+        (cleanEmail && docEmail === cleanEmail)
+      ) {
+        candidates.push(
+          !cit.isRoyalty && cit.approvalStatus === 'pending' && activeOfficeIds.has(cit.userId)
+            ? { ...cit, approvalStatus: 'approved' }
+            : cit
+        );
       }
     }
+  } else if (playerDoc && playerDoc.exists()) {
+    const cit = docToCitizen(playerDoc.id, playerDoc.data() as Record<string, unknown>);
+    candidates.push(
+      !cit.isRoyalty && cit.approvalStatus === 'pending' && activeOfficeIds.has(cit.userId)
+        ? { ...cit, approvalStatus: 'approved' }
+        : cit
+    );
   }
 
-  if (!docData) return null;
+  if (candidates.length === 0) return null;
 
-  const updatedCitizen = docToCitizen(foundId, docData);
+  candidates.sort((a, b) => {
+    const aOffice = activeOfficeIds.has(a.userId) ? 1 : 0;
+    const bOffice = activeOfficeIds.has(b.userId) ? 1 : 0;
+    if (bOffice !== aOffice) return bOffice - aOffice;
+    const aApp = a.approvalStatus === 'approved' ? 1 : 0;
+    const bApp = b.approvalStatus === 'approved' ? 1 : 0;
+    if (bApp !== aApp) return bApp - aApp;
+    return (b.balanceGBP || 0) - (a.balanceGBP || 0);
+  });
+
+  const updatedCitizen = candidates[0];
   writeStoredPlayerUid(updatedCitizen.userId);
 
   const snap = getLatestFirestoreSnapshot();

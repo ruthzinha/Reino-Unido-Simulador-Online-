@@ -457,26 +457,87 @@ function persistBarApprovalsHealIfNeeded(
 }
 
 export const PLAYER_UID_STORAGE_KEY = 'reino_unido_firestore_uid';
+const PLAYER_UID_COOKIE_NAME = 'reino_unido_firestore_uid';
 
-export function readStoredPlayerUid(): string | null {
+function readCookieValue(name: string): string | null {
   try {
-    const raw = window.localStorage.getItem(PLAYER_UID_STORAGE_KEY);
-    if (!raw) return null;
-    const trimmed = raw.trim();
-    if (!trimmed || trimmed === 'null' || trimmed === 'undefined' || trimmed.length > 180) {
-      window.localStorage.removeItem(PLAYER_UID_STORAGE_KEY);
-      return null;
+    const cookies = document.cookie ? document.cookie.split(';') : [];
+    for (const part of cookies) {
+      const idx = part.indexOf('=');
+      if (idx <= 0) continue;
+      const k = part.slice(0, idx).trim();
+      if (k === name) {
+        return decodeURIComponent(part.slice(idx + 1).trim());
+      }
     }
-    return trimmed;
+    return null;
   } catch {
     return null;
   }
 }
 
+export function readStoredPlayerEmailFallback(): string | null {
+  try {
+    const cachedRaw = window.localStorage.getItem('reino_unido_local_citizen_v1');
+    if (!cachedRaw) return null;
+    const parsed = JSON.parse(cachedRaw) as { email?: unknown };
+    const em = typeof parsed?.email === 'string' ? parsed.email.trim().toLowerCase() : '';
+    return em && em.includes('@') ? em : null;
+  } catch {
+    return null;
+  }
+}
+
+export function readStoredPlayerUid(): string | null {
+  try {
+    const raw = window.localStorage.getItem(PLAYER_UID_STORAGE_KEY);
+    if (raw) {
+      const trimmed = raw.trim();
+      if (trimmed && trimmed !== 'null' && trimmed !== 'undefined' && trimmed.length <= 180) {
+        return trimmed;
+      }
+      window.localStorage.removeItem(PLAYER_UID_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+
+  const fromCookie = readCookieValue(PLAYER_UID_COOKIE_NAME);
+  if (fromCookie && fromCookie !== 'null' && fromCookie !== 'undefined' && fromCookie.length <= 180) {
+    try {
+      window.localStorage.setItem(PLAYER_UID_STORAGE_KEY, fromCookie);
+    } catch {
+      // ignore
+    }
+    return fromCookie;
+  }
+
+  try {
+    const cachedRaw = window.localStorage.getItem('reino_unido_local_citizen_v1');
+    if (cachedRaw) {
+      const parsed = JSON.parse(cachedRaw) as { userId?: unknown };
+      const uid = typeof parsed?.userId === 'string' ? parsed.userId.trim() : '';
+      if (uid && uid.length <= 180) {
+        window.localStorage.setItem(PLAYER_UID_STORAGE_KEY, uid);
+        return uid;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 export function writeStoredPlayerUid(uid: string | null): void {
   try {
-    if (uid) window.localStorage.setItem(PLAYER_UID_STORAGE_KEY, uid);
-    else window.localStorage.removeItem(PLAYER_UID_STORAGE_KEY);
+    if (uid) {
+      window.localStorage.setItem(PLAYER_UID_STORAGE_KEY, uid);
+      document.cookie = `${PLAYER_UID_COOKIE_NAME}=${encodeURIComponent(uid)}; path=/; max-age=31536000; SameSite=Lax`;
+    } else {
+      window.localStorage.removeItem(PLAYER_UID_STORAGE_KEY);
+      window.localStorage.removeItem('reino_unido_local_citizen_v1');
+      document.cookie = `${PLAYER_UID_COOKIE_NAME}=; path=/; max-age=0; SameSite=Lax`;
+    }
   } catch {
     // ignore storage errors
   }
@@ -512,10 +573,126 @@ export function mapStatusEnToPt(approvalStatus?: Citizen['approvalStatus']): 'pe
   return 'pendente';
 }
 
+export function collectActiveOfficeUserIds(world: Partial<WorldState> | null | undefined): Set<string> {
+  const ids = new Set<string>();
+  if (!world) return ids;
+  const addId = (val: unknown) => {
+    const s = typeof val === 'string' ? val.trim() : '';
+    if (s) ids.add(s);
+  };
+  const addSeats = (arr: unknown) => {
+    if (!Array.isArray(arr)) return;
+    for (const item of arr) {
+      if (item && typeof item === 'object') {
+        addId((item as { userId?: unknown }).userId);
+      }
+    }
+  };
+
+  addId(world.pmUserId);
+  addId(world.deputyPmUserId);
+  addId(world.speakerCommonsUserId);
+  addId(world.viceSpeakerCommonsUserId);
+  addId(world.lordSpeakerUserId);
+  addId(world.viceLordSpeakerUserId);
+  addId(world.supremeCourtPresidentId);
+  addId(world.supremeCourtVicePresidentId);
+  addId(world.centralBankGovernorId);
+  addId(world.centralBankViceGovernorId);
+  addId(world.cpsPresidentId);
+  addId(world.cpsVicePresidentId);
+  addId(world.scotlandYardPresidentId);
+  addId(world.scotlandYardVicePresidentId);
+  addId(world.electoralCommissionPresidentId);
+  addId(world.electoralCommissionVicePresidentId);
+  addId(world.auditOfficePresidentId);
+  addId(world.auditOfficeVicePresidentId);
+  addId(world.barPresidentId);
+  addId(world.barVicePresidentId);
+  addId(world.notaryHeadId);
+
+  if (world.pmNomination && typeof world.pmNomination === 'object' && world.pmNomination.status !== 'declined') {
+    addId(world.pmNomination.userId);
+  }
+
+  if (world.cabinet && typeof world.cabinet === 'object') {
+    for (const entry of Object.values(world.cabinet)) {
+      if (entry && typeof entry === 'object') addId(entry.userId);
+    }
+  }
+
+  addSeats(world.commonsSeats);
+  addSeats(world.lordsSeats);
+  addSeats(world.supremeCourt);
+  addSeats(world.cps);
+  addSeats(world.scotlandYard);
+  addSeats(world.auditOffice);
+  addSeats(world.obrOffice);
+  addSeats(world.electoralCommission);
+  addSeats(world.monetaryCommittee);
+  addSeats(world.notaryStaff);
+
+  if (world.devolvedSeats && typeof world.devolvedSeats === 'object') {
+    for (const list of Object.values(world.devolvedSeats)) {
+      addSeats(list);
+    }
+  }
+
+  if (world.nations && typeof world.nations === 'object') {
+    for (const nationState of Object.values(world.nations)) {
+      if (!nationState || typeof nationState !== 'object') continue;
+      addId(nationState.firstMinisterId);
+      addId(nationState.deputyFirstMinisterId);
+      addId(nationState.presidingOfficerId);
+      addId(nationState.vicePresidingOfficerId);
+      if (nationState.cabinet && typeof nationState.cabinet === 'object') {
+        for (const entry of Object.values(nationState.cabinet)) {
+          if (entry && typeof entry === 'object') addId((entry as { userId?: unknown }).userId);
+        }
+      }
+    }
+  }
+
+  if (world.parties && typeof world.parties === 'object') {
+    for (const partyRec of Object.values(world.parties)) {
+      if (!partyRec || typeof partyRec !== 'object') continue;
+      addId(partyRec.presidentId);
+      addId(partyRec.vicePresidentId);
+      addId(partyRec.secretaryGeneralId);
+    }
+  }
+
+  if (world.officeMandates && typeof world.officeMandates === 'object') {
+    for (const rec of Object.values(world.officeMandates)) {
+      if (rec && typeof rec === 'object') addId(rec.holderId);
+    }
+  }
+
+  return ids;
+}
+
+export function collectActiveOfficeUserIdsFromRawDocs(
+  cargosRaw?: Record<string, unknown> | null,
+  mundoRaw?: Record<string, unknown> | null
+): Set<string> {
+  const combined: Partial<WorldState> = {
+    ...(mundoRaw || {}),
+    ...(cargosRaw || {}),
+  } as Partial<WorldState>;
+  return collectActiveOfficeUserIds(combined);
+}
+
 export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen {
+  const explicitFallbackApproval: Citizen['approvalStatus'] =
+    typeof raw.approvalStatus === 'string' &&
+    ['approved', 'pending', 'rejected'].includes(raw.approvalStatus.trim().toLowerCase())
+      ? (raw.approvalStatus.trim().toLowerCase() as Citizen['approvalStatus'])
+      : raw.aprovado === true
+      ? 'approved'
+      : 'pending';
   const approvalStatus = mapStatusPtToEn(
     typeof raw.status === 'string' ? raw.status : typeof raw.Status === 'string' ? raw.Status : undefined,
-    typeof raw.approvalStatus === 'string' ? (raw.approvalStatus as Citizen['approvalStatus']) : 'pending'
+    explicitFallbackApproval
   );
   const imgs = extractLegacyProfileImages(raw);
   const rawAvatarStr = typeof raw.avatar === 'string' ? raw.avatar.trim() : '';
@@ -1615,29 +1792,116 @@ function assembleSnapshotFromSlices(
   }
 
   const barHealTargets: { userId: string; approvedAt: number }[] = [];
+  const activeOfficeIds = collectActiveOfficeUserIds(world);
   const mergedCitizensMap = new Map<string, Citizen>();
+  const primaryDocIdByUserId = new Map<string, string>();
 
-  // 1. Mescla todos os documentos de `jogadores` sem descartar perfis com docId diferente
+  const scoreCitizenCanonical = (c: Citizen): number => {
+    let score = 0;
+    if (c.isRoyalty) score += 10000;
+    if (activeOfficeIds.has(c.userId)) score += 5000;
+    if (c.approvalStatus === 'approved') score += 2000;
+    if (c.approvalStatus === 'rejected') score -= 5000;
+    score += (c.ownedProperties?.length || 0) * 100;
+    if (c.approvedBar) score += 80;
+    if (c.ukIdNumber && c.ukIdNumber.trim()) score += 60;
+    if ((c.balanceGBP || 0) > 0) score += 40;
+    if (isValidProfileImageUrl(c.avatarUrl)) score += 30;
+    if (isValidProfileImageUrl(c.coverUrl)) score += 20;
+    score += (c.universityDiplomas?.length || 0) * 15;
+    score += (c.bankAccounts?.length || 0) * 10;
+    if (c.bio && c.bio.trim().length > 10 && !c.bio.includes('Cidadão(ã) ativo(a)')) score += 10;
+    return score;
+  };
+
+  const mergeCitizenPair = (primary: Citizen, secondary: Citizen): Citizen => {
+    const pickAvatar = resolveOfficialPortraitUrl(
+      `${primary.politicalName || secondary.politicalName || ''} ${primary.familySurname || secondary.familySurname || ''}`.trim(),
+      isValidProfileImageUrl(primary.avatarUrl) ? primary.avatarUrl : secondary.avatarUrl || ''
+    ) || '';
+    const pickCover = isValidProfileImageUrl(primary.coverUrl)
+      ? primary.coverUrl
+      : secondary.coverUrl || '';
+    const mergeUniqueStrings = (a?: string[], b?: string[]): string[] =>
+      Array.from(new Set([...(a || []), ...(b || [])].filter(Boolean)));
+    const mergeUniqueById = <T extends { id?: string; userId?: string; bankId?: string }>(
+      a?: T[],
+      b?: T[]
+    ): T[] => {
+      const out = [...(a || [])];
+      for (const item of b || []) {
+        const key = item?.id || item?.userId || item?.bankId;
+        if (key && !out.some((x) => (x?.id || x?.userId || x?.bankId) === key)) {
+          out.push(item);
+        }
+      }
+      return out;
+    };
+    const nextApproval: Citizen['approvalStatus'] =
+      primary.approvalStatus === 'rejected'
+        ? 'rejected'
+        : primary.approvalStatus === 'approved' || secondary.approvalStatus === 'approved'
+        ? 'approved'
+        : primary.approvalStatus;
+    const earliestCreatedAt =
+      primary.createdAt && secondary.createdAt
+        ? Math.min(primary.createdAt, secondary.createdAt)
+        : primary.createdAt || secondary.createdAt;
+    return {
+      ...secondary,
+      ...primary,
+      userId: primary.userId,
+      uid: primary.uid || secondary.uid,
+      email: primary.email || secondary.email,
+      handle: primary.handle || secondary.handle,
+      party: primary.party && primary.party !== 'IND' ? primary.party : secondary.party || primary.party,
+      avatarUrl: pickAvatar,
+      coverUrl: pickCover,
+      coverPosition: primary.coverPosition || secondary.coverPosition || 'top',
+      bio: primary.bio || secondary.bio || '',
+      slogan: primary.slogan || secondary.slogan || '',
+      balanceGBP: Math.max(primary.balanceGBP || 0, secondary.balanceGBP || 0),
+      savingsGBP: Math.max(primary.savingsGBP || 0, secondary.savingsGBP || 0),
+      ukIdNumber: primary.ukIdNumber || secondary.ukIdNumber || '',
+      approvedBar: Boolean(primary.approvedBar || secondary.approvedBar),
+      isRoyalty: Boolean(primary.isRoyalty || secondary.isRoyalty),
+      isRoyalMember: Boolean(primary.isRoyalMember || secondary.isRoyalMember),
+      royalTitle: primary.royalTitle || secondary.royalTitle || '',
+      royalHouseRole: primary.royalHouseRole || secondary.royalHouseRole || '',
+      coursesCompleted: mergeUniqueStrings(primary.coursesCompleted, secondary.coursesCompleted),
+      ownedProperties: mergeUniqueStrings(primary.ownedProperties, secondary.ownedProperties),
+      followingIds: mergeUniqueStrings(primary.followingIds, secondary.followingIds),
+      universityDiplomas: mergeUniqueById(primary.universityDiplomas, secondary.universityDiplomas),
+      bankAccounts: mergeUniqueById(primary.bankAccounts, secondary.bankAccounts),
+      familyLinks: mergeUniqueById(primary.familyLinks, secondary.familyLinks),
+      approvalStatus: nextApproval,
+      createdAt: earliestCreatedAt,
+    };
+  };
+
+  // 1. Mantém todos os documentos de `jogadores` visíveis (incluindo membros de famílias com mesmo sobrenome),
+  //    mesclando apenas quando dois registros compartilham exatamente o mesmo `userId`.
   for (const [docId, rawCit] of slices.jogadores.entries()) {
-    registerResolvedPlayerDocId(rawCit.userId, docId);
     const prev = mergedCitizensMap.get(rawCit.userId);
     if (!prev) {
       mergedCitizensMap.set(rawCit.userId, rawCit);
+      primaryDocIdByUserId.set(rawCit.userId, docId);
+      registerResolvedPlayerDocId(rawCit.userId, docId);
     } else {
-      mergedCitizensMap.set(rawCit.userId, {
-        ...prev,
-        ...rawCit,
-        avatarUrl:
-          resolveOfficialPortraitUrl(
-            `${rawCit.politicalName || prev.politicalName || ''} ${rawCit.familySurname || prev.familySurname || ''}`.trim(),
-            isValidProfileImageUrl(rawCit.avatarUrl) ? rawCit.avatarUrl : prev.avatarUrl || ''
-          ) || '',
-        coverUrl: isValidProfileImageUrl(rawCit.coverUrl) ? rawCit.coverUrl : prev.coverUrl || '',
-        coverPosition: rawCit.coverPosition || prev.coverPosition || 'top',
-        balanceGBP: Math.max(prev.balanceGBP || 0, rawCit.balanceGBP || 0),
-        ukIdNumber: rawCit.ukIdNumber || prev.ukIdNumber || '',
-        approvedBar: Boolean(prev.approvedBar || rawCit.approvedBar),
-      });
+      const prevScore = scoreCitizenCanonical(prev);
+      const nextScore = scoreCitizenCanonical(rawCit);
+      const nextWins =
+        nextScore !== prevScore
+          ? nextScore > prevScore
+          : (rawCit.createdAt || Number.MAX_SAFE_INTEGER) < (prev.createdAt || Number.MAX_SAFE_INTEGER);
+      const winner = nextWins ? rawCit : prev;
+      const loser = nextWins ? prev : rawCit;
+      const winnerDocId = nextWins ? docId : (primaryDocIdByUserId.get(prev.userId) || prev.userId);
+      const merged = mergeCitizenPair(winner, loser);
+
+      mergedCitizensMap.set(merged.userId, merged);
+      primaryDocIdByUserId.set(merged.userId, winnerDocId);
+      registerResolvedPlayerDocId(merged.userId, winnerDocId);
     }
   }
 
@@ -1682,32 +1946,51 @@ function assembleSnapshotFromSlices(
 
   const citizens = Array.from(mergedCitizensMap.values())
     .map((c) => {
-      if (c.isRoyalty) return c;
-      const passedAt = passedBarAttemptByUser.get(c.userId);
-      if (passedAt && !c.approvedBar) {
-        const resolvedAt = c.barApprovedAt || passedAt;
-        barHealTargets.push({ userId: c.userId, approvedAt: resolvedAt });
+      let next = c;
+      if (!next.isRoyalty && next.approvalStatus === 'pending' && activeOfficeIds.has(next.userId)) {
+        next = { ...next, approvalStatus: 'approved' };
+      }
+      if (next.isRoyalty) return next;
+      const passedAt = passedBarAttemptByUser.get(next.userId);
+      if (passedAt && !next.approvedBar) {
+        const resolvedAt = next.barApprovedAt || passedAt;
+        barHealTargets.push({ userId: next.userId, approvedAt: resolvedAt });
         return {
-          ...c,
+          ...next,
           approvedBar: true,
           barApprovedAt: resolvedAt,
         };
       }
-      return c;
+      return next;
     })
     .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
 
   const bundleAuthUser = getFirebaseBundle()?.auth?.currentUser;
-  let currentUser = playerUid ? citizens.find((c) => c.userId === playerUid) || null : null;
-  if (!currentUser && playerUid) {
-    currentUser = citizens.find((c) => c.userId === playerUid || c.uid === playerUid) || null;
-  }
-  if (!currentUser && bundleAuthUser && !bundleAuthUser.isAnonymous) {
-    const authEmail = (bundleAuthUser.email || '').trim().toLowerCase();
-    currentUser =
-      citizens.find((c) => c.uid === bundleAuthUser.uid || c.userId === bundleAuthUser.uid) ||
-      (authEmail ? citizens.find((c) => (c.email || '').trim().toLowerCase() === authEmail) : undefined) ||
-      null;
+  const resolvedPlayerUid = typeof playerUid === 'string' && playerUid.trim() ? playerUid.trim() : null;
+  const resolvedAuthUid =
+    bundleAuthUser && !bundleAuthUser.isAnonymous ? bundleAuthUser.uid : null;
+  const authEmail =
+    bundleAuthUser && !bundleAuthUser.isAnonymous
+      ? (bundleAuthUser.email || '').trim().toLowerCase()
+      : '';
+
+  const byAuthEmail = authEmail
+    ? citizens
+        .filter((c) => (c.email || '').trim().toLowerCase() === authEmail)
+        .sort((a, b) => scoreCitizenCanonical(b) - scoreCitizenCanonical(a))[0] || null
+    : null;
+  const byPlayerUid = resolvedPlayerUid
+    ? citizens.find((c) => c.userId === resolvedPlayerUid || c.uid === resolvedPlayerUid) || null
+    : null;
+  const byAuthUid = resolvedAuthUid
+    ? citizens.find((c) => c.userId === resolvedAuthUid || c.uid === resolvedAuthUid) || null
+    : null;
+
+  let currentUser: Citizen | null = null;
+  if (byAuthEmail && (!byPlayerUid || scoreCitizenCanonical(byAuthEmail) > scoreCitizenCanonical(byPlayerUid))) {
+    currentUser = byAuthEmail;
+  } else {
+    currentUser = byPlayerUid || byAuthEmail || byAuthUid || null;
   }
   if (barHealTargets.length > 0) {
     persistBarApprovalsHealIfNeeded(

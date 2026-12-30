@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
   serverTimestamp,
   setDoc,
@@ -13,7 +14,12 @@ import {
   recoverBrowserProfileMedia,
   saveBrowserProfileMediaBackup,
 } from '../utils/profileMedia';
-import { docToCitizen, registerResolvedPlayerDocId, writeStoredPlayerUid } from './firestoreSync';
+import {
+  collectActiveOfficeUserIdsFromRawDocs,
+  docToCitizen,
+  registerResolvedPlayerDocId,
+  writeStoredPlayerUid,
+} from './firestoreSync';
 
 export const WILLIAM_WINDSOR_EMAIL = 'joaovictortav947@gmail.com';
 export const RODRIGO_WINDSOR_EMAIL = 'lpsoares290830@gmail.com';
@@ -132,31 +138,6 @@ function isRodrigoWindsorDoc(data: Record<string, unknown>, docId: string, clean
   if (politicalName.includes('rodrigo windsor')) return true;
   if (docId.toLowerCase().includes('rodrigowindsor')) return true;
   return false;
-}
-
-function mergeNonDestructiveArrays(primaryArr: unknown, fallbackArr: unknown): unknown[] {
-  const a = Array.isArray(primaryArr) ? primaryArr : [];
-  const b = Array.isArray(fallbackArr) ? fallbackArr : [];
-  if (a.length === 0) return b;
-  if (b.length === 0) return a;
-  const result = [...a];
-  for (const item of b) {
-    if (typeof item === 'string' || typeof item === 'number') {
-      if (!result.includes(item)) result.push(item);
-    } else if (item && typeof item === 'object') {
-      const id = (item as Record<string, unknown>).id || (item as Record<string, unknown>).userId || (item as Record<string, unknown>).bankId;
-      if (id && !result.some((r) => r && typeof r === 'object' && (((r as Record<string, unknown>).id === id) || ((r as Record<string, unknown>).userId === id) || ((r as Record<string, unknown>).bankId === id)))) {
-        result.push(item);
-      }
-    }
-  }
-  return result;
-}
-
-function mergeStringField(primaryVal: unknown, fallbackVal: unknown): string {
-  const p = typeof primaryVal === 'string' ? primaryVal.trim() : '';
-  const f = typeof fallbackVal === 'string' ? fallbackVal.trim() : '';
-  return p || f;
 }
 
 function isWilliamIdentityMatch(name?: unknown, handle?: unknown, id?: unknown): boolean {
@@ -438,9 +419,10 @@ async function reconstructSpecialPlayerFromArchive(
     }
 
     const createdMs = best.earliestCreatedAt || Date.now();
+    const isRealAuthUid = Boolean(authUid && !authUid.startsWith('cit_'));
     const restoredPayload: Record<string, unknown> = {
       userId: best.userId,
-      ...(authUid ? { uid: authUid } : {}),
+      ...(isRealAuthUid ? { uid: authUid } : {}),
       email: targetEmail,
       politicalName: best.politicalName || targetName,
       handle: best.handle || targetHandle,
@@ -489,13 +471,40 @@ async function reconstructSpecialPlayerFromArchive(
  * 4. Consolida Camila Windsor (`ruthzinha2002@gmail.com`) mantendo o perfil mais antigo e com maior saldo.
  * 5. Para qualquer jogador, faz merge não-destrutivo de fotos (avatar/capa), bio, documentos e saldos sem apagar dados reais.
  */
+const recoveryInFlight = new Map<string, Promise<Citizen | null>>();
+
 export async function recoverAndDeduplicatePlayer(user: {
   uid: string;
   email?: string | null;
   displayName?: string | null;
   photoURL?: string | null;
+  isAnonymous?: boolean;
 }): Promise<Citizen | null> {
   const cleanEmail = normalizePlayerEmail(user.email);
+  if (!cleanEmail) return null;
+
+  const lockKey = `${cleanEmail}::${user.uid}::${user.isAnonymous ? 'anon' : 'auth'}`;
+  const inFlight = recoveryInFlight.get(lockKey);
+  if (inFlight) return inFlight;
+
+  const task = runRecoverAndDeduplicatePlayer({ ...user, cleanEmail }).finally(() => {
+    if (recoveryInFlight.get(lockKey) === task) {
+      recoveryInFlight.delete(lockKey);
+    }
+  });
+  recoveryInFlight.set(lockKey, task);
+  return task;
+}
+
+async function runRecoverAndDeduplicatePlayer(user: {
+  uid: string;
+  cleanEmail: string;
+  email?: string | null;
+  displayName?: string | null;
+  photoURL?: string | null;
+  isAnonymous?: boolean;
+}): Promise<Citizen | null> {
+  const cleanEmail = user.cleanEmail;
   if (!cleanEmail) return null;
 
   const isAdminEmail = cleanEmail === ROYAL_ADMIN_EMAIL;
@@ -511,12 +520,20 @@ export async function recoverAndDeduplicatePlayer(user: {
     return null;
   }
 
-  const [legacyCitizensSnap, privateCitizensSnap, postsSnap, extrasRentalsSnap] = await Promise.all([
-    getDocs(collection(db, 'citizens')).catch(() => null),
-    getDocs(collection(db, 'citizens_private')).catch(() => null),
-    isSpecialHistoryEmail ? getDocs(collection(db, 'posts')).catch(() => null) : Promise.resolve(null),
-    isSpecialHistoryEmail ? getDocs(collection(db, 'extras')).catch(() => null) : Promise.resolve(null),
-  ]);
+  const [legacyCitizensSnap, privateCitizensSnap, cargosSnap, mundoSnap, postsSnap, extrasRentalsSnap] =
+    await Promise.all([
+      getDocs(collection(db, 'citizens')).catch(() => null),
+      getDocs(collection(db, 'citizens_private')).catch(() => null),
+      getDoc(doc(db, 'cargos', 'westminster')).catch(() => null),
+      getDoc(doc(db, 'mundo_estado', 'reino_unido')).catch(() => null),
+      isSpecialHistoryEmail ? getDocs(collection(db, 'posts')).catch(() => null) : Promise.resolve(null),
+      isSpecialHistoryEmail ? getDocs(collection(db, 'extras')).catch(() => null) : Promise.resolve(null),
+    ]);
+
+  const activeOfficeIds = collectActiveOfficeUserIdsFromRawDocs(
+    cargosSnap && cargosSnap.exists() ? (cargosSnap.data() as Record<string, unknown>) : null,
+    mundoSnap && mundoSnap.exists() ? (mundoSnap.data() as Record<string, unknown>) : null
+  );
 
   const rentalsCountByOwner = new Map<string, number>();
   if (extrasRentalsSnap) {
@@ -545,7 +562,7 @@ export async function recoverAndDeduplicatePlayer(user: {
     }
   }
 
-  // Conta postagens existentes por authorId para identificar com precisão o perfil original do William Windsor
+  // Conta postagens existentes por authorId para identificar com precisão perfis originais
   const postsCountByAuthor = new Map<string, number>();
   if (postsSnap) {
     for (const p of postsSnap.docs) {
@@ -565,6 +582,9 @@ export async function recoverAndDeduplicatePlayer(user: {
     score: number;
     createdAt: number;
     postsCount: number;
+    rentalsOwnedCount: number;
+    hasActiveOffice: boolean;
+    isApproved: boolean;
     isCamilaOrRoyalty: boolean;
     isWilliamProfile: boolean;
     isRodrigoProfile: boolean;
@@ -574,7 +594,7 @@ export async function recoverAndDeduplicatePlayer(user: {
   const allCamilaDocs: CandidateDoc[] = [];
   const allWilliamDocs: CandidateDoc[] = [];
   const allRodrigoDocs: CandidateDoc[] = [];
-  let uidDoc: CandidateDoc | null = null;
+  const matchedUidDocs: CandidateDoc[] = [];
 
   const processSnapDocs = (
     docsList: typeof snap.docs,
@@ -599,10 +619,22 @@ export async function recoverAndDeduplicatePlayer(user: {
         rentalsCountByOwner.get(d.id) || 0,
         rentalsCountByOwner.get(cit.userId) || 0
       );
+      const hasActiveOffice =
+        activeOfficeIds.has(d.id) || activeOfficeIds.has(cit.userId);
+      const rawStatusLower = String(data.status || data.Status || '').trim().toLowerCase();
+      const isApproved =
+        cit.isRoyalty ||
+        cit.approvalStatus === 'approved' ||
+        data.aprovado === true ||
+        ['ativo', 'aprovado', 'approved', 'active'].includes(rawStatusLower);
+
       const exactWilliamName = politicalName.trim() === 'william windsor';
       const exactRodrigoName = politicalName.trim() === 'rodrigo windsor';
 
       let score = sourceCollection === 'jogadores' ? 5 : 0;
+      if (hasActiveOffice) score += 1000;
+      if (isApproved) score += 400;
+      if (cit.approvalStatus === 'rejected') score -= 1000;
       if (cit.royalHouseRole === 'Monarca Soberano(a)' || royalRole.includes('monarca')) score += 100;
       if (cit.isRoyalty) score += 50;
       if (cit.isRoyalMember) score += 30;
@@ -637,13 +669,16 @@ export async function recoverAndDeduplicatePlayer(user: {
         score,
         createdAt: ts,
         postsCount,
+        rentalsOwnedCount,
+        hasActiveOffice,
+        isApproved,
         isCamilaOrRoyalty: isCamila && (cit.isRoyalty || politicalName.includes('camila windsor')),
         isWilliamProfile: isWilliam,
         isRodrigoProfile: isRodrigo,
       };
 
       if (sourceCollection === 'jogadores' && (d.id === user.uid || data.userId === user.uid || data.uid === user.uid)) {
-        uidDoc = candidate;
+        matchedUidDocs.push(candidate);
       }
       if (docEmails.includes(cleanEmail) || privateEmailUserIds.has(d.id) || privateEmailUserIds.has(cit.userId)) {
         emailMatchedDocs.push(candidate);
@@ -694,9 +729,16 @@ export async function recoverAndDeduplicatePlayer(user: {
     }
   }
 
-  if (uidDoc && !candidates.some((c) => c.id === uidDoc!.id && c.sourceCollection === 'jogadores')) {
-    if (candidates.length > 0 && (userIsCamilaOrAdmin || userIsWilliam || userIsRodrigo)) {
-      candidates.push(uidDoc);
+  const hasRealAuthUid = Boolean(!user.isAnonymous && user.uid && !user.uid.startsWith('cit_'));
+  if (hasRealAuthUid) {
+    for (const uidDoc of matchedUidDocs) {
+      if (!candidates.some((c) => c.id === uidDoc.id && c.sourceCollection === 'jogadores')) {
+        const uidEmails = extractAllEmailsFromDoc(uidDoc.data);
+        const uidMatchesEmail = uidEmails.length === 0 || uidEmails.includes(cleanEmail);
+        if (uidMatchesEmail) {
+          candidates.push(uidDoc);
+        }
+      }
     }
   }
 
@@ -704,7 +746,7 @@ export async function recoverAndDeduplicatePlayer(user: {
     if (isWilliamEmail || isRodrigoEmail) {
       const reconstructed = await reconstructSpecialPlayerFromArchive(
         isWilliamEmail ? 'william' : 'rodrigo',
-        user.uid
+        hasRealAuthUid ? user.uid : undefined
       );
       if (reconstructed) {
         writeStoredPlayerUid(reconstructed.userId);
@@ -720,29 +762,34 @@ export async function recoverAndDeduplicatePlayer(user: {
     return null;
   }
 
-  // Ordena para eleger o perfil original mais completo:
-  // - Para William/Rodrigo Windsor: prioriza quem tem posts/cargos e perfil mais antigo/rico.
-  // - Para Camila / demais jogadores: prioriza maior saldo, createdAt mais antigo e maior riqueza de dados.
+  // Ordena para eleger o registro correspondente principal do jogador sem esconder outros cidadãos:
+  // 1. Detentor de cargo/assento ativo no Reino Unido
+  // 2. Conta já aprovada
+  // 3. Riqueza histórica (posts, imóveis, documentos, score) e data de criação mais antiga
   candidates.sort((a, b) => {
+    if (userIsCamilaOrAdmin && b.isCamilaOrRoyalty !== a.isCamilaOrRoyalty) {
+      return Number(b.isCamilaOrRoyalty) - Number(a.isCamilaOrRoyalty);
+    }
+    if (b.hasActiveOffice !== a.hasActiveOffice) {
+      return Number(b.hasActiveOffice) - Number(a.hasActiveOffice);
+    }
+    if (b.isApproved !== a.isApproved) {
+      return Number(b.isApproved) - Number(a.isApproved);
+    }
     if ((userIsWilliam || userIsRodrigo) && !userIsCamilaOrAdmin) {
       if (b.postsCount !== a.postsCount) return b.postsCount - a.postsCount;
-      if (b.score !== a.score) return b.score - a.score;
-      if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
-      return b.balance - a.balance;
+      if (b.rentalsOwnedCount !== a.rentalsOwnedCount) return b.rentalsOwnedCount - a.rentalsOwnedCount;
     }
-    if (b.balance !== a.balance) return b.balance - a.balance;
+    if (b.score !== a.score) return b.score - a.score;
     if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
-    return b.score - a.score;
+    return b.balance - a.balance;
   });
 
   const primary = candidates[0];
-  const duplicates = candidates.slice(1);
 
-  // Resgata avatarUrl e coverUrl não vazios dentre TODAS as candidatas, backup local do navegador e Firebase Auth
-  let rescuedAvatarUrl =
-    candidates.find((c) => isValidProfileImageUrl(c.citizen.avatarUrl))?.citizen.avatarUrl || '';
-  let rescuedCoverUrl =
-    candidates.find((c) => isValidProfileImageUrl(c.citizen.coverUrl))?.citizen.coverUrl || '';
+  // Resgata apenas avatarUrl e coverUrl se faltarem no perfil principal
+  let rescuedAvatarUrl = isValidProfileImageUrl(primary.citizen.avatarUrl) ? primary.citizen.avatarUrl : '';
+  let rescuedCoverUrl = isValidProfileImageUrl(primary.citizen.coverUrl) ? primary.citizen.coverUrl : '';
 
   if (!rescuedAvatarUrl || !rescuedCoverUrl) {
     const browserRecovered = await recoverBrowserProfileMedia({
@@ -762,132 +809,100 @@ export async function recoverAndDeduplicatePlayer(user: {
     rescuedAvatarUrl = user.photoURL.trim();
   }
 
-  // Merge não-destrutivo de campos importantes das duplicatas
-  let mergedBio = primary.citizen.bio || '';
-  let mergedSlogan = primary.citizen.slogan || '';
-  let mergedUkId = primary.citizen.ukIdNumber || '';
-  let mergedHandle = primary.citizen.handle || '';
-  let mergedBalance = primary.balance;
-  let mergedSavings = primary.citizen.savingsGBP || 0;
-  let mergedApprovedBar = Boolean(primary.citizen.approvedBar);
-  let mergedIsRoyalty = Boolean(primary.citizen.isRoyalty);
-  let mergedIsRoyalMember = Boolean(primary.citizen.isRoyalMember);
-  let mergedRoyalTitle = primary.citizen.royalTitle || '';
-  let mergedRoyalHouseRole = primary.citizen.royalHouseRole || '';
-  let mergedCourses = primary.citizen.coursesCompleted || [];
-  let mergedDiplomas = primary.citizen.universityDiplomas || [];
-  let mergedProps = primary.citizen.ownedProperties || [];
-  let mergedFamilyLinks = primary.citizen.familyLinks || [];
-  let mergedFollowing = primary.citizen.followingIds || [];
-  let mergedBankAccounts = primary.citizen.bankAccounts || [];
-  let earliestCreatedAt = primary.createdAt;
+  const preservedUserId = primary.citizen.userId || primary.id;
+  const canonicalDocId = primary.sourceCollection === 'jogadores' ? primary.id : preservedUserId;
+  const primaryExistingEmails = extractAllEmailsFromDoc(primary.data);
+  const shouldBeApproved =
+    userIsCamilaOrAdmin ||
+    userIsWilliam ||
+    userIsRodrigo ||
+    primary.isApproved ||
+    primary.hasActiveOffice;
 
-  for (const dup of duplicates) {
-    mergedBio = mergeStringField(mergedBio, dup.citizen.bio);
-    mergedSlogan = mergeStringField(mergedSlogan, dup.citizen.slogan);
-    mergedUkId = mergeStringField(mergedUkId, dup.citizen.ukIdNumber);
-    mergedHandle = mergeStringField(mergedHandle, dup.citizen.handle);
-    if (dup.balance > mergedBalance) mergedBalance = dup.balance;
-    if ((dup.citizen.savingsGBP || 0) > mergedSavings) mergedSavings = dup.citizen.savingsGBP || 0;
-    mergedApprovedBar = mergedApprovedBar || Boolean(dup.citizen.approvedBar);
-    mergedIsRoyalty = mergedIsRoyalty || Boolean(dup.citizen.isRoyalty);
-    mergedIsRoyalMember = mergedIsRoyalMember || Boolean(dup.citizen.isRoyalMember);
-    mergedRoyalTitle = mergeStringField(mergedRoyalTitle, dup.citizen.royalTitle);
-    mergedRoyalHouseRole = mergeStringField(mergedRoyalHouseRole, dup.citizen.royalHouseRole);
-    mergedCourses = mergeNonDestructiveArrays(mergedCourses, dup.citizen.coursesCompleted) as string[];
-    mergedDiplomas = mergeNonDestructiveArrays(mergedDiplomas, dup.citizen.universityDiplomas) as NonNullable<Citizen['universityDiplomas']>;
-    mergedProps = mergeNonDestructiveArrays(mergedProps, dup.citizen.ownedProperties) as string[];
-    mergedFamilyLinks = mergeNonDestructiveArrays(mergedFamilyLinks, dup.citizen.familyLinks) as NonNullable<Citizen['familyLinks']>;
-    mergedFollowing = mergeNonDestructiveArrays(mergedFollowing, dup.citizen.followingIds) as string[];
-    mergedBankAccounts = mergeNonDestructiveArrays(mergedBankAccounts, dup.citizen.bankAccounts) as NonNullable<Citizen['bankAccounts']>;
-    if (dup.createdAt && dup.createdAt < earliestCreatedAt) {
-      earliestCreatedAt = dup.createdAt;
-    }
-  }
-
-  // Preserva o userId ORIGINAL do perfil para manter 100% das postagens, cargos e registros ativos
-  const preservedUserId = userIsCamilaOrAdmin ? user.uid : (primary.citizen.userId || primary.id);
-  const canonicalDocId = userIsCamilaOrAdmin
-    ? user.uid
-    : primary.sourceCollection === 'jogadores'
-    ? primary.id
-    : preservedUserId;
-
-  const migratedPayload: Record<string, unknown> = {
-    ...primary.data,
-    userId: preservedUserId,
-    uid: user.uid,
-    email: cleanEmail,
-    ...(rescuedAvatarUrl ? { avatarUrl: rescuedAvatarUrl } : {}),
-    ...(rescuedCoverUrl ? { coverUrl: rescuedCoverUrl } : {}),
-    ...(mergedBio ? { bio: mergedBio } : {}),
-    ...(mergedSlogan ? { slogan: mergedSlogan } : {}),
-    ...(mergedUkId ? { ukIdNumber: mergedUkId } : {}),
-    ...(mergedHandle ? { handle: mergedHandle } : {}),
-    balanceGBP: mergedBalance > 0 ? mergedBalance : primary.citizen.balanceGBP,
-    savingsGBP: mergedSavings,
-    approvedBar: mergedApprovedBar,
-    isRoyalty: userIsCamilaOrAdmin ? true : mergedIsRoyalty,
-    isRoyalMember: userIsCamilaOrAdmin ? true : mergedIsRoyalMember,
-    ...(mergedRoyalTitle ? { royalTitle: mergedRoyalTitle } : {}),
-    ...(mergedRoyalHouseRole ? { royalHouseRole: mergedRoyalHouseRole } : {}),
-    coursesCompleted: mergedCourses,
-    universityDiplomas: mergedDiplomas,
-    ownedProperties: mergedProps,
-    familyLinks: mergedFamilyLinks,
-    followingIds: mergedFollowing,
-    bankAccounts: mergedBankAccounts,
-    createdAt: primary.data.createdAt || serverTimestamp(),
-    createdAtMs: earliestCreatedAt,
-    updatedAtMs: Date.now(),
-    updatedAt: serverTimestamp(),
-  };
-
-  if (userIsCamilaOrAdmin) {
-    migratedPayload.approvalStatus = 'approved';
-    migratedPayload.status = 'aprovado';
-    migratedPayload.aprovado = true;
-  } else if (userIsWilliam || userIsRodrigo) {
-    migratedPayload.approvalStatus = 'approved';
-    migratedPayload.status = 'aprovado';
-    migratedPayload.aprovado = true;
-    const suspensoAte = Number(primary.data.suspensoAte || 0);
-    if ((primary.citizen.suspended || primary.citizen.suspenso) && suspensoAte <= Date.now()) {
-      migratedPayload.suspended = false;
-      migratedPayload.suspenso = false;
-      migratedPayload.motivoSuspensao = '';
-      migratedPayload.suspensoAte = 0;
-      migratedPayload.suspensoDias = 0;
-    }
-  }
+  const existingRawStatus = String(primary.data.status || primary.data.Status || '').trim().toLowerCase();
+  const activeStatusValues = new Set(['ativo', 'aprovado', 'approved', 'active']);
+  const canClientWriteApprovedStatus =
+    isAdminEmail ||
+    !('status' in primary.data) ||
+    activeStatusValues.has(existingRawStatus);
 
   let finalDocId = canonicalDocId;
-  try {
-    await setDoc(doc(db, 'jogadores', canonicalDocId), migratedPayload, { merge: true });
-    finalDocId = canonicalDocId;
-  } catch (migErr) {
-    console.warn('Erro ao consolidar conta em canonicalDocId, tentando updateDoc:', migErr);
-    if (primary.sourceCollection === 'jogadores') {
-      try {
-        await updateDoc(doc(db, 'jogadores', primary.id), {
-          uid: user.uid,
-          email: cleanEmail,
-          ...(rescuedAvatarUrl ? { avatarUrl: rescuedAvatarUrl } : {}),
-          ...(rescuedCoverUrl ? { coverUrl: rescuedCoverUrl } : {}),
-          updatedAtMs: Date.now(),
-          updatedAt: serverTimestamp(),
-        });
-        finalDocId = primary.id;
-      } catch (upErr) {
-        console.warn('Erro ao atualizar uid/email no doc original:', upErr);
+
+  if (primary.sourceCollection === 'citizens') {
+    const legacyMigrationPayload: Record<string, unknown> = {
+      ...primary.data,
+      userId: preservedUserId,
+      ...(hasRealAuthUid ? { uid: user.uid } : {}),
+      email: primary.citizen.email || cleanEmail,
+      ...(rescuedAvatarUrl && !isValidProfileImageUrl(primary.data.avatarUrl) ? { avatarUrl: rescuedAvatarUrl } : {}),
+      ...(rescuedCoverUrl && !isValidProfileImageUrl(primary.data.coverUrl) ? { coverUrl: rescuedCoverUrl } : {}),
+      ...(shouldBeApproved
+        ? {
+            approvalStatus: 'approved',
+            status: 'aprovado',
+            aprovado: true,
+          }
+        : {}),
+      createdAt: primary.data.createdAt || serverTimestamp(),
+      createdAtMs: primary.createdAt,
+      updatedAtMs: Date.now(),
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(doc(db, 'jogadores', canonicalDocId), legacyMigrationPayload, { merge: true }).catch(() => {});
+  } else {
+    // No documento `jogadores` já existente, aplica APENAS correções mínimas e nunca sobrescreve dados do perfil!
+    const safePatch: Record<string, unknown> = {};
+    if (primaryExistingEmails.length === 0 && cleanEmail) {
+      safePatch.email = cleanEmail;
+    }
+    if (hasRealAuthUid && primary.citizen.uid !== user.uid) {
+      safePatch.uid = user.uid;
+    }
+    if (rescuedAvatarUrl && !isValidProfileImageUrl(primary.data.avatarUrl)) {
+      safePatch.avatarUrl = rescuedAvatarUrl;
+    }
+    if (rescuedCoverUrl && !isValidProfileImageUrl(primary.data.coverUrl)) {
+      safePatch.coverUrl = rescuedCoverUrl;
+    }
+    if (userIsCamilaOrAdmin) {
+      if (!primary.citizen.isRoyalty) safePatch.isRoyalty = true;
+      if (!primary.citizen.isRoyalMember) safePatch.isRoyalMember = true;
+      if (primary.citizen.approvalStatus !== 'approved') {
+        safePatch.approvalStatus = 'approved';
+        safePatch.status = 'aprovado';
+        safePatch.aprovado = true;
+      }
+    } else if (shouldBeApproved && primary.citizen.approvalStatus !== 'approved' && primary.citizen.approvalStatus !== 'rejected') {
+      safePatch.approvalStatus = 'approved';
+      safePatch.aprovado = true;
+      if (canClientWriteApprovedStatus) {
+        safePatch.status = activeStatusValues.has(existingRawStatus) ? primary.data.status : 'aprovado';
       }
     }
+    if (userIsWilliam || userIsRodrigo) {
+      const suspensoAte = Number(primary.data.suspensoAte || 0);
+      if ((primary.citizen.suspended || primary.citizen.suspenso) && suspensoAte <= Date.now()) {
+        safePatch.suspended = false;
+        safePatch.suspenso = false;
+        safePatch.motivoSuspensao = '';
+        safePatch.suspensoAte = 0;
+        safePatch.suspensoDias = 0;
+      }
+    }
+
+    if (Object.keys(safePatch).length > 0) {
+      safePatch.updatedAtMs = Date.now();
+      safePatch.updatedAt = serverTimestamp();
+      try {
+        await updateDoc(doc(db, 'jogadores', primary.id), safePatch);
+      } catch {
+        await setDoc(doc(db, 'jogadores', primary.id), safePatch, { merge: true }).catch(() => {});
+      }
+    }
+    finalDocId = primary.id;
   }
 
-  // Blindagem definitiva: nunca excluir documentos de `jogadores` automaticamente.
-  // Todos os registros existentes são preservados intactos; apenas mesclamos campos ausentes.
-
-  if (userIsCamilaOrAdmin) {
+  if (userIsCamilaOrAdmin && hasRealAuthUid) {
     try {
       await setDoc(
         doc(db, 'mundo_estado', 'reino_unido'),
@@ -924,28 +939,13 @@ export async function recoverAndDeduplicatePlayer(user: {
   const finalCitizen: Citizen = {
     ...primary.citizen,
     userId: preservedUserId,
-    uid: user.uid,
-    email: cleanEmail,
-    avatarUrl: rescuedAvatarUrl || primary.citizen.avatarUrl || '',
-    coverUrl: rescuedCoverUrl || primary.citizen.coverUrl || '',
-    bio: mergedBio || primary.citizen.bio || '',
-    slogan: mergedSlogan || primary.citizen.slogan || '',
-    ukIdNumber: mergedUkId || primary.citizen.ukIdNumber || '',
-    handle: mergedHandle || primary.citizen.handle,
-    balanceGBP: mergedBalance > 0 ? mergedBalance : primary.citizen.balanceGBP,
-    savingsGBP: mergedSavings,
-    approvedBar: mergedApprovedBar,
-    isRoyalty: userIsCamilaOrAdmin ? true : mergedIsRoyalty,
-    isRoyalMember: userIsCamilaOrAdmin ? true : mergedIsRoyalMember,
-    royalTitle: mergedRoyalTitle,
-    royalHouseRole: mergedRoyalHouseRole,
-    coursesCompleted: mergedCourses,
-    universityDiplomas: mergedDiplomas,
-    ownedProperties: mergedProps,
-    familyLinks: mergedFamilyLinks,
-    followingIds: mergedFollowing,
-    bankAccounts: mergedBankAccounts,
-    createdAt: earliestCreatedAt,
+    ...(hasRealAuthUid ? { uid: user.uid } : {}),
+    email: primary.citizen.email || cleanEmail,
+    ...(rescuedAvatarUrl && !primary.citizen.avatarUrl ? { avatarUrl: rescuedAvatarUrl } : {}),
+    ...(rescuedCoverUrl && !primary.citizen.coverUrl ? { coverUrl: rescuedCoverUrl } : {}),
+    ...(shouldBeApproved && primary.citizen.approvalStatus !== 'rejected'
+      ? { approvalStatus: 'approved' as const }
+      : {}),
     ...(userIsCamilaOrAdmin
       ? {
           isRoyalty: true,
@@ -1106,16 +1106,22 @@ export async function healAndReconstructMissingPlayers(): Promise<MissingPlayers
   const result: MissingPlayersRecoveryResult = { healedCount: 0, reconstructedNames: [] };
   const nowMs = Date.now();
   try {
-    const [jogadoresSnap, legacySnap, bannedSnap, postsSnap, extrasSnap, billsSnap, candsSnap] =
+    const [jogadoresSnap, legacySnap, bannedSnap, cargosSnap, mundoSnap, postsSnap, extrasSnap, billsSnap, candsSnap] =
       await Promise.all([
         getDocs(collection(db, 'jogadores')),
         getDocs(collection(db, 'citizens')).catch(() => null),
         getDocs(collection(db, 'emails_banidos')).catch(() => null),
+        getDoc(doc(db, 'cargos', 'westminster')).catch(() => null),
+        getDoc(doc(db, 'mundo_estado', 'reino_unido')).catch(() => null),
         getDocs(collection(db, 'posts')).catch(() => null),
         getDocs(collection(db, 'extras')).catch(() => null),
         getDocs(collection(db, 'leis')).catch(() => null),
         getDocs(collection(db, 'candidatos')).catch(() => null),
       ]);
+
+    const cargosRaw = cargosSnap && cargosSnap.exists() ? (cargosSnap.data() as Record<string, unknown>) : null;
+    const mundoRaw = mundoSnap && mundoSnap.exists() ? (mundoSnap.data() as Record<string, unknown>) : null;
+    const activeOfficeIds = collectActiveOfficeUserIdsFromRawDocs(cargosRaw, mundoRaw);
 
     // 1. Lista de banidos permanentes (nunca recriar nem desbloquear)
     const bannedEmails = new Set<string>();
@@ -1519,9 +1525,15 @@ export async function healAndReconstructMissingPlayers(): Promise<MissingPlayers
       }
     }
 
+    // 4i. Cargos ativos em `cargos/westminster` e `mundo_estado/reino_unido`
+    for (const officeUserId of activeOfficeIds) {
+      ensureEvidence(officeUserId, 500);
+    }
+
     const hasStrongEvidence = (ev: PlayerEvidence): boolean =>
       Boolean(
         ev.legacyData ||
+          activeOfficeIds.has(ev.userId) ||
           ev.personalPostsCount > 0 ||
           ev.rentalsCount > 0 ||
           ev.companiesCount > 0 ||
@@ -1531,11 +1543,13 @@ export async function healAndReconstructMissingPlayers(): Promise<MissingPlayers
           ev.barAttemptsCount > 0
       );
 
-    // 5. Curar jogadores JÁ existentes em `jogadores` (sem sobrescrever saldos nem fotos válidas)
+    // 5. Cura não-destrutiva de jogadores JÁ existentes em `jogadores` (sem apagar nem ocultar contas/famílias)
     for (const entry of existingEntries) {
       if (isBannedIdentity(entry.emails, entry.citizen.politicalName)) continue;
 
       const patch: Record<string, unknown> = {};
+      const hasActiveOffice =
+        activeOfficeIds.has(entry.docId) || activeOfficeIds.has(entry.citizen.userId);
       const isWilliam = isWilliamWindsorDoc(entry.data, entry.docId, WILLIAM_WINDSOR_EMAIL);
       const isRodrigo = isRodrigoIdentityMatch(
         entry.citizen.politicalName,
@@ -1561,10 +1575,10 @@ export async function healAndReconstructMissingPlayers(): Promise<MissingPlayers
         }
       }
 
-      if (isWilliam && !entry.emails.includes(WILLIAM_WINDSOR_EMAIL)) {
+      if (isWilliam && entry.emails.length === 0) {
         patch.email = WILLIAM_WINDSOR_EMAIL;
       }
-      if (isRodrigo && !entry.emails.includes(RODRIGO_WINDSOR_EMAIL)) {
+      if (isRodrigo && entry.emails.length === 0) {
         patch.email = RODRIGO_WINDSOR_EMAIL;
       }
 
@@ -1619,10 +1633,11 @@ export async function healAndReconstructMissingPlayers(): Promise<MissingPlayers
         patch.suspensoDias = 0;
       }
 
-      if (
-        entry.citizen.approvalStatus !== 'approved' &&
-        (hasHistory || isWilliam || isRodrigo)
-      ) {
+      const shouldAutoApprove =
+        (entry.citizen.approvalStatus === 'pending' && (hasHistory || hasActiveOffice)) ||
+        (entry.citizen.approvalStatus !== 'approved' && (hasActiveOffice || isWilliam || isRodrigo));
+
+      if (shouldAutoApprove) {
         patch.approvalStatus = 'approved';
         patch.status = 'aprovado';
         patch.aprovado = true;
@@ -1806,4 +1821,170 @@ export async function healAndReconstructMissingPlayers(): Promise<MissingPlayers
 export async function healWilliamWindsorAccountLink(): Promise<boolean> {
   const res = await healAndReconstructMissingPlayers();
   return res.healedCount > 0 || res.reconstructedNames.length > 0;
+}
+
+export interface CitizenRecoveryMatch {
+  userId: string;
+  docId: string;
+  politicalName: string;
+  handle?: string;
+  party: string;
+  maskedEmail?: string;
+  hasEmail: boolean;
+  isRoyalty: boolean;
+  approvalStatus: Citizen['approvalStatus'];
+}
+
+export function maskEmailForDisplay(email: string): string {
+  const clean = normalizePlayerEmail(email);
+  const atIdx = clean.indexOf('@');
+  if (atIdx <= 0) return '';
+  const local = clean.slice(0, atIdx);
+  const domain = clean.slice(atIdx + 1);
+  if (local.length <= 2) return `${local[0] || '*'}*@${domain}`;
+  return `${local.slice(0, 2)}***${local.slice(-1)}@${domain}`;
+}
+
+/**
+ * Localiza contas existentes em `jogadores` pelo Nome Político ou @usuário
+ * sem mesclar nem esconder membros de uma mesma família.
+ */
+export async function findExistingCitizenForRecovery(queryText: string): Promise<CitizenRecoveryMatch[]> {
+  const rawQuery = String(queryText || '').trim();
+  const normQuery = normalizeNameKey(rawQuery.replace(/^@+/, ''));
+  const handleQuery = normalizeHandleKey(rawQuery);
+  if (normQuery.length < 2 && handleQuery.length < 2) return [];
+
+  const [jogSnap, cargosSnap, mundoSnap] = await Promise.all([
+    getDocs(collection(db, 'jogadores')),
+    getDoc(doc(db, 'cargos', 'westminster')).catch(() => null),
+    getDoc(doc(db, 'mundo_estado', 'reino_unido')).catch(() => null),
+  ]);
+
+  const activeOfficeIds = collectActiveOfficeUserIdsFromRawDocs(
+    cargosSnap && cargosSnap.exists() ? (cargosSnap.data() as Record<string, unknown>) : null,
+    mundoSnap && mundoSnap.exists() ? (mundoSnap.data() as Record<string, unknown>) : null
+  );
+
+  const scored: Array<{ score: number; match: CitizenRecoveryMatch }> = [];
+
+  for (const d of jogSnap.docs) {
+    const data = d.data() as Record<string, unknown>;
+    const cit = docToCitizen(d.id, data);
+    const normName = normalizeNameKey(cit.politicalName);
+    const handleKey = normalizeHandleKey(cit.handle);
+
+    const exactName = normQuery.length >= 2 && normName === normQuery;
+    const exactHandle = handleQuery.length >= 2 && handleKey === handleQuery;
+    const startsName = normQuery.length >= 2 && normName.startsWith(normQuery);
+    const containsName = normQuery.length >= 3 && normName.includes(normQuery);
+    const containsHandle = handleQuery.length >= 3 && handleKey.includes(handleQuery);
+
+    if (!exactName && !exactHandle && !startsName && !containsName && !containsHandle) {
+      continue;
+    }
+
+    const emails = extractAllEmailsFromDoc(data);
+    const firstEmail = emails[0] || '';
+    let matchScore = 0;
+    if (exactName || exactHandle) matchScore += 500;
+    else if (startsName) matchScore += 250;
+    else matchScore += 100;
+    if (activeOfficeIds.has(d.id) || activeOfficeIds.has(cit.userId)) matchScore += 120;
+    if (cit.approvalStatus === 'approved') matchScore += 60;
+
+    scored.push({
+      score: matchScore,
+      match: {
+        userId: cit.userId || d.id,
+        docId: d.id,
+        politicalName: cit.politicalName,
+        handle: cit.handle,
+        party: cit.party || 'IND',
+        maskedEmail: firstEmail ? maskEmailForDisplay(firstEmail) : undefined,
+        hasEmail: emails.length > 0,
+        isRoyalty: Boolean(cit.isRoyalty),
+        approvalStatus: cit.approvalStatus,
+      },
+    });
+  }
+
+  return scored
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 12)
+    .map((item) => item.match);
+}
+
+/**
+ * Vincula um e-mail a um perfil existente que ainda não possuía e-mail salvo,
+ * sem alterar nenhum outro dado (nome, partido, saldo, família ou cargo).
+ */
+export async function linkEmailToExistingUnlinkedCitizen(
+  targetDocIdOrUserId: string,
+  email: string,
+  authUid?: string | null,
+  isAnonymous?: boolean
+): Promise<Citizen | null> {
+  const cleanEmail = normalizePlayerEmail(email);
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    throw new Error('Informe um e-mail válido para vincular à conta.');
+  }
+
+  const snap = await getDocs(collection(db, 'jogadores'));
+  const targetDoc = snap.docs.find((d) => {
+    const data = d.data() as Record<string, unknown>;
+    return d.id === targetDocIdOrUserId || data.userId === targetDocIdOrUserId;
+  });
+  if (!targetDoc) {
+    throw new Error('Perfil não encontrado no servidor.');
+  }
+
+  const data = targetDoc.data() as Record<string, unknown>;
+  const cit = docToCitizen(targetDoc.id, data);
+  const existingEmails = extractAllEmailsFromDoc(data);
+
+  if (cit.isRoyalty && cleanEmail !== ROYAL_ADMIN_EMAIL) {
+    throw new Error('Este perfil pertence à Família Real e só pode ser acessado pelo e-mail da Coroa.');
+  }
+
+  if (existingEmails.length > 0 && !existingEmails.includes(cleanEmail)) {
+    throw new Error(
+      `Este perfil já está vinculado ao e-mail ${maskEmailForDisplay(existingEmails[0])}. Entre com esse e-mail ou com o Google.`
+    );
+  }
+
+  const hasRealAuthUid = Boolean(!isAnonymous && authUid && !authUid.startsWith('cit_'));
+  const patch: Record<string, unknown> = {};
+  if (existingEmails.length === 0) {
+    patch.email = cleanEmail;
+  }
+  if (hasRealAuthUid && cit.uid !== authUid) {
+    patch.uid = authUid;
+  }
+
+  if (Object.keys(patch).length > 0) {
+    patch.updatedAtMs = Date.now();
+    patch.updatedAt = serverTimestamp();
+    try {
+      await updateDoc(doc(db, 'jogadores', targetDoc.id), patch);
+    } catch {
+      await setDoc(doc(db, 'jogadores', targetDoc.id), patch, { merge: true });
+    }
+  }
+
+  const updatedCitizen: Citizen = {
+    ...cit,
+    email: cit.email || cleanEmail,
+    ...(hasRealAuthUid ? { uid: authUid as string } : {}),
+  };
+
+  registerResolvedPlayerDocId(updatedCitizen.userId, targetDoc.id);
+  writeStoredPlayerUid(updatedCitizen.userId);
+  saveBrowserProfileMediaBackup(updatedCitizen);
+  try {
+    window.localStorage.setItem('reino_unido_local_citizen_v1', JSON.stringify(updatedCitizen));
+  } catch {
+    // ignore
+  }
+  return updatedCitizen;
 }
