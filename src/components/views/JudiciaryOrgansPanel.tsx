@@ -105,7 +105,6 @@ import {
   submitElectoralComplaint,
   supremeCourtAnnulLaw,
   supremeCourtRevokeMandate,
-  setElectionOneVotePerCandidate,
   updateElectionCalendar,
   updateElectionHouseTallyRelease,
   voteSabatina,
@@ -115,6 +114,7 @@ import { getCitizenOffices } from '../../utils/citizenOffices';
 import { getSabatinaDiplomaRequirement, hasRequiredUniversityDiploma } from '../../utils/universityHelpers';
 import { formatDateTimePtBR, getPrisonReasonText, isCitizenCurrentlyImprisoned } from '../../utils/moderation';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
+import { ElectionBallotAuditPanel } from '../ElectionBallotAuditPanel';
 import { InstitutionInternalElectionBanner } from '../InternalElectionPanel';
 import { LiveSessionPanel } from '../LiveSessionPanel';
 import { AccountabilityPanel } from '../AccountabilityPanel';
@@ -1393,21 +1393,7 @@ export function JudiciaryOrgansPanel({
     }
   }
 
-  async function handleForceOneVote() {
-    if (!activeElection) return;
-    setBusy(true);
-    try {
-      const next = await setElectionOneVotePerCandidate(activeElection.id, sessionToken);
-      onSnapshot(next);
-      onNotify(
-        'Votos ajustados! Todos os candidatos deferidos em todas as Casas estão com exatamente 1 voto cada, e a maioria nos Comuns foi atualizada.'
-      );
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao ajustar votos para 1 por candidato.');
-    } finally {
-      setBusy(false);
-    }
-  }
+  const [showBallotAudit, setShowBallotAudit] = useState(true);
 
   const [tallyDrafts, setTallyDrafts] = useState<Record<string, string>>({});
 
@@ -3704,11 +3690,10 @@ export function JudiciaryOrgansPanel({
                               <div className="flex flex-wrap items-center gap-2 shrink-0">
                                 <button
                                   type="button"
-                                  disabled={busy}
-                                  onClick={() => void handleForceOneVote()}
-                                  className="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/50 text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50"
+                                  onClick={() => setShowBallotAudit((v) => !v)}
+                                  className="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-sky-200 text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0"
                                 >
-                                  <span>{busy ? 'Ajustando...' : 'Corrigir: 1 voto cada'}</span>
+                                  <span>{showBallotAudit ? 'Ocultar Auditoria' : 'Auditar Votos Reais'}</span>
                                 </button>
                                 <button
                                   type="button"
@@ -3721,6 +3706,14 @@ export function JudiciaryOrgansPanel({
                                 </button>
                               </div>
                             </div>
+                            {showBallotAudit && (
+                              <ElectionBallotAuditPanel
+                                electionId={activeElection.id}
+                                sessionToken={sessionToken}
+                                onSnapshot={onSnapshot}
+                                onNotify={onNotify}
+                              />
+                            )}
                             <div className="space-y-2">
                               {getElectionContestedHouseIds(activeElection).map((hId) => {
                                 const rel = getHouseTallyReleaseState(

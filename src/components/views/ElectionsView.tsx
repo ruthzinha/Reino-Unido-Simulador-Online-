@@ -64,11 +64,11 @@ import {
   proposeCoalition,
   registerAsCandidate,
   respondCoalition,
-  setElectionOneVotePerCandidate,
   updateElectionHouseTallyRelease,
   withdrawCandidacy,
 } from '../../services/worldService';
 import { BritishBallotPaper } from '../BritishBallotPaper';
+import { ElectionBallotAuditPanel } from '../ElectionBallotAuditPanel';
 import { ElectionTallyPanel } from '../ElectionTallyPanel';
 import { InternalElectionsHub } from '../InternalElectionPanel';
 import { UkMap } from '../UkMap';
@@ -407,21 +407,7 @@ export function ElectionsView({
     }
   }
 
-  async function handleForceOneVotePerCandidate(electionId: string) {
-    setBusy(true);
-    try {
-      const next = await setElectionOneVotePerCandidate(electionId, sessionToken);
-      onSnapshot(next);
-      setElecTab('apuracao');
-      onNotify(
-        'Votos ajustados! Todos os candidatos deferidos de todas as Casas estão com exatamente 1 voto cada, e a maioria nos Comuns foi atualizada.'
-      );
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao ajustar votos para 1 por candidato.');
-    } finally {
-      setBusy(false);
-    }
-  }
+  const [showBallotAudit, setShowBallotAudit] = useState(true);
 
   async function handleSaveTallyRelease(
     electionId: string,
@@ -1751,11 +1737,10 @@ export function ElectionsView({
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    disabled={busy}
-                    onClick={() => void handleForceOneVotePerCandidate(activeElection.id)}
-                    className="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/50 text-emerald-200 text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50 transition-colors"
+                    onClick={() => setShowBallotAudit((v) => !v)}
+                    className="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-sky-200 text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 transition-colors"
                   >
-                    <span>{busy ? 'Ajustando...' : 'Corrigir: 1 voto cada'}</span>
+                    <span>{showBallotAudit ? 'Ocultar Auditoria' : 'Auditar Votos Reais'}</span>
                   </button>
                   <button
                     type="button"
@@ -1768,6 +1753,14 @@ export function ElectionsView({
                   </button>
                 </div>
               </div>
+              {showBallotAudit && (
+                <ElectionBallotAuditPanel
+                  electionId={activeElection.id}
+                  sessionToken={sessionToken}
+                  onSnapshot={onSnapshot}
+                  onNotify={onNotify}
+                />
+              )}
               <div className="space-y-2">
                 {getElectionContestedHouseIds(activeElection).map((hId) => {
                   const rel = getHouseTallyReleaseState(activeElection, hId, brasiliaNow);

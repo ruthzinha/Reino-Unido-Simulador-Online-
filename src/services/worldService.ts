@@ -36,8 +36,11 @@ import {
   fsAcceptPrimeMinisterInvite,
   fsAddBillAmendment,
   fsAdvanceElectionPhase,
+  fsAuditElectionBallots,
+  fsRestoreRealElectionVotes,
   fsSetElectionOneVotePerCandidate,
   fsUpdateElectionHouseTallyRelease,
+  type ElectionBallotAuditReport,
   fsAddPoliceInquiryNote,
   fsApplyForOrgan,
   fsAppointCabinetMinister,
@@ -794,6 +797,27 @@ export function setElectionOneVotePerCandidate(
     status: 'finished',
     forceOneVotePerCandidate: true,
   });
+}
+
+export function restoreRealElectionVotes(
+  electionId: string,
+  applyZeroVoteFloor: boolean,
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) {
+    return fsRestoreRealElectionVotes(electionId, applyZeroVoteFloor);
+  }
+  return apiRequest<GameSnapshot>(`/api/elections/${electionId}/phase`, 'POST', token, {
+    status: 'finished',
+    applyZeroVoteFloor,
+  });
+}
+
+export function auditElectionBallots(
+  electionId: string
+): Promise<ElectionBallotAuditReport> {
+  if (isFirebaseConnected()) return fsAuditElectionBallots(electionId);
+  throw new Error('A auditoria direta da urna está disponível apenas no banco de dados online.');
 }
 
 export function updateElectionHouseTallyRelease(
