@@ -3675,13 +3675,24 @@ export function JudiciaryOrgansPanel({
                         {/* Controle de Liberação de Apuração Casa por Casa (Exclusivo Comissão Eleitoral) */}
                         {canManageElections && activeElection.status === 'finished' && (
                           <div className="p-4 rounded-xl bg-[#0b1530] border border-[#d4af37]/40 space-y-3">
-                            <div className="space-y-0.5">
-                              <div className="text-xs font-bold text-[#f5d77a] uppercase tracking-wider">
-                                Controle de Apuração Casa por Casa
+                            <div className="flex flex-wrap items-start justify-between gap-2.5">
+                              <div className="space-y-0.5">
+                                <div className="text-xs font-bold text-[#f5d77a] uppercase tracking-wider">
+                                  Controle de Apuração Casa por Casa
+                                </div>
+                                <p className="text-[11px] text-slate-300">
+                                  Defina o horário de divulgação (Horário de Brasília) ou libere imediatamente cada Casa. Candidatos deferidos com 0 votos receberam automaticamente 1 voto mínimo ao encerrar.
+                                </p>
                               </div>
-                              <p className="text-[11px] text-slate-300">
-                                Defina o horário de divulgação (Horário de Brasília) ou libere imediatamente cada Casa. Candidatos deferidos com 0 votos receberam automaticamente 1 voto mínimo ao encerrar.
-                              </p>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleAdvanceElec('finished')}
+                                className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                <span>{busy ? 'Recontando...' : 'Recontar Votos'}</span>
+                              </button>
                             </div>
                             <div className="space-y-2">
                               {getElectionContestedHouseIds(activeElection).map((hId) => {

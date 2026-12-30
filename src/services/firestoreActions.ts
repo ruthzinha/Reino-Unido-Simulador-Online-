@@ -241,6 +241,7 @@ import {
 import {
   buildDefaultElectionSchedule,
   buildImmediateVotingWindowPatch,
+  dedupeElectionCandidates,
   getElectionStageGate,
   toDatetimeLocalInputValue,
   validateElectionSchedule,
@@ -2747,7 +2748,10 @@ export async function fsCastUnifiedBallotPaper(
             votesCount: firestoreMod.increment(1),
           });
           electionUpdates[`votesByHouse.${item.houseId}.${item.candidateId}`] = firestoreMod.increment(1);
-          electionUpdates[`votesByNation.${me.nation}.${item.candidateId}`] = firestoreMod.increment(1);
+          const nationStatsHouse = contested.includes('commons') ? 'commons' : contested[0];
+          if (item.houseId === nationStatsHouse) {
+            electionUpdates[`votesByNation.${me.nation}.${item.candidateId}`] = firestoreMod.increment(1);
+          }
         }
       }
 
@@ -2778,10 +2782,13 @@ export async function fsCastUnifiedBallotPaper(
         ...(nextVotesByHouse[h] || {}),
         [choice]: ((nextVotesByHouse[h] || {})[choice] || 0) + 1,
       };
-      nextVotesByNation[me.nation] = {
-        ...(nextVotesByNation[me.nation] || {}),
-        [choice]: ((nextVotesByNation[me.nation] || {})[choice] || 0) + 1,
-      };
+      const nationStatsHouse = contested.includes('commons') ? 'commons' : contested[0];
+      if (h === nationStatsHouse) {
+        nextVotesByNation[me.nation] = {
+          ...(nextVotesByNation[me.nation] || {}),
+          [choice]: ((nextVotesByNation[me.nation] || {})[choice] || 0) + 1,
+        };
+      }
       nextCandidates = nextCandidates.map((c) => {
         const cHouse = c.houseId || inferPrimaryHouseForElection(elec);
         return c.userId === choice && cHouse === h
@@ -2969,9 +2976,16 @@ export async function fsAdvanceElectionPhase(
   }
 
   if (status === 'finished') {
-    // Fonte oficial da apuração: consolida diretamente da coleção `candidatos` e cruza com `votos` da rodada atual
+    const isRecount = elec.status === 'finished';
+    const nationStatsHouse: ElectionContestedHouseId = contestedHouses.includes('commons')
+      ? 'commons'
+      : primaryHouse;
+
+    // Fonte oficial da apuração: consolida diretamente da coleção `candidatos` (sem duplicatas)
+    // e cruza com `votos` deduplicados por (rodada, casa, eleitor).
     const citizensById = new Map((snap.citizens || []).map((c) => [c.userId, c]));
-    let officialCandidates: ElectionCandidate[] = [];
+    let rawCandDocs: ElectionCandidate[] = [];
+    const originalVotesByDocId = new Map<string, number>();
 
     try {
       const candDocsSnap = await firestoreMod.getDocs(
@@ -2980,8 +2994,10 @@ export async function fsAdvanceElectionPhase(
           firestoreMod.where('electionId', '==', electionId)
         )
       );
-      officialCandidates = candDocsSnap.docs.map((d) => {
+      rawCandDocs = candDocsSnap.docs.map((d) => {
         const raw = d.data() as Record<string, unknown>;
+        const vc = Number(raw.votesCount || 0);
+        originalVotesByDocId.set(d.id, vc);
         return {
           ...(raw as unknown as ElectionCandidate),
           id: d.id,
@@ -2989,23 +3005,49 @@ export async function fsAdvanceElectionPhase(
           houseId: (typeof raw.houseId === 'string'
             ? raw.houseId
             : primaryHouse) as ElectionContestedHouseId,
-          votesCount: Number(raw.votesCount || 0),
+          votesCount: vc,
           createdAt: typeof raw.createdAtMs === 'number' ? raw.createdAtMs : undefined,
         };
       });
     } catch {
-      officialCandidates = (elec.candidates || []).map((c) => ({
-        ...c,
-        houseId: c.houseId || primaryHouse,
-      }));
+      rawCandDocs = (elec.candidates || []).map((c) => {
+        if (c.id) originalVotesByDocId.set(c.id, Number(c.votesCount || 0));
+        return {
+          ...c,
+          houseId: c.houseId || primaryHouse,
+        };
+      });
+    }
+
+    let officialCandidates = dedupeElectionCandidates(rawCandDocs, primaryHouse, electionId);
+    const canonicalDocIds = new Set(
+      officialCandidates.map((c) => c.id).filter((id): id is string => Boolean(id))
+    );
+    const duplicateCandDocIds = rawCandDocs
+      .map((c) => c.id)
+      .filter((id): id is string => Boolean(id && !canonicalDocIds.has(id)));
+
+    const approvedCandIdsByHouse = new Map<ElectionContestedHouseId, Set<string>>();
+    for (const c of officialCandidates) {
+      const cHouse = (c.houseId || primaryHouse) as ElectionContestedHouseId;
+      if (c.status === 'approved' && !isUnaffiliatedParty(c.party)) {
+        if (!approvedCandIdsByHouse.has(cHouse)) approvedCandIdsByHouse.set(cHouse, new Set());
+        approvedCandIdsByHouse.get(cHouse)!.add(c.userId);
+      }
     }
 
     // Cruza diretamente com a coleção `votos` (permitido para Admin e Comissão Eleitoral nas firestore.rules)
-    const ballotCountsByHouseCand = new Map<string, number>();
-    const ballotTotalsByHouse: Partial<Record<ElectionContestedHouseId, number>> = {};
-    const ballotBlankByHouse: Partial<Record<ElectionContestedHouseId, number>> = {};
-    const ballotByNation: Partial<Record<NationId, Record<string, number>>> = {};
-    const ballotByHouse: Partial<Record<ElectionContestedHouseId, Record<string, number>>> = {};
+    // Deduplica estritamente por eleitor + casa + rodada para impedir voto contado duas vezes.
+    const dedupedBallotsByVoterHouse = new Map<
+      string,
+      {
+        houseId: ElectionContestedHouseId;
+        candidateId: string;
+        isBlank: boolean;
+        nation?: NationId;
+        isCanonicalId: boolean;
+      }
+    >();
     let readBallotsOk = false;
     try {
       const votosSnap = await firestoreMod.getDocs(
@@ -3023,59 +3065,76 @@ export async function fsAdvanceElectionPhase(
         const vHouse = (typeof v.houseId === 'string'
           ? v.houseId
           : primaryHouse) as ElectionContestedHouseId;
+        if (!contestedHouses.includes(vHouse)) continue;
+        const vUserId = typeof v.userId === 'string' ? v.userId : '';
         const vCandId = typeof v.candidateId === 'string' ? v.candidateId : '';
         const isBlank = v.isBlank === true || vCandId === BLANK_VOTE_CANDIDATE_ID;
+        if (!isBlank && !vCandId) continue;
+        if (!isBlank && !approvedCandIdsByHouse.get(vHouse)?.has(vCandId)) continue;
         const vNat = typeof v.nation === 'string' ? (v.nation as NationId) : undefined;
-        ballotTotalsByHouse[vHouse] = (ballotTotalsByHouse[vHouse] || 0) + 1;
-        if (isBlank) {
-          ballotBlankByHouse[vHouse] = (ballotBlankByHouse[vHouse] || 0) + 1;
-          continue;
-        }
-        if (!vCandId) continue;
-        const key = `${vHouse}__${vCandId}`;
-        ballotCountsByHouseCand.set(key, (ballotCountsByHouseCand.get(key) || 0) + 1);
-        ballotByHouse[vHouse] = {
-          ...(ballotByHouse[vHouse] || {}),
-          [vCandId]: ((ballotByHouse[vHouse] || {})[vCandId] || 0) + 1,
-        };
-        if (vNat) {
-          ballotByNation[vNat] = {
-            ...(ballotByNation[vNat] || {}),
-            [vCandId]: ((ballotByNation[vNat] || {})[vCandId] || 0) + 1,
-          };
+        const canonicalVoteId = `eleicao__${electionId}__r${currentRound}__${vHouse}__${vUserId}`;
+        const isCanonicalId = vd.id === canonicalVoteId;
+        const voterHouseKey = vUserId ? `${vRound}__${vHouse}__${vUserId}` : vd.id;
+        const existing = dedupedBallotsByVoterHouse.get(voterHouseKey);
+        if (!existing || (isCanonicalId && !existing.isCanonicalId)) {
+          dedupedBallotsByVoterHouse.set(voterHouseKey, {
+            houseId: vHouse,
+            candidateId: vCandId,
+            isBlank,
+            nation: vNat,
+            isCanonicalId,
+          });
         }
       }
     } catch {
       readBallotsOk = false;
     }
 
+    const ballotCountsByHouseCand = new Map<string, number>();
+    const ballotTotalsByHouse: Partial<Record<ElectionContestedHouseId, number>> = {};
+    const ballotBlankByHouse: Partial<Record<ElectionContestedHouseId, number>> = {};
+    const ballotByNation: Partial<Record<NationId, Record<string, number>>> = {};
+    const ballotByHouse: Partial<Record<ElectionContestedHouseId, Record<string, number>>> = {};
+
     if (readBallotsOk) {
+      for (const b of dedupedBallotsByVoterHouse.values()) {
+        ballotTotalsByHouse[b.houseId] = (ballotTotalsByHouse[b.houseId] || 0) + 1;
+        if (b.isBlank) {
+          ballotBlankByHouse[b.houseId] = (ballotBlankByHouse[b.houseId] || 0) + 1;
+          continue;
+        }
+        const key = `${b.houseId}__${b.candidateId}`;
+        ballotCountsByHouseCand.set(key, (ballotCountsByHouseCand.get(key) || 0) + 1);
+        ballotByHouse[b.houseId] = {
+          ...(ballotByHouse[b.houseId] || {}),
+          [b.candidateId]: ((ballotByHouse[b.houseId] || {})[b.candidateId] || 0) + 1,
+        };
+        if (b.nation && b.houseId === nationStatsHouse) {
+          ballotByNation[b.nation] = {
+            ...(ballotByNation[b.nation] || {}),
+            [b.candidateId]: ((ballotByNation[b.nation] || {})[b.candidateId] || 0) + 1,
+          };
+        }
+      }
+
       officialCandidates = officialCandidates.map((c) => {
-        const cHouse = c.houseId || primaryHouse;
+        const cHouse = (c.houseId || primaryHouse) as ElectionContestedHouseId;
         const counted = ballotCountsByHouseCand.get(`${cHouse}__${c.userId}`) || 0;
         return {
           ...c,
-          votesCount: Math.max(counted, ballotCountsByHouseCand.size > 0 ? counted : c.votesCount || 0),
+          votesCount: counted,
         };
       });
-      electionPatch.totalVotesByHouse = ballotTotalsByHouse;
-      electionPatch.blankVotesByHouse = ballotBlankByHouse;
-      electionPatch.votesByHouse = ballotByHouse;
-      electionPatch.votesByNation = ballotByNation;
     }
 
     // Regra de piso mínimo: ao encerrar as eleições, candidatos deferidos (filiados a partido)
     // que ficaram com 0 votos recebem exatamente 1 voto (nada além disso) para garantir resultado.
-    const nextTotalVotesByHouse: Partial<Record<ElectionContestedHouseId, number>> = {
-      ...(readBallotsOk ? ballotTotalsByHouse : elec.totalVotesByHouse || {}),
+    const nextBlankByHouse: Partial<Record<ElectionContestedHouseId, number>> = {
+      ...(readBallotsOk ? ballotBlankByHouse : elec.blankVotesByHouse || {}),
     };
-    const nextVotesByHouse: Partial<Record<ElectionContestedHouseId, Record<string, number>>> = {
-      ...(readBallotsOk ? ballotByHouse : elec.votesByHouse || {}),
-    };
-    const nextVotesByNation: Partial<Record<NationId, Record<string, number>>> = {
-      ...(readBallotsOk ? ballotByNation : elec.votesByNation || {}),
-    };
-    const boostedCandRefs: Array<ReturnType<typeof firestoreMod.doc>> = [];
+    const nextVotesByHouse: Partial<Record<ElectionContestedHouseId, Record<string, number>>> = {};
+    const nextTotalVotesByHouse: Partial<Record<ElectionContestedHouseId, number>> = {};
+    const nextVotesByNation: Partial<Record<NationId, Record<string, number>>> = {};
 
     officialCandidates = officialCandidates.map((c) => {
       const cHouse = (c.houseId || primaryHouse) as ElectionContestedHouseId;
@@ -3083,42 +3142,85 @@ export async function fsAdvanceElectionPhase(
         contestedHouses.includes(cHouse) &&
         c.status === 'approved' &&
         !isUnaffiliatedParty(c.party);
-      if (eligibleApproved && (c.votesCount || 0) === 0) {
-        nextTotalVotesByHouse[cHouse] = (nextTotalVotesByHouse[cHouse] || 0) + 1;
+      const finalVotes =
+        eligibleApproved && (c.votesCount || 0) === 0 ? 1 : Math.max(0, Number(c.votesCount || 0));
+      if (eligibleApproved) {
         nextVotesByHouse[cHouse] = {
           ...(nextVotesByHouse[cHouse] || {}),
-          [c.userId]: 1,
+          [c.userId]: finalVotes,
         };
-        if (c.nation) {
-          nextVotesByNation[c.nation] = {
-            ...(nextVotesByNation[c.nation] || {}),
-            [c.userId]: ((nextVotesByNation[c.nation] || {})[c.userId] || 0) + 1,
-          };
+        nextTotalVotesByHouse[cHouse] = (nextTotalVotesByHouse[cHouse] || 0) + finalVotes;
+        if (cHouse === nationStatsHouse) {
+          if (readBallotsOk && (c.votesCount || 0) > 0) {
+            // Preserve ballot-by-nation breakdown from real ballots for this candidate
+          } else if (c.nation) {
+            nextVotesByNation[c.nation] = {
+              ...(nextVotesByNation[c.nation] || {}),
+              [c.userId]: ((nextVotesByNation[c.nation] || {})[c.userId] || 0) + finalVotes,
+            };
+          }
         }
-        const candDocId = c.id || `${electionId}__${cHouse}__${c.userId}`;
-        boostedCandRefs.push(firestoreMod.doc(db, 'candidatos', candDocId));
-        return { ...c, votesCount: 1 };
       }
-      return c;
+      return { ...c, votesCount: finalVotes };
     });
 
-    if (boostedCandRefs.length > 0) {
-      try {
-        const boostBatch = firestoreMod.writeBatch(db);
-        for (const ref of boostedCandRefs) {
-          boostBatch.update(ref, { votesCount: 1 });
-        }
-        await boostBatch.commit();
-      } catch {
-        // fallback individually so existing docs still persist
-        for (const ref of boostedCandRefs) {
-          await firestoreMod.updateDoc(ref, { votesCount: 1 }).catch(() => {});
+    // Inclui votos em branco no total geral por casa e mescla ballotByNation para votos reais da casa principal
+    for (const hId of contestedHouses) {
+      const blanks = Number(nextBlankByHouse[hId] || 0);
+      if (blanks > 0 || nextTotalVotesByHouse[hId] !== undefined) {
+        nextTotalVotesByHouse[hId] = (nextTotalVotesByHouse[hId] || 0) + blanks;
+      }
+    }
+    if (readBallotsOk) {
+      for (const [natKey, rec] of Object.entries(ballotByNation)) {
+        const nat = natKey as NationId;
+        if (!rec) continue;
+        nextVotesByNation[nat] = { ...(nextVotesByNation[nat] || {}) };
+        for (const [cid, count] of Object.entries(rec)) {
+          nextVotesByNation[nat]![cid] = count;
         }
       }
-      electionPatch.totalVotesByHouse = nextTotalVotesByHouse;
-      electionPatch.votesByHouse = nextVotesByHouse;
-      electionPatch.votesByNation = nextVotesByNation;
     }
+
+    // Sincroniza `votesCount` real em TODOS os documentos de `candidatos` divergentes (e zera duplicatas legadas)
+    const candUpdates: Array<{ docId: string; votesCount: number }> = [];
+    for (const c of officialCandidates) {
+      const cHouse = (c.houseId || primaryHouse) as ElectionContestedHouseId;
+      const candDocId = c.id || `${electionId}__${cHouse}__${c.userId}`;
+      const prevVotes = originalVotesByDocId.get(candDocId);
+      if (prevVotes === undefined || prevVotes !== c.votesCount) {
+        candUpdates.push({ docId: candDocId, votesCount: c.votesCount });
+      }
+    }
+    for (const dupId of duplicateCandDocIds) {
+      if ((originalVotesByDocId.get(dupId) || 0) !== 0) {
+        candUpdates.push({ docId: dupId, votesCount: 0 });
+      }
+    }
+    if (candUpdates.length > 0) {
+      try {
+        const syncBatch = firestoreMod.writeBatch(db);
+        for (const upd of candUpdates) {
+          syncBatch.update(firestoreMod.doc(db, 'candidatos', upd.docId), {
+            votesCount: upd.votesCount,
+          });
+        }
+        await syncBatch.commit();
+      } catch {
+        for (const upd of candUpdates) {
+          await firestoreMod
+            .updateDoc(firestoreMod.doc(db, 'candidatos', upd.docId), {
+              votesCount: upd.votesCount,
+            })
+            .catch(() => {});
+        }
+      }
+    }
+
+    electionPatch.totalVotesByHouse = nextTotalVotesByHouse;
+    electionPatch.blankVotesByHouse = nextBlankByHouse;
+    electionPatch.votesByHouse = nextVotesByHouse;
+    electionPatch.votesByNation = nextVotesByNation;
 
     const winnersByHouse: Partial<Record<ElectionContestedHouseId, ElectionWinner[]>> = {};
     const allWinners: ElectionWinner[] = [];
@@ -3230,47 +3332,91 @@ export async function fsAdvanceElectionPhase(
         updatedWorld.deputyPmName = null;
 
         const partyCounts: Record<string, number> = {};
+        const partyVotes: Record<string, number> = {};
         for (const s of elected) {
-          if (s.party && s.party !== 'IND') {
+          if (s.party && !isUnaffiliatedParty(s.party)) {
             partyCounts[s.party] = (partyCounts[s.party] || 0) + 1;
           }
         }
-        const totalSeats = elected.length;
+        for (const c of approvedForHouse) {
+          if (c.party && !isUnaffiliatedParty(c.party)) {
+            partyVotes[c.party] = (partyVotes[c.party] || 0) + (c.votesCount || 0);
+            if (partyCounts[c.party] === undefined) partyCounts[c.party] = 0;
+          }
+        }
+        const totalSeats = elected.filter((s) => s.party && !isUnaffiliatedParty(s.party)).length;
         const majorityNeeded = Math.floor(totalSeats / 2) + 1;
-        const sortedParties = Object.entries(partyCounts).sort((a, b) => b[1] - a[1]);
-        const [topParty, topSeats] = sortedParties[0] || ['', 0];
-        if (topParty && topSeats >= majorityNeeded && top) {
+        const sortedParties = Object.keys(partyCounts)
+          .map((party) => ({
+            party,
+            seats: partyCounts[party] || 0,
+            votes: partyVotes[party] || 0,
+          }))
+          .filter((entry) => entry.seats > 0 || entry.votes > 0)
+          .sort((a, b) => {
+            if (b.seats !== a.seats) return b.seats - a.seats;
+            if (b.votes !== a.votes) return b.votes - a.votes;
+            return a.party.localeCompare(b.party);
+          });
+        const topEntry = sortedParties[0] || null;
+        const runnerUpEntry = sortedParties[1] || null;
+        const topParty = topEntry?.party || '';
+        const topSeats = topEntry?.seats || 0;
+        const topVotes = topEntry?.votes || 0;
+        const hasAbsoluteMajority = Boolean(topParty && totalSeats > 0 && topSeats >= majorityNeeded);
+        const isExactTie = Boolean(
+          topEntry &&
+            runnerUpEntry &&
+            topEntry.seats === runnerUpEntry.seats &&
+            topEntry.votes === runnerUpEntry.votes
+        );
+        const hasCommonsWin = Boolean(
+          topParty &&
+            !isExactTie &&
+            (hasAbsoluteMajority ||
+              !runnerUpEntry ||
+              topSeats > runnerUpEntry.seats ||
+              topVotes > runnerUpEntry.votes)
+        );
+        if (hasCommonsWin && top) {
           const partyRec = updatedWorld.parties?.[topParty];
-          const presCit = partyRec?.presidentId ? snap.citizens?.find((c) => c.userId === partyRec.presidentId) : undefined;
+          const presCit = partyRec?.presidentId
+            ? snap.citizens?.find((c) => c.userId === partyRec.presidentId)
+            : undefined;
           const fallbackMp = elected.find((e) => e.party === topParty);
           const pmUid = presCit?.userId || fallbackMp?.userId || top.userId;
           const pmName = presCit?.politicalName || fallbackMp?.politicalName || top.politicalName;
+          const prevNomUid = snap.world.pmNomination?.userId;
           updatedWorld.hungParliament = null;
           updatedWorld.pmNomination = {
             status: 'awaiting_invite',
             userId: pmUid,
             nome: pmName,
             party: topParty,
-            reason: `Maioria absoluta de ${getParty(topParty).name} (${topSeats}/${totalSeats} assentos na Câmara dos Comuns).`,
+            reason: hasAbsoluteMajority
+              ? `Maioria absoluta de ${getParty(topParty).name} (${topSeats}/${totalSeats} assentos na Câmara dos Comuns).`
+              : `Maior bancada na Câmara dos Comuns: ${getParty(topParty).name} (${topSeats}/${totalSeats} assentos · ${topVotes} votos).`,
             majoritySeats: topSeats,
             totalSeats,
             invitedByCrown: false,
             nominatedAt: now,
           };
-          for (const mon of (snap.citizens || []).filter((c) => c.isRoyalty)) {
+          if (!isRecount || prevNomUid !== pmUid) {
+            for (const mon of (snap.citizens || []).filter((c) => c.isRoyalty)) {
+              await pushNotificationDoc(
+                mon.userId,
+                'Maioria nos Comuns: Convide o(a) Primeiro-Ministro(a)',
+                `${getParty(topParty).name} conquistou maioria na Câmara dos Comuns (${topSeats}/${totalSeats}). Convide o(a) líder ${pmName} para formar o Governo no painel da Coroa.`,
+                'powers'
+              ).catch(() => {});
+            }
             await pushNotificationDoc(
-              mon.userId,
-              'Maioria nos Comuns: Convide o(a) Primeiro-Ministro(a)',
-              `${getParty(topParty).name} conquistou maioria (${topSeats}/${totalSeats}). Convide o(a) líder ${pmName} para formar o Governo no painel da Coroa.`,
+              pmUid,
+              'Maioria Parlamentar Conquistada',
+              `Seu partido obteve maioria na Câmara dos Comuns. Aguarde o convite real da Monarca para assumir como Primeiro-Ministro(a) do Reino Unido.`,
               'powers'
             ).catch(() => {});
           }
-          await pushNotificationDoc(
-            pmUid,
-            'Maioria Parlamentar Conquistada',
-            `Seu partido obteve maioria na Câmara dos Comuns. Aguarde o convite real da Monarca para assumir como Primeiro-Ministro(a) do Reino Unido.`,
-            'powers'
-          ).catch(() => {});
         } else if (topParty) {
           updatedWorld.pmNomination = null;
           updatedWorld.hungParliament = {
@@ -3350,11 +3496,22 @@ export async function fsAdvanceElectionPhase(
       }
     }
 
-    if (allWinners.length > 0) {
-      const topOverall = allWinners[0];
+    // Define o vencedor oficial priorizando o partido com maioria na Câmara dos Comuns
+    const commonsWinners = winnersByHouse.commons || [];
+    if (allWinners.length > 0 || commonsWinners.length > 0) {
+      const commonsPartyId =
+        contestedHouses.includes('commons') && updatedWorld.pmNomination?.party
+          ? updatedWorld.pmNomination.party
+          : contestedHouses.includes('commons') && updatedWorld.hungParliament?.leadingParty
+          ? updatedWorld.hungParliament.leadingParty
+          : '';
+      const commonsLeaderWinner = commonsPartyId
+        ? commonsWinners.find((w) => w.party === commonsPartyId) || commonsWinners[0]
+        : commonsWinners[0];
+      const topOverall = commonsLeaderWinner || allWinners[0];
       electionPatch.winnerId = topOverall.userId;
       electionPatch.winnerName = topOverall.politicalName;
-      electionPatch.winnerParty = topOverall.party;
+      electionPatch.winnerParty = commonsPartyId || topOverall.party;
       electionPatch.winners = allWinners;
       electionPatch.winnersByHouse = winnersByHouse;
     } else {
@@ -3392,21 +3549,29 @@ export async function fsAdvanceElectionPhase(
       });
     }
 
-    // Inicializa todas as Casas aguardando liberação manual ou agendada pela Comissão Eleitoral
+    // Preserva o status de liberação existente em caso de recontagem;
+    // no encerramento inicial, aguarda liberação casa por casa pela Comissão Eleitoral.
     const initialTallyRelease: NonNullable<Election['tallyReleaseByHouse']> = {};
     for (const hId of contestedHouses) {
-      initialTallyRelease[hId] = {
-        released: false,
-        releaseAt: elec.tallyReleaseByHouse?.[hId]?.releaseAt || '',
-      };
+      const prevEntry = elec.tallyReleaseByHouse?.[hId];
+      initialTallyRelease[hId] = isRecount && prevEntry
+        ? { ...prevEntry }
+        : {
+            released: false,
+            releaseAt: prevEntry?.releaseAt || '',
+          };
     }
     electionPatch.tallyReleaseByHouse = initialTallyRelease;
 
     await pushGazetteDoc({
       id: genId('gaz'),
       type: 'electoral_commission',
-      title: `Urnas Encerradas · Apuração Iniciada: ${elec.title}`,
-      body: `As urnas foram encerradas oficialmente. A Comissão Eleitoral divulgará os resultados e a posse casa por casa conforme o cronograma de apuração (${contestedHouses.map((h) => CONTESTED_HOUSE_LABELS_PT[h]).join(', ')}).`,
+      title: isRecount
+        ? `Recontagem Oficial Concluída: ${elec.title}`
+        : `Urnas Encerradas · Apuração Iniciada: ${elec.title}`,
+      body: isRecount
+        ? `Os votos foram recontados e deduplicados por Casa (${contestedHouses.map((h) => CONTESTED_HOUSE_LABELS_PT[h]).join(', ')}), aplicando o piso mínimo de 1 voto aos candidatos deferidos sem votos e atualizando a maioria na Câmara dos Comuns.`
+        : `As urnas foram encerradas oficialmente. A Comissão Eleitoral divulgará os resultados e a posse casa por casa conforme o cronograma de apuração (${contestedHouses.map((h) => CONTESTED_HOUSE_LABELS_PT[h]).join(', ')}).`,
       authorId: me.userId,
       authorName: me.politicalName,
       createdAt: now,

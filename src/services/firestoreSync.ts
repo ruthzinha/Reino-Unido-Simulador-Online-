@@ -55,7 +55,10 @@ import {
   generateAccountDigits,
   resolveAccountDisplay,
 } from '../utils/banking';
-import { toDatetimeLocalInputValue } from '../utils/electionCalendar';
+import {
+  dedupeElectionCandidates,
+  toDatetimeLocalInputValue,
+} from '../utils/electionCalendar';
 import {
   extractLegacyProfileImages,
   isValidProfileImageUrl,
@@ -1850,10 +1853,11 @@ function assembleSnapshotFromSlices(
       const primaryHouse = inferPrimaryHouse(el);
       const liveCands = candidatesByElec.get(el.id);
       const rawCands = liveCands && liveCands.length > 0 ? liveCands : el.candidates || [];
-      const mergedCands: ElectionCandidate[] = rawCands.map((c) => ({
-        ...c,
-        houseId: c.houseId || primaryHouse,
-      }));
+      const mergedCands: ElectionCandidate[] = dedupeElectionCandidates(
+        rawCands,
+        primaryHouse,
+        el.id
+      );
 
       const votedHouseSet = electionVotedHousesMap.get(roundKey);
       const contested =
@@ -2604,10 +2608,11 @@ export function subscribeToLiveElections(
         const primaryHouse = inferPrimary(el);
         const liveCands = candidatesByElec.get(el.id);
         const rawCands = liveCands && liveCands.length > 0 ? liveCands : el.candidates || [];
-        const mergedCands: ElectionCandidate[] = rawCands.map((c) => ({
-          ...c,
-          houseId: c.houseId || primaryHouse,
-        }));
+        const mergedCands: ElectionCandidate[] = dedupeElectionCandidates(
+          rawCands,
+          primaryHouse,
+          el.id
+        );
         const contested =
           Array.isArray(el.contestedHouses) && el.contestedHouses.length > 0
             ? el.contestedHouses

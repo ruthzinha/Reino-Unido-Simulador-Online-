@@ -2,9 +2,15 @@ import {
   COMMONS_SEATS_CAPACITY,
   DEVOLVED_SEATS_CAPACITY,
   LORDS_SEATS_CAPACITY,
+  isUnaffiliatedParty,
   type NationId,
 } from '../data/ukData';
-import type { Election, ElectionContestedHouseId, ElectionOffice } from '../types/game';
+import type {
+  Election,
+  ElectionCandidate,
+  ElectionContestedHouseId,
+  ElectionOffice,
+} from '../types/game';
 
 export interface ContestedHouseOption {
   id: ElectionContestedHouseId;
@@ -1038,5 +1044,194 @@ export function getHouseTallyReleaseState(
     status: 'AGUARDANDO',
     scheduledRaw,
     scheduledLabel,
+  };
+}
+
+/**
+ * Deduplicates election candidates by `(houseId, userId)` so legacy docs
+ * (`electionId__userId`) and modern docs (`electionId__houseId__userId`)
+ * never double-count votes or render the same candidate twice.
+ */
+export function dedupeElectionCandidates(
+  candidates: ElectionCandidate[],
+  fallbackHouse: ElectionContestedHouseId,
+  electionId?: string
+): ElectionCandidate[] {
+  const map = new Map<string, ElectionCandidate>();
+
+  const score = (c: ElectionCandidate): number => {
+    const house = (c.houseId || fallbackHouse) as ElectionContestedHouseId;
+    const isModernId = Boolean(electionId && c.id === `${electionId}__${house}__${c.userId}`);
+    const statusScore =
+      c.status === 'approved'
+        ? 4
+        : c.status === 'pending'
+        ? 3
+        : c.status === 'rejected'
+        ? 2
+        : 1;
+    return statusScore * 10 + (isModernId ? 5 : 0);
+  };
+
+  for (const raw of candidates || []) {
+    const house = (raw.houseId || fallbackHouse) as ElectionContestedHouseId;
+    const normalized: ElectionCandidate = {
+      ...raw,
+      houseId: house,
+      votesCount: Number(raw.votesCount || 0),
+    };
+    const key = `${house}__${normalized.userId}`;
+    const prev = map.get(key);
+    if (!prev) {
+      map.set(key, normalized);
+      continue;
+    }
+    const prevScore = score(prev);
+    const nextScore = score(normalized);
+    if (
+      nextScore > prevScore ||
+      (nextScore === prevScore && (normalized.createdAt || 0) >= (prev.createdAt || 0))
+    ) {
+      map.set(key, normalized);
+    }
+  }
+
+  return Array.from(map.values());
+}
+
+/**
+ * Canonical single-source vote count lookup for a candidate inside a specific house.
+ */
+export function getCandidateVotesForHouse(
+  election: Election | null | undefined,
+  houseId: ElectionContestedHouseId,
+  candidate: Pick<ElectionCandidate, 'userId' | 'votesCount'>
+): number {
+  const houseVotesMap = election?.votesByHouse?.[houseId];
+  if (houseVotesMap && typeof houseVotesMap[candidate.userId] === 'number') {
+    return houseVotesMap[candidate.userId];
+  }
+  return Number(candidate.votesCount || 0);
+}
+
+export interface CommonsPartyStanding {
+  party: string;
+  seats: number;
+  votes: number;
+}
+
+export interface CommonsMajoritySummary {
+  totalSeats: number;
+  majorityNeeded: number;
+  leadingParty: string | null;
+  leadingSeats: number;
+  leadingVotes: number;
+  runnerUpSeats: number;
+  runnerUpVotes: number;
+  hasAbsoluteMajority: boolean;
+  hasClearLead: boolean;
+  isExactTie: boolean;
+  ranking: CommonsPartyStanding[];
+}
+
+/**
+ * Determines the winning party in the Câmara dos Comuns from elected seats,
+ * breaking seat ties by total valid votes cast in the Câmara dos Comuns.
+ */
+export function computeCommonsMajoritySummary(
+  election: Election | null | undefined
+): CommonsMajoritySummary {
+  if (!election) {
+    return {
+      totalSeats: 0,
+      majorityNeeded: 1,
+      leadingParty: null,
+      leadingSeats: 0,
+      leadingVotes: 0,
+      runnerUpSeats: 0,
+      runnerUpVotes: 0,
+      hasAbsoluteMajority: false,
+      hasClearLead: false,
+      isExactTie: false,
+      ranking: [],
+    };
+  }
+
+  const fallbackHouse = getHouseIdFromOffice(election.office);
+  const winners =
+    election.winnersByHouse?.commons ||
+    (election.winners || []).filter((w) => (w.houseId || fallbackHouse) === 'commons');
+
+  const commonsCands = dedupeElectionCandidates(
+    election.candidates || [],
+    fallbackHouse,
+    election.id
+  ).filter(
+    (c) =>
+      (c.houseId || fallbackHouse) === 'commons' &&
+      c.status === 'approved' &&
+      !isUnaffiliatedParty(c.party)
+  );
+
+  const partySeats: Record<string, number> = {};
+  const partyVotes: Record<string, number> = {};
+
+  for (const w of winners) {
+    if (!w.party || isUnaffiliatedParty(w.party)) continue;
+    partySeats[w.party] = (partySeats[w.party] || 0) + 1;
+  }
+
+  for (const c of commonsCands) {
+    if (!c.party || isUnaffiliatedParty(c.party)) continue;
+    partyVotes[c.party] = (partyVotes[c.party] || 0) + getCandidateVotesForHouse(election, 'commons', c);
+    if (partySeats[c.party] === undefined) partySeats[c.party] = 0;
+  }
+
+  const ranking: CommonsPartyStanding[] = Object.keys(partySeats)
+    .map((party) => ({
+      party,
+      seats: partySeats[party] || 0,
+      votes: partyVotes[party] || 0,
+    }))
+    .filter((entry) => entry.seats > 0 || entry.votes > 0)
+    .sort((a, b) => {
+      if (b.seats !== a.seats) return b.seats - a.seats;
+      if (b.votes !== a.votes) return b.votes - a.votes;
+      return a.party.localeCompare(b.party);
+    });
+
+  const totalSeats = winners.filter((w) => w.party && !isUnaffiliatedParty(w.party)).length;
+  const majorityNeeded = Math.floor(totalSeats / 2) + 1;
+  const top = ranking[0] || null;
+  const runnerUp = ranking[1] || null;
+
+  const hasAbsoluteMajority = Boolean(top && totalSeats > 0 && top.seats >= majorityNeeded);
+  const isExactTie = Boolean(
+    top &&
+      runnerUp &&
+      top.seats === runnerUp.seats &&
+      top.votes === runnerUp.votes
+  );
+  const hasClearLead = Boolean(
+    top &&
+      !isExactTie &&
+      (hasAbsoluteMajority ||
+        !runnerUp ||
+        top.seats > runnerUp.seats ||
+        top.votes > runnerUp.votes)
+  );
+
+  return {
+    totalSeats,
+    majorityNeeded,
+    leadingParty: top?.party || null,
+    leadingSeats: top?.seats || 0,
+    leadingVotes: top?.votes || 0,
+    runnerUpSeats: runnerUp?.seats || 0,
+    runnerUpVotes: runnerUp?.votes || 0,
+    hasAbsoluteMajority,
+    hasClearLead,
+    isExactTie,
+    ranking,
   };
 }

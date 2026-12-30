@@ -7,6 +7,7 @@ import {
   FileText,
   Handshake,
   Lock,
+  RotateCcw,
   Scale,
   ShieldAlert,
   UserMinus,
@@ -35,8 +36,10 @@ import type {
   WorldState,
 } from '../../types/game';
 import {
+  dedupeElectionCandidates,
   formatElectionHousesAndSeatsPt,
   getCalendarScopeBadgeLabel,
+  getCandidateVotesForHouse,
   getContestedHouseLabel,
   getElectionContestedHouseIds,
   getElectionHouseTags,
@@ -303,9 +306,17 @@ export function ElectionsView({
   const fallbackHouseId = getHouseIdFromOffice(activeElection?.office);
   const houseCandidates = useMemo(() => {
     if (!activeElection) return [];
-    return [...(activeElection.candidates || [])]
+    return dedupeElectionCandidates(
+      activeElection.candidates || [],
+      fallbackHouseId,
+      activeElection.id
+    )
       .filter((c) => (c.houseId || fallbackHouseId) === effectiveHouseId)
-      .sort((a, b) => (b.votesCount || 0) - (a.votesCount || 0));
+      .sort(
+        (a, b) =>
+          getCandidateVotesForHouse(activeElection, effectiveHouseId, b) -
+          getCandidateVotesForHouse(activeElection, effectiveHouseId, a)
+      );
   }, [activeElection, effectiveHouseId, fallbackHouseId]);
 
   const approvedHouseCandidates = useMemo(
@@ -377,14 +388,16 @@ export function ElectionsView({
     }
   }
 
-  async function handleClosePollsAndTally(electionId: string) {
+  async function handleClosePollsAndTally(electionId: string, isRecount = false) {
     setBusy(true);
     try {
       const next = await advanceElectionPhase(electionId, 'finished', sessionToken);
       onSnapshot(next);
       setElecTab('apuracao');
       onNotify(
-        'Urnas encerradas! Candidatos deferidos com 0 votos receberam 1 voto mínimo. Libere a apuração casa por casa abaixo.'
+        isRecount
+          ? 'Recontagem concluída! Votos deduplicados por Casa, piso de 1 voto aplicado e maioria nos Comuns atualizada.'
+          : 'Urnas encerradas! Candidatos deferidos com 0 votos receberam 1 voto mínimo. Libere a apuração casa por casa abaixo.'
       );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao encerrar e apurar as eleições.');
@@ -454,12 +467,14 @@ export function ElectionsView({
   }
 
   const totalVotes = useMemo(() => {
-    const agg = activeElection?.totalVotesByHouse?.[effectiveHouseId];
-    const sumFromCands = (
-      activeElection?.status === 'voting' ? approvedHouseCandidates : houseCandidates
-    ).reduce((acc, c) => acc + (c.votesCount || 0), 0);
-    if (typeof agg === 'number' && agg >= sumFromCands) return agg;
-    return sumFromCands;
+    const list =
+      activeElection?.status === 'voting' || activeElection?.status === 'finished'
+        ? approvedHouseCandidates
+        : houseCandidates;
+    return list.reduce(
+      (acc, c) => acc + getCandidateVotesForHouse(activeElection, effectiveHouseId, c),
+      0
+    );
   }, [activeElection, effectiveHouseId, approvedHouseCandidates, houseCandidates]);
 
   const alreadyCandidate = houseCandidates.some((c) => c.userId === me.userId);
@@ -894,16 +909,21 @@ export function ElectionsView({
                           const hCandCount = (activeElection.candidates || []).filter(
                             (c) => (c.houseId || fallbackHouseId) === hId
                           ).length;
-                          const hVotes =
-                            typeof activeElection.totalVotesByHouse?.[hId] === 'number'
-                              ? activeElection.totalVotesByHouse[hId]
-                              : (activeElection.candidates || [])
-                                  .filter(
-                                    (c) =>
-                                      c.status === 'approved' &&
-                                      (c.houseId || fallbackHouseId) === hId
-                                  )
-                                  .reduce((acc, c) => acc + (c.votesCount || 0), 0);
+                          const hVotes = dedupeElectionCandidates(
+                            activeElection.candidates || [],
+                            fallbackHouseId,
+                            activeElection.id
+                          )
+                            .filter(
+                              (c) =>
+                                c.status === 'approved' &&
+                                !isUnaffiliatedParty(c.party) &&
+                                (c.houseId || fallbackHouseId) === hId
+                            )
+                            .reduce(
+                              (acc, c) => acc + getCandidateVotesForHouse(activeElection, hId, c),
+                              0
+                            );
                           return (
                             <button
                               key={hId}
@@ -1516,11 +1536,11 @@ export function ElectionsView({
                             const unaffiliated = isUnaffiliatedParty(cand.party);
                             const partyObj = getParty(cand.party);
                             const barColor = unaffiliated ? '#64748B' : partyObj.color;
-                            const houseVotesMap = activeElection.votesByHouse?.[effectiveHouseId];
-                            const candVotes =
-                              typeof houseVotesMap?.[cand.userId] === 'number'
-                                ? houseVotesMap[cand.userId]
-                                : cand.votesCount || 0;
+                            const candVotes = getCandidateVotesForHouse(
+                              activeElection,
+                              effectiveHouseId,
+                              cand
+                            );
                             const pct = totalVotes > 0 ? Math.round((candVotes / totalVotes) * 100) : 0;
                             const st = cand.status || 'pending';
                             const statusMeta = CANDIDATE_STATUS_META[st];
@@ -1702,13 +1722,24 @@ export function ElectionsView({
 
           {canManageElections && activeElection && activeElection.status === 'finished' && (
             <div className="bg-[#0b1530] border border-[#d4af37]/45 rounded-2xl p-4 sm:p-5 space-y-3">
-              <div className="space-y-0.5">
-                <div className="text-xs font-bold text-[#f5d77a] uppercase tracking-wider">
-                  Controle de Apuração Casa por Casa (Administração / Comissão Eleitoral)
+              <div className="flex flex-wrap items-start justify-between gap-2.5">
+                <div className="space-y-0.5">
+                  <div className="text-xs font-bold text-[#f5d77a] uppercase tracking-wider">
+                    Controle de Apuração Casa por Casa (Administração / Comissão Eleitoral)
+                  </div>
+                  <p className="text-[11px] text-slate-300">
+                    Defina o horário de Brasília para liberar cada Casa automaticamente ou clique em <strong>Liberar Agora</strong>.
+                  </p>
                 </div>
-                <p className="text-[11px] text-slate-300">
-                  Defina o horário de Brasília para liberar cada Casa automaticamente ou clique em <strong>Liberar Agora</strong>.
-                </p>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleClosePollsAndTally(activeElection.id, true)}
+                  className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50 transition-colors"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>{busy ? 'Recontando...' : 'Recontar Votos'}</span>
+                </button>
               </div>
               <div className="space-y-2">
                 {getElectionContestedHouseIds(activeElection).map((hId) => {

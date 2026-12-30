@@ -15,6 +15,12 @@ import {
   type NationId,
 } from '../data/ukData';
 import type { Citizen, Election, ElectionCandidate, WorldState } from '../types/game';
+import {
+  dedupeElectionCandidates,
+  getCandidateVotesForHouse,
+  getElectionContestedHouseIds,
+  getHouseIdFromOffice,
+} from '../utils/electionCalendar';
 import { CitizenAvatar, CrownSvg, UnionJackSvg } from './UkSymbols';
 
 interface UkMapProps {
@@ -546,8 +552,18 @@ function computeNationSummary(
     };
   }
 
-  const validCandidates = (election.candidates || []).filter(
-    (c) => c.status === 'approved' && !isUnaffiliatedParty(c.party)
+  const contestedHouses = getElectionContestedHouseIds(election);
+  const fallbackHouse = getHouseIdFromOffice(election.office);
+  const mapHouseId = contestedHouses.includes('commons') ? 'commons' : contestedHouses[0] || fallbackHouse;
+  const validCandidates = dedupeElectionCandidates(
+    election.candidates || [],
+    fallbackHouse,
+    election.id
+  ).filter(
+    (c) =>
+      c.status === 'approved' &&
+      !isUnaffiliatedParty(c.party) &&
+      (c.houseId || fallbackHouse) === mapHouseId
   );
   const candMap = new Map(validCandidates.map((c) => [c.userId, c]));
   const natVotesRecord = election.votesByNation?.[nationId];
@@ -567,21 +583,22 @@ function computeNationSummary(
   if (breakdown.length === 0) {
     if (election.nationScope === nationId) {
       breakdown = validCandidates
-        .filter((c) => (c.votesCount || 0) > 0)
-        .map((c) => ({ candidate: c, votes: c.votesCount || 0 }))
+        .map((c) => ({ candidate: c, votes: getCandidateVotesForHouse(election, mapHouseId, c) }))
+        .filter((x) => x.votes > 0)
         .sort((a, b) => b.votes - a.votes);
     } else if (election.nationScope === 'uk') {
       const sameNationCands = validCandidates
-        .filter((c) => c.nation === nationId && (c.votesCount || 0) > 0)
-        .map((c) => ({ candidate: c, votes: c.votesCount || 0 }))
+        .filter((c) => c.nation === nationId)
+        .map((c) => ({ candidate: c, votes: getCandidateVotesForHouse(election, mapHouseId, c) }))
+        .filter((x) => x.votes > 0)
         .sort((a, b) => b.votes - a.votes);
 
       if (sameNationCands.length > 0) {
         breakdown = sameNationCands;
       } else if (nationId === 'england') {
         breakdown = validCandidates
-          .filter((c) => (c.votesCount || 0) > 0)
-          .map((c) => ({ candidate: c, votes: c.votesCount || 0 }))
+          .map((c) => ({ candidate: c, votes: getCandidateVotesForHouse(election, mapHouseId, c) }))
+          .filter((x) => x.votes > 0)
           .sort((a, b) => b.votes - a.votes);
       }
     }
@@ -690,15 +707,27 @@ export function UkMap({
 
   const activeTotalElectionVotes = useMemo(() => {
     if (!election) return 0;
-    return (election.candidates || []).reduce((acc, c) => acc + (c.votesCount || 0), 0);
+    const contestedHouses = getElectionContestedHouseIds(election);
+    const fallbackHouse = getHouseIdFromOffice(election.office);
+    const mapHouseId = contestedHouses.includes('commons') ? 'commons' : contestedHouses[0] || fallbackHouse;
+    return dedupeElectionCandidates(election.candidates || [], fallbackHouse, election.id)
+      .filter((c) => c.status === 'approved' && !isUnaffiliatedParty(c.party) && (c.houseId || fallbackHouse) === mapHouseId)
+      .reduce((acc, c) => acc + getCandidateVotesForHouse(election, mapHouseId, c), 0);
   }, [election]);
 
   const overallLeader = useMemo(() => {
     if (!election) return null;
-    const sorted = [...(election.candidates || [])]
-      .filter((c) => c.status !== 'rejected' && c.status !== 'revoked')
-      .sort((a, b) => (b.votesCount || 0) - (a.votesCount || 0));
-    return sorted[0] && (sorted[0].votesCount || 0) > 0 ? sorted[0] : null;
+    const contestedHouses = getElectionContestedHouseIds(election);
+    const fallbackHouse = getHouseIdFromOffice(election.office);
+    const mapHouseId = contestedHouses.includes('commons') ? 'commons' : contestedHouses[0] || fallbackHouse;
+    const sorted = dedupeElectionCandidates(election.candidates || [], fallbackHouse, election.id)
+      .filter((c) => c.status === 'approved' && !isUnaffiliatedParty(c.party) && (c.houseId || fallbackHouse) === mapHouseId)
+      .sort(
+        (a, b) =>
+          getCandidateVotesForHouse(election, mapHouseId, b) -
+          getCandidateVotesForHouse(election, mapHouseId, a)
+      );
+    return sorted[0] && getCandidateVotesForHouse(election, mapHouseId, sorted[0]) > 0 ? sorted[0] : null;
   }, [election]);
 
   const activePartyLegend = useMemo(() => {

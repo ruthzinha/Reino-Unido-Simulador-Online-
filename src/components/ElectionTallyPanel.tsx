@@ -12,6 +12,9 @@ import type {
   ElectionContestedHouseId,
 } from '../types/game';
 import {
+  computeCommonsMajoritySummary,
+  dedupeElectionCandidates,
+  getCandidateVotesForHouse,
   getContestedHouseLabel,
   getElectionContestedHouseIds,
   getHouseIdFromOffice,
@@ -86,14 +89,18 @@ export function ElectionTallyPanel({
   const validCandidates = useMemo<ElectionCandidate[]>(() => {
     if (!election) return [];
     const fallbackHouse = getHouseIdFromOffice(election.office);
-    return [...(election.candidates || [])]
+    return dedupeElectionCandidates(election.candidates || [], fallbackHouse, election.id)
       .filter(
         (c) =>
           c.status === 'approved' &&
           !isUnaffiliatedParty(c.party) &&
           (c.houseId || fallbackHouse) === effectiveHouseId
       )
-      .sort((a, b) => (b.votesCount || 0) - (a.votesCount || 0));
+      .sort(
+        (a, b) =>
+          getCandidateVotesForHouse(election, effectiveHouseId, b) -
+          getCandidateVotesForHouse(election, effectiveHouseId, a)
+      );
   }, [election, effectiveHouseId]);
 
   const houseWinnersById = useMemo(() => {
@@ -116,21 +123,29 @@ export function ElectionTallyPanel({
   );
 
   const validTotalVotes = useMemo(() => {
-    const houseVotesMap = election?.votesByHouse?.[effectiveHouseId];
-    return validCandidates.reduce((acc, c) => {
-      const v =
-        typeof houseVotesMap?.[c.userId] === 'number'
-          ? houseVotesMap[c.userId]
-          : c.votesCount || 0;
-      return acc + v;
-    }, 0);
+    return validCandidates.reduce(
+      (acc, c) => acc + getCandidateVotesForHouse(election, effectiveHouseId, c),
+      0
+    );
   }, [election, effectiveHouseId, validCandidates]);
 
   const totalVotes = validTotalVotes;
 
   const maxVotes = useMemo(
-    () => Math.max(1, ...validCandidates.map((c) => c.votesCount || 0)),
-    [validCandidates]
+    () =>
+      Math.max(
+        1,
+        ...validCandidates.map((c) => getCandidateVotesForHouse(election, effectiveHouseId, c))
+      ),
+    [election, effectiveHouseId, validCandidates]
+  );
+
+  const commonsMajority = useMemo(
+    () =>
+      effectiveHouseId === 'commons' && election?.status === 'finished'
+        ? computeCommonsMajoritySummary(election)
+        : null,
+    [election, effectiveHouseId]
   );
 
   useEffect(() => {
@@ -240,16 +255,19 @@ export function ElectionTallyPanel({
             const active = hId === effectiveHouseId;
             const hRel = getHouseTallyReleaseState(election, hId, effectiveNow);
             const hLocked = election.status === 'finished' && !hRel.released;
-            const hVotes =
-              typeof election.totalVotesByHouse?.[hId] === 'number'
-                ? election.totalVotesByHouse[hId]
-                : (election.candidates || [])
-                    .filter(
-                      (c) =>
-                        c.status === 'approved' &&
-                        (c.houseId || getHouseIdFromOffice(election.office)) === hId
-                    )
-                    .reduce((acc, c) => acc + (c.votesCount || 0), 0);
+            const fallbackHouse = getHouseIdFromOffice(election.office);
+            const hVotes = dedupeElectionCandidates(
+              election.candidates || [],
+              fallbackHouse,
+              election.id
+            )
+              .filter(
+                (c) =>
+                  c.status === 'approved' &&
+                  !isUnaffiliatedParty(c.party) &&
+                  (c.houseId || fallbackHouse) === hId
+              )
+              .reduce((acc, c) => acc + getCandidateVotesForHouse(election, hId, c), 0);
             return (
               <button
                 key={hId}
@@ -317,6 +335,54 @@ export function ElectionTallyPanel({
         </div>
       ) : (
         <>
+          {/* Resumo oficial do Partido Vencedor na Câmara dos Comuns */}
+          {commonsMajority && commonsMajority.leadingParty && (() => {
+            const leadParty = getParty(commonsMajority.leadingParty);
+            return (
+              <div className="rounded-2xl bg-[#0b1530] border border-[#d4af37]/45 p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className="w-10 h-10 rounded-xl flex items-center justify-center text-white font-black text-xs shrink-0 shadow-sm"
+                    style={{ backgroundColor: leadParty.color }}
+                  >
+                    {leadParty.code}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#f5d77a]">
+                      {commonsMajority.hasAbsoluteMajority
+                        ? 'Partido Vencedor · Maioria Absoluta nos Comuns'
+                        : commonsMajority.hasClearLead
+                        ? 'Partido Vencedor · Maior Bancada nos Comuns'
+                        : 'Empate na Câmara dos Comuns · Coalizão Necessária'}
+                    </div>
+                    <div className="font-display text-base sm:text-lg font-bold text-white truncate">
+                      {leadParty.name}
+                    </div>
+                    <div className="text-[11px] text-slate-300 font-mono-num">
+                      {commonsMajority.leadingSeats}/{commonsMajority.totalSeats} assentos · {commonsMajority.leadingVotes} voto{commonsMajority.leadingVotes === 1 ? '' : 's'} na Câmara dos Comuns
+                    </div>
+                  </div>
+                </div>
+                {commonsMajority.ranking.length > 1 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {commonsMajority.ranking.map((entry) => {
+                      const p = getParty(entry.party);
+                      return (
+                        <span
+                          key={entry.party}
+                          className="px-2.5 py-1 rounded-lg text-[10px] font-bold text-white font-mono-num"
+                          style={{ backgroundColor: p.color }}
+                        >
+                          {p.code}: {entry.seats} cad. · {entry.votes}v
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           {/* Gráfico de Colunas Animado */}
           <div className="rounded-2xl bg-[#121F46]/45 border border-white/10 p-4 sm:p-5">
             <div className="flex items-end justify-around gap-2 sm:gap-4 min-h-[240px] pt-4">
@@ -325,11 +391,7 @@ export function ElectionTallyPanel({
                 const unaffiliated = isUnaffiliatedParty(cand.party);
                 const partyObj = getParty(cand.party);
                 const barColor = unaffiliated ? NEUTRAL_UNAFFILIATED_BAR : partyObj.color;
-                const houseVotesMap = election.votesByHouse?.[effectiveHouseId];
-                const votes =
-                  typeof houseVotesMap?.[cand.userId] === 'number'
-                    ? houseVotesMap[cand.userId]
-                    : cand.votesCount || 0;
+                const votes = getCandidateVotesForHouse(election, effectiveHouseId, cand);
                 const pctExact = totalVotes > 0 ? (votes / totalVotes) * 100 : 0;
                 const pctLabel = totalVotes > 0 ? pctExact.toFixed(1).replace('.', ',') : '0,0';
                 const heightPct =
@@ -412,11 +474,7 @@ export function ElectionTallyPanel({
               const unaffiliated = isUnaffiliatedParty(cand.party);
               const partyObj = getParty(cand.party);
               const barColor = unaffiliated ? NEUTRAL_UNAFFILIATED_BAR : partyObj.color;
-              const houseVotesMap = election.votesByHouse?.[effectiveHouseId];
-              const votes =
-                typeof houseVotesMap?.[cand.userId] === 'number'
-                  ? houseVotesMap[cand.userId]
-                  : cand.votesCount || 0;
+              const votes = getCandidateVotesForHouse(election, effectiveHouseId, cand);
               const pctExact = totalVotes > 0 ? (votes / totalVotes) * 100 : 0;
               const pctLabel = totalVotes > 0 ? pctExact.toFixed(1).replace('.', ',') : '0,0';
               const winnerMeta = houseWinnersById.get(cand.userId);
