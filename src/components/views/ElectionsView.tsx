@@ -50,6 +50,7 @@ import {
   isRegionalHouseId,
   pickUnifiedCalendarElection,
   sanitizeElectionTitlePt,
+  toDatetimeLocalInputValue,
   type ElectionTimelineStage,
 } from '../../utils/electionCalendar';
 import { isCitizenCurrentlyImprisoned } from '../../utils/moderation';
@@ -60,6 +61,7 @@ import {
   proposeCoalition,
   registerAsCandidate,
   respondCoalition,
+  updateElectionHouseTallyRelease,
   withdrawCandidacy,
 } from '../../services/worldService';
 import { BritishBallotPaper } from '../BritishBallotPaper';
@@ -187,6 +189,7 @@ export function ElectionsView({
     pickPreferredElection(elections)
   );
   const [showBallotPreview, setShowBallotPreview] = useState(false);
+  const [tallyDrafts, setTallyDrafts] = useState<Record<string, string>>({});
   const [manifesto, setManifesto] = useState('');
   const [coalitionTarget, setCoalitionTarget] = useState('LD');
   const [busy, setBusy] = useState(false);
@@ -369,6 +372,50 @@ export function ElectionsView({
       onNotify('Urnas abertas oficialmente! A Cédula Oficial Britânica já está liberada para votação.');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao abrir as urnas.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleClosePollsAndTally(electionId: string) {
+    setBusy(true);
+    try {
+      const next = await advanceElectionPhase(electionId, 'finished', sessionToken);
+      onSnapshot(next);
+      setElecTab('apuracao');
+      onNotify(
+        'Urnas encerradas! Candidatos deferidos com 0 votos receberam 1 voto mínimo. Libere a apuração casa por casa abaixo.'
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao encerrar e apurar as eleições.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveTallyRelease(
+    electionId: string,
+    houseId: ElectionContestedHouseId,
+    opts: { released?: boolean; releaseAt?: string }
+  ) {
+    setBusy(true);
+    try {
+      const next = await updateElectionHouseTallyRelease(
+        electionId,
+        houseId,
+        opts,
+        sessionToken
+      );
+      onSnapshot(next);
+      if (opts.released === true) {
+        onNotify(`Apuração liberada oficialmente para ${getContestedHouseLabel(houseId)}!`);
+      } else if (opts.released === false) {
+        onNotify(`Apuração de ${getContestedHouseLabel(houseId)} ocultada do público.`);
+      } else {
+        onNotify(`Horário de apuração salvo para ${getContestedHouseLabel(houseId)} (Brasília)!`);
+      }
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao atualizar apuração da Casa.');
     } finally {
       setBusy(false);
     }
@@ -943,20 +990,31 @@ export function ElectionsView({
 
                   {/* Aviso de Apuração em Andamento quando a Casa ainda não foi liberada pela Comissão */}
                   {activeElection.status === 'finished' && !activeHouseTallyRelease.released && (
-                    <div className="p-4 rounded-2xl bg-sky-500/15 border border-sky-400/40 text-xs text-sky-100 space-y-1.5">
-                      <div className="flex items-center gap-2 font-bold text-sky-200">
-                        <Clock className="w-4 h-4" />
-                        <span>
-                          Apuração em Andamento — {getContestedHouseLabel(effectiveHouseId)}
-                        </span>
-                      </div>
-                      <p className="leading-relaxed">
-                        As urnas foram encerradas. Os votos, porcentagens e eleitos desta Casa serão revelados assim que a Comissão Eleitoral liberar a apuração oficial.
-                      </p>
-                      {activeHouseTallyRelease.scheduledLabel && (
-                        <div className="font-mono-num text-[11px] font-bold text-sky-200">
-                          Liberação prevista: {activeHouseTallyRelease.scheduledLabel} (Horário de Brasília)
+                    <div className="p-4 rounded-2xl bg-sky-500/15 border border-sky-400/40 text-xs text-sky-100 flex flex-wrap items-center justify-between gap-3">
+                      <div className="space-y-1.5 min-w-0 flex-1">
+                        <div className="flex items-center gap-2 font-bold text-sky-200">
+                          <Clock className="w-4 h-4" />
+                          <span>
+                            Apuração em Andamento — {getContestedHouseLabel(effectiveHouseId)}
+                          </span>
                         </div>
+                        <p className="leading-relaxed">
+                          As urnas foram encerradas. Os votos, porcentagens e eleitos desta Casa serão revelados assim que a Comissão Eleitoral ou a Administração liberar a apuração oficial.
+                        </p>
+                        {activeHouseTallyRelease.scheduledLabel && (
+                          <div className="font-mono-num text-[11px] font-bold text-sky-200">
+                            Liberação prevista: {activeHouseTallyRelease.scheduledLabel} (Horário de Brasília)
+                          </div>
+                        )}
+                      </div>
+                      {canManageElections && (
+                        <button
+                          type="button"
+                          onClick={() => setElecTab('apuracao')}
+                          className="px-3.5 py-2 rounded-xl bg-[#d4af37] hover:bg-[#e8c966] text-[#071124] text-[11px] font-extrabold shrink-0 transition-colors"
+                        >
+                          Gerenciar Apuração →
+                        </button>
                       )}
                     </div>
                   )}
@@ -1180,12 +1238,14 @@ export function ElectionsView({
                     </div>
                   )}
 
-                  {/* Aviso quando o horário de votação já começou em Brasília mas as urnas ainda não foram abertas */}
+                  {/* Aviso quando o horário de votação já começou ou encerrou em Brasília mas o status ainda não foi avançado */}
                   {activeElection.status !== 'voting' && activeElection.status !== 'finished' && (
                     <div className="space-y-3">
                       <div
                         className={`p-3.5 rounded-2xl border text-xs flex flex-wrap items-center justify-between gap-3 ${
-                          activeStageGate.stages[3]?.status === 'EM ANDAMENTO'
+                          activeStageGate.stages[3]?.status === 'ENCERRADO'
+                            ? 'bg-rose-500/15 border-rose-400/50 text-rose-100'
+                            : activeStageGate.stages[3]?.status === 'EM ANDAMENTO'
                             ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-100'
                             : 'bg-[#121F46] border-[#d4af37]/35 text-slate-200'
                         }`}
@@ -1194,12 +1254,16 @@ export function ElectionsView({
                           <Vote className="w-4 h-4 text-[#f5d77a] shrink-0 mt-0.5" />
                           <div className="space-y-0.5">
                             <div className="font-bold text-white">
-                              {activeStageGate.stages[3]?.status === 'EM ANDAMENTO'
+                              {activeStageGate.stages[3]?.status === 'ENCERRADO'
+                                ? 'Prazo de votação encerrado — pronto para apuração!'
+                                : activeStageGate.stages[3]?.status === 'EM ANDAMENTO'
                                 ? 'Horário oficial de votação iniciado — urnas aguardando abertura!'
                                 : 'Urna Oficial (Cédula Britânica)'}
                             </div>
                             <p className="text-[11px] opacity-90">
-                              {activeStageGate.stages[3]?.status === 'EM ANDAMENTO'
+                              {activeStageGate.stages[3]?.status === 'ENCERRADO'
+                                ? 'O horário oficial de votação terminou em Brasília. Encerre as urnas para iniciar a apuração casa por casa.'
+                                : activeStageGate.stages[3]?.status === 'EM ANDAMENTO'
                                 ? 'A etapa de votação já começou pelo relógio de Brasília, mas o status do pleito ainda não foi avançado para Votação.'
                                 : 'A votação secreta abre oficialmente na etapa 4. Você pode pré-visualizar a Cédula Oficial abaixo enquanto aguarda.'}
                             </p>
@@ -1213,7 +1277,16 @@ export function ElectionsView({
                           >
                             {showBallotPreview ? 'Ocultar Prévia da Urna' : 'Pré-visualizar Urna'}
                           </button>
-                          {canManageElections && (
+                          {canManageElections && activeStageGate.stages[3]?.status === 'ENCERRADO' ? (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleClosePollsAndTally(activeElection.id)}
+                              className="px-3.5 py-1.5 rounded-xl bg-rose-500 hover:bg-rose-400 disabled:opacity-50 text-white text-[11px] font-extrabold transition-colors"
+                            >
+                              {busy ? 'Apurando...' : 'Encerrar Urnas & Apurar Eleições'}
+                            </button>
+                          ) : canManageElections ? (
                             <button
                               type="button"
                               disabled={busy}
@@ -1222,7 +1295,7 @@ export function ElectionsView({
                             >
                               {busy ? 'Abrindo...' : 'Abrir Urnas Agora'}
                             </button>
-                          )}
+                          ) : null}
                         </div>
                       </div>
 
@@ -1254,26 +1327,56 @@ export function ElectionsView({
                           <Lock className="w-3.5 h-3.5" />
                           <span>Voto secreto — apuração oculta até o encerramento oficial</span>
                         </span>
-                        <span className="text-[11px] text-slate-300">
-                          {activeStageGate.voting.allowed
-                            ? 'Urnas abertas (Horário de Brasília)'
-                            : `Votação ${activeStageGate.voting.status}`}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[11px] text-slate-300">
+                            {activeStageGate.voting.allowed
+                              ? 'Urnas abertas (Horário de Brasília)'
+                              : `Votação ${activeStageGate.voting.status}`}
+                          </span>
+                          {canManageElections && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleClosePollsAndTally(activeElection.id)}
+                              className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-[11px] font-extrabold transition-colors"
+                            >
+                              {busy ? 'Apurando...' : 'Encerrar Urnas & Apurar'}
+                            </button>
+                          )}
+                        </div>
                       </div>
 
                       {!activeStageGate.voting.allowed ? (
                         <div className="space-y-4">
-                          <div className="p-5 rounded-2xl bg-[#121F46] border border-[#d4af37]/40 text-xs space-y-3">
+                          <div
+                            className={`p-5 rounded-2xl border text-xs space-y-3 ${
+                              activeStageGate.voting.status === 'ENCERRADO'
+                                ? 'bg-rose-500/15 border-rose-400/50'
+                                : 'bg-[#121F46] border-[#d4af37]/40'
+                            }`}
+                          >
                             <div className="flex items-start justify-between gap-2">
                               <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                                <Clock className="w-4 h-4 text-[#d4af37] shrink-0 mt-0.5" />
+                                <Clock
+                                  className={`w-4 h-4 shrink-0 mt-0.5 ${
+                                    activeStageGate.voting.status === 'ENCERRADO'
+                                      ? 'text-rose-300'
+                                      : 'text-[#d4af37]'
+                                  }`}
+                                />
                                 <div className="space-y-1 text-slate-200">
                                   <div className="font-bold text-white">
-                                    Urna indisponível fora do horário oficial ({activeStageGate.voting.status})
+                                    {activeStageGate.voting.status === 'ENCERRADO'
+                                      ? 'Prazo oficial de votação encerrado (Brasília)'
+                                      : `Urna indisponível fora do horário oficial (${activeStageGate.voting.status})`}
                                   </div>
-                                  <p>{activeStageGate.voting.reason}</p>
+                                  <p>
+                                    {activeStageGate.voting.status === 'ENCERRADO'
+                                      ? 'As urnas já atingiram o horário de fechamento. Clique em "Encerrar Urnas & Apurar Eleições" para consolidar os votos (garantindo 1 voto mínimo para candidatos zerados) e iniciar a liberação da apuração casa por casa.'
+                                      : activeStageGate.voting.reason}
+                                  </p>
                                   {activeStageGate.stages[3] && (
-                                    <p className="text-[11px] text-slate-400 font-mono-num">
+                                    <p className="text-[11px] text-slate-300 font-mono-num">
                                       Janela oficial: {activeStageGate.stages[3].startLabel} — {activeStageGate.stages[3].endLabel} (Brasília)
                                     </p>
                                   )}
@@ -1288,22 +1391,45 @@ export function ElectionsView({
                               </span>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
-                              <button
-                                type="button"
-                                disabled
-                                className="px-4 py-2 rounded-xl bg-slate-700/60 text-slate-400 border border-slate-600/50 text-xs font-bold cursor-not-allowed"
-                              >
-                                Votar ({activeStageGate.voting.status})
-                              </button>
-                              {canManageElections && (
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => void handleOpenPollsNow(activeElection.id)}
-                                  className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-[#071124] text-xs font-extrabold transition-colors"
-                                >
-                                  {busy ? 'Liberando...' : 'Liberar Janela & Abrir Urnas Agora'}
-                                </button>
+                              {canManageElections && activeStageGate.voting.status === 'ENCERRADO' ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void handleClosePollsAndTally(activeElection.id)}
+                                    className="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 disabled:opacity-50 text-white text-xs font-extrabold transition-colors"
+                                  >
+                                    {busy ? 'Apurando...' : 'Encerrar Urnas & Apurar Eleições'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void handleOpenPollsNow(activeElection.id)}
+                                    className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 disabled:opacity-50 text-slate-200 text-xs font-semibold transition-colors"
+                                  >
+                                    Reabrir Janela de Votação
+                                  </button>
+                                </>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled
+                                    className="px-4 py-2 rounded-xl bg-slate-700/60 text-slate-400 border border-slate-600/50 text-xs font-bold cursor-not-allowed"
+                                  >
+                                    Votar ({activeStageGate.voting.status})
+                                  </button>
+                                  {canManageElections && (
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => void handleOpenPollsNow(activeElection.id)}
+                                      className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-[#071124] text-xs font-extrabold transition-colors"
+                                    >
+                                      {busy ? 'Liberando...' : 'Liberar Janela & Abrir Urnas Agora'}
+                                    </button>
+                                  )}
+                                </>
                               )}
                             </div>
                           </div>
@@ -1547,6 +1673,136 @@ export function ElectionsView({
                   </option>
                 ))}
               </select>
+            </div>
+          )}
+
+          {/* Controle direto para Administradora / Comissão Eleitoral na aba Apuração */}
+          {canManageElections && activeElection && activeElection.status !== 'finished' && (
+            <div className="bg-[#121F46] border border-rose-400/45 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="space-y-0.5 min-w-0 flex-1">
+                <div className="font-bold text-white">
+                  {activeStageGate.stages[3]?.status === 'ENCERRADO'
+                    ? 'As urnas já atingiram o horário de fechamento — pronto para apurar!'
+                    : 'Administração / Comissão Eleitoral — Encerramento & Apuração'}
+                </div>
+                <p className="text-slate-300 text-[11px]">
+                  Ao encerrar as urnas, candidatos deferidos com 0 votos recebem automaticamente 1 voto mínimo e cada Casa fica pronta para liberação individual da apuração.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleClosePollsAndTally(activeElection.id)}
+                className="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 disabled:opacity-50 text-white text-xs font-extrabold shrink-0 transition-colors"
+              >
+                {busy ? 'Apurando...' : 'Encerrar Urnas & Apurar Eleições'}
+              </button>
+            </div>
+          )}
+
+          {canManageElections && activeElection && activeElection.status === 'finished' && (
+            <div className="bg-[#0b1530] border border-[#d4af37]/45 rounded-2xl p-4 sm:p-5 space-y-3">
+              <div className="space-y-0.5">
+                <div className="text-xs font-bold text-[#f5d77a] uppercase tracking-wider">
+                  Controle de Apuração Casa por Casa (Administração / Comissão Eleitoral)
+                </div>
+                <p className="text-[11px] text-slate-300">
+                  Defina o horário de Brasília para liberar cada Casa automaticamente ou clique em <strong>Liberar Agora</strong>.
+                </p>
+              </div>
+              <div className="space-y-2">
+                {getElectionContestedHouseIds(activeElection).map((hId) => {
+                  const rel = getHouseTallyReleaseState(activeElection, hId, brasiliaNow);
+                  const draftKey = `${activeElection.id}__${hId}`;
+                  const inputVal =
+                    tallyDrafts[draftKey] !== undefined
+                      ? tallyDrafts[draftKey]
+                      : toDatetimeLocalInputValue(rel.scheduledRaw);
+                  const badgeCls =
+                    rel.status === 'LIBERADA'
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/45'
+                      : rel.status === 'AGENDADA'
+                      ? 'bg-sky-500/20 text-sky-300 border-sky-400/45'
+                      : 'bg-amber-500/20 text-amber-200 border-amber-400/45';
+                  const badgeText =
+                    rel.status === 'LIBERADA'
+                      ? 'Liberada'
+                      : rel.status === 'AGENDADA'
+                      ? 'Agendada'
+                      : 'Aguardando';
+                  return (
+                    <div
+                      key={hId}
+                      className="p-3 rounded-xl bg-[#121F46] border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs"
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-white">{getContestedHouseLabel(hId)}</span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${badgeCls}`}>
+                            {badgeText}
+                          </span>
+                        </div>
+                        {rel.scheduledLabel && (
+                          <div className="text-[11px] text-slate-300 font-mono-num">
+                            Horário marcado: {rel.scheduledLabel} (Brasília)
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="datetime-local"
+                          value={inputVal}
+                          onChange={(e) =>
+                            setTallyDrafts((p) => ({ ...p, [draftKey]: e.target.value }))
+                          }
+                          aria-label={`Horário da apuração para ${getContestedHouseLabel(hId)}`}
+                          className="px-2 py-1.5 rounded-lg bg-[#0b1530] border border-[#d4af37]/35 text-[11px] text-white font-mono-num"
+                        />
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            void handleSaveTallyRelease(activeElection.id, hId, {
+                              releaseAt: inputVal,
+                            })
+                          }
+                          className="px-2.5 py-1.5 rounded-lg bg-sky-600/30 hover:bg-sky-600/45 border border-sky-400/45 text-sky-100 text-[11px] font-bold"
+                        >
+                          Salvar Horário
+                        </button>
+                        {rel.released ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              void handleSaveTallyRelease(activeElection.id, hId, {
+                                released: false,
+                                releaseAt: '',
+                              })
+                            }
+                            className="px-2.5 py-1.5 rounded-lg bg-slate-600/40 hover:bg-slate-600/60 border border-slate-400/35 text-slate-200 text-[11px] font-bold"
+                          >
+                            Ocultar
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              void handleSaveTallyRelease(activeElection.id, hId, {
+                                released: true,
+                              })
+                            }
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#071124] text-[11px] font-extrabold"
+                          >
+                            Liberar Agora
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 

@@ -2024,7 +2024,17 @@ export async function fsCreateElection(payload: {
 
 function assertCanManageElections(world: WorldState, me: Citizen): void {
   const isComm = isElectoralCommissioner(world, me.userId);
-  if (!isComm && !me.isRoyalty) {
+  let authEmail = (me.email || '').trim().toLowerCase();
+  try {
+    const bundle = getActiveBundleOrThrow();
+    if (bundle?.auth?.currentUser?.email) {
+      authEmail = bundle.auth.currentUser.email.trim().toLowerCase();
+    }
+  } catch {
+    // fallback to me.email
+  }
+  const isAdmin = Boolean(me.isRoyalty) || authEmail === ROYAL_ADMIN_EMAIL.toLowerCase();
+  if (!isComm && !isAdmin) {
     throw new Error(
       'Apenas membros da Comissão Eleitoral do Reino Unido ou a Administração (Coroa) podem abrir eleições, editar o calendário, julgar candidaturas e apurar resultados.'
     );
