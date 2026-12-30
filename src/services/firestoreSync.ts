@@ -43,6 +43,7 @@ import type {
   ParliamentaryCPI,
   PlenaryInstitutionId,
   PropertyRentalListing,
+  SeatHolder,
   SessionMinutes,
   WorldState,
 } from '../types/game';
@@ -2058,10 +2059,12 @@ function assembleSnapshotFromSlices(
     }
   }
 
+  const syncedWorld = syncAllLivePartiesOntoWorld(world, citizens);
+
   return {
     adminClaimed: adminExists,
     currentUser,
-    world,
+    world: syncedWorld,
     citizensCount: citizens.length,
     citizens,
     bills,
@@ -2736,6 +2739,98 @@ export function getActiveBundleOrThrow(): FirebaseBundle {
   const b = getFirebaseBundle();
   if (!b) throw new Error('Servidor Firebase não conectado.');
   return b;
+}
+
+export function syncAllLivePartiesOntoWorld(world: WorldState, citizens: Citizen[]): WorldState {
+  if (!citizens || citizens.length === 0) return world;
+  const partyByUid = new Map<string, string>();
+  for (const c of citizens) {
+    if (c.userId && c.party) {
+      partyByUid.set(c.userId, c.party);
+    }
+  }
+  if (partyByUid.size === 0) return world;
+
+  const mapSeats = (seats?: SeatHolder[]): SeatHolder[] =>
+    (seats || []).map((s) => {
+      const liveParty = partyByUid.get(s.userId);
+      return liveParty && liveParty !== s.party ? { ...s, party: liveParty } : s;
+    });
+
+  const nextCabinet = world.cabinet ? { ...world.cabinet } : undefined;
+  if (nextCabinet) {
+    for (const [k, entry] of Object.entries(nextCabinet)) {
+      if (entry?.userId) {
+        const liveParty = partyByUid.get(entry.userId);
+        if (liveParty && liveParty !== entry.party) {
+          nextCabinet[k] = { ...entry, party: liveParty };
+        }
+      }
+    }
+  }
+
+  const nextDevolvedSeats = {
+    england: mapSeats(world.devolvedSeats?.england),
+    scotland: mapSeats(world.devolvedSeats?.scotland),
+    wales: mapSeats(world.devolvedSeats?.wales),
+    northern_ireland: mapSeats(world.devolvedSeats?.northern_ireland),
+  };
+
+  let nextNations = world.nations;
+  if (world.nations) {
+    nextNations = { ...world.nations };
+    for (const natKey of ['england', 'scotland', 'wales', 'northern_ireland'] as const) {
+      const nat = nextNations[natKey];
+      if (!nat?.cabinet) continue;
+      let natChanged = false;
+      const nextNatCab = { ...nat.cabinet };
+      for (const [mk, entry] of Object.entries(nextNatCab)) {
+        const e = entry as { userId?: string | null; party?: string } | undefined;
+        if (e?.userId) {
+          const liveParty = partyByUid.get(e.userId);
+          if (liveParty && liveParty !== e.party) {
+            natChanged = true;
+            nextNatCab[mk as keyof typeof nextNatCab] = { ...entry, party: liveParty } as never;
+          }
+        }
+      }
+      if (natChanged) {
+        nextNations[natKey] = { ...nat, cabinet: nextNatCab };
+      }
+    }
+  }
+
+  const nextOrganApplicants: Record<string, SeatHolder[]> = {};
+  for (const [ok, list] of Object.entries(world.organApplicants || {})) {
+    nextOrganApplicants[ok] = mapSeats(list);
+  }
+
+  const nextPmNomination =
+    world.pmNomination && partyByUid.has(world.pmNomination.userId)
+      ? {
+          ...world.pmNomination,
+          party: partyByUid.get(world.pmNomination.userId)!,
+        }
+      : world.pmNomination;
+
+  return {
+    ...world,
+    commonsSeats: mapSeats(world.commonsSeats),
+    lordsSeats: mapSeats(world.lordsSeats),
+    devolvedSeats: nextDevolvedSeats,
+    supremeCourt: mapSeats(world.supremeCourt),
+    cps: mapSeats(world.cps),
+    scotlandYard: mapSeats(world.scotlandYard),
+    auditOffice: mapSeats(world.auditOffice),
+    obrOffice: world.obrOffice ? mapSeats(world.obrOffice) : world.obrOffice,
+    electoralCommission: world.electoralCommission ? mapSeats(world.electoralCommission) : world.electoralCommission,
+    monetaryCommittee: mapSeats(world.monetaryCommittee),
+    notaryStaff: world.notaryStaff ? mapSeats(world.notaryStaff) : world.notaryStaff,
+    organApplicants: nextOrganApplicants,
+    cabinet: nextCabinet,
+    nations: nextNations,
+    pmNomination: nextPmNomination,
+  };
 }
 
 export function buildCargosDocFromWorld(world: WorldState): Record<string, unknown> {

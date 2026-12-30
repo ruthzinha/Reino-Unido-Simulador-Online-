@@ -262,14 +262,11 @@ function ReinoUnidoApp() {
     const t3 = setTimeout(() => active && setLoadingStep(3), stepUnit * 3);
     const t4 = setTimeout(() => active && setLoadingStep(4), stepUnit * 4);
     const tDone = setTimeout(() => active && setBootDone(true), loadingDurationMs);
-    // Timeout de segurança de 6s: nunca deixa o jogador preso na tela azul
+    // Só exibe fallback de recarregamento se a conexão travar após o término da tela de carregamento
     const tSafety = setTimeout(() => {
       if (!active) return;
       setBootTimedOut(true);
-      if (snapshotRef.current) {
-        setBootDone(true);
-      }
-    }, 6000);
+    }, loadingDurationMs + 5000);
 
     return () => {
       active = false;
@@ -1082,15 +1079,14 @@ function ReinoUnidoApp() {
     setDmOpen(true);
   }
 
-  if (!bootDone || (firebaseReady && !snapshot && !bootTimedOut)) {
+  if (!bootDone || (firebaseReady && !snapshot)) {
     return (
       <ChristmasLoadingScreen
         stepIndex={loadingStep}
         ready={loadingStep >= 4}
         christmasMode={snapshot?.world?.christmasMode}
         durationMs={loadingDurationMs}
-        showBypassAction={bootTimedOut}
-        onBypass={() => setBootDone(true)}
+        showBypassAction={bootDone && bootTimedOut && !snapshot}
         onReload={() => window.location.reload()}
       />
     );
@@ -1148,8 +1144,7 @@ function ReinoUnidoApp() {
         ready={false}
         christmasMode={snapshot?.world?.christmasMode}
         durationMs={loadingDurationMs}
-        showBypassAction={bootTimedOut}
-        onBypass={() => window.location.reload()}
+        showBypassAction={bootDone && bootTimedOut}
         onReload={() => window.location.reload()}
       />
     );

@@ -56,10 +56,12 @@ export function HemicycleBar({
     userId ? citizens.find((c) => c.userId === userId) : undefined;
 
   const resolveParty = (userId?: string | null, explicitParty?: string | null) => {
+    const liveParty = findCitizen(userId)?.party;
+    if (liveParty) return liveParty;
     if (explicitParty) return explicitParty;
     const seatMatch = userId ? seats.find((s) => s.userId === userId) : undefined;
     if (seatMatch?.party) return seatMatch.party;
-    return findCitizen(userId)?.party || 'IND';
+    return 'IND';
   };
 
   const isPresOccupied = Boolean(president?.userId && president?.nome);
@@ -102,7 +104,7 @@ export function HemicycleBar({
     recordParty(resolveParty(vicePresident?.userId, vicePresident?.party));
   }
   for (const s of regularSeats) {
-    recordParty(s.party);
+    recordParty(resolveParty(s.userId, s.party));
   }
 
   const sortedParties = Object.values(partyCounts).sort((a, b) => b.count - a.count);
@@ -288,8 +290,9 @@ export function HemicycleBar({
             }
 
             const cit = findCitizen(seat.userId);
-            const unaffiliated = isUnaffiliatedParty(seat.party);
-            const p = getParty(seat.party);
+            const liveSeatParty = resolveParty(seat.userId, seat.party);
+            const unaffiliated = isUnaffiliatedParty(liveSeatParty);
+            const p = getParty(liveSeatParty);
             const roleLabel = seat.roleTitle || seatRoleLabel;
 
             return (

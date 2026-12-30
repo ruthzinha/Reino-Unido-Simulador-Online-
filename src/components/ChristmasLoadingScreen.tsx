@@ -14,7 +14,6 @@ interface ChristmasLoadingScreenProps {
   christmasMode?: boolean;
   durationMs?: number; // 80000 on Dec 31 (London time), 25000 otherwise
   showBypassAction?: boolean;
-  onBypass?: () => void;
   onReload?: () => void;
 }
 
@@ -115,7 +114,6 @@ export function ChristmasLoadingScreen({
   ready,
   durationMs = 25000,
   showBypassAction = false,
-  onBypass,
   onReload,
 }: ChristmasLoadingScreenProps) {
   const [progress, setProgress] = useState(1);
@@ -161,11 +159,11 @@ export function ChristmasLoadingScreen({
   }, [durationMs]);
 
   useEffect(() => {
-    if (ready && !isMinuteShow) {
+    // Only jump to 100% when the real countdown has elapsed
+    if (ready && remainingMs <= 0) {
       setProgress(100);
-      setRemainingMs(0);
     }
-  }, [ready, isMinuteShow]);
+  }, [ready, remainingMs]);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -191,41 +189,69 @@ export function ChristmasLoadingScreen({
     }
   }, []);
 
-  // Initialize real-recording Web Audio engine + auto-unlock on first touch/click (Safari iOS, Chrome, Brave)
+  // Initialize real-recording Web Audio engine + resilient unlock on desktop & mobile (Safari iOS, Chrome, Brave)
   useEffect(() => {
     const engine = createBigBenAudioEngine();
     audioRef.current = engine;
     engine.preload();
 
-    // Opportunistic unlock if browser allows autoplay
-    engine.unlock(0).then((ok) => {
-      if (ok) {
-        setSoundEnabled(true);
-        setSoundMuted(false);
-        firedQuartersRef.current.clear();
-        firedStrikesRef.current.clear();
-      }
-    });
-
-    const handleFirstGesture = () => {
-      if (!audioRef.current) return;
-      audioRef.current.unlock(0).then((ok) => {
-        if (ok) {
-          setSoundEnabled(true);
-          firedQuartersRef.current.clear();
-          firedStrikesRef.current.clear();
-        }
-      });
+    let unlocking = false;
+    const removeGestureListeners = () => {
+      window.removeEventListener('pointerdown', handleGesture);
+      window.removeEventListener('touchstart', handleGesture);
+      window.removeEventListener('click', handleGesture);
+      window.removeEventListener('keydown', handleGesture);
     };
 
-    window.addEventListener('pointerdown', handleFirstGesture, { once: true, passive: true });
-    window.addEventListener('touchstart', handleFirstGesture, { once: true, passive: true });
+    const tryStartAudio = () => {
+      if (unlocking || !audioRef.current) return;
+      if (engine.isRunning() && engine.getPlaybackTimeSec() !== null) {
+        setSoundEnabled(true);
+        removeGestureListeners();
+        return;
+      }
+      unlocking = true;
+      engine
+        .unlock(0)
+        .then((ok) => {
+          if (ok && audioRef.current) {
+            setSoundEnabled(true);
+            setSoundMuted(false);
+            if (engine.getPlaybackTimeSec() !== null) {
+              firedQuartersRef.current.clear();
+              firedStrikesRef.current.clear();
+              removeGestureListeners();
+            }
+          }
+        })
+        .finally(() => {
+          unlocking = false;
+        });
+    };
+
+    const handleGesture = () => {
+      tryStartAudio();
+    };
+
+    // Opportunistic unlock if browser allows autoplay
+    tryStartAudio();
+
+    window.addEventListener('pointerdown', handleGesture, { passive: true });
+    window.addEventListener('touchstart', handleGesture, { passive: true });
+    window.addEventListener('click', handleGesture, { passive: true });
+    window.addEventListener('keydown', handleGesture);
 
     // Exact synchronization ticker matching bigben_full.mp3 timestamps
     // Falls back to elapsed wall-clock time if audio is still locked/muted so visuals stay alive.
     const syncTimer = window.setInterval(() => {
       const audioPos = engine.getPlaybackTimeSec();
       const t = audioPos !== null ? audioPos : (Date.now() - startTimeRef.current) / 1000;
+
+      // Start gentle real fireworks ambient bed once audio starts running
+      if (audioPos !== null && !fireworksStartedRef.current && t >= 0.4) {
+        fireworksStartedRef.current = true;
+        engine.startFireworksBed();
+      }
 
       // Westminster Quarters pulses
       BIG_BEN_QUARTERS_TIMESTAMPS.forEach((ts, idx) => {
@@ -241,7 +267,6 @@ export function ChristmasLoadingScreen({
           firedStrikesRef.current.add(idx);
           if (idx === 0 && !fireworksStartedRef.current) {
             fireworksStartedRef.current = true;
-            // Start real fireworks ambient bed loop right on the 1st strike (19.5s)!
             engine.startFireworksBed();
           }
           triggerVisualPulse('strike');
@@ -250,8 +275,7 @@ export function ChristmasLoadingScreen({
     }, 50);
 
     return () => {
-      window.removeEventListener('pointerdown', handleFirstGesture);
-      window.removeEventListener('touchstart', handleFirstGesture);
+      removeGestureListeners();
       window.clearInterval(syncTimer);
       rmTimersRef.current.forEach((id) => window.clearTimeout(id));
       rmTimersRef.current = [];
@@ -873,33 +897,22 @@ export function ChristmasLoadingScreen({
             <button
               type="button"
               onClick={handleToggleSound}
-              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#E8C966]/85 hover:text-[#FFF0B5] transition-colors"
+              className="px-4 py-2 rounded-full bg-[#D4AF37]/20 hover:bg-[#D4AF37]/35 border border-[#D4AF37]/70 inline-flex items-center gap-2 text-xs font-bold text-[#FFF0B5] shadow-lg transition-colors animate-pulse"
             >
-              <Volume2 className="w-3.5 h-3.5" />
-              <span>Toque na tela para ativar o áudio real do Big Ben e fogos</span>
+              <Volume2 className="w-4 h-4 text-[#F2C96B]" />
+              <span>Toque / clique para ouvir o Big Ben e fogos</span>
             </button>
           )}
 
-          {showBypassAction && (
+          {showBypassAction && onReload && (
             <div className="w-full flex items-center justify-center gap-2 pt-1">
-              {onReload && (
-                <button
-                  type="button"
-                  onClick={onReload}
-                  className="px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/20 text-[11px] font-semibold text-slate-100 backdrop-blur-xs transition-colors"
-                >
-                  Recarregar
-                </button>
-              )}
-              {onBypass && (
-                <button
-                  type="button"
-                  onClick={onBypass}
-                  className="px-4 py-1.5 rounded-full bg-[#D4AF37]/90 hover:bg-[#E8C966] text-[#071124] text-[11px] font-bold shadow-sm transition-colors"
-                >
-                  Entrar no Jogo
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={onReload}
+                className="px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/20 text-[11px] font-semibold text-slate-100 backdrop-blur-xs transition-colors"
+              >
+                Recarregar
+              </button>
             </div>
           )}
         </main>

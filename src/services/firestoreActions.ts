@@ -231,6 +231,7 @@ import {
   patchLiveElectionInCache,
   readStoredPlayerUid,
   saveLocalBarExamsCache,
+  syncAllLivePartiesOntoWorld,
   updateLiveSnapshotCache,
   writeStoredPlayerUid,
 } from './firestoreSync';
@@ -1233,8 +1234,9 @@ export async function fsUpdateMyProfile(patch: {
   }
 
   const nextCitizens = (snap.citizens || []).map((c) => (c.userId === me.userId ? updated : c));
+  const nextWorld = syncAllLivePartiesOntoWorld(snap.world, nextCitizens);
   await updatePartyCounts(nextCitizens);
-  return buildUpdatedSnapshot({ currentUser: updated, citizens: nextCitizens });
+  return buildUpdatedSnapshot({ currentUser: updated, citizens: nextCitizens, world: nextWorld });
 }
 
 function clearUserOfficesFromWorld(w: WorldState, uid: string): { world: WorldState; vacatedLabels: string[] } {
@@ -10411,6 +10413,23 @@ export async function fsPartyAffiliate(partyCode: string): Promise<GameSnapshot>
     }
   }
   const nextCitizens = (snap.citizens || []).map((c) => (c.userId === me.userId ? updated : c));
+  nextWorld = syncAllLivePartiesOntoWorld(nextWorld, nextCitizens);
+  if (me.party !== partyCode) {
+    await firestoreMod
+      .setDoc(
+        firestoreMod.doc(db, 'cargos', 'westminster'),
+        { ...buildCargosDocFromWorld(nextWorld), updatedAt: firestoreMod.serverTimestamp() },
+        { merge: true }
+      )
+      .catch(() => {});
+    await firestoreMod
+      .setDoc(
+        firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+        { ...buildMundoDocFromWorld(nextWorld), updatedAt: firestoreMod.serverTimestamp() },
+        { merge: true }
+      )
+      .catch(() => {});
+  }
   await updatePartyCounts(nextCitizens);
   return buildUpdatedSnapshot({ currentUser: updated, citizens: nextCitizens, world: nextWorld });
 }
