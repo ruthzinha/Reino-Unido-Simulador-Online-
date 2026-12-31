@@ -231,8 +231,11 @@ export function ChristmasLoadingScreen({
           if (ok && audioRef.current) {
             setSoundEnabled(true);
             setSoundMuted(false);
-            audioRef.current.startFireworksBed();
-            fireworksStartedRef.current = true;
+            const currentShowSec = audioRef.current.getPlaybackTimeSec() ?? startOffset;
+            if (currentShowSec >= BIG_BEN_STRIKES_TIMESTAMPS[0]) {
+              fireworksStartedRef.current = true;
+              audioRef.current.startFireworksBed();
+            }
             if (engine.getPlaybackTimeSec() !== null) {
               markElapsedEventsAlreadyPassed(startOffset);
               removeGestureListeners();
@@ -264,13 +267,7 @@ export function ChristmasLoadingScreen({
       const elapsedWallSec = (Date.now() - startTimeRef.current) / 1000;
       const t = audioPos !== null ? audioPos : elapsedWallSec;
 
-      // Start gentle real fireworks ambient bed as soon as audio starts running
-      if (audioPos !== null && !fireworksStartedRef.current && t >= 0.05) {
-        fireworksStartedRef.current = true;
-        engine.startFireworksBed();
-      }
-
-      // Westminster Quarters pulses
+      // Westminster Quarters pulses (before midnight strikes — bells only, no fireworks yet)
       BIG_BEN_QUARTERS_TIMESTAMPS.forEach((ts, idx) => {
         if (t >= ts && !firedQuartersRef.current.has(idx)) {
           firedQuartersRef.current.add(idx);
@@ -278,17 +275,25 @@ export function ChristmasLoadingScreen({
         }
       });
 
-      // 12 Midnight Big Ben strikes
+      // 12 Midnight Big Ben strikes — fireworks display begins on the 1st strike
       BIG_BEN_STRIKES_TIMESTAMPS.forEach((ts, idx) => {
         if (t >= ts && !firedStrikesRef.current.has(idx)) {
           firedStrikesRef.current.add(idx);
-          if (idx === 0 && !fireworksStartedRef.current) {
+          if (idx === 0) {
             fireworksStartedRef.current = true;
-            engine.startFireworksBed();
+            if (audioPos !== null) {
+              engine.startFireworksBed();
+            }
           }
           triggerVisualPulse('strike');
         }
       });
+
+      // Ensure ambient fireworks bed starts if audio was unlocked after the 1st strike
+      if (audioPos !== null && t >= BIG_BEN_STRIKES_TIMESTAMPS[0]) {
+        fireworksStartedRef.current = true;
+        engine.startFireworksBed();
+      }
 
       // Grand Finale fireworks salvo during the final seconds (71s–79s of the 80s show)
       if (elapsedWallSec >= lastFinaleBarrageSec + 2.2 && elapsedWallSec <= 78.5) {
@@ -322,14 +327,17 @@ export function ChristmasLoadingScreen({
       BIG_BEN_STRIKES_TIMESTAMPS.forEach((ts, idx) => {
         if (ts < startOffset - 0.15) firedStrikesRef.current.add(idx);
       });
-      fireworksStartedRef.current = false;
+      fireworksStartedRef.current = startOffset >= BIG_BEN_STRIKES_TIMESTAMPS[0];
       const ok = await engine.unlock(startOffset, true);
       engine.setMuted(false);
       setSoundEnabled(ok);
       setSoundMuted(false);
       if (ok) {
-        engine.startFireworksBed();
-        fireworksStartedRef.current = true;
+        const currentShowSec = engine.getPlaybackTimeSec() ?? startOffset;
+        if (currentShowSec >= BIG_BEN_STRIKES_TIMESTAMPS[0]) {
+          fireworksStartedRef.current = true;
+          engine.startFireworksBed();
+        }
       } else {
         engine.playSingleBong();
       }
@@ -503,14 +511,15 @@ export function ChristmasLoadingScreen({
     const frame = (now: number) => {
       ctx.clearRect(0, 0, width, height);
 
-      // Gentle prelude bursts before midnight, intensified continuous show once the 1st strike hits (19.5s)
-      const interval = fireworksStartedRef.current
-        ? 1150 + Math.random() * 850
-        : 2900 + Math.random() * 1400;
-
-      if (now - lastAutoLaunch > interval) {
+      // Launch fireworks only once the 12 midnight Big Ben strikes begin (19.5s)
+      if (fireworksStartedRef.current) {
+        const interval = 1150 + Math.random() * 850;
+        if (now - lastAutoLaunch > interval) {
+          lastAutoLaunch = now;
+          spawnRocket(undefined, Math.random() > 0.35);
+        }
+      } else {
         lastAutoLaunch = now;
-        spawnRocket(undefined, fireworksStartedRef.current && Math.random() > 0.35);
       }
 
       // 1. Illuminated smoke plumes
