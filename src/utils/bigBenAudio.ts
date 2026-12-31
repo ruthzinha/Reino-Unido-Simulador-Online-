@@ -43,7 +43,27 @@ function createSubtleReverbImpulse(ctx: AudioContext): AudioBuffer {
   return buffer;
 }
 
+function detectIOS(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return (
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  );
+}
+
+function ensurePlaybackAudioSession() {
+  try {
+    const nav = navigator as unknown as { audioSession?: { type: string } };
+    if (nav?.audioSession && nav.audioSession.type !== 'playback') {
+      nav.audioSession.type = 'playback';
+    }
+  } catch {
+    // ignore on browsers without navigator.audioSession
+  }
+}
+
 export function createBigBenAudioEngine() {
+  const isIOS = detectIOS();
   let ctx: AudioContext | null = null;
   let compressor: DynamicsCompressorNode | null = null;
   let reverbNode: ConvolverNode | null = null;
@@ -52,8 +72,10 @@ export function createBigBenAudioEngine() {
   let fireworksBedGain: GainNode | null = null;
   let fireworksBurstGain: GainNode | null = null;
 
+  const rawBuffers: Partial<Record<keyof typeof BIG_BEN_AUDIO_URLS, ArrayBuffer>> = {};
   const buffers: Partial<Record<keyof typeof BIG_BEN_AUDIO_URLS, AudioBuffer>> = {};
-  let loadingPromise: Promise<void> | null = null;
+  let prefetchPromise: Promise<void> | null = null;
+  let decodePromise: Promise<void> | null = null;
   let muted = false;
   let disposed = false;
 
@@ -63,6 +85,56 @@ export function createBigBenAudioEngine() {
   let bigBenStartOffsetSec = 0;
   let isBigBenPlaying = false;
   let isBedPlaying = false;
+
+  // Native HTMLAudioElements (critical for iOS silent-switch bypass & instant synchronous gesture start)
+  let bigBenHtmlEl: HTMLAudioElement | null = null;
+  let fireworksBedHtmlEl: HTMLAudioElement | null = null;
+  let isBigBenHtmlPlaying = false;
+  let isBedHtmlPlaying = false;
+  let htmlBedPrimed = false;
+  let htmlPlayInFlight: Promise<boolean> | null = null;
+
+  const ensureHtmlElements = () => {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined' || disposed) return;
+    if (!bigBenHtmlEl) {
+      const el = new Audio(BIG_BEN_AUDIO_URLS.full);
+      el.preload = 'auto';
+      el.loop = false;
+      el.setAttribute('playsinline', '');
+      el.setAttribute('webkit-playsinline', '');
+      el.muted = muted;
+      el.addEventListener('ended', () => {
+        if (bigBenHtmlEl === el) {
+          isBigBenHtmlPlaying = false;
+        }
+      });
+      el.addEventListener('pause', () => {
+        if (bigBenHtmlEl === el && el.ended) {
+          isBigBenHtmlPlaying = false;
+        }
+      });
+      try {
+        el.load();
+      } catch {
+        // ignore preload error
+      }
+      bigBenHtmlEl = el;
+    }
+    if (!fireworksBedHtmlEl) {
+      const bed = new Audio(BIG_BEN_AUDIO_URLS.fireworksBed);
+      bed.preload = 'auto';
+      bed.loop = true;
+      bed.setAttribute('playsinline', '');
+      bed.setAttribute('webkit-playsinline', '');
+      bed.muted = muted;
+      try {
+        bed.load();
+      } catch {
+        // ignore preload error
+      }
+      fireworksBedHtmlEl = bed;
+    }
+  };
 
   const ensureContext = (): AudioContext | null => {
     if (typeof window === 'undefined' || disposed) return null;
@@ -115,16 +187,58 @@ export function createBigBenAudioEngine() {
     return ctx;
   };
 
-  const decodeUrl = async (c: AudioContext, key: keyof typeof BIG_BEN_AUDIO_URLS) => {
-    if (buffers[key] || disposed) return;
+  const kickSilentWebAudioBuffer = (c: AudioContext) => {
+    try {
+      const silentBuf = c.createBuffer(1, 1, 22050);
+      const src = c.createBufferSource();
+      src.buffer = silentBuf;
+      src.connect(c.destination);
+      src.start(0);
+    } catch {
+      // ignore
+    }
+  };
+
+  const fetchRawBuffer = async (key: keyof typeof BIG_BEN_AUDIO_URLS) => {
+    if (rawBuffers[key] || buffers[key] || disposed) return;
     try {
       const res = await fetch(BIG_BEN_AUDIO_URLS[key]);
       if (!res.ok) return;
       const ab = await res.arrayBuffer();
-      if (disposed) return;
-      // Use promise wrapper compatible with older Safari iOS decodeAudioData callback signature
+      if (!disposed) {
+        rawBuffers[key] = ab;
+      }
+    } catch {
+      // silently ignore fetch failures
+    }
+  };
+
+  const prefetchAll = (): Promise<void> => {
+    if (!prefetchPromise) {
+      prefetchPromise = Promise.all([
+        fetchRawBuffer('full'),
+        fetchRawBuffer('bong'),
+        fetchRawBuffer('fireworksBed'),
+        fetchRawBuffer('burst1'),
+        fetchRawBuffer('burst2'),
+        fetchRawBuffer('burst3'),
+      ]).then(() => undefined);
+    }
+    return prefetchPromise;
+  };
+
+  const decodeUrl = async (c: AudioContext, key: keyof typeof BIG_BEN_AUDIO_URLS) => {
+    if (buffers[key] || disposed) return;
+    try {
+      if (!rawBuffers[key]) {
+        await fetchRawBuffer(key);
+      }
+      const ab = rawBuffers[key];
+      if (!ab || disposed) return;
+      // Slice a copy so rawBuffers remains reusable if decode retries
+      const copy = ab.slice(0);
       const decoded = await new Promise<AudioBuffer>((resolve, reject) => {
-        const p = c.decodeAudioData(ab, resolve, reject);
+        const p = c.decodeAudioData(copy, resolve, reject);
         if (p && typeof (p as Promise<AudioBuffer>).then === 'function') {
           (p as Promise<AudioBuffer>).catch(reject);
         }
@@ -136,10 +250,12 @@ export function createBigBenAudioEngine() {
   };
 
   const preloadAll = async (): Promise<void> => {
+    ensureHtmlElements();
+    await prefetchAll();
     const c = ensureContext();
     if (!c) return;
-    if (!loadingPromise) {
-      loadingPromise = Promise.all([
+    if (!decodePromise) {
+      decodePromise = Promise.all([
         decodeUrl(c, 'full'),
         decodeUrl(c, 'bong'),
         decodeUrl(c, 'fireworksBed'),
@@ -148,7 +264,11 @@ export function createBigBenAudioEngine() {
         decodeUrl(c, 'burst3'),
       ]).then(() => undefined);
     }
-    return loadingPromise;
+    await decodePromise;
+    // Retry any buffer that might have finished fetching later
+    if (!buffers.full || !buffers.fireworksBed) {
+      decodePromise = null;
+    }
   };
 
   const stopBigBenSource = () => {
@@ -166,6 +286,17 @@ export function createBigBenAudioEngine() {
     bigBenStartedAtCtxTime = null;
   };
 
+  const stopBigBenHtml = () => {
+    if (bigBenHtmlEl) {
+      try {
+        bigBenHtmlEl.pause();
+      } catch {
+        // ignore
+      }
+    }
+    isBigBenHtmlPlaying = false;
+  };
+
   const stopFireworksBed = () => {
     if (fireworksBedSource) {
       try {
@@ -176,7 +307,101 @@ export function createBigBenAudioEngine() {
       }
       fireworksBedSource = null;
     }
+    if (fireworksBedHtmlEl) {
+      try {
+        fireworksBedHtmlEl.pause();
+      } catch {
+        // ignore
+      }
+    }
     isBedPlaying = false;
+    isBedHtmlPlaying = false;
+  };
+
+  const seekHtmlAudioSafely = (el: HTMLAudioElement, offsetSec: number) => {
+    if (offsetSec <= 0.1) return;
+    const applySeek = () => {
+      try {
+        const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 75;
+        el.currentTime = Math.max(0, Math.min(offsetSec, Math.max(0, dur - 0.25)));
+      } catch {
+        // ignore seek error before metadata
+      }
+    };
+    if (el.readyState >= 1) {
+      applySeek();
+    } else {
+      el.addEventListener('loadedmetadata', applySeek, { once: true });
+    }
+  };
+
+  const startBigBenHtmlFromGesture = (offsetSec = 0): Promise<boolean> => {
+    ensureHtmlElements();
+    const el = bigBenHtmlEl;
+    if (!el || disposed) return Promise.resolve(false);
+    if (isBigBenHtmlPlaying && !el.paused && !el.ended) {
+      return Promise.resolve(true);
+    }
+    if (htmlPlayInFlight) {
+      return htmlPlayInFlight;
+    }
+    el.muted = muted;
+    seekHtmlAudioSafely(el, offsetSec);
+    try {
+      const p = el.play();
+      if (p && typeof p.then === 'function') {
+        htmlPlayInFlight = p
+          .then(() => {
+            if (!disposed) {
+              isBigBenHtmlPlaying = true;
+              return true;
+            }
+            return false;
+          })
+          .catch(() => {
+            isBigBenHtmlPlaying = false;
+            return false;
+          })
+          .finally(() => {
+            htmlPlayInFlight = null;
+          });
+        return htmlPlayInFlight;
+      }
+      isBigBenHtmlPlaying = !el.paused;
+      return Promise.resolve(isBigBenHtmlPlaying);
+    } catch {
+      isBigBenHtmlPlaying = false;
+      return Promise.resolve(false);
+    }
+  };
+
+  const primeFireworksBedHtmlFromGesture = () => {
+    ensureHtmlElements();
+    const bed = fireworksBedHtmlEl;
+    if (!bed || htmlBedPrimed || disposed) return;
+    const prevMuted = bed.muted;
+    bed.muted = true;
+    try {
+      const p = bed.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          htmlBedPrimed = true;
+          if (!isBedHtmlPlaying) {
+            try {
+              bed.pause();
+              bed.currentTime = 0;
+            } catch {
+              // ignore
+            }
+            bed.muted = prevMuted;
+          }
+        }).catch(() => {
+          bed.muted = prevMuted;
+        });
+      }
+    } catch {
+      bed.muted = prevMuted;
+    }
   };
 
   const startBigBenInternal = (offsetSec = 0) => {
@@ -207,39 +432,88 @@ export function createBigBenAudioEngine() {
 
   return {
     preload() {
-      return preloadAll();
+      ensureHtmlElements();
+      return prefetchAll();
     },
 
     async unlock(startOffsetSec = 0, fromGesture = true): Promise<boolean> {
-      const c = ensureContext();
-      if (!c) return false;
-      try {
-        if (c.state === 'suspended') {
-          const resumePromise = c.resume();
-          const timeoutMs = fromGesture ? 1500 : 250;
-          await Promise.race([
-            resumePromise,
-            new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
-          ]);
-        }
-        if (c.state !== 'running') {
-          return false;
-        }
-        await preloadAll();
-        if (c.state === 'running' && !isBigBenPlaying && !disposed) {
-          startBigBenInternal(startOffsetSec);
-        }
-        return c.state === 'running';
-      } catch {
+      if (disposed) return false;
+
+      if (fromGesture) {
+        ensurePlaybackAudioSession();
+      }
+
+      // On mount autoplay check (not a user gesture), never instantiate or hang on iOS
+      if (!fromGesture && isIOS) {
+        ensureHtmlElements();
+        void prefetchAll();
         return false;
       }
+
+      const c = ensureContext();
+      let resumePromise: Promise<void> | null = null;
+
+      // CRITICAL FOR iOS: call resume(), kick silent WebAudio buffer, AND start HTMLAudio SYNCHRONOUSLY before any await!
+      if (c && c.state !== 'running') {
+        try {
+          resumePromise = c.resume();
+        } catch {
+          resumePromise = null;
+        }
+      }
+      if (c && fromGesture) {
+        kickSilentWebAudioBuffer(c);
+      }
+
+      let htmlPlayPromise: Promise<boolean> | null = null;
+      if (fromGesture && isIOS) {
+        // On iOS, play bigben_full via HTMLAudioElement so hardware mute switch never silences it
+        // and playback begins immediately without waiting for full MP3 fetch+decode.
+        if (startOffsetSec < 70) {
+          htmlPlayPromise = startBigBenHtmlFromGesture(startOffsetSec);
+        }
+        primeFireworksBedHtmlFromGesture();
+      }
+
+      if (resumePromise) {
+        const timeoutMs = fromGesture ? 1200 : 220;
+        await Promise.race([
+          resumePromise.catch(() => undefined),
+          new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
+        ]);
+      }
+
+      const htmlStarted = htmlPlayPromise ? await htmlPlayPromise : isBigBenHtmlPlaying;
+
+      // Decode buffers in background / wait for WebAudio bursts & bed
+      await preloadAll();
+
+      const ctxRunning = Boolean(c && c.state === 'running');
+
+      // On non-iOS (or if HTMLAudio didn't start on desktop/Android), use rich WebAudio Big Ben
+      if (!htmlStarted && !isBigBenHtmlPlaying && !isBigBenPlaying && !disposed) {
+        if (ctxRunning && startBigBenInternal(startOffsetSec)) {
+          return true;
+        }
+        // Fallback to HTMLAudio if WebAudio decode/start failed
+        if (fromGesture && startOffsetSec < 70) {
+          const fallbackStarted = await startBigBenHtmlFromGesture(startOffsetSec);
+          if (fallbackStarted) return true;
+        }
+      }
+
+      return htmlStarted || isBigBenHtmlPlaying || isBigBenPlaying || (fromGesture && ctxRunning && startOffsetSec >= 70);
     },
 
     /** Start or restart bigben_full.mp3 from a specific offset (e.g. 0s or 19.15s for direct midnight). */
     async startBigBen(offsetSec = 0): Promise<boolean> {
+      ensurePlaybackAudioSession();
+      if (isIOS) {
+        return startBigBenHtmlFromGesture(offsetSec);
+      }
       const c = ensureContext();
       if (!c) return false;
-      if (c.state === 'suspended') {
+      if (c.state !== 'running') {
         try {
           await c.resume();
         } catch {
@@ -252,20 +526,43 @@ export function createBigBenAudioEngine() {
 
     /** Starts looping public/audio/fireworks_bed.mp3 smoothly (triggered at the 1st midnight strike: 19.5s). */
     startFireworksBed() {
-      if (isBedPlaying || disposed) return;
+      if (isBedPlaying || isBedHtmlPlaying || disposed) return;
       const c = ensureContext();
       const buf = buffers.fireworksBed;
-      if (!c || !buf || !fireworksBedGain || c.state !== 'running') return;
-      try {
-        const src = c.createBufferSource();
-        src.buffer = buf;
-        src.loop = true;
-        src.connect(fireworksBedGain);
-        fireworksBedSource = src;
-        isBedPlaying = true;
-        src.start(0);
-      } catch {
-        isBedPlaying = false;
+
+      if (c && c.state !== 'running') {
+        c.resume().catch(() => {});
+      }
+
+      if (c && buf && fireworksBedGain && c.state === 'running') {
+        try {
+          const src = c.createBufferSource();
+          src.buffer = buf;
+          src.loop = true;
+          src.connect(fireworksBedGain);
+          fireworksBedSource = src;
+          isBedPlaying = true;
+          src.start(0);
+          return;
+        } catch {
+          isBedPlaying = false;
+        }
+      }
+
+      // Fallback to primed HTMLAudio bed if Web Audio buffer/context isn't running (e.g. strict iOS)
+      if (fireworksBedHtmlEl && htmlBedPrimed) {
+        try {
+          fireworksBedHtmlEl.muted = muted;
+          fireworksBedHtmlEl.loop = true;
+          fireworksBedHtmlEl
+            .play()
+            .then(() => {
+              if (!disposed) isBedHtmlPlaying = true;
+            })
+            .catch(() => {});
+        } catch {
+          // ignore
+        }
       }
     },
 
@@ -273,7 +570,11 @@ export function createBigBenAudioEngine() {
     playFireworkBurst(normalizedX = 0.5, grand = false) {
       if (muted || disposed) return;
       const c = ensureContext();
-      if (!c || !fireworksBurstGain || c.state !== 'running') return;
+      if (!c || !fireworksBurstGain) return;
+      if (c.state !== 'running') {
+        c.resume().catch(() => {});
+        return;
+      }
       const available = [buffers.burst1, buffers.burst2, buffers.burst3].filter(
         (b): b is AudioBuffer => Boolean(b)
       );
@@ -319,13 +620,23 @@ export function createBigBenAudioEngine() {
       if (muted || disposed) return;
       const c = ensureContext();
       const buf = buffers.bong;
-      if (!c || !buf || !bigBenDry || !bigBenWet || c.state !== 'running') return;
+      if (c && buf && bigBenDry && bigBenWet && c.state === 'running') {
+        try {
+          const src = c.createBufferSource();
+          src.buffer = buf;
+          src.connect(bigBenDry);
+          src.connect(bigBenWet);
+          src.start(0);
+          return;
+        } catch {
+          // fallback below
+        }
+      }
       try {
-        const src = c.createBufferSource();
-        src.buffer = buf;
-        src.connect(bigBenDry);
-        src.connect(bigBenWet);
-        src.start(0);
+        const el = new Audio(BIG_BEN_AUDIO_URLS.bong);
+        el.setAttribute('playsinline', '');
+        el.muted = muted;
+        el.play().catch(() => {});
       } catch {
         // ignore
       }
@@ -333,12 +644,22 @@ export function createBigBenAudioEngine() {
 
     /** Returns exact playback offset inside bigben_full.mp3 in seconds, or null if not playing. */
     getPlaybackTimeSec(): number | null {
+      if (isBigBenHtmlPlaying && bigBenHtmlEl) {
+        if (bigBenHtmlEl.ended) return null;
+        return Math.max(0, bigBenHtmlEl.currentTime || 0);
+      }
       if (!ctx || !isBigBenPlaying || bigBenStartedAtCtxTime === null) return null;
       return Math.max(0, bigBenStartOffsetSec + (ctx.currentTime - bigBenStartedAtCtxTime));
     },
 
     setMuted(nextMuted: boolean) {
       muted = nextMuted;
+      if (bigBenHtmlEl) {
+        bigBenHtmlEl.muted = nextMuted;
+      }
+      if (fireworksBedHtmlEl) {
+        fireworksBedHtmlEl.muted = nextMuted;
+      }
       if (!ctx) return;
       const t = ctx.currentTime;
       bigBenDry?.gain.setTargetAtTime(muted ? 0 : 1.45, t, 0.04);
@@ -348,13 +669,31 @@ export function createBigBenAudioEngine() {
     },
 
     isRunning(): boolean {
-      return Boolean(ctx && ctx.state === 'running');
+      return Boolean(
+        isBigBenHtmlPlaying ||
+          isBigBenPlaying ||
+          isBedPlaying ||
+          isBedHtmlPlaying ||
+          (ctx && ctx.state === 'running')
+      );
+    },
+
+    hasActivePlayback(): boolean {
+      return Boolean(
+        (isBigBenHtmlPlaying && bigBenHtmlEl && !bigBenHtmlEl.paused && !bigBenHtmlEl.ended) ||
+          isBigBenPlaying ||
+          isBedPlaying ||
+          isBedHtmlPlaying
+      );
     },
 
     dispose() {
       disposed = true;
       stopBigBenSource();
+      stopBigBenHtml();
       stopFireworksBed();
+      bigBenHtmlEl = null;
+      fireworksBedHtmlEl = null;
       if (ctx) {
         ctx.close().catch(() => {});
         ctx = null;

@@ -197,9 +197,8 @@ export function ChristmasLoadingScreen({
 
     let unlocking = false;
     const removeGestureListeners = () => {
-      window.removeEventListener('pointerdown', handleGesture);
-      window.removeEventListener('touchstart', handleGesture);
-      window.removeEventListener('click', handleGesture);
+      window.removeEventListener('touchend', handleGesture, true);
+      window.removeEventListener('click', handleGesture, true);
       window.removeEventListener('keydown', handleGesture);
     };
 
@@ -216,7 +215,7 @@ export function ChristmasLoadingScreen({
 
     const tryStartAudio = (fromGesture: boolean) => {
       if (!audioRef.current) return;
-      if (engine.isRunning() && engine.getPlaybackTimeSec() !== null) {
+      if (engine.hasActivePlayback()) {
         setSoundEnabled(true);
         removeGestureListeners();
         return;
@@ -236,7 +235,7 @@ export function ChristmasLoadingScreen({
               fireworksStartedRef.current = true;
               audioRef.current.startFireworksBed();
             }
-            if (engine.getPlaybackTimeSec() !== null) {
+            if (engine.hasActivePlayback() || engine.getPlaybackTimeSec() !== null) {
               markElapsedEventsAlreadyPassed(startOffset);
               removeGestureListeners();
             }
@@ -247,16 +246,18 @@ export function ChristmasLoadingScreen({
         });
     };
 
-    const handleGesture = () => {
+    const handleGesture = (ev: Event) => {
+      const target = ev.target as HTMLElement | null;
+      if (target?.closest('[data-sound-toggle]')) return;
       tryStartAudio(true);
     };
 
-    // Opportunistic unlock if browser allows autoplay
+    // Opportunistic unlock if browser allows autoplay (skipped on iOS without gesture)
     tryStartAudio(false);
 
-    window.addEventListener('pointerdown', handleGesture, { passive: true });
-    window.addEventListener('touchstart', handleGesture, { passive: true });
-    window.addEventListener('click', handleGesture, { passive: true });
+    // Use touchend + click + capture so iOS Safari treats taps anywhere on the screen as valid media gestures
+    window.addEventListener('touchend', handleGesture, { passive: true, capture: true });
+    window.addEventListener('click', handleGesture, { passive: true, capture: true });
     window.addEventListener('keydown', handleGesture);
 
     // Exact synchronization ticker matching bigben_full.mp3 timestamps
@@ -289,8 +290,8 @@ export function ChristmasLoadingScreen({
         }
       });
 
-      // Ensure ambient fireworks bed starts if audio was unlocked after the 1st strike
-      if (audioPos !== null && t >= BIG_BEN_STRIKES_TIMESTAMPS[0]) {
+      // Ensure ambient fireworks bed starts if audio is running and past the 1st strike
+      if (engine.isRunning() && t >= BIG_BEN_STRIKES_TIMESTAMPS[0]) {
         fireworksStartedRef.current = true;
         engine.startFireworksBed();
       }
@@ -312,35 +313,42 @@ export function ChristmasLoadingScreen({
     };
   }, [triggerVisualPulse]);
 
+  const handleEnableSound = async (e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    const engine = audioRef.current;
+    if (!engine) return;
+    const elapsedSec = Math.max(0, (Date.now() - startTimeRef.current) / 1000);
+    const startOffset = elapsedSec <= 9 ? 0 : Math.min(elapsedSec, 65);
+    firedQuartersRef.current.clear();
+    BIG_BEN_QUARTERS_TIMESTAMPS.forEach((ts, idx) => {
+      if (ts < startOffset - 0.15) firedQuartersRef.current.add(idx);
+    });
+    firedStrikesRef.current.clear();
+    BIG_BEN_STRIKES_TIMESTAMPS.forEach((ts, idx) => {
+      if (ts < startOffset - 0.15) firedStrikesRef.current.add(idx);
+    });
+    fireworksStartedRef.current = startOffset >= BIG_BEN_STRIKES_TIMESTAMPS[0];
+    engine.setMuted(false);
+    const ok = await engine.unlock(startOffset, true);
+    setSoundEnabled(ok);
+    setSoundMuted(false);
+    if (ok) {
+      const currentShowSec = engine.getPlaybackTimeSec() ?? startOffset;
+      if (currentShowSec >= BIG_BEN_STRIKES_TIMESTAMPS[0]) {
+        fireworksStartedRef.current = true;
+        engine.startFireworksBed();
+      }
+    } else {
+      engine.playSingleBong();
+    }
+  };
+
   const handleToggleSound = async (e: React.MouseEvent) => {
     e.stopPropagation();
     const engine = audioRef.current;
     if (!engine) return;
-    if (!soundEnabled || !engine.isRunning()) {
-      const elapsedSec = Math.max(0, (Date.now() - startTimeRef.current) / 1000);
-      const startOffset = elapsedSec <= 9 ? 0 : Math.min(elapsedSec, 65);
-      firedQuartersRef.current.clear();
-      BIG_BEN_QUARTERS_TIMESTAMPS.forEach((ts, idx) => {
-        if (ts < startOffset - 0.15) firedQuartersRef.current.add(idx);
-      });
-      firedStrikesRef.current.clear();
-      BIG_BEN_STRIKES_TIMESTAMPS.forEach((ts, idx) => {
-        if (ts < startOffset - 0.15) firedStrikesRef.current.add(idx);
-      });
-      fireworksStartedRef.current = startOffset >= BIG_BEN_STRIKES_TIMESTAMPS[0];
-      const ok = await engine.unlock(startOffset, true);
-      engine.setMuted(false);
-      setSoundEnabled(ok);
-      setSoundMuted(false);
-      if (ok) {
-        const currentShowSec = engine.getPlaybackTimeSec() ?? startOffset;
-        if (currentShowSec >= BIG_BEN_STRIKES_TIMESTAMPS[0]) {
-          fireworksStartedRef.current = true;
-          engine.startFireworksBed();
-        }
-      } else {
-        engine.playSingleBong();
-      }
+    if (!soundEnabled || !engine.hasActivePlayback()) {
+      await handleEnableSound(e);
       return;
     }
     const nextMuted = !soundMuted;
@@ -666,6 +674,7 @@ export function ChristmasLoadingScreen({
 
   return (
     <div
+      onClick={!soundEnabled ? () => void handleEnableSound() : undefined}
       className="fixed inset-0 z-50 bg-[#121F46] text-[#F4F7FC] overflow-y-auto overflow-x-hidden select-none"
       style={{ backgroundColor: '#0B132B' }}
     >
@@ -683,6 +692,7 @@ export function ChristmasLoadingScreen({
           </span>
           <button
             type="button"
+            data-sound-toggle="true"
             onClick={handleToggleSound}
             aria-label={soundEnabled && !soundMuted ? 'Silenciar Big Ben e fogos' : 'Ativar som real do Big Ben e fogos'}
             title={soundEnabled && !soundMuted ? 'Silenciar Big Ben e fogos' : 'Ativar som real do Big Ben e fogos'}
@@ -939,7 +949,7 @@ export function ChristmasLoadingScreen({
           {!soundEnabled && (
             <button
               type="button"
-              onClick={handleToggleSound}
+              onClick={handleEnableSound}
               className="px-4 py-2 rounded-full bg-[#D4AF37]/20 hover:bg-[#D4AF37]/35 border border-[#D4AF37]/70 inline-flex items-center gap-2 text-xs font-bold text-[#FFF0B5] shadow-lg transition-colors animate-pulse"
             >
               <Volume2 className="w-4 h-4 text-[#F2C96B]" />
