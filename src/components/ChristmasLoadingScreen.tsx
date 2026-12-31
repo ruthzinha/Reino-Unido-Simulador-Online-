@@ -12,7 +12,7 @@ interface ChristmasLoadingScreenProps {
   stepIndex: number; // 0..4
   ready: boolean;
   christmasMode?: boolean;
-  durationMs?: number; // 80000 on Dec 31 (London time), 25000 otherwise
+  durationMs?: number; // 80000 (1m 20s)
   showBypassAction?: boolean;
   onReload?: () => void;
 }
@@ -112,7 +112,7 @@ function formatCountdownMMSS(msLeft: number): string {
 export function ChristmasLoadingScreen({
   stepIndex,
   ready,
-  durationMs = 25000,
+  durationMs = 80000,
   showBypassAction = false,
   onReload,
 }: ChristmasLoadingScreenProps) {
@@ -146,7 +146,7 @@ export function ChristmasLoadingScreen({
     'Reino Unido pronto para começar!',
   ];
 
-  // Smooth real progress synced accurately to total duration (60s during NYE window, 15s normally)
+  // Smooth real progress synced accurately to total duration (80s / 1m 20s)
   useEffect(() => {
     startTimeRef.current = Date.now();
     const timer = window.setInterval(() => {
@@ -203,23 +203,38 @@ export function ChristmasLoadingScreen({
       window.removeEventListener('keydown', handleGesture);
     };
 
-    const tryStartAudio = () => {
-      if (unlocking || !audioRef.current) return;
+    const markElapsedEventsAlreadyPassed = (startOffsetSec: number) => {
+      firedQuartersRef.current.clear();
+      BIG_BEN_QUARTERS_TIMESTAMPS.forEach((ts, idx) => {
+        if (ts < startOffsetSec - 0.15) firedQuartersRef.current.add(idx);
+      });
+      firedStrikesRef.current.clear();
+      BIG_BEN_STRIKES_TIMESTAMPS.forEach((ts, idx) => {
+        if (ts < startOffsetSec - 0.15) firedStrikesRef.current.add(idx);
+      });
+    };
+
+    const tryStartAudio = (fromGesture: boolean) => {
+      if (!audioRef.current) return;
       if (engine.isRunning() && engine.getPlaybackTimeSec() !== null) {
         setSoundEnabled(true);
         removeGestureListeners();
         return;
       }
+      if (unlocking && !fromGesture) return;
       unlocking = true;
+      const elapsedSec = Math.max(0, (Date.now() - startTimeRef.current) / 1000);
+      const startOffset = elapsedSec <= 9 ? 0 : Math.min(elapsedSec, 65);
       engine
-        .unlock(0)
+        .unlock(startOffset, fromGesture)
         .then((ok) => {
           if (ok && audioRef.current) {
             setSoundEnabled(true);
             setSoundMuted(false);
+            audioRef.current.startFireworksBed();
+            fireworksStartedRef.current = true;
             if (engine.getPlaybackTimeSec() !== null) {
-              firedQuartersRef.current.clear();
-              firedStrikesRef.current.clear();
+              markElapsedEventsAlreadyPassed(startOffset);
               removeGestureListeners();
             }
           }
@@ -230,11 +245,11 @@ export function ChristmasLoadingScreen({
     };
 
     const handleGesture = () => {
-      tryStartAudio();
+      tryStartAudio(true);
     };
 
     // Opportunistic unlock if browser allows autoplay
-    tryStartAudio();
+    tryStartAudio(false);
 
     window.addEventListener('pointerdown', handleGesture, { passive: true });
     window.addEventListener('touchstart', handleGesture, { passive: true });
@@ -243,12 +258,14 @@ export function ChristmasLoadingScreen({
 
     // Exact synchronization ticker matching bigben_full.mp3 timestamps
     // Falls back to elapsed wall-clock time if audio is still locked/muted so visuals stay alive.
+    let lastFinaleBarrageSec = 70;
     const syncTimer = window.setInterval(() => {
       const audioPos = engine.getPlaybackTimeSec();
-      const t = audioPos !== null ? audioPos : (Date.now() - startTimeRef.current) / 1000;
+      const elapsedWallSec = (Date.now() - startTimeRef.current) / 1000;
+      const t = audioPos !== null ? audioPos : elapsedWallSec;
 
-      // Start gentle real fireworks ambient bed once audio starts running
-      if (audioPos !== null && !fireworksStartedRef.current && t >= 0.4) {
+      // Start gentle real fireworks ambient bed as soon as audio starts running
+      if (audioPos !== null && !fireworksStartedRef.current && t >= 0.05) {
         fireworksStartedRef.current = true;
         engine.startFireworksBed();
       }
@@ -272,6 +289,12 @@ export function ChristmasLoadingScreen({
           triggerVisualPulse('strike');
         }
       });
+
+      // Grand Finale fireworks salvo during the final seconds (71s–79s of the 80s show)
+      if (elapsedWallSec >= lastFinaleBarrageSec + 2.2 && elapsedWallSec <= 78.5) {
+        lastFinaleBarrageSec = elapsedWallSec;
+        barrageFnRef.current(3, true);
+      }
     }, 50);
 
     return () => {
@@ -289,14 +312,25 @@ export function ChristmasLoadingScreen({
     const engine = audioRef.current;
     if (!engine) return;
     if (!soundEnabled || !engine.isRunning()) {
+      const elapsedSec = Math.max(0, (Date.now() - startTimeRef.current) / 1000);
+      const startOffset = elapsedSec <= 9 ? 0 : Math.min(elapsedSec, 65);
       firedQuartersRef.current.clear();
+      BIG_BEN_QUARTERS_TIMESTAMPS.forEach((ts, idx) => {
+        if (ts < startOffset - 0.15) firedQuartersRef.current.add(idx);
+      });
       firedStrikesRef.current.clear();
+      BIG_BEN_STRIKES_TIMESTAMPS.forEach((ts, idx) => {
+        if (ts < startOffset - 0.15) firedStrikesRef.current.add(idx);
+      });
       fireworksStartedRef.current = false;
-      const ok = await engine.unlock(0);
+      const ok = await engine.unlock(startOffset, true);
       engine.setMuted(false);
       setSoundEnabled(ok);
       setSoundMuted(false);
-      if (!ok) {
+      if (ok) {
+        engine.startFireworksBed();
+        fireworksStartedRef.current = true;
+      } else {
         engine.playSingleBong();
       }
       return;

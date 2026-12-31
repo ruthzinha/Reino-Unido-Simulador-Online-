@@ -75,11 +75,11 @@ export function createBigBenAudioEngine() {
         ctx = new AudioCtx();
 
         compressor = ctx.createDynamicsCompressor();
-        compressor.threshold.setValueAtTime(-12, ctx.currentTime);
-        compressor.knee.setValueAtTime(18, ctx.currentTime);
-        compressor.ratio.setValueAtTime(3.2, ctx.currentTime);
-        compressor.attack.setValueAtTime(0.006, ctx.currentTime);
-        compressor.release.setValueAtTime(0.22, ctx.currentTime);
+        compressor.threshold.setValueAtTime(-3, ctx.currentTime);
+        compressor.knee.setValueAtTime(12, ctx.currentTime);
+        compressor.ratio.setValueAtTime(4.0, ctx.currentTime);
+        compressor.attack.setValueAtTime(0.004, ctx.currentTime);
+        compressor.release.setValueAtTime(0.2, ctx.currentTime);
         compressor.connect(ctx.destination);
 
         reverbNode = ctx.createConvolver();
@@ -90,23 +90,23 @@ export function createBigBenAudioEngine() {
         reverbNode.connect(revLp);
         revLp.connect(compressor);
 
-        // Big Ben Bus — foreground hero (noticeably louder than fireworks)
+        // Big Ben Bus — foreground hero (clear & resonant)
         bigBenDry = ctx.createGain();
-        bigBenDry.gain.setValueAtTime(muted ? 0 : 1.0, ctx.currentTime);
+        bigBenDry.gain.setValueAtTime(muted ? 0 : 1.45, ctx.currentTime);
         bigBenDry.connect(compressor);
 
         bigBenWet = ctx.createGain();
-        bigBenWet.gain.setValueAtTime(muted ? 0 : 0.16, ctx.currentTime);
+        bigBenWet.gain.setValueAtTime(muted ? 0 : 0.24, ctx.currentTime);
         bigBenWet.connect(reverbNode);
 
-        // Fireworks Bed Bus — softer ambient loop underneath Big Ben
+        // Fireworks Bed Bus — warm New Year's crowd & fireworks ambience underneath Big Ben
         fireworksBedGain = ctx.createGain();
-        fireworksBedGain.gain.setValueAtTime(muted ? 0 : 0.22, ctx.currentTime);
+        fireworksBedGain.gain.setValueAtTime(muted ? 0 : 0.48, ctx.currentTime);
         fireworksBedGain.connect(compressor);
 
-        // Fireworks Bursts Bus — stereo-panned distant explosions quieter than Big Ben
+        // Fireworks Bursts Bus — boosted to compensate for quiet -14dB..-41dB burst MP3 recordings
         fireworksBurstGain = ctx.createGain();
-        fireworksBurstGain.gain.setValueAtTime(muted ? 0 : 0.34, ctx.currentTime);
+        fireworksBurstGain.gain.setValueAtTime(muted ? 0 : 1.35, ctx.currentTime);
         fireworksBurstGain.connect(compressor);
       } catch {
         return null;
@@ -210,12 +210,20 @@ export function createBigBenAudioEngine() {
       return preloadAll();
     },
 
-    async unlock(startOffsetSec = 0): Promise<boolean> {
+    async unlock(startOffsetSec = 0, fromGesture = true): Promise<boolean> {
       const c = ensureContext();
       if (!c) return false;
       try {
         if (c.state === 'suspended') {
-          await c.resume();
+          const resumePromise = c.resume();
+          const timeoutMs = fromGesture ? 1500 : 250;
+          await Promise.race([
+            resumePromise,
+            new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
+          ]);
+        }
+        if (c.state !== 'running') {
+          return false;
         }
         await preloadAll();
         if (c.state === 'running' && !isBigBenPlaying && !disposed) {
@@ -279,7 +287,7 @@ export function createBigBenAudioEngine() {
         src.playbackRate.setValueAtTime(0.91 + Math.random() * 0.16, c.currentTime);
 
         const gainNode = c.createGain();
-        gainNode.gain.setValueAtTime(grand ? 1.0 : 0.72, c.currentTime);
+        gainNode.gain.setValueAtTime(grand ? 1.45 : 1.05, c.currentTime);
 
         src.connect(gainNode);
 
@@ -333,10 +341,10 @@ export function createBigBenAudioEngine() {
       muted = nextMuted;
       if (!ctx) return;
       const t = ctx.currentTime;
-      bigBenDry?.gain.setTargetAtTime(muted ? 0 : 1.0, t, 0.04);
-      bigBenWet?.gain.setTargetAtTime(muted ? 0 : 0.16, t, 0.04);
-      fireworksBedGain?.gain.setTargetAtTime(muted ? 0 : 0.22, t, 0.05);
-      fireworksBurstGain?.gain.setTargetAtTime(muted ? 0 : 0.34, t, 0.04);
+      bigBenDry?.gain.setTargetAtTime(muted ? 0 : 1.45, t, 0.04);
+      bigBenWet?.gain.setTargetAtTime(muted ? 0 : 0.24, t, 0.04);
+      fireworksBedGain?.gain.setTargetAtTime(muted ? 0 : 0.48, t, 0.05);
+      fireworksBurstGain?.gain.setTargetAtTime(muted ? 0 : 1.35, t, 0.04);
     },
 
     isRunning(): boolean {

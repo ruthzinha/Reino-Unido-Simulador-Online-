@@ -966,27 +966,13 @@ export const BAR_EXAM_QUESTIONS = [
 export type SeasonalPreviewMode = 'auto' | 'christmas' | 'new_year';
 export type UkSeasonMode = 'christmas' | 'new_year' | 'regular';
 
-export const DEFAULT_LOADING_DURATION_MS = 25000;
+export const DEFAULT_LOADING_DURATION_MS = 80000;
 export const NEW_YEAR_EVE_LOADING_DURATION_MS = 80000;
 
 /**
- * Returns 25,000ms (25s) by default, expanding automatically to 80,000ms (full Big Ben NYE show)
- * only on December 31 (Europe/London game clock).
+ * Returns 80,000ms (1 minute and 20 seconds) for the full Big Ben & London fireworks loading experience.
  */
-export function getLoadingDurationMs(now = new Date()): number {
-  try {
-    const formatter = new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'Europe/London',
-      month: 'numeric',
-      day: 'numeric',
-    });
-    const parts = formatter.formatToParts(now);
-    const month = Number(parts.find((p) => p.type === 'month')?.value || 1);
-    const day = Number(parts.find((p) => p.type === 'day')?.value || 1);
-    if (month === 12 && day === 31) {
-      return NEW_YEAR_EVE_LOADING_DURATION_MS;
-    }
-  } catch {}
+export function getLoadingDurationMs(_now = new Date()): number {
   return DEFAULT_LOADING_DURATION_MS;
 }
 
