@@ -211,23 +211,14 @@ export function LondonLoadingScreen({
       </header>
 
       {/* Bottom Interactive Loading Controls & "VOCÊ SABIA?" Box */}
-      <main className="relative z-20 mt-auto w-full max-w-lg mx-auto px-4 sm:px-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3.5">
-        {/* Progress Bar with Double-Decker Bus Riding the Tip */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="text-slate-100 font-medium truncate drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
-              {STATUS_MESSAGES[Math.min(currentStep, STATUS_MESSAGES.length - 1)]}
-            </span>
-            <span className="font-mono-num font-bold text-[#F2C96B] shrink-0 tabular-nums drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
-              {progress}%
-            </span>
-          </div>
-
-          {/* Bus track + Golden Bar */}
-          <div className="relative pt-7">
+      <main className="relative z-20 mt-auto w-full max-w-lg mx-auto px-4 sm:px-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3">
+        {/* Progress Bar with Double-Decker Bus Riding Freely Above the Tip */}
+        <div className="space-y-2">
+          {/* Bus track + Golden Bar (space above completely clear for the bus) */}
+          <div className="relative pt-9">
             {/* Moving London Double-Decker Bus anchored at the golden fill tip */}
             <div
-              className="pointer-events-none absolute top-0 -translate-x-1/2 transition-[left] duration-100 ease-linear"
+              className="pointer-events-none absolute top-1.5 -translate-x-1/2 transition-[left] duration-100 ease-linear"
               style={{ left: busLeftStyle }}
             >
               <LondonDoubleDeckerBusSvg className="w-11 h-7 drop-shadow-[0_4px_10px_rgba(0,0,0,0.7)]" />
@@ -243,6 +234,16 @@ export function LondonLoadingScreen({
                 }}
               />
             </div>
+          </div>
+
+          {/* Status Text & Percentage Row positioned cleanly BELOW the golden bar */}
+          <div className="flex items-center justify-between gap-2 px-0.5 text-xs">
+            <span className="text-slate-100 font-medium truncate drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
+              {STATUS_MESSAGES[Math.min(currentStep, STATUS_MESSAGES.length - 1)]}
+            </span>
+            <span className="font-mono-num font-bold text-[#F2C96B] shrink-0 tabular-nums drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
+              {progress}%
+            </span>
           </div>
         </div>
 
