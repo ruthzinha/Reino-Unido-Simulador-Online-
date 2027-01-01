@@ -693,7 +693,14 @@ interface StoredLotteryTicket {
   id: string;
   userId: string;
   playerName: string;
+  username?: string;
+  ticketNumber: string;
+  sealHash: string;
+  editionId: string;
+  editionTitle?: string;
   numbers: number[];
+  isFree?: boolean;
+  pricePaidGBP?: number;
   day: number;
   createdAt: number;
 }
@@ -881,6 +888,30 @@ interface StoredWorld {
   unemployment: number;
   publicDebtPct: number;
   lotteryJackpotGBP: number;
+  lotteryDirectorId?: string | null;
+  lotteryDirectorName?: string | null;
+  lotteryDirectorSalaryGBP?: number;
+  lotteryState?: {
+    editionId: string;
+    editionTitle: string;
+    badgeLabel: string;
+    mode: 'new_year_2027' | 'regular';
+    status: 'open' | 'drawn';
+    firstPrizeGBP: number;
+    secondPrizeGBP: number;
+    ticketPriceGBP: number;
+    isFree: boolean;
+    drawDateLabel: string;
+    maxTicketsPerMandate: number;
+    mandateCycle: number;
+    sealed: boolean;
+    allowCustomNumbers?: boolean;
+    totalTicketsIssued?: number;
+    nextSequence?: number;
+    winningNumbers?: number[];
+    lastDraw?: any;
+    history?: any[];
+  } | null;
   companyFoundationFeeGBP: number;
   parliamentDissolved: boolean;
   pmUserId: string;
@@ -1266,13 +1297,35 @@ function createInitialDb(): GameDatabase {
       monarchName: 'Casa Real do Reino Unido',
       crownSpeech:
         'Meu Governo priorizará a estabilidade da Libra Esterlina, o equilíbrio orçamentário e a plena participação dos eleitores na Câmara dos Comuns, na Casa dos Lordes e nas Regiões.',
-      treasuryBalance: 500000000,
+      treasuryBalance: 850000000,
       bankRate: 4.75,
       gdpGrowth: 1.8,
       inflation: 2.3,
       unemployment: 4.1,
       publicDebtPct: 97.4,
-      lotteryJackpotGBP: 5000,
+      lotteryJackpotGBP: 1000000,
+      lotteryDirectorId: null,
+      lotteryDirectorName: null,
+      lotteryDirectorSalaryGBP: 3500,
+      lotteryState: {
+        editionId: 'ano_novo_2027',
+        editionTitle: 'EDIÇÃO ESPECIAL DE ANO NOVO 2027',
+        badgeLabel: 'Bilhete Especial Ano Novo',
+        mode: 'new_year_2027',
+        status: 'open',
+        firstPrizeGBP: 1000000,
+        secondPrizeGBP: 500000,
+        ticketPriceGBP: 0,
+        isFree: true,
+        drawDateLabel: 'Hoje, 01/01 às 21:58 Londres',
+        maxTicketsPerMandate: 1,
+        mandateCycle: 1,
+        sealed: true,
+        allowCustomNumbers: false,
+        totalTicketsIssued: 0,
+        nextSequence: 1,
+        history: [],
+      },
       companyFoundationFeeGBP: 500,
       parliamentDissolved: false,
       pmUserId: '',
@@ -1312,10 +1365,10 @@ function createInitialDb(): GameDatabase {
       },
       sabatinas: [],
       nations: {
-        england: { firstMinisterId: '', firstMinisterName: '', treasuryBalance: 120000000, taxRate: 20 },
-        scotland: { firstMinisterId: '', firstMinisterName: '', treasuryBalance: 42000000, taxRate: 21 },
-        wales: { firstMinisterId: '', firstMinisterName: '', treasuryBalance: 24000000, taxRate: 20 },
-        northern_ireland: { firstMinisterId: '', firstMinisterName: '', treasuryBalance: 18000000, taxRate: 20 },
+        england: { firstMinisterId: '', firstMinisterName: '', treasuryBalance: 250000000, taxRate: 20 },
+        scotland: { firstMinisterId: '', firstMinisterName: '', treasuryBalance: 120000000, taxRate: 21 },
+        wales: { firstMinisterId: '', firstMinisterName: '', treasuryBalance: 85000000, taxRate: 20 },
+        northern_ireland: { firstMinisterId: '', firstMinisterName: '', treasuryBalance: 75000000, taxRate: 20 },
       },
       decrees: [],
       tenders: [],
@@ -1923,7 +1976,13 @@ function buildUserSnapshot(me: StoredCitizen | null) {
     propertyRentals: dbState.propertyRentals || [],
     approvals: dbState.approvals,
     polls: dbState.polls,
-    lotteryTickets: dbState.lotteryTickets,
+    lotteryTickets: (dbState.lotteryTickets || []).filter((t) => {
+      const lotStatus = dbState.world.lotteryState?.status || 'open';
+      const edId = dbState.world.lotteryState?.editionId || 'ano_novo_2027';
+      if (t.userId === me.userId) return true;
+      if (lotStatus !== 'open' && t.editionId === edId) return true;
+      return false;
+    }),
     barExams: dbState.barExams || [],
     claims,
     notifications: (dbState.notifications || []).filter(
@@ -8428,34 +8487,307 @@ async function startServer() {
     res.json(buildUserSnapshot(me));
   });
 
-  // Lottery
+  // Lottery (Royal Lottery UK)
+  function ensureLocalLotteryState() {
+    if (!dbState.world.lotteryState) {
+      dbState.world.lotteryState = {
+        editionId: 'ano_novo_2027',
+        editionTitle: 'EDIÇÃO ESPECIAL DE ANO NOVO 2027',
+        badgeLabel: 'Bilhete Especial Ano Novo',
+        mode: 'new_year_2027',
+        status: 'open',
+        firstPrizeGBP: 1000000,
+        secondPrizeGBP: 500000,
+        ticketPriceGBP: 0,
+        isFree: true,
+        drawDateLabel: 'Hoje, 01/01 às 21:58 Londres',
+        maxTicketsPerMandate: 1,
+        mandateCycle: dbState.world.cycle || 1,
+        sealed: true,
+        allowCustomNumbers: false,
+        totalTicketsIssued: 0,
+        nextSequence: 1,
+        history: [],
+      };
+    }
+    return dbState.world.lotteryState;
+  }
+
+  function serverDrawUniqueNumbers(count = 6, max = 59): number[] {
+    const s = new Set<number>();
+    while (s.size < count) {
+      s.add(Math.floor(Math.random() * max) + 1);
+    }
+    return Array.from(s).sort((a, b) => a - b);
+  }
+
+  function serverSealHash(): string {
+    return (
+      Math.random().toString(16).slice(2, 10).toUpperCase().padStart(8, '0') +
+      Math.random().toString(16).slice(2, 10).toUpperCase().padStart(8, '0')
+    );
+  }
+
+  app.post('/api/lottery/ensure', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    const lotState = ensureLocalLotteryState();
+    let issuedCount = 0;
+    if (lotState.status === 'open' && (lotState.isFree || lotState.mode === 'new_year_2027')) {
+      const onlySelf = Boolean(req.body?.onlySelf);
+      const candidates = onlySelf
+        ? [me]
+        : Object.values(dbState.citizens).filter((c) => c.approvalStatus !== 'rejected');
+      const existingEdition = dbState.lotteryTickets.filter((t) => t.editionId === lotState.editionId);
+      const byUser = new Map<string, StoredLotteryTicket>(existingEdition.map((t) => [t.userId, t]));
+      let maxSeq = existingEdition.reduce(
+        (acc, t) => Math.max(acc, Number.parseInt(t.ticketNumber || '0', 10) || 0),
+        0
+      );
+      for (const c of candidates) {
+        if (byUser.has(c.userId)) continue;
+        maxSeq += 1;
+        const tNum = String(maxSeq).padStart(4, '0');
+        const nums = serverDrawUniqueNumbers(6, 59);
+        const ticket: StoredLotteryTicket = {
+          id: `lot_${lotState.editionId}_${c.userId}`,
+          userId: c.userId,
+          playerName: c.politicalName,
+          username: (c.handle || c.politicalName.toLowerCase().replace(/[^a-z0-9]+/g, '') || 'cidadao').replace(/^@+/, ''),
+          ticketNumber: tNum,
+          sealHash: serverSealHash(),
+          editionId: lotState.editionId,
+          editionTitle: lotState.editionTitle,
+          numbers: nums,
+          isFree: true,
+          pricePaidGBP: 0,
+          day: dbState.world.day,
+          createdAt: Date.now(),
+        };
+        dbState.lotteryTickets.unshift(ticket);
+        byUser.set(c.userId, ticket);
+        issuedCount += 1;
+        const numsText = nums.map((n) => String(n).padStart(2, '0')).join(' ');
+        pushNotification(
+          c.userId,
+          'Seu bilhete da Loteria Real do Reino Unido',
+          `Você recebeu o bilhete nº ${tNum} para a Edição Especial de Ano Novo 2027, com as dezenas ${numsText} (1º prêmio de £ ${lotState.firstPrizeGBP.toLocaleString('pt-BR')} e 2º de £ ${lotState.secondPrizeGBP.toLocaleString('pt-BR')}). É gratuito e o sorteio verificável ocorre hoje às 21:58 (Londres).`,
+          'more:lottery'
+        );
+      }
+      lotState.totalTicketsIssued = byUser.size;
+      lotState.nextSequence = maxSeq + 1;
+      dbState.world.lotteryJackpotGBP = lotState.firstPrizeGBP;
+      if (issuedCount > 0) commitAndBroadcast();
+    }
+    res.json({ snap: buildUserSnapshot(me), issuedCount });
+  });
+
   app.post('/api/lottery/bet', (req: Request, res: Response) => {
     const me = requireAuth(req, res);
     if (!me) return;
-    if (me.balanceGBP < 25) {
-      res.status(400).json({ error: 'Bilhete da Loteria Real custa £25.' });
+    const lotState = ensureLocalLotteryState();
+    if (lotState.status !== 'open') {
+      res.status(400).json({ error: 'Edição já sorteada.' });
       return;
     }
-    const nums = Array.isArray(req.body?.numbers)
-      ? req.body.numbers.map((n: unknown) => Math.min(20, Math.max(1, Math.floor(Number(n) || 1)))).slice(0, 3)
-      : [];
-    if (nums.length !== 3) {
-      res.status(400).json({ error: 'Escolha 3 números de 1 a 20.' });
+    if (dbState.lotteryTickets.some((t) => t.editionId === lotState.editionId && t.userId === me.userId)) {
+      res.status(400).json({ error: 'Apenas 1 bilhete por edição/mandato.' });
       return;
     }
-    me.balanceGBP -= 25;
-    dbState.world.lotteryJackpotGBP += 20;
+    const price = lotState.isFree ? 0 : Math.max(0, lotState.ticketPriceGBP || 0);
+    if (price > 0 && me.balanceGBP < price) {
+      res.status(400).json({ error: `Saldo insuficiente (£ ${price}).` });
+      return;
+    }
+    let nums: number[] = Array.isArray(req.body?.numbers) && lotState.allowCustomNumbers
+      ? Array.from(
+          new Set<number>(
+            (req.body.numbers as unknown[]).map((n: unknown) =>
+              Math.min(59, Math.max(1, Math.floor(Number(n) || 1)))
+            )
+          )
+        )
+          .slice(0, 6)
+          .sort((a: number, b: number) => a - b)
+      : serverDrawUniqueNumbers(6, 59);
+    if (nums.length !== 6) nums = serverDrawUniqueNumbers(6, 59);
+    if (price > 0) me.balanceGBP -= price;
+    const existingEdition = dbState.lotteryTickets.filter((t) => t.editionId === lotState.editionId);
+    const maxSeq = existingEdition.reduce((acc, t) => Math.max(acc, Number.parseInt(t.ticketNumber || '0', 10) || 0), 0);
+    const tNum = String(maxSeq + 1).padStart(4, '0');
     dbState.lotteryTickets.unshift({
-      id: newId('lot'),
+      id: `lot_${lotState.editionId}_${me.userId}`,
       userId: me.userId,
       playerName: me.politicalName,
+      username: (me.handle || me.politicalName.toLowerCase().replace(/[^a-z0-9]+/g, '') || 'cidadao').replace(/^@+/, ''),
+      ticketNumber: tNum,
+      sealHash: serverSealHash(),
+      editionId: lotState.editionId,
+      editionTitle: lotState.editionTitle,
       numbers: nums,
+      isFree: price === 0,
+      pricePaidGBP: price,
       day: dbState.world.day,
       createdAt: Date.now(),
     });
-    if (dbState.lotteryTickets.length > 50) dbState.lotteryTickets.length = 50;
+    lotState.totalTicketsIssued = existingEdition.length + 1;
+    lotState.nextSequence = maxSeq + 2;
+    if (price > 0) {
+      lotState.firstPrizeGBP += Math.round(price * 0.8);
+      dbState.world.lotteryJackpotGBP = lotState.firstPrizeGBP;
+    }
     commitAndBroadcast();
     res.json(buildUserSnapshot(me));
+  });
+
+  app.post('/api/lottery/draw', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    if (!me.isRoyalty && dbState.world.pmUserId !== me.userId && dbState.world.lotteryDirectorId !== me.userId) {
+      res.status(403).json({ error: 'Acesso restrito ao Diretor da Loteria, Chefe de Governo ou Admin.' });
+      return;
+    }
+    const lotState = ensureLocalLotteryState();
+    const editionTickets = dbState.lotteryTickets.filter((t) => t.editionId === lotState.editionId);
+    if (editionTickets.length === 0) {
+      res.status(400).json({ error: 'Nenhum bilhete registrado para sortear.' });
+      return;
+    }
+    const winningNumbers = serverDrawUniqueNumbers(6, 59);
+    const winSet = new Set(winningNumbers);
+    const scored = editionTickets.map((t) => ({
+      ticket: t,
+      matches: t.numbers.filter((n) => winSet.has(n)).length,
+    }));
+    const guaranteed = req.body?.guaranteedSpecialPayout !== undefined ? Boolean(req.body.guaranteedSpecialPayout) : lotState.mode === 'new_year_2027';
+    let firstTickets = scored.filter((s) => s.matches === 6);
+    let secondTickets = scored.filter((s) => s.matches === 5);
+    if (guaranteed && firstTickets.length === 0) {
+      const desc = Array.from(new Set(scored.map((s) => s.matches).filter((m) => m >= 1))).sort((a, b) => b - a);
+      if (desc.length > 0) {
+        firstTickets = scored.filter((s) => s.matches === desc[0]);
+        if (desc.length > 1) secondTickets = scored.filter((s) => s.matches === desc[1]);
+      }
+    }
+    const now = Date.now();
+    const credit = (t: StoredLotteryTicket, m: number, tier: 1 | 2, amt: number) => {
+      const c = dbState.citizens[t.userId];
+      if (c) c.balanceGBP += amt;
+      dbState.transactions.unshift({
+        id: newId('tx'),
+        fromId: 'royal_lottery',
+        fromName: 'Loteria Real do Reino Unido',
+        toId: t.userId,
+        toName: t.playerName,
+        amountGBP: amt,
+        category: 'royal_grant',
+        description: `Prêmio ${tier}º Lugar · Loteria Real · Bilhete nº ${t.ticketNumber}`,
+        claimed: true,
+        createdAt: now,
+      });
+      return {
+        userId: t.userId,
+        playerName: t.playerName,
+        username: t.username,
+        ticketId: t.id,
+        ticketNumber: t.ticketNumber,
+        sealHash: t.sealHash,
+        numbers: t.numbers,
+        matchedCount: m,
+        prizeTier: tier,
+        prizeGBP: amt,
+      };
+    };
+    const firstWinners = firstTickets.length > 0
+      ? firstTickets.map((x) => credit(x.ticket, x.matches, 1, Math.floor(lotState.firstPrizeGBP / firstTickets.length)))
+      : [];
+    const secondWinners = secondTickets.length > 0
+      ? secondTickets.map((x) => credit(x.ticket, x.matches, 2, Math.floor(lotState.secondPrizeGBP / secondTickets.length)))
+      : [];
+    const record = {
+      editionId: lotState.editionId,
+      editionTitle: lotState.editionTitle,
+      mode: lotState.mode,
+      winningNumbers,
+      firstPrizeGBP: lotState.firstPrizeGBP,
+      secondPrizeGBP: lotState.secondPrizeGBP,
+      totalTickets: editionTickets.length,
+      guaranteedSpecialPayout: guaranteed,
+      firstWinners,
+      secondWinners,
+      drawnById: me.userId,
+      drawnByName: me.politicalName,
+      drawnAt: now,
+    };
+    lotState.status = 'drawn';
+    lotState.sealed = false;
+    lotState.winningNumbers = winningNumbers;
+    lotState.lastDraw = record;
+    lotState.history = [record, ...(lotState.history || [])].slice(0, 15);
+    dbState.gazette.unshift({
+      id: newId('gaz'),
+      type: 'downing_street',
+      title: `Resultado Oficial da Loteria Real: ${lotState.editionTitle}`,
+      body: `Dezenas sorteadas: ${winningNumbers.map((n) => String(n).padStart(2, '0')).join(' ')}. ${editionTickets.length} bilhetes auditados.`,
+      authorId: me.userId,
+      authorName: me.politicalName,
+      createdAt: now,
+    });
+    commitAndBroadcast();
+    res.json(buildUserSnapshot(me));
+  });
+
+  app.post('/api/lottery/manage', (req: Request, res: Response) => {
+    const me = requireAuth(req, res);
+    if (!me) return;
+    const isGovOrAdmin = me.isRoyalty || dbState.world.pmUserId === me.userId;
+    const isDirector = dbState.world.lotteryDirectorId === me.userId;
+    if (!isGovOrAdmin && !isDirector) {
+      res.status(403).json({ error: 'Acesso negado.' });
+      return;
+    }
+    const action = req.body?.action;
+    if (action === 'dismiss_director' && isGovOrAdmin) {
+      dbState.world.lotteryDirectorId = null;
+      dbState.world.lotteryDirectorName = null;
+    } else if (action === 'appoint_director' && isGovOrAdmin) {
+      const target = dbState.citizens[String(req.body?.targetUserId || '')];
+      if (!target) {
+        res.status(404).json({ error: 'Cidadão não encontrado.' });
+        return;
+      }
+      dbState.world.lotteryDirectorId = target.userId;
+      dbState.world.lotteryDirectorName = target.politicalName;
+      dbState.world.lotteryDirectorSalaryGBP = Math.max(0, Math.round(Number(req.body?.salaryGBP ?? 3500)));
+    } else if (action === 'configure_regular') {
+      const lotState = ensureLocalLotteryState();
+      const fp = Math.max(1000, Math.round(Number(req.body?.firstPrizeGBP || 250000)));
+      const sp = Math.max(500, Math.round(Number(req.body?.secondPrizeGBP || 100000)));
+      const tp = Math.max(0, Math.round(Number(req.body?.ticketPriceGBP ?? 25)));
+      dbState.world.lotteryJackpotGBP = fp;
+      dbState.world.lotteryState = {
+        editionId: `reg_c${dbState.world.cycle}_${Date.now().toString(36)}`,
+        editionTitle: String(req.body?.editionTitle || `SORTEIO REGULAR • MANDATO #${dbState.world.cycle}`).toUpperCase(),
+        badgeLabel: 'Sorteio Regular (1x Mandato)',
+        mode: 'regular',
+        status: 'open',
+        firstPrizeGBP: fp,
+        secondPrizeGBP: sp,
+        ticketPriceGBP: tp,
+        isFree: tp === 0,
+        drawDateLabel: String(req.body?.drawDateLabel || 'Fim do Mandato às 21:00 Londres'),
+        maxTicketsPerMandate: 1,
+        mandateCycle: dbState.world.cycle,
+        sealed: true,
+        allowCustomNumbers: Boolean(req.body?.allowCustomNumbers),
+        totalTicketsIssued: 0,
+        nextSequence: 1,
+        history: lotState.history || [],
+      };
+    }
+    commitAndBroadcast();
+    res.json({ snap: buildUserSnapshot(me), issuedCount: 0 });
   });
 
   // Notary & Civil Registry (Cartório Real + Anexos + Irmandade)

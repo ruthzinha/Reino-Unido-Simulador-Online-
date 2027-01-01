@@ -111,7 +111,9 @@ import {
   fsDeleteAgoraPost,
   fsDeleteChatMessage,
   fsDeleteMyAccount,
+  fsDrawOfficialLottery,
   fsEnrollUniversityCourse,
+  fsEnsureLotteryDistribution,
   fsExecuteRegionalMinistryAction,
   fsFileCourtCase,
   fsFinalizeUniversityCourse,
@@ -123,6 +125,7 @@ import {
   fsLeaveOfficialResidence,
   fsLeaveRentedProperty,
   fsLikeAgoraPost,
+  fsManageLotteryBoard,
   fsManagePropertyRental,
   fsManagePropertySale,
   fsMarkNotificationsRead,
@@ -1681,6 +1684,40 @@ export function leaveRentedProperty(listingId: string, token?: string | null): P
 export function placeLotteryBet(numbers: number[], token?: string | null): Promise<GameSnapshot> {
   if (isFirebaseConnected()) return fsPlaceLotteryBet(numbers);
   return apiRequest<GameSnapshot>('/api/lottery/bet', 'POST', token, { numbers });
+}
+
+export function ensureLotteryDistribution(
+  options?: { onlySelf?: boolean },
+  token?: string | null
+): Promise<{ snap: GameSnapshot; issuedCount: number }> {
+  if (isFirebaseConnected()) return fsEnsureLotteryDistribution(options);
+  return apiRequest<{ snap: GameSnapshot; issuedCount: number }>('/api/lottery/ensure', 'POST', token, options || {});
+}
+
+export function drawOfficialLottery(
+  options?: { guaranteedSpecialPayout?: boolean },
+  token?: string | null
+): Promise<GameSnapshot> {
+  if (isFirebaseConnected()) return fsDrawOfficialLottery(options);
+  return apiRequest<GameSnapshot>('/api/lottery/draw', 'POST', token, options || {});
+}
+
+export function manageLotteryBoard(
+  payload: {
+    action: 'appoint_director' | 'dismiss_director' | 'configure_regular' | 'issue_all';
+    targetUserId?: string;
+    salaryGBP?: number;
+    editionTitle?: string;
+    firstPrizeGBP?: number;
+    secondPrizeGBP?: number;
+    ticketPriceGBP?: number;
+    drawDateLabel?: string;
+    allowCustomNumbers?: boolean;
+  },
+  token?: string | null
+): Promise<{ snap: GameSnapshot; issuedCount?: number }> {
+  if (isFirebaseConnected()) return fsManageLotteryBoard(payload);
+  return apiRequest<{ snap: GameSnapshot; issuedCount?: number }>('/api/lottery/manage', 'POST', token, payload);
 }
 
 export function createNotaryDoc(

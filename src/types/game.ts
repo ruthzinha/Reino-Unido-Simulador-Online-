@@ -424,6 +424,10 @@ export interface WorldState {
   unemployment: number;
   publicDebtPct: number;
   lotteryJackpotGBP: number;
+  lotteryDirectorId?: string | null;
+  lotteryDirectorName?: string | null;
+  lotteryDirectorSalaryGBP?: number;
+  lotteryState?: LotteryState | null;
   companyFoundationFeeGBP: number;
   parliamentDissolved: boolean;
   pmUserId?: string | null;
@@ -1722,11 +1726,70 @@ export interface OpinionPoll {
   createdAt: number;
 }
 
+export interface LotteryWinnerEntry {
+  userId: string;
+  playerName: string;
+  username?: string;
+  ticketId: string;
+  ticketNumber: string;
+  sealHash: string;
+  numbers: number[];
+  matchedCount: number;
+  prizeTier: 1 | 2;
+  prizeGBP: number;
+  bankName?: string;
+}
+
+export interface LotteryDrawRecord {
+  editionId: string;
+  editionTitle: string;
+  mode: 'new_year_2027' | 'regular';
+  winningNumbers: number[];
+  firstPrizeGBP: number;
+  secondPrizeGBP: number;
+  totalTickets: number;
+  guaranteedSpecialPayout?: boolean;
+  firstWinners: LotteryWinnerEntry[];
+  secondWinners: LotteryWinnerEntry[];
+  drawnById: string;
+  drawnByName: string;
+  drawnAt: number;
+}
+
+export interface LotteryState {
+  editionId: string;
+  editionTitle: string;
+  badgeLabel: string;
+  mode: 'new_year_2027' | 'regular';
+  status: 'open' | 'drawn';
+  firstPrizeGBP: number;
+  secondPrizeGBP: number;
+  ticketPriceGBP: number;
+  isFree: boolean;
+  drawDateLabel: string;
+  maxTicketsPerMandate: number;
+  mandateCycle: number;
+  sealed: boolean;
+  allowCustomNumbers?: boolean;
+  totalTicketsIssued?: number;
+  nextSequence?: number;
+  winningNumbers?: number[];
+  lastDraw?: LotteryDrawRecord | null;
+  history?: LotteryDrawRecord[];
+}
+
 export interface LotteryTicket {
   id: string;
   userId: string;
   playerName: string;
+  username?: string;
+  ticketNumber: string;
+  sealHash: string;
+  editionId: string;
+  editionTitle?: string;
   numbers: number[];
+  isFree?: boolean;
+  pricePaidGBP?: number;
   day: number;
   createdAt: number;
 }

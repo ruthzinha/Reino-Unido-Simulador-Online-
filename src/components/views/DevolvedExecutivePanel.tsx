@@ -117,7 +117,7 @@ export function DevolvedExecutivePanel({
   const natState: DevolvedNationState = world.nations?.[nationId] || {
     firstMinisterId: null,
     firstMinisterName: null,
-    treasuryBalance: 0,
+    treasuryBalance: nationId === 'scotland' ? 120_000_000 : nationId === 'wales' ? 85_000_000 : 75_000_000,
     taxRate: 20,
     cabinet: {},
     departmentActions: [],
@@ -176,12 +176,12 @@ export function DevolvedExecutivePanel({
   const [budSummary, setBudSummary] = useState('');
   const [budTaxRate, setBudTaxRate] = useState(String(natState.taxRate ?? 20));
   const [budAllocs, setBudAllocs] = useState<Record<RegionalMinistryId, string>>({
-    cabinet_affairs: '50000',
-    finance: '100000',
-    education: '150000',
-    communications: '60000',
-    culture: '80000',
-    infrastructure_housing: '200000',
+    cabinet_affairs: '1000000',
+    finance: '2000000',
+    education: '3000000',
+    communications: '1200000',
+    culture: '1500000',
+    infrastructure_housing: '3500000',
   });
   const [salFM, setSalFM] = useState('800');
   const [salPresiding, setSalPresiding] = useState('650');

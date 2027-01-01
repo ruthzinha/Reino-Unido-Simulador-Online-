@@ -212,6 +212,9 @@ export function getCitizenOffices(citizen: Citizen, world: WorldState): string[]
   if (world.barVicePresidentId === citizen.userId) {
     offices.push('Vice-Presidente da Ordem dos Advogados');
   }
+  if (world.lotteryDirectorId === citizen.userId) {
+    offices.push(inflectGender(g, 'Diretor da Loteria Real', 'Diretora da Loteria Real', 'Diretore da Loteria Real'));
+  }
 
   if (world.cabinet) {
     for (const m of UK_MINISTRIES) {
@@ -467,6 +470,9 @@ export function getResignableOffices(
   }
   if (world.barVicePresidentId === uid) {
     offices.push('Vice-Presidente da Ordem dos Advogados');
+  }
+  if (world.lotteryDirectorId === uid) {
+    offices.push(inflectGender(g, 'Diretor da Loteria Real', 'Diretora da Loteria Real', 'Diretore da Loteria Real'));
   }
   if (world.cabinet) {
     for (const m of UK_MINISTRIES) {

@@ -433,11 +433,11 @@ export function PowersView({
   const [budgetTitle, setBudgetTitle] = useState(() => `Orçamento do Mandato — ${formatRealAccessShortDate()}`);
   const [budgetSummary, setBudgetSummary] = useState('Alocação para educação, justiça, comércio, salários públicos e repasses às estatais.');
   const [budgetTaxRate, setBudgetTaxRate] = useState('20');
-  const [eduAlloc, setEduAlloc] = useState('30000');
-  const [justAlloc, setJustAlloc] = useState('25000');
-  const [tradeAlloc, setTradeAlloc] = useState('25000');
-  const [devolvedAlloc, setDevolvedAlloc] = useState('20000');
-  const [debtAlloc, setDebtAlloc] = useState('15000');
+  const [eduAlloc, setEduAlloc] = useState('15000000');
+  const [justAlloc, setJustAlloc] = useState('12000000');
+  const [tradeAlloc, setTradeAlloc] = useState('12000000');
+  const [devolvedAlloc, setDevolvedAlloc] = useState('10000000');
+  const [debtAlloc, setDebtAlloc] = useState('8000000');
   const [officeSalariesDraft, setOfficeSalariesDraft] = useState<Record<string, string>>(() =>
     Object.fromEntries(SALARY_OFFICES.map((o) => [o.key, String(o.defaultGBP)]))
   );

@@ -29,6 +29,7 @@ import {
   claimChristmasGift,
   cleanupExpiredNotifications,
   cleanupExpiredPosts,
+  ensureLotteryDistribution,
   fetchWorldState,
   logoutSession,
   markNotificationsRead,
@@ -146,6 +147,8 @@ function ReinoUnidoApp() {
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [dismissedPmInviteKey, setDismissedPmInviteKey] = useState<string | null>(null);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [unreadNotifsAtOpen, setUnreadNotifsAtOpen] = useState<Set<string>>(new Set());
+  const lotteryAutoEnsuredKeyRef = useRef<string>('');
   const [profileModalCitizen, setProfileModalCitizen] = useState<Citizen | null>(null);
   const [dmOpen, setDmOpen] = useState(false);
   const [dmPeer, setDmPeer] = useState<Citizen | null>(null);
@@ -643,6 +646,50 @@ function ReinoUnidoApp() {
     };
   }, [firebaseReady, activeCitizen?.userId, activeCitizen?.avatarUrl, activeCitizen?.coverUrl]);
 
+  // Distribuição automática e idempotente de bilhetes gratuitos da Loteria Real para todos os cidadãos / novo cidadão
+  const activeLotteryEditionId = snapshot?.world?.lotteryState?.editionId || 'ano_novo_2027';
+  const activeLotteryStatus = snapshot?.world?.lotteryState?.status || 'open';
+  const activeLotteryIsFree =
+    snapshot?.world?.lotteryState?.isFree !== undefined
+      ? snapshot.world.lotteryState.isFree
+      : true;
+  useEffect(() => {
+    if (!activeCitizen?.userId || activeCitizen.approvalStatus === 'rejected') return;
+    if (activeLotteryStatus !== 'open' || !activeLotteryIsFree) return;
+    const isLotteryMgr =
+      Boolean(activeCitizen.isRoyalty) ||
+      snapshot?.world?.pmUserId === activeCitizen.userId ||
+      snapshot?.world?.lotteryDirectorId === activeCitizen.userId;
+    const hasMyTicketForEdition = (snapshot?.lotteryTickets || []).some(
+      (t) => t.userId === activeCitizen.userId && t.editionId === activeLotteryEditionId
+    );
+    const runKey = `${activeCitizen.userId}:${activeLotteryEditionId}:${isLotteryMgr ? 'mgr' : 'cit'}`;
+    if (lotteryAutoEnsuredKeyRef.current === runKey && hasMyTicketForEdition) return;
+    lotteryAutoEnsuredKeyRef.current = runKey;
+    let cancelled = false;
+    void ensureLotteryDistribution({ onlySelf: !isLotteryMgr }, tokenRef.current)
+      .then((res) => {
+        if (!cancelled && res?.snap && res.issuedCount > 0) {
+          setSnapshot(res.snap);
+        }
+      })
+      .catch(() => {
+        lotteryAutoEnsuredKeyRef.current = '';
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeCitizen?.userId,
+    activeCitizen?.approvalStatus,
+    activeCitizen?.isRoyalty,
+    snapshot?.world?.pmUserId,
+    snapshot?.world?.lotteryDirectorId,
+    activeLotteryEditionId,
+    activeLotteryStatus,
+    activeLotteryIsFree,
+  ]);
+
   const hasTimedRestriction = Boolean(
     activeCitizen &&
       (activeCitizen.preso || activeCitizen.imprisoned || activeCitizen.suspenso || activeCitizen.suspended)
@@ -1094,6 +1141,12 @@ function ReinoUnidoApp() {
   }
 
   async function handleOpenNotifications() {
+    if (me?.userId) {
+      const unreadIds = notifications
+        .filter((n) => !(n.readBy || []).includes(me.userId))
+        .map((n) => n.id);
+      setUnreadNotifsAtOpen(new Set(unreadIds));
+    }
     setNotificationsOpen(true);
     try {
       const cleaned = await cleanupExpiredNotifications(sessionToken);
@@ -1760,6 +1813,7 @@ function ReinoUnidoApp() {
             onOpenTutorial={() => setTutorialOpen(true)}
             onClaimGift={handleClaimGift}
             onNavigate={navigateTo}
+            onBack={navigateBack}
             onHideGlobalBack={setHideGlobalBack}
             onNotify={showToast}
           />
@@ -1983,12 +2037,22 @@ function ReinoUnidoApp() {
                   const isPmInviteNotif =
                     hasPendingPmInvite &&
                     /Convite Real/i.test(n.title);
+                  const isNewNotif = Boolean(
+                    me && (!(n.readBy || []).includes(me.userId) || unreadNotifsAtOpen.has(n.id))
+                  );
                   const canNavigate = Boolean(n.tabTarget);
                   return (
                     <div key={n.id} className="py-3 first:pt-0 last:pb-0 space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-amber-200">{n.title}</span>
-                        <span className="text-[10px] text-[var(--ink-soft)]">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-xs font-bold text-amber-200 truncate">{n.title}</span>
+                          {isNewNotif && (
+                            <span className="shrink-0 px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-[9px] font-bold uppercase tracking-wider">
+                              novo
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[10px] text-[var(--ink-soft)] shrink-0">
                           {formatRelativeTime(n.createdAt)}
                         </span>
                       </div>

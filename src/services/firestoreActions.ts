@@ -119,7 +119,10 @@ import type {
   LegalArticle,
   LegislativeHouseId,
   LegislativeSession,
+  LotteryDrawRecord,
+  LotteryState,
   LotteryTicket,
+  LotteryWinnerEntry,
   MandateDurationsConfig,
   MinisterialMinuta,
   MinutaType,
@@ -223,6 +226,7 @@ import {
   buildMundoDocFromWorld,
   citizenToFirestoreDoc,
   collectActiveOfficeUserIdsFromRawDocs,
+  defaultLotteryState,
   defaultWorldState,
   docToCitizen,
   docToElection,
@@ -535,7 +539,7 @@ async function pushNotificationDoc(toUserId: string, title: string, body: string
     readBy: [],
     createdAt: Date.now(),
   });
-  if (list.length > 80) list.length = 80;
+  if (list.length > 400) list.length = 400;
   await setExtrasArray('notifications', list);
 }
 
@@ -1064,11 +1068,22 @@ export async function fsRegisterCitizen(payload: {
   }
 
   writeStoredPlayerUid(uid);
-  return buildUpdatedSnapshot({
+  const nextSnap = buildUpdatedSnapshot({
     adminClaimed: Boolean(royalAdmin),
     currentUser: newCitizen,
     citizens: [...allCitizens, newCitizen],
   });
+  // Se o sorteio gratuito estiver aberto (ex: Ano Novo 2027), emite o bilhete do novo cidadão automaticamente
+  try {
+    const activeLot = nextSnap.world.lotteryState || defaultLotteryState();
+    if (activeLot.status === 'open' && (activeLot.isFree || activeLot.mode === 'new_year_2027')) {
+      const { snap: withTicketSnap } = await fsEnsureLotteryDistribution({ onlySelf: true, citizenOverride: newCitizen });
+      return withTicketSnap;
+    }
+  } catch {
+    // non-fatal automatic ticket issuance on signup
+  }
+  return nextSnap;
 }
 
 export async function fsCheckPlayerApproval(userId: string, email?: string): Promise<GameSnapshot | null> {
@@ -1189,7 +1204,19 @@ export async function fsRoyalApproveCitizen(
   const updatedCitizens = (snap.citizens || []).map((c) =>
     c.userId === userId ? { ...c, approvalStatus: decision, suspended: decision === 'rejected' } : c
   );
-  return buildUpdatedSnapshot({ citizens: updatedCitizens });
+  const updatedSnap = buildUpdatedSnapshot({ citizens: updatedCitizens });
+  if (decision === 'approved') {
+    try {
+      const approvedTarget = updatedCitizens.find((c) => c.userId === userId);
+      const activeLot = updatedSnap.world.lotteryState || defaultLotteryState();
+      if (approvedTarget && activeLot.status === 'open' && (activeLot.isFree || activeLot.mode === 'new_year_2027')) {
+        await fsEnsureLotteryDistribution({ onlySelf: true, citizenOverride: approvedTarget });
+      }
+    } catch {
+      // non-fatal ticket issuance upon approval
+    }
+  }
+  return updatedSnap;
 }
 
 export async function fsUpdateMyProfile(patch: {
@@ -1421,6 +1448,11 @@ function clearUserOfficesFromWorld(w: WorldState, uid: string): { world: WorldSt
     next.barVicePresidentId = null;
     next.barVicePresidentName = null;
     vacatedLabels.push('Vice-Presidência da Ordem dos Advogados do Reino Unido');
+  }
+  if (next.lotteryDirectorId === uid) {
+    next.lotteryDirectorId = null;
+    next.lotteryDirectorName = null;
+    vacatedLabels.push('Diretoria da Loteria Real');
   }
   for (const [minId, entry] of Object.entries(next.cabinet || {})) {
     if (entry?.userId === uid) {
@@ -8639,29 +8671,806 @@ export async function fsCreateNotaryDoc(payload: {
   });
 }
 
+function cryptoRandomInt(maxExclusive: number): number {
+  if (maxExclusive <= 1) return 0;
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const buf = new Uint32Array(1);
+    const limit = Math.floor(0x100000000 / maxExclusive) * maxExclusive;
+    while (true) {
+      crypto.getRandomValues(buf);
+      if (buf[0] < limit) return buf[0] % maxExclusive;
+    }
+  }
+  return Math.floor(Math.random() * maxExclusive);
+}
+
+function drawUniqueLotteryNumbers(count = 6, maxNum = 59): number[] {
+  const picked = new Set<number>();
+  while (picked.size < count) {
+    picked.add(cryptoRandomInt(maxNum) + 1);
+  }
+  return Array.from(picked).sort((a, b) => a - b);
+}
+
+function generateLotterySealHash(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(8);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes)
+      .map((b) => b.toString(16).padStart(2, '0').toUpperCase())
+      .join('');
+  }
+  return (
+    Math.random().toString(16).slice(2, 10).toUpperCase().padStart(8, '0') +
+    Math.random().toString(16).slice(2, 10).toUpperCase().padStart(8, '0')
+  );
+}
+
+function formatLotteryGBPAmount(amount: number): string {
+  const rounded = Math.max(0, Math.round(amount || 0));
+  return `£ ${rounded.toLocaleString('pt-BR')}`;
+}
+
+function formatLotteryNumberList(nums: number[]): string {
+  return nums.map((n) => String(n).padStart(2, '0')).join(' ');
+}
+
+function buildCitizenLotteryUsername(citizen: Pick<Citizen, 'handle' | 'politicalName'>): string {
+  const cleanHandle = (citizen.handle || '').trim().replace(/^@+/, '');
+  return cleanHandle || makeHandle(citizen.politicalName || 'cidadao');
+}
+
+function buildLotteryTicketNotification(ticket: LotteryTicket, lotState: LotteryState): AppNotification {
+  const numsText = formatLotteryNumberList(ticket.numbers);
+  const firstPrizeText = formatLotteryGBPAmount(lotState.firstPrizeGBP);
+  const secondPrizeText = formatLotteryGBPAmount(lotState.secondPrizeGBP);
+  const body =
+    lotState.mode === 'new_year_2027'
+      ? `Você recebeu o bilhete nº ${ticket.ticketNumber} para a Edição Especial de Ano Novo 2027, com as dezenas ${numsText} (1º prêmio de ${firstPrizeText} e 2º de ${secondPrizeText}). É gratuito e o sorteio verificável ocorre hoje às 21:58 (Londres).`
+      : `Você recebeu o bilhete nº ${ticket.ticketNumber} para ${lotState.editionTitle}, com as dezenas ${numsText} (1º prêmio de ${firstPrizeText} e 2º de ${secondPrizeText}). ${lotState.isFree ? 'É gratuito' : `Valor: ${formatLotteryGBPAmount(lotState.ticketPriceGBP)}`} e o sorteio verificável ocorre em: ${lotState.drawDateLabel}.`;
+
+  return {
+    id: `lot_notif_${lotState.editionId}_${ticket.userId}`,
+    toUserId: ticket.userId,
+    title: 'Seu bilhete da Loteria Real do Reino Unido',
+    body,
+    tabTarget: 'more:lottery',
+    readBy: [],
+    createdAt: ticket.createdAt || Date.now(),
+  };
+}
+
+function getVisibleLotteryTicketsForUser(
+  allTickets: LotteryTicket[],
+  viewer: Citizen | null | undefined,
+  lotState: LotteryState
+): LotteryTicket[] {
+  if (!viewer) return [];
+  const drawOpen = (lotState.status || 'open') === 'open';
+  return allTickets.filter((t) => {
+    if (t.userId === viewer.userId) return true;
+    if (!drawOpen && t.editionId === lotState.editionId) return true;
+    return false;
+  });
+}
+
+export async function fsEnsureLotteryDistribution(options?: {
+  onlySelf?: boolean;
+  citizenOverride?: Citizen;
+}): Promise<{ snap: GameSnapshot; issuedCount: number }> {
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const baseSnap = getLatestFirestoreSnapshot();
+  const me = options?.citizenOverride || baseSnap?.currentUser || null;
+  const world = baseSnap?.world || defaultWorldState();
+
+  const [mundoDocSnap, playersSnap, existingTickets, existingRawNotifs] = await Promise.all([
+    firestoreMod.getDoc(firestoreMod.doc(db, 'mundo_estado', 'reino_unido')).catch(() => null),
+    options?.onlySelf
+      ? Promise.resolve(null)
+      : firestoreMod.getDocs(firestoreMod.collection(db, 'jogadores')).catch(() => null),
+    getExtrasArray<LotteryTicket>('lotteryTickets'),
+    getExtrasArray<AppNotification>('notifications'),
+  ]);
+
+  const rawMundo = mundoDocSnap && mundoDocSnap.exists() ? (mundoDocSnap.data() as Record<string, unknown>) : null;
+  const lotState: LotteryState =
+    rawMundo?.lotteryState && typeof rawMundo.lotteryState === 'object' && typeof (rawMundo.lotteryState as LotteryState).editionId === 'string'
+      ? {
+          ...defaultLotteryState(),
+          ...(rawMundo.lotteryState as Partial<LotteryState>),
+        }
+      : world.lotteryState || defaultLotteryState();
+
+  if (lotState.status !== 'open') {
+    const updatedWorld: WorldState = { ...world, lotteryState: lotState };
+    const snap = buildUpdatedSnapshot({
+      world: updatedWorld,
+      lotteryTickets: getVisibleLotteryTicketsForUser(existingTickets, me, lotState),
+    });
+    return { snap, issuedCount: 0 };
+  }
+
+  if (!lotState.isFree && lotState.mode !== 'new_year_2027') {
+    const updatedWorld: WorldState = { ...world, lotteryState: lotState };
+    const snap = buildUpdatedSnapshot({
+      world: updatedWorld,
+      lotteryTickets: getVisibleLotteryTicketsForUser(existingTickets, me, lotState),
+    });
+    return { snap, issuedCount: 0 };
+  }
+
+  let targetCitizens: Citizen[] = [];
+  if (options?.onlySelf && me) {
+    targetCitizens = me.approvalStatus !== 'rejected' ? [me] : [];
+  } else if (playersSnap) {
+    const map = new Map<string, Citizen>();
+    for (const d of playersSnap.docs) {
+      const cit = docToCitizen(d.id, d.data() as Record<string, unknown>);
+      if (cit.approvalStatus !== 'rejected') {
+        map.set(cit.userId, cit);
+      }
+    }
+    for (const c of baseSnap?.citizens || []) {
+      if (c.approvalStatus !== 'rejected' && !map.has(c.userId)) {
+        map.set(c.userId, c);
+      }
+    }
+    targetCitizens = Array.from(map.values());
+  } else {
+    targetCitizens = (baseSnap?.citizens || []).filter((c) => c.approvalStatus !== 'rejected');
+  }
+
+  const editionTickets = existingTickets.filter((t) => t.editionId === lotState.editionId);
+  const ticketByUser = new Map<string, LotteryTicket>();
+  let maxSeq = 0;
+  for (const t of editionTickets) {
+    if (t.userId && !ticketByUser.has(t.userId)) {
+      ticketByUser.set(t.userId, t);
+    }
+    const seqNum = Number.parseInt(String(t.ticketNumber || '0'), 10);
+    if (Number.isFinite(seqNum) && seqNum > maxSeq) maxSeq = seqNum;
+  }
+
+  const freshNotifs = filterFreshNotifications(existingRawNotifs);
+  const existingNotifIds = new Set(freshNotifs.map((n) => n.id));
+  const newlyCreatedTickets: LotteryTicket[] = [];
+  const newlyCreatedNotifs: AppNotification[] = [];
+  const now = Date.now();
+
+  for (const citizen of targetCitizens) {
+    if (!citizen.userId) continue;
+    let ticket = ticketByUser.get(citizen.userId);
+    if (!ticket) {
+      maxSeq += 1;
+      const ticketNumber = String(maxSeq).padStart(4, '0');
+      ticket = {
+        id: `lot_${lotState.editionId}_${citizen.userId}`,
+        userId: citizen.userId,
+        playerName: citizen.politicalName,
+        username: buildCitizenLotteryUsername(citizen),
+        ticketNumber,
+        sealHash: generateLotterySealHash(),
+        editionId: lotState.editionId,
+        editionTitle: lotState.editionTitle,
+        numbers: drawUniqueLotteryNumbers(6, 59),
+        isFree: true,
+        pricePaidGBP: 0,
+        day: world.day,
+        createdAt: now + newlyCreatedTickets.length,
+      };
+      newlyCreatedTickets.push(ticket);
+      ticketByUser.set(citizen.userId, ticket);
+    }
+
+    const expectedNotifId = `lot_notif_${lotState.editionId}_${citizen.userId}`;
+    if (!existingNotifIds.has(expectedNotifId)) {
+      newlyCreatedNotifs.push(buildLotteryTicketNotification(ticket, lotState));
+      existingNotifIds.add(expectedNotifId);
+    }
+  }
+
+  const nextTickets =
+    newlyCreatedTickets.length > 0 ? [...newlyCreatedTickets, ...existingTickets] : existingTickets;
+  const totalForEdition = ticketByUser.size;
+  const nextLotState: LotteryState = {
+    ...lotState,
+    totalTicketsIssued: totalForEdition,
+    nextSequence: maxSeq + 1,
+  };
+  const nextWorld: WorldState = {
+    ...world,
+    lotteryJackpotGBP: nextLotState.firstPrizeGBP,
+    lotteryState: nextLotState,
+  };
+
+  if (newlyCreatedTickets.length > 0) {
+    await setExtrasArray('lotteryTickets', nextTickets);
+  }
+  let finalNotifs = freshNotifs;
+  if (newlyCreatedNotifs.length > 0) {
+    finalNotifs = [...newlyCreatedNotifs, ...freshNotifs];
+    if (finalNotifs.length > 400) finalNotifs.length = 400;
+    await setExtrasArray('notifications', finalNotifs);
+  }
+
+  if (
+    newlyCreatedTickets.length > 0 ||
+    !rawMundo?.lotteryState ||
+    lotState.totalTicketsIssued !== totalForEdition
+  ) {
+    await firestoreMod.setDoc(
+      firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+      {
+        lotteryJackpotGBP: nextWorld.lotteryJackpotGBP,
+        lotteryState: nextLotState,
+        updatedAtMs: Date.now(),
+        updatedAt: firestoreMod.serverTimestamp(),
+      },
+      { merge: true }
+    );
+  }
+
+  const viewer = baseSnap?.currentUser || me;
+  const snap = buildUpdatedSnapshot({
+    world: nextWorld,
+    lotteryTickets: getVisibleLotteryTicketsForUser(nextTickets, viewer, nextLotState),
+    notifications: viewer
+      ? finalNotifs.filter((n) => n.toUserId === 'all' || n.toUserId === viewer.userId)
+      : baseSnap?.notifications || [],
+  });
+  return { snap, issuedCount: newlyCreatedTickets.length };
+}
+
 export async function fsPlaceLotteryBet(numbers: number[]): Promise<GameSnapshot> {
   const { snap, me } = requireSnapshotAndMe();
-  if (me.balanceGBP < 20) throw new Error('Saldo insuficiente (£20).');
   const { firestoreMod, db } = getActiveBundleOrThrow();
-  await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
-    balanceGBP: me.balanceGBP - 20,
-    updatedAt: firestoreMod.serverTimestamp(),
-  });
-  const list = await getExtrasArray<LotteryTicket>('lotteryTickets');
+  const lotState = snap.world.lotteryState || defaultLotteryState();
+
+  if (lotState.status !== 'open') {
+    throw new Error('Esta edição da Loteria Real já foi sorteada. Aguarde a abertura do próximo sorteio.');
+  }
+
+  const existingTickets = await getExtrasArray<LotteryTicket>('lotteryTickets');
+  const alreadyHasInEdition = existingTickets.some(
+    (t) => t.editionId === lotState.editionId && t.userId === me.userId
+  );
+  if (alreadyHasInEdition) {
+    throw new Error('Cada cidadão tem direito a apenas 1 bilhete nesta edição/mandato.');
+  }
+
+  const price = lotState.isFree ? 0 : Math.max(0, Math.round(lotState.ticketPriceGBP || 0));
+  if (price > 0 && me.balanceGBP < price) {
+    throw new Error(`Saldo insuficiente (${formatLotteryGBPAmount(price)}).`);
+  }
+
+  let chosenNumbers: number[];
+  if (lotState.allowCustomNumbers && Array.isArray(numbers) && numbers.length === 6) {
+    const clean = Array.from(
+      new Set(numbers.map((n) => Math.min(59, Math.max(1, Math.floor(Number(n) || 1)))))
+    ).sort((a, b) => a - b);
+    if (clean.length !== 6) {
+      throw new Error('Escolha 6 dezenas distintas entre 01 e 59.');
+    }
+    chosenNumbers = clean;
+  } else {
+    chosenNumbers = drawUniqueLotteryNumbers(6, 59);
+  }
+
+  const editionTickets = existingTickets.filter((t) => t.editionId === lotState.editionId);
+  let maxSeq = 0;
+  for (const t of editionTickets) {
+    const seqNum = Number.parseInt(String(t.ticketNumber || '0'), 10);
+    if (Number.isFinite(seqNum) && seqNum > maxSeq) maxSeq = seqNum;
+  }
+  const ticketNumber = String(maxSeq + 1).padStart(4, '0');
+  const now = Date.now();
+
   const ticket: LotteryTicket = {
-    id: genId('lot'),
+    id: `lot_${lotState.editionId}_${me.userId}`,
     userId: me.userId,
     playerName: me.politicalName,
-    numbers: numbers.slice(0, 3),
+    username: buildCitizenLotteryUsername(me),
+    ticketNumber,
+    sealHash: generateLotterySealHash(),
+    editionId: lotState.editionId,
+    editionTitle: lotState.editionTitle,
+    numbers: chosenNumbers,
+    isFree: price === 0,
+    pricePaidGBP: price,
     day: snap.world.day,
-    createdAt: Date.now(),
+    createdAt: now,
   };
-  const next = [ticket, ...list];
-  await setExtrasArray('lotteryTickets', next);
+
+  let nextBalance = me.balanceGBP;
+  if (price > 0) {
+    nextBalance = Math.max(0, me.balanceGBP - price);
+    await firestoreMod.updateDoc(firestoreMod.doc(db, 'jogadores', me.userId), {
+      balanceGBP: nextBalance,
+      updatedAt: firestoreMod.serverTimestamp(),
+    });
+  }
+
+  const nextTickets = [ticket, ...existingTickets];
+  await setExtrasArray('lotteryTickets', nextTickets);
+
+  const nextFirstPrize = lotState.firstPrizeGBP + (price > 0 ? Math.round(price * 0.8) : 0);
+  const nextLotState: LotteryState = {
+    ...lotState,
+    firstPrizeGBP: nextFirstPrize,
+    totalTicketsIssued: editionTickets.length + 1,
+    nextSequence: maxSeq + 2,
+  };
+  const nextWorld: WorldState = {
+    ...snap.world,
+    lotteryJackpotGBP: nextFirstPrize,
+    lotteryState: nextLotState,
+  };
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    {
+      lotteryJackpotGBP: nextFirstPrize,
+      lotteryState: nextLotState,
+      updatedAtMs: Date.now(),
+      updatedAt: firestoreMod.serverTimestamp(),
+    },
+    { merge: true }
+  );
+
+  const rawNotifs = await getExtrasArray<AppNotification>('notifications');
+  const freshNotifs = filterFreshNotifications(rawNotifs);
+  const notif = buildLotteryTicketNotification(ticket, nextLotState);
+  const nextNotifs = [notif, ...freshNotifs.filter((n) => n.id !== notif.id)];
+  if (nextNotifs.length > 400) nextNotifs.length = 400;
+  await setExtrasArray('notifications', nextNotifs);
+
+  const updatedMe = { ...me, balanceGBP: nextBalance };
   return buildUpdatedSnapshot({
-    currentUser: { ...me, balanceGBP: me.balanceGBP - 20 },
-    lotteryTickets: next,
+    currentUser: updatedMe,
+    citizens: (snap.citizens || []).map((c) => (c.userId === me.userId ? updatedMe : c)),
+    world: nextWorld,
+    lotteryTickets: getVisibleLotteryTicketsForUser(nextTickets, updatedMe, nextLotState),
+    notifications: nextNotifs.filter((n) => n.toUserId === 'all' || n.toUserId === me.userId),
   });
+}
+
+export async function fsDrawOfficialLottery(options?: {
+  guaranteedSpecialPayout?: boolean;
+}): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const isDirectorOrAdmin =
+    me.isRoyalty || snap.world.pmUserId === me.userId || snap.world.lotteryDirectorId === me.userId;
+  if (!isDirectorOrAdmin) {
+    throw new Error('Apenas o Diretor da Loteria Real, Chefe de Governo ou Administrador pode realizar o sorteio.');
+  }
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const lotState = snap.world.lotteryState || defaultLotteryState();
+  if (lotState.status !== 'open') {
+    throw new Error('O sorteio desta edição já foi realizado e auditado.');
+  }
+
+  const allTickets = await getExtrasArray<LotteryTicket>('lotteryTickets');
+  const editionTickets = allTickets.filter((t) => t.editionId === lotState.editionId);
+  if (editionTickets.length === 0) {
+    throw new Error('Nenhum bilhete registrado nesta edição para realizar o sorteio.');
+  }
+
+  const winningNumbers = drawUniqueLotteryNumbers(6, 59);
+  const winSet = new Set(winningNumbers);
+
+  const scored = editionTickets.map((ticket) => ({
+    ticket,
+    matches: (ticket.numbers || []).filter((n) => winSet.has(n)).length,
+  }));
+
+  const guaranteed =
+    options?.guaranteedSpecialPayout !== undefined
+      ? Boolean(options.guaranteedSpecialPayout)
+      : lotState.mode === 'new_year_2027';
+
+  let firstMatchTarget = 6;
+  let secondMatchTarget = 5;
+
+  let firstTickets = scored.filter((s) => s.matches === 6);
+  let secondTickets = scored.filter((s) => s.matches === 5);
+
+  if (guaranteed && firstTickets.length === 0) {
+    const distinctDesc = Array.from(new Set(scored.map((s) => s.matches).filter((m) => m >= 1))).sort(
+      (a, b) => b - a
+    );
+    if (distinctDesc.length > 0) {
+      firstMatchTarget = distinctDesc[0];
+      firstTickets = scored.filter((s) => s.matches === firstMatchTarget);
+      if (distinctDesc.length > 1) {
+        secondMatchTarget = distinctDesc[1];
+        secondTickets = scored.filter((s) => s.matches === secondMatchTarget);
+      } else {
+        secondTickets = [];
+      }
+    }
+  } else if (guaranteed && secondTickets.length === 0) {
+    const distinctLower = Array.from(
+      new Set(scored.map((s) => s.matches).filter((m) => m >= 1 && m < firstMatchTarget))
+    ).sort((a, b) => b - a);
+    if (distinctLower.length > 0) {
+      secondMatchTarget = distinctLower[0];
+      secondTickets = scored.filter((s) => s.matches === secondMatchTarget);
+    }
+  }
+
+  const now = Date.now();
+  const citizenMap = new Map<string, Citizen>((snap.citizens || []).map((c) => [c.userId, c]));
+  const extraTxList = await getExtrasArray<BankTransaction>('transactions');
+  const nextTxList = [...extraTxList];
+  const updatedBalanceByUid = new Map<string, number>();
+
+  const creditWinner = async (
+    item: { ticket: LotteryTicket; matches: number },
+    tier: 1 | 2,
+    prizeAmount: number
+  ): Promise<LotteryWinnerEntry> => {
+    const cit = citizenMap.get(item.ticket.userId);
+    const primaryAcc = cit?.bankAccounts?.find((a) => a.isPrimary) || cit?.bankAccounts?.[0];
+    const bankLabel = primaryAcc?.bankName || cit?.bankName || 'Conta Principal';
+    const currentBal = updatedBalanceByUid.get(item.ticket.userId) ?? cit?.balanceGBP ?? 0;
+    const nextBal = currentBal + prizeAmount;
+    updatedBalanceByUid.set(item.ticket.userId, nextBal);
+
+    await firestoreMod.updateDoc(
+      firestoreMod.doc(db, 'jogadores', getResolvedPlayerDocId(item.ticket.userId)),
+      {
+        balanceGBP: nextBal,
+        updatedAt: firestoreMod.serverTimestamp(),
+      }
+    ).catch(() => {});
+
+    nextTxList.unshift({
+      id: genId('tx'),
+      fromId: 'royal_lottery',
+      fromName: 'Loteria Real do Reino Unido',
+      toId: item.ticket.userId,
+      toName: item.ticket.playerName,
+      amountGBP: prizeAmount,
+      category: 'royal_grant',
+      description: `Prêmio ${tier}º Lugar · Loteria Real (${lotState.editionTitle}) · Bilhete nº ${item.ticket.ticketNumber} (${bankLabel})`,
+      claimed: true,
+      createdAt: now,
+    });
+
+    return {
+      userId: item.ticket.userId,
+      playerName: item.ticket.playerName,
+      username: item.ticket.username,
+      ticketId: item.ticket.id,
+      ticketNumber: item.ticket.ticketNumber,
+      sealHash: item.ticket.sealHash,
+      numbers: item.ticket.numbers,
+      matchedCount: item.matches,
+      prizeTier: tier,
+      prizeGBP: prizeAmount,
+      bankName: bankLabel,
+    };
+  };
+
+  const firstWinners: LotteryWinnerEntry[] = [];
+  if (firstTickets.length > 0) {
+    const eachFirst = Math.floor(lotState.firstPrizeGBP / firstTickets.length);
+    for (const ft of firstTickets) {
+      firstWinners.push(await creditWinner(ft, 1, eachFirst));
+    }
+  }
+
+  const secondWinners: LotteryWinnerEntry[] = [];
+  if (secondTickets.length > 0) {
+    const eachSecond = Math.floor(lotState.secondPrizeGBP / secondTickets.length);
+    for (const st of secondTickets) {
+      secondWinners.push(await creditWinner(st, 2, eachSecond));
+    }
+  }
+
+  if (nextTxList.length !== extraTxList.length) {
+    await setExtrasArray('transactions', nextTxList);
+  }
+
+  const drawRecord: LotteryDrawRecord = {
+    editionId: lotState.editionId,
+    editionTitle: lotState.editionTitle,
+    mode: lotState.mode,
+    winningNumbers,
+    firstPrizeGBP: lotState.firstPrizeGBP,
+    secondPrizeGBP: lotState.secondPrizeGBP,
+    totalTickets: editionTickets.length,
+    guaranteedSpecialPayout: guaranteed,
+    firstWinners,
+    secondWinners,
+    drawnById: me.userId,
+    drawnByName: me.politicalName,
+    drawnAt: now,
+  };
+
+  const nextLotState: LotteryState = {
+    ...lotState,
+    status: 'drawn',
+    sealed: false,
+    winningNumbers,
+    lastDraw: drawRecord,
+    history: [drawRecord, ...(lotState.history || [])].slice(0, 15),
+  };
+
+  const nextWorld: WorldState = {
+    ...snap.world,
+    lotteryJackpotGBP: firstWinners.length > 0 ? 500_000 : lotState.firstPrizeGBP,
+    lotteryState: nextLotState,
+  };
+
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    {
+      lotteryJackpotGBP: nextWorld.lotteryJackpotGBP,
+      lotteryState: nextLotState,
+      updatedAtMs: now,
+      updatedAt: firestoreMod.serverTimestamp(),
+    },
+    { merge: true }
+  );
+
+  const winNumsStr = formatLotteryNumberList(winningNumbers);
+  const firstSummary =
+    firstWinners.length > 0
+      ? firstWinners
+          .map(
+            (w) =>
+              `${w.playerName} (Bilhete nº ${w.ticketNumber} • ${w.matchedCount} acertos • ${formatLotteryGBPAmount(w.prizeGBP)})`
+          )
+          .join('; ')
+      : 'Sem acertadores — prêmio acumulado.';
+  const secondSummary =
+    secondWinners.length > 0
+      ? secondWinners
+          .map(
+            (w) =>
+              `${w.playerName} (Bilhete nº ${w.ticketNumber} • ${w.matchedCount} acertos • ${formatLotteryGBPAmount(w.prizeGBP)})`
+          )
+          .join('; ')
+      : 'Sem ganhadores na 2ª faixa.';
+
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: 'downing_street',
+    title: `Resultado Oficial da Loteria Real: ${lotState.editionTitle}`,
+    body: `Dezenas sorteadas: [${winNumsStr}] (${editionTickets.length} bilhetes lacrados auditados). 1º Prêmio (${formatLotteryGBPAmount(lotState.firstPrizeGBP)}): ${firstSummary} 2º Prêmio (${formatLotteryGBPAmount(lotState.secondPrizeGBP)}): ${secondSummary} Sorteio auditado por ${me.politicalName}.`,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: now,
+  });
+
+  const rawNotifs = await getExtrasArray<AppNotification>('notifications');
+  const freshNotifs = filterFreshNotifications(rawNotifs);
+  const drawNotifs: AppNotification[] = [
+    {
+      id: genId('notif'),
+      toUserId: 'all',
+      title: `Sorteio Oficial Realizado — ${lotState.editionTitle}`,
+      body: `Dezenas vencedoras: ${winNumsStr}. Confira seu bilhete e os ganhadores auditados na Loteria Real do Reino Unido.`,
+      tabTarget: 'more:lottery',
+      readBy: [],
+      createdAt: now,
+    },
+    ...firstWinners.map((w) => ({
+      id: genId('notif'),
+      toUserId: w.userId,
+      title: 'Você ganhou o 1º Prêmio da Loteria Real!',
+      body: `Parabéns! Seu bilhete nº ${w.ticketNumber} acertou ${w.matchedCount} dezenas (${winNumsStr}) e você recebeu ${formatLotteryGBPAmount(w.prizeGBP)} em sua conta (${w.bankName || 'Conta Principal'}).`,
+      tabTarget: 'more:lottery',
+      readBy: [],
+      createdAt: now + 1,
+    })),
+    ...secondWinners.map((w) => ({
+      id: genId('notif'),
+      toUserId: w.userId,
+      title: 'Você ganhou o 2º Prêmio da Loteria Real!',
+      body: `Parabéns! Seu bilhete nº ${w.ticketNumber} acertou ${w.matchedCount} dezenas (${winNumsStr}) e você recebeu ${formatLotteryGBPAmount(w.prizeGBP)} em sua conta (${w.bankName || 'Conta Principal'}).`,
+      tabTarget: 'more:lottery',
+      readBy: [],
+      createdAt: now + 2,
+    })),
+  ];
+
+  const nextNotifs = [...drawNotifs, ...freshNotifs];
+  if (nextNotifs.length > 400) nextNotifs.length = 400;
+  await setExtrasArray('notifications', nextNotifs);
+
+  const nextCitizens = (snap.citizens || []).map((c) =>
+    updatedBalanceByUid.has(c.userId)
+      ? { ...c, balanceGBP: updatedBalanceByUid.get(c.userId)! }
+      : c
+  );
+  const nextMe = updatedBalanceByUid.has(me.userId)
+    ? { ...me, balanceGBP: updatedBalanceByUid.get(me.userId)! }
+    : me;
+
+  return buildUpdatedSnapshot({
+    world: nextWorld,
+    currentUser: nextMe,
+    citizens: nextCitizens,
+    transactions: nextTxList.filter(
+      (t) => nextMe.isRoyalty || t.fromId === nextMe.userId || t.toId === nextMe.userId
+    ),
+    lotteryTickets: getVisibleLotteryTicketsForUser(allTickets, nextMe, nextLotState),
+    notifications: nextNotifs.filter((n) => n.toUserId === 'all' || n.toUserId === nextMe.userId),
+  });
+}
+
+export async function fsManageLotteryBoard(payload: {
+  action: 'appoint_director' | 'dismiss_director' | 'configure_regular' | 'issue_all';
+  targetUserId?: string;
+  salaryGBP?: number;
+  editionTitle?: string;
+  firstPrizeGBP?: number;
+  secondPrizeGBP?: number;
+  ticketPriceGBP?: number;
+  drawDateLabel?: string;
+  allowCustomNumbers?: boolean;
+}): Promise<{ snap: GameSnapshot; issuedCount?: number }> {
+  const { snap, me } = requireSnapshotAndMe();
+  const isDirector = snap.world.lotteryDirectorId === me.userId;
+  const isGovOrAdmin = me.isRoyalty || snap.world.pmUserId === me.userId;
+
+  if (!isDirector && !isGovOrAdmin) {
+    throw new Error('Acesso restrito ao Diretor da Loteria, Chefe de Governo ou Administrador.');
+  }
+
+  if (payload.action === 'issue_all') {
+    return fsEnsureLotteryDistribution({ onlySelf: false });
+  }
+
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const now = Date.now();
+
+  if (payload.action === 'appoint_director' || payload.action === 'dismiss_director') {
+    if (!isGovOrAdmin) {
+      throw new Error('Apenas o Chefe de Governo ou Administrador pode nomear ou exonerar o Diretor da Loteria.');
+    }
+
+    if (payload.action === 'dismiss_director') {
+      const prevName = snap.world.lotteryDirectorName || 'Diretor';
+      const nextWorld: WorldState = {
+        ...snap.world,
+        lotteryDirectorId: null,
+        lotteryDirectorName: null,
+      };
+      await firestoreMod.setDoc(
+        firestoreMod.doc(db, 'cargos', 'westminster'),
+        {
+          lotteryDirectorId: null,
+          lotteryDirectorName: null,
+          updatedAtMs: now,
+          updatedAt: firestoreMod.serverTimestamp(),
+        },
+        { merge: true }
+      );
+      await pushGazetteDoc({
+        id: genId('gaz'),
+        type: 'downing_street',
+        title: 'Exoneração na Diretoria da Loteria Real',
+        body: `${prevName} deixou o cargo de Diretor(a) da Loteria Real do Reino Unido por ato de ${me.politicalName}.`,
+        authorId: me.userId,
+        authorName: me.politicalName,
+        createdAt: now,
+      });
+      return { snap: buildUpdatedSnapshot({ world: nextWorld }) };
+    }
+
+    const target = (snap.citizens || []).find((c) => c.userId === payload.targetUserId);
+    if (!target) throw new Error('Selecione um cidadão válido para o cargo.');
+    const salary = Math.max(0, Math.round(payload.salaryGBP ?? snap.world.lotteryDirectorSalaryGBP ?? 3500));
+
+    const nextWorld: WorldState = {
+      ...snap.world,
+      lotteryDirectorId: target.userId,
+      lotteryDirectorName: target.politicalName,
+      lotteryDirectorSalaryGBP: salary,
+    };
+    await firestoreMod.setDoc(
+      firestoreMod.doc(db, 'cargos', 'westminster'),
+      {
+        lotteryDirectorId: target.userId,
+        lotteryDirectorName: target.politicalName,
+        lotteryDirectorSalaryGBP: salary,
+        updatedAtMs: now,
+        updatedAt: firestoreMod.serverTimestamp(),
+      },
+      { merge: true }
+    );
+    await pushNotificationDoc(
+      target.userId,
+      'Nomeação Oficial: Diretor da Loteria Real',
+      `Você foi nomeado(a) Diretor(a) da Loteria Real do Reino Unido (remuneração de ${formatLotteryGBPAmount(salary)}/ciclo) por ${me.politicalName}.`,
+      'more:lottery'
+    );
+    await pushGazetteDoc({
+      id: genId('gaz'),
+      type: 'downing_street',
+      title: `Nomeação na Loteria Real: ${target.politicalName}`,
+      body: `${target.politicalName} assumiu a Diretoria da Loteria Real do Reino Unido com remuneração de ${formatLotteryGBPAmount(salary)} por ciclo.`,
+      authorId: me.userId,
+      authorName: me.politicalName,
+      createdAt: now,
+    });
+    return { snap: buildUpdatedSnapshot({ world: nextWorld }) };
+  }
+
+  // configure_regular: launch regular 1-per-mandate edition
+  const firstPrize = Math.max(1000, Math.round(payload.firstPrizeGBP || 250_000));
+  const secondPrize = Math.max(500, Math.round(payload.secondPrizeGBP || 100_000));
+  const ticketPrice = Math.max(0, Math.round(payload.ticketPriceGBP ?? 25));
+  const cleanTitle = (payload.editionTitle || `SORTEIO REGULAR • MANDATO #${snap.world.cycle}`)
+    .trim()
+    .slice(0, 80)
+    .toUpperCase();
+  const drawDateLabel = (payload.drawDateLabel || 'Fim do Mandato às 21:00 Londres').trim().slice(0, 80);
+
+  const prevHistory = snap.world.lotteryState?.history || [];
+  const nextLotState: LotteryState = {
+    editionId: `reg_c${snap.world.cycle}_${now.toString(36)}`,
+    editionTitle: cleanTitle,
+    badgeLabel: 'Sorteio Regular (1x Mandato)',
+    mode: 'regular',
+    status: 'open',
+    firstPrizeGBP: firstPrize,
+    secondPrizeGBP: secondPrize,
+    ticketPriceGBP: ticketPrice,
+    isFree: ticketPrice === 0,
+    drawDateLabel,
+    maxTicketsPerMandate: 1,
+    mandateCycle: snap.world.cycle,
+    sealed: true,
+    allowCustomNumbers: Boolean(payload.allowCustomNumbers),
+    totalTicketsIssued: 0,
+    nextSequence: 1,
+    winningNumbers: undefined,
+    lastDraw: null,
+    history: prevHistory,
+  };
+
+  const nextWorld: WorldState = {
+    ...snap.world,
+    lotteryJackpotGBP: firstPrize,
+    lotteryState: nextLotState,
+  };
+
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    {
+      lotteryJackpotGBP: firstPrize,
+      lotteryState: nextLotState,
+      updatedAtMs: now,
+      updatedAt: firestoreMod.serverTimestamp(),
+    },
+    { merge: true }
+  );
+
+  await pushGazetteDoc({
+    id: genId('gaz'),
+    type: 'downing_street',
+    title: `Nova Edição da Loteria Real: ${cleanTitle}`,
+    body: `Aberto o sorteio regular de 1 bilhete por mandato (${cleanTitle}). 1º Prêmio: ${formatLotteryGBPAmount(firstPrize)}, 2º Prêmio: ${formatLotteryGBPAmount(secondPrize)}, Bilhete: ${ticketPrice === 0 ? 'Gratuito' : formatLotteryGBPAmount(ticketPrice)}.`,
+    authorId: me.userId,
+    authorName: me.politicalName,
+    createdAt: now,
+  });
+
+  if (nextLotState.isFree) {
+    return fsEnsureLotteryDistribution({ onlySelf: false });
+  }
+
+  return {
+    snap: buildUpdatedSnapshot({
+      world: nextWorld,
+      lotteryTickets: [],
+    }),
+    issuedCount: 0,
+  };
 }
 
 export async function fsCreatePublicTender(payload: {
@@ -14263,7 +15072,9 @@ function getOrInitDevolvedNation(world: WorldState, nationId: DevolvedNationId):
     presidingOfficerId: raw?.presidingOfficerId ?? null,
     presidingOfficerName: raw?.presidingOfficerName ?? null,
     speakerElection: raw?.speakerElection ?? null,
-    treasuryBalance: raw?.treasuryBalance ?? 25_000_000,
+    treasuryBalance:
+      raw?.treasuryBalance ??
+      (nationId === 'scotland' ? 120_000_000 : nationId === 'wales' ? 85_000_000 : 75_000_000),
     taxRate: raw?.taxRate ?? 20,
     cabinet: raw?.cabinet ? { ...raw.cabinet } : {},
     departmentActions: Array.isArray(raw?.departmentActions) ? [...raw.departmentActions] : [],

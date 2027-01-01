@@ -110,7 +110,7 @@ export function DevolvedLegislaturePanel({
     presidingOfficerName: null,
     vicePresidingOfficerId: null,
     vicePresidingOfficerName: null,
-    treasuryBalance: 0,
+    treasuryBalance: nationId === 'scotland' ? 120_000_000 : nationId === 'wales' ? 85_000_000 : 75_000_000,
     taxRate: 20,
     cabinet: {},
     summons: [],

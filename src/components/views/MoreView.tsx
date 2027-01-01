@@ -93,7 +93,6 @@ import {
   managePropertySale,
   moveIntoProperty,
   notarySignDoc,
-  placeLotteryBet,
   proposeMarriage,
   registerBirthCertificate,
   registerFamilySurname,
@@ -160,6 +159,7 @@ import { BirthCertificateModal } from '../BirthCertificateModal';
 import { getPassportNumber } from '../../utils/passport';
 import { BankingView } from './BankingView';
 import { StockExchangeView } from './StockExchangeView';
+import { LotteryView } from './LotteryView';
 import { CompaniesView } from './CompaniesView';
 import { PartyView } from './PartyView';
 import { RoyalAdminView } from './RoyalAdminView';
@@ -209,6 +209,7 @@ interface MoreViewProps {
   onOpenTutorial?: () => void;
   onClaimGift?: (giftKey: string, label: string, rewardGBP: number) => Promise<void>;
   onNavigate?: (tab: 'home' | 'comms' | 'powers' | 'elections' | 'gazette' | 'more', sub?: string) => void;
+  onBack?: () => void;
   onOpenProfile?: (target: Citizen) => void;
   onHideGlobalBack?: (hide: boolean) => void;
   onNotify: (msg: string) => void;
@@ -264,6 +265,7 @@ export function MoreView({
   onOpenTutorial = () => {},
   onClaimGift = async () => {},
   onNavigate,
+  onBack,
   onOpenProfile,
   onHideGlobalBack,
   onNotify,
@@ -325,9 +327,6 @@ export function MoreView({
   const [rentPriceDrafts, setRentPriceDrafts] = useState<Record<string, string>>({});
   const [rentIntervalDrafts, setRentIntervalDrafts] = useState<Record<string, string>>({});
   const [salePriceDrafts, setSalePriceDrafts] = useState<Record<string, number>>({});
-
-  // Lottery state
-  const [lotNums, setLotNums] = useState<number[]>([3, 7, 14]);
 
   const incorporationCerts =
     incorporationCertificatesProp ?? snapshot?.incorporationCertificates ?? [];
@@ -686,7 +685,7 @@ export function MoreView({
         {
           id: 'lottery' as const,
           title: 'Loteria Real do Reino Unido',
-          desc: `Prêmio acumulado: ${formatGBP(world.lotteryJackpotGBP || 5000)}`,
+          desc: `Prêmio acumulado: ${formatGBP(world.lotteryState?.firstPrizeGBP || world.lotteryJackpotGBP || 1000000)}`,
           icon: Ticket,
           tone: 'from-amber-400 to-yellow-600 shadow-amber-900/40',
         },
@@ -1036,20 +1035,6 @@ export function MoreView({
       );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro na gestão do Cartório.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleLotteryBet(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      const next = await placeLotteryBet(lotNums, sessionToken);
-      onSnapshot(next);
-      onNotify('Bilhete da Loteria Real registrado!');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro na aposta.');
     } finally {
       setBusy(false);
     }
@@ -1577,56 +1562,18 @@ export function MoreView({
 
       {/* LOTERIA REAL */}
       {sub === 'lottery' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <form onSubmit={handleLotteryBet} className="lg:col-span-5 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-4">
-            <h3 className="font-display text-xl font-bold">Loteria Real do Reino Unido</h3>
-            <p className="text-xs text-[var(--ink-soft)]">
-              Prêmio acumulado atual: <strong className="font-mono-num text-purple-300">{formatGBP(world.lotteryJackpotGBP || 5000)}</strong>. Bilhete: £25.
-            </p>
-            <div className="grid grid-cols-3 gap-2">
-              {lotNums.map((num, idx) => (
-                <input
-                  key={idx}
-                  type="number"
-                  min={1}
-                  max={20}
-                  value={num}
-                  onChange={(e) => {
-                    const next = [...lotNums];
-                    next[idx] = Math.min(20, Math.max(1, Number(e.target.value) || 1));
-                    setLotNums(next);
-                  }}
-                  className="px-3 py-2.5 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-center font-mono-num font-bold text-sm"
-                />
-              ))}
-            </div>
-            <button type="submit" disabled={busy} className="w-full py-2.5 rounded-xl bg-purple-700 text-white text-xs font-bold">
-              Comprar Bilhete (£25)
-            </button>
-          </form>
-
-          <div className="lg:col-span-7 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3">
-            <h3 className="font-display text-lg font-bold">Bilhetes Registrados ({lotteryTickets.length})</h3>
-            {lotteryTickets.length === 0 ? (
-              <p className="text-xs text-[var(--ink-soft)]">Nenhum bilhete apostado ainda.</p>
-            ) : (
-              <div className="space-y-2">
-                {lotteryTickets.slice(0, 12).map((t) => (
-                  <div key={t.id} className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] flex items-center justify-between text-xs">
-                    <span className="font-bold">{t.playerName} (Dia {t.day})</span>
-                    <div className="flex gap-1.5 font-mono-num">
-                      {t.numbers.map((n, i) => (
-                        <span key={i} className="w-7 h-7 rounded-lg bg-purple-600 text-white flex items-center justify-center font-bold">
-                          {n}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
+        <LotteryView
+          world={world}
+          me={me}
+          citizens={citizens}
+          lotteryTickets={lotteryTickets}
+          isRoyalAdmin={isRoyalAdmin}
+          sessionToken={sessionToken}
+          onSnapshot={onSnapshot}
+          onSubScreenActive={onHideGlobalBack}
+          onBack={onBack || (() => goSub('hub'))}
+          onNotify={onNotify}
+        />
       )}
 
       {/* EMPRESAS DO REINO UNIDO (MINHAS EMPRESAS, TODAS AS EMPRESAS, JUNTA COMERCIAL & FICHAS) */}

@@ -35,6 +35,7 @@ import type {
   InternalElection,
   LegislativeSession,
   LivePlenarySession,
+  LotteryState,
   LotteryTicket,
   MinisterialMinuta,
   NotaryDocument,
@@ -610,6 +611,7 @@ export function collectActiveOfficeUserIds(world: Partial<WorldState> | null | u
   addId(world.barPresidentId);
   addId(world.barVicePresidentId);
   addId(world.notaryHeadId);
+  addId(world.lotteryDirectorId);
 
   if (world.pmNomination && typeof world.pmNomination === 'object' && world.pmNomination.status !== 'declined') {
     addId(world.pmNomination.userId);
@@ -953,9 +955,10 @@ export function docToCitizen(id: string, raw: Record<string, unknown>): Citizen 
     prisonUntilDay: typeof raw.prisonUntilDay === 'number' && raw.prisonUntilDay > 0 ? raw.prisonUntilDay : undefined,
     prisonOrderedBy: typeof raw.prisonOrderedBy === 'string' ? raw.prisonOrderedBy : '',
     lordsMandateCycle: typeof raw.lordsMandateCycle === 'number' && raw.lordsMandateCycle > 0 ? raw.lordsMandateCycle : undefined,
+    ...(raw.credit_7000_applied_v1 === true ? { credit_7000_applied_v1: true } : {}),
     createdAt,
     updatedAt: tsToMillis(raw.updatedAtMs ?? raw.updatedAt),
-  };
+  } as Citizen;
 }
 
 export function citizenToFirestoreDoc(c: Citizen, serverTimestampVal: unknown): Record<string, unknown> {
@@ -1050,6 +1053,28 @@ export function citizenToFirestoreDoc(c: Citizen, serverTimestampVal: unknown): 
   });
 }
 
+export function defaultLotteryState(): LotteryState {
+  return {
+    editionId: 'ano_novo_2027',
+    editionTitle: 'EDIÇÃO ESPECIAL DE ANO NOVO 2027',
+    badgeLabel: 'Bilhete Especial Ano Novo',
+    mode: 'new_year_2027',
+    status: 'open',
+    firstPrizeGBP: 1_000_000,
+    secondPrizeGBP: 500_000,
+    ticketPriceGBP: 0,
+    isFree: true,
+    drawDateLabel: 'Hoje, 01/01 às 21:58 Londres',
+    maxTicketsPerMandate: 1,
+    mandateCycle: 1,
+    sealed: true,
+    allowCustomNumbers: false,
+    totalTicketsIssued: 0,
+    nextSequence: 1,
+    history: [],
+  };
+}
+
 export function defaultWorldState(): WorldState {
   return {
     epoch: 1,
@@ -1057,13 +1082,17 @@ export function defaultWorldState(): WorldState {
     cycle: 1,
     monarchName: 'Casa Real do Reino Unido',
     crownSpeech: 'Meu Governo priorizará a estabilidade da Libra Esterlina, o equilíbrio orçamentário e a plena participação dos eleitores na Câmara dos Comuns, na Casa dos Lordes e nas Regiões.',
-    treasuryBalance: 500_000_000,
+    treasuryBalance: 850_000_000,
     bankRate: 4.75,
     gdpGrowth: 1.8,
     inflation: 2.3,
     unemployment: 4.1,
     publicDebtPct: 96.4,
-    lotteryJackpotGBP: 5000,
+    lotteryJackpotGBP: 1_000_000,
+    lotteryDirectorId: null,
+    lotteryDirectorName: null,
+    lotteryDirectorSalaryGBP: 3500,
+    lotteryState: defaultLotteryState(),
     companyFoundationFeeGBP: 5000,
     parliamentDissolved: false,
     pmUserId: null,
@@ -1131,14 +1160,14 @@ export function defaultWorldState(): WorldState {
     },
     sabatinas: [],
     nations: {
-      england: { firstMinisterId: null, firstMinisterName: null, treasuryBalance: 120_000_000, taxRate: 20 },
+      england: { firstMinisterId: null, firstMinisterName: null, treasuryBalance: 250_000_000, taxRate: 20 },
       scotland: {
         firstMinisterId: null,
         firstMinisterName: null,
         presidingOfficerId: null,
         presidingOfficerName: null,
         speakerElection: null,
-        treasuryBalance: 45_000_000,
+        treasuryBalance: 120_000_000,
         taxRate: 21,
         cabinet: {},
         departmentActions: [],
@@ -1153,7 +1182,7 @@ export function defaultWorldState(): WorldState {
         presidingOfficerId: null,
         presidingOfficerName: null,
         speakerElection: null,
-        treasuryBalance: 28_000_000,
+        treasuryBalance: 85_000_000,
         taxRate: 20,
         cabinet: {},
         departmentActions: [],
@@ -1168,7 +1197,7 @@ export function defaultWorldState(): WorldState {
         presidingOfficerId: null,
         presidingOfficerName: null,
         speakerElection: null,
-        treasuryBalance: 22_000_000,
+        treasuryBalance: 75_000_000,
         taxRate: 19,
         cabinet: {},
         departmentActions: [],
@@ -1366,6 +1395,9 @@ function splitWorldAndCargos(world: WorldState, adminMeta?: { adminClaimed: bool
     barPresidentName: world.barPresidentName || null,
     barVicePresidentId: world.barVicePresidentId || null,
     barVicePresidentName: world.barVicePresidentName || null,
+    lotteryDirectorId: world.lotteryDirectorId || null,
+    lotteryDirectorName: world.lotteryDirectorName || null,
+    lotteryDirectorSalaryGBP: world.lotteryDirectorSalaryGBP ?? 3500,
     cabinet: sanitizeCabinet(world.cabinet),
     commonsSeats: world.commonsSeats || [],
     lordsSeats: world.lordsSeats || [],
@@ -1417,13 +1449,14 @@ function splitWorldAndCargos(world: WorldState, adminMeta?: { adminClaimed: bool
     cycle: world.cycle || 1,
     monarchName: world.monarchName || 'Casa Real do Reino Unido',
     crownSpeech: world.crownSpeech || '',
-    treasuryBalance: world.treasuryBalance ?? 500_000_000,
+    treasuryBalance: world.treasuryBalance ?? 850_000_000,
     bankRate: world.bankRate ?? 4.75,
     gdpGrowth: world.gdpGrowth ?? 1.8,
     inflation: world.inflation ?? 2.3,
     unemployment: world.unemployment ?? 4.1,
     publicDebtPct: world.publicDebtPct ?? 96.4,
-    lotteryJackpotGBP: world.lotteryJackpotGBP ?? 5000,
+    lotteryJackpotGBP: world.lotteryJackpotGBP ?? 1_000_000,
+    lotteryState: world.lotteryState || defaultLotteryState(),
     companyFoundationFeeGBP: world.companyFoundationFeeGBP ?? 5000,
     notaryFees: getNotaryFees(world.notaryFees),
     parliamentDissolved: Boolean(world.parliamentDissolved),
@@ -1629,7 +1662,21 @@ function assembleSnapshotFromSlices(
     inflation: typeof m.inflation === 'number' ? m.inflation : baseWorld.inflation,
     unemployment: typeof m.unemployment === 'number' ? m.unemployment : baseWorld.unemployment,
     publicDebtPct: typeof m.publicDebtPct === 'number' ? m.publicDebtPct : baseWorld.publicDebtPct,
-    lotteryJackpotGBP: typeof m.lotteryJackpotGBP === 'number' ? m.lotteryJackpotGBP : baseWorld.lotteryJackpotGBP,
+    lotteryState: (() => {
+      const rawLot = m.lotteryState as Partial<LotteryState> | undefined;
+      if (rawLot && typeof rawLot === 'object' && typeof rawLot.editionId === 'string') {
+        return {
+          ...defaultLotteryState(),
+          ...rawLot,
+          history: Array.isArray(rawLot.history) ? rawLot.history : [],
+        };
+      }
+      return defaultLotteryState();
+    })(),
+    lotteryJackpotGBP:
+      typeof m.lotteryJackpotGBP === 'number' && (m.lotteryState || m.lotteryJackpotGBP !== 5000)
+        ? m.lotteryJackpotGBP
+        : baseWorld.lotteryJackpotGBP,
     companyFoundationFeeGBP:
       typeof m.companyFoundationFeeGBP === 'number' && m.companyFoundationFeeGBP !== 500
         ? m.companyFoundationFeeGBP
@@ -1749,6 +1796,10 @@ function assembleSnapshotFromSlices(
     barPresidentName: (cg.barPresidentName as string | null) ?? null,
     barVicePresidentId: (cg.barVicePresidentId as string | null) ?? null,
     barVicePresidentName: (cg.barVicePresidentName as string | null) ?? null,
+    lotteryDirectorId: (cg.lotteryDirectorId as string | null) ?? null,
+    lotteryDirectorName: (cg.lotteryDirectorName as string | null) ?? null,
+    lotteryDirectorSalaryGBP:
+      typeof cg.lotteryDirectorSalaryGBP === 'number' ? cg.lotteryDirectorSalaryGBP : 3500,
     cabinet: sanitizeCabinet(cg.cabinet as WorldState['cabinet']),
     commonsSeats: Array.isArray(cg.commonsSeats) ? (cg.commonsSeats as WorldState['commonsSeats']) : [],
     lordsSeats: Array.isArray(cg.lordsSeats) ? (cg.lordsSeats as WorldState['lordsSeats']) : [],
@@ -2381,7 +2432,17 @@ function assembleSnapshotFromSlices(
     propertyRentals: getExtra<PropertyRentalListing>('propertyRentals'),
     approvals: getExtra<ApprovalRating>('approvals'),
     polls: getExtra<OpinionPoll>('polls'),
-    lotteryTickets: getExtra<LotteryTicket>('lotteryTickets'),
+    lotteryTickets: (() => {
+      const rawLotTickets = getExtra<LotteryTicket>('lotteryTickets');
+      const activeEditionId = syncedWorld.lotteryState?.editionId || 'ano_novo_2027';
+      const activeDrawOpen = (syncedWorld.lotteryState?.status || 'open') === 'open';
+      return rawLotTickets.filter((t) => {
+        if (!currentUser) return false;
+        if (t.userId === currentUser.userId) return true;
+        if (!activeDrawOpen && t.editionId === activeEditionId) return true;
+        return false;
+      });
+    })(),
     claims: currentUser
       ? allClaims.filter((c) => currentUser.isRoyalty || c.userId === currentUser.userId)
       : [],
