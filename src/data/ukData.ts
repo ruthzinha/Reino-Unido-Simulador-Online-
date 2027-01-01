@@ -966,11 +966,11 @@ export const BAR_EXAM_QUESTIONS = [
 export type SeasonalPreviewMode = 'auto' | 'christmas' | 'new_year';
 export type UkSeasonMode = 'christmas' | 'new_year' | 'regular';
 
-export const DEFAULT_LOADING_DURATION_MS = 80000;
-export const NEW_YEAR_EVE_LOADING_DURATION_MS = 80000;
+export const DEFAULT_LOADING_DURATION_MS = 5000;
+export const NEW_YEAR_EVE_LOADING_DURATION_MS = 5000;
 
 /**
- * Returns 80,000ms (1 minute and 20 seconds) for the full Big Ben & London fireworks loading experience.
+ * Returns 5,000ms for the standard London loading experience.
  */
 export function getLoadingDurationMs(_now = new Date()): number {
   return DEFAULT_LOADING_DURATION_MS;

@@ -74,7 +74,7 @@ import {
   type BannedEmailRecord,
 } from './utils/moderation';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { ChristmasLoadingScreen } from './components/ChristmasLoadingScreen';
+import { LondonLoadingScreen } from './components/LondonLoadingScreen';
 import { AuthOnboarding } from './components/AuthOnboarding';
 import { PublicProfileModal } from './components/PublicProfileModal';
 import { DirectMessageModal } from './components/DirectMessageModal';
@@ -1179,7 +1179,7 @@ function ReinoUnidoApp() {
 
   if (!bootDone || !authReady || (firebaseReady && !snapshot)) {
     return (
-      <ChristmasLoadingScreen
+      <LondonLoadingScreen
         stepIndex={loadingStep}
         ready={loadingStep >= 4}
         christmasMode={snapshot?.world?.christmasMode}
@@ -1237,7 +1237,7 @@ function ReinoUnidoApp() {
 
   if (!world) {
     return (
-      <ChristmasLoadingScreen
+      <LondonLoadingScreen
         stepIndex={3}
         ready={false}
         christmasMode={snapshot?.world?.christmasMode}
