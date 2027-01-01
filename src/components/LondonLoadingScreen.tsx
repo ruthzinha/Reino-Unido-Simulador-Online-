@@ -121,7 +121,7 @@ function BigBenSilhouetteSvg({ className = '' }: { className?: string }) {
 export function LondonLoadingScreen({
   stepIndex,
   ready,
-  durationMs = 5000,
+  durationMs = 25000,
   showBypassAction = false,
   onReload,
 }: LondonLoadingScreenProps) {
@@ -155,7 +155,7 @@ export function LondonLoadingScreen({
   useEffect(() => {
     const id = window.setInterval(() => {
       setTriviaIndex((prev) => (prev + 1) % UK_TRIVIA.length);
-    }, 3500);
+    }, 5000);
     return () => window.clearInterval(id);
   }, []);
 

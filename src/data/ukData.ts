@@ -966,11 +966,11 @@ export const BAR_EXAM_QUESTIONS = [
 export type SeasonalPreviewMode = 'auto' | 'christmas' | 'new_year';
 export type UkSeasonMode = 'christmas' | 'new_year' | 'regular';
 
-export const DEFAULT_LOADING_DURATION_MS = 5000;
-export const NEW_YEAR_EVE_LOADING_DURATION_MS = 5000;
+export const DEFAULT_LOADING_DURATION_MS = 25000;
+export const NEW_YEAR_EVE_LOADING_DURATION_MS = 25000;
 
 /**
- * Returns 5,000ms for the standard London loading experience.
+ * Returns 25,000ms (25 seconds) for the standard London loading experience.
  */
 export function getLoadingDurationMs(_now = new Date()): number {
   return DEFAULT_LOADING_DURATION_MS;
