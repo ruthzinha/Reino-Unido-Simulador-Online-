@@ -125,7 +125,6 @@ import { CitizenAvatar, CrownSvg, GiftBoxSvg, InstitutionBanner } from '../UkSym
 import { CommonsNoConfidencePanel } from '../CommonsNoConfidencePanel';
 import { InstitutionLogo } from '../InstitutionLogo';
 import { GdpRegionsPanel } from '../GdpRegionsPanel';
-import { GdpSummaryStrip } from '../GdpSummaryStrip';
 import { RoyalRevenuePanel } from '../RoyalRevenuePanel';
 import { TreasuryFinancePanel } from '../TreasuryFinancePanel';
 import { DevolvedExecutivePanel } from './DevolvedExecutivePanel';
@@ -3058,17 +3057,6 @@ export function PowersView({
 
           {execSub === 'orcamento' && (
             <>
-          {/* Resumo do PIB Real pelo Valor Adicionado (S + L + B + I + E) */}
-          <GdpSummaryStrip
-            world={world}
-            citizens={citizens}
-            companies={companies}
-            propertyRentals={propertyRentals}
-            treasuryTransactions={treasuryTransactions}
-            openContracts={openContracts}
-            onOpenFullGdp={() => setExecSub('pib')}
-          />
-
           {/* Painel Financeiro Unificado: Demonstrativo, Gráficos de Linha, Orçamento Segmentado & Extrato */}
           <TreasuryFinancePanel
             world={world}
@@ -4206,20 +4194,6 @@ export function PowersView({
 
           {commonsSub === 'plenario' && (
             <>
-              {/* Painel Executivo do PIB para consulta parlamentar (S + L + B + I + E) */}
-              <GdpSummaryStrip
-                world={world}
-                citizens={citizens}
-                companies={companies}
-                propertyRentals={propertyRentals}
-                treasuryTransactions={treasuryTransactions}
-                openContracts={openContracts}
-                onOpenFullGdp={() => {
-                  setSub('executive');
-                  setExecSub('pib');
-                }}
-              />
-
               {/* Notificação urgente de Moção de Desconfiança aberta no Plenário */}
               {world.commonsNoConfidence?.status === 'open' && (
                 <div className="p-4 rounded-2xl bg-rose-500/15 border border-rose-400/50 flex flex-wrap items-center justify-between gap-3 text-xs">

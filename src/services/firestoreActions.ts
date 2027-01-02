@@ -5936,8 +5936,6 @@ export async function fsSendBankTransfer(toIdOrKey: string, amountGBP: number, d
     description: `${description.trim().slice(0, 140) || 'Transferência Instantânea'}${viaSuffix}`,
     claimed: true,
     createdAt: Date.now(),
-    gdpComponent: 'excluded',
-    gdpAmountGBP: 0,
   };
   const nextTx = [tx, ...txList].slice(0, 150);
   await setExtrasArray('transactions', nextTx);
@@ -6859,10 +6857,6 @@ export async function fsOpenBankAccount(compId: string): Promise<GameSnapshot> {
         description: `Abertura de conta corrente — ${bank.name}`,
         claimed: true,
         createdAt: now,
-        gdpComponent: 'B',
-        gdpAmountGBP: effectiveFee,
-        isBankFee: true,
-        nation: bank.nation,
       });
     }
     const nextTx = [...createdTxs, ...txList].slice(0, 150);
@@ -6933,10 +6927,6 @@ export async function fsOpenBrokerageAccount(compId: string): Promise<GameSnapsh
       description: `Adesão à Corretora — ${brokerage.name}`,
       claimed: true,
       createdAt: Date.now(),
-      gdpComponent: 'B',
-      gdpAmountGBP: fee,
-      isBankFee: true,
-      nation: brokerage.nation,
     };
     const nextTx = [feeTx, ...txList].slice(0, 150);
     await setExtrasArray('transactions', nextTx);
@@ -7400,10 +7390,6 @@ export async function fsBuyProperty(propertyId: string): Promise<GameSnapshot> {
     description: `Aquisição de ${prop.name} debitada da conta ${buyerPrimaryAcc.bankName} (${buyerPrimaryAcc.accountNumber})`,
     claimed: true,
     createdAt: now,
-    gdpComponent: 'I',
-    gdpAmountGBP: exactPrice,
-    isNewProperty: true,
-    nation: prop.nation,
   };
   const nextTx = [tx, ...txList];
   await setExtrasArray('transactions', nextTx);
@@ -7846,10 +7832,6 @@ export async function fsRentListedProperty(listingId: string): Promise<GameSnaps
     description: txDesc,
     claimed: true,
     createdAt: now,
-    gdpComponent: 'I',
-    gdpAmountGBP: listing.rentPriceGBP,
-    isRentPayment: true,
-    nation: listing.nation,
   };
   const nextTx = [tx, ...txList];
   await setExtrasArray('transactions', nextTx);
@@ -7996,10 +7978,6 @@ export async function fsChargePropertyRent(listingId: string): Promise<GameSnaps
     description: `Cobrança periódica de aluguel (${listing.propertyName}) creditada na Conta Principal ${ownerPrimaryAcc.bankName}`,
     claimed: true,
     createdAt: now,
-    gdpComponent: 'I',
-    gdpAmountGBP: listing.rentPriceGBP,
-    isRentPayment: true,
-    nation: listing.nation,
   };
   const nextTx = [tx, ...txList];
   await setExtrasArray('transactions', nextTx);
@@ -9153,12 +9131,10 @@ export async function fsDrawOfficialLottery(options?: {
       toId: item.ticket.userId,
       toName: item.ticket.playerName,
       amountGBP: prizeAmount,
-      category: 'lottery',
+      category: 'royal_grant',
       description: `Prêmio ${tier}º Lugar · Loteria Real (${lotState.editionTitle}) · Bilhete nº ${item.ticket.ticketNumber} (${bankLabel})`,
       claimed: true,
       createdAt: now,
-      gdpComponent: 'excluded',
-      gdpAmountGBP: 0,
     });
 
     return {
@@ -10085,9 +10061,6 @@ export async function fsBankLoanAction(action: 'borrow' | 'repay', amountGBP: nu
     description: action === 'borrow' ? 'Crédito de Empréstimo Bancário' : 'Pagamento / Amortização de Empréstimo',
     claimed: true,
     createdAt: Date.now(),
-    gdpComponent: 'excluded',
-    gdpAmountGBP: 0,
-    principalPaidGBP: action === 'repay' ? actualAmt : 0,
   };
   const nextTx = [loanTx, ...txList].slice(0, 150);
   await setExtrasArray('transactions', nextTx);
@@ -10365,8 +10338,6 @@ export async function fsReviewBankLoanRequest(
         description: `Crédito Empresarial Aprovado (${bank.name} · Taxa ${targetReq.interestRatePct}% · ${targetReq.reason})`,
         claimed: true,
         createdAt: now,
-        gdpComponent: 'excluded',
-        gdpAmountGBP: 0,
       };
       const txList = await getExtrasArray<BankTransaction>('transactions');
       await setExtrasArray('transactions', [newTx, ...txList].slice(0, 150));
@@ -10466,8 +10437,6 @@ export async function fsReviewBankLoanRequest(
         description: `Empréstimo Comercial Aprovado (${bank.name} · Taxa ${targetReq.interestRatePct}%${targetReq.collateralPropertyName ? ` · Garantia: ${targetReq.collateralPropertyName}` : ''} · ${targetReq.reason})`,
         claimed: true,
         createdAt: now,
-        gdpComponent: 'excluded',
-        gdpAmountGBP: 0,
       };
       const txList = await getExtrasArray<BankTransaction>('transactions');
       await setExtrasArray('transactions', [newTx, ...txList].slice(0, 150));
@@ -10623,12 +10592,6 @@ export async function fsRepayBankLoan(
   const nextCompanies = list.map((c) => (c.id === bank.id ? updatedBank : c));
   await setExtrasArray('companies', nextCompanies);
 
-  const interestRatePct = Math.max(0, Number(targetReq.interestRatePct) || 0);
-  const interestPaidGBP =
-    interestRatePct > 0
-      ? Math.round((actualPay * (interestRatePct / (100 + interestRatePct))) * 100) / 100
-      : 0;
-  const principalPaidGBP = Math.max(0, Math.round((actualPay - interestPaidGBP) * 100) / 100);
   const txList = await getExtrasArray<BankTransaction>('transactions');
   const tx: BankTransaction = {
     id: genId('tx'),
@@ -10639,15 +10602,10 @@ export async function fsRepayBankLoan(
     amountGBP: actualPay,
     category: 'loan',
     description: fullyPaid
-      ? `Quitação integral de empréstimo (${bank.name})${interestPaidGBP > 0 ? ` · Juros: ${formatGBP(interestPaidGBP)}` : ''}${targetReq.collateralPropertyName ? ` · Garantia liberada: ${targetReq.collateralPropertyName}` : ''}`
-      : `Amortização parcial de empréstimo (${bank.name})${interestPaidGBP > 0 ? ` · Juros: ${formatGBP(interestPaidGBP)}` : ''}`,
+      ? `Quitação integral de empréstimo (${bank.name})${targetReq.collateralPropertyName ? ` · Garantia liberada: ${targetReq.collateralPropertyName}` : ''}`
+      : `Amortização parcial de empréstimo (${bank.name})`,
     claimed: true,
     createdAt: now,
-    gdpComponent: interestPaidGBP > 0 ? 'B' : 'excluded',
-    gdpAmountGBP: interestPaidGBP,
-    interestPaidGBP,
-    principalPaidGBP,
-    nation: bank.nation,
   };
   const nextTx = [tx, ...txList].slice(0, 150);
   await setExtrasArray('transactions', nextTx);
@@ -12029,9 +11987,6 @@ export async function fsPayBudgetPayroll(budgetId: string): Promise<GameSnapshot
       description: `Folha Orçamentária líquida (${info.label}) · Bruto ${formatGBP(info.amount)}`,
       claimed: true,
       createdAt: Date.now(),
-      gdpComponent: 'S',
-      gdpAmountGBP: info.amount,
-      nation: cit.nation || 'england',
     });
     if (irAmt > 0) {
       txList.unshift({
@@ -12077,9 +12032,6 @@ export async function fsPayBudgetPayroll(budgetId: string): Promise<GameSnapshot
       description: `Repasse Orçamentário à Estatal (${budget.title})`,
       claimed: true,
       createdAt: Date.now(),
-      gdpComponent: 'excluded',
-      gdpAmountGBP: 0,
-      nation: comp.nation,
     });
     return { ...comp, cashGBP: (comp.cashGBP || 0) + rep, capitalGBP: comp.capitalGBP + rep, updatedAt: Date.now() };
   });
@@ -12396,10 +12348,6 @@ export async function fsEnrollUniversityCourse(compId: string, courseId: string)
     description: entryFee > 0 ? `Matrícula e Curso (${course.title})` : `Taxa do Curso (${course.title})`,
     claimed: true,
     createdAt: Date.now(),
-    gdpComponent: 'E',
-    gdpAmountGBP: totalFee,
-    isEducationFee: true,
-    nation: c.nation,
   };
   await setExtrasArray('transactions', [nextTx, ...txList].slice(0, 200));
 
@@ -14869,9 +14817,6 @@ export async function fsPayPublicPayroll(payload: { salaryGBP: number }): Promis
       description: `Salário de Cargo Público (${formatGBP(salaryGBP)}) pago pelo Tesouro`,
       claimed: true,
       createdAt: now,
-      gdpComponent: 'S',
-      gdpAmountGBP: salaryGBP,
-      nation: cit.nation || 'england',
     });
   }
 
@@ -15689,9 +15634,6 @@ export async function fsPayRegionalBudgetPayroll(nationId: NationId, budgetId: s
       description: `Folha Regional (${info.label})`,
       claimed: true,
       createdAt: now,
-      gdpComponent: 'S',
-      gdpAmountGBP: info.amount,
-      nation: devId,
     });
   }
 
@@ -15795,9 +15737,6 @@ export async function fsCreateRegionalOpenContract(
       description: `Contrato Regional (${getNation(devId).name}): ${payload.title.trim()}`,
       claimed: true,
       createdAt: now,
-      gdpComponent: 'L',
-      gdpAmountGBP: amountGBP,
-      nation: devId,
     },
     ...txList,
   ];
@@ -17893,9 +17832,6 @@ export async function fsManageCompanyEmployee(
       description: `Salário pago por ${comp.name} (${emp.role})`,
       claimed: true,
       createdAt: Date.now(),
-      gdpComponent: 'S',
-      gdpAmountGBP: sal,
-      nation: comp.nation,
     });
     await pushNotificationDoc(
       emp.userId,
@@ -18136,14 +18072,6 @@ export async function fsCompanyIssueInvoice(
     description: `${invoice.number}: ${desc} (Líquido após ${effectiveRate}% de imposto regional: ${formatGBP(taxGBP)})`,
     claimed: true,
     createdAt: Date.now(),
-    gdpComponent:
-      comp.isPublicUniversity || comp.sector === 'education'
-        ? 'E'
-        : comp.sector === 'bank' || comp.sector === 'brokerage' || comp.sector === 'finance'
-        ? 'B'
-        : 'L',
-    gdpAmountGBP: invoice.amountGBP,
-    nation: comp.nation,
   };
   const nextTx = [invTx, ...txList].slice(0, 150);
   await setExtrasArray('transactions', nextTx);
@@ -18385,9 +18313,6 @@ export async function fsCompanyCreditAction(
       description: `Linha de Crédito Empresarial — ${comp.name}`,
       claimed: true,
       createdAt: Date.now(),
-      gdpComponent: 'excluded',
-      gdpAmountGBP: 0,
-      nation: comp.nation,
     };
     const nextTx = [tx, ...txList].slice(0, 150);
     await setExtrasArray('transactions', nextTx);
@@ -18607,10 +18532,6 @@ export async function fsCompanyBuildProperty(
     description: `Construção de imóvel: ${propertyName} (${location})`,
     claimed: true,
     createdAt: now,
-    gdpComponent: 'I',
-    gdpAmountGBP: costGBP,
-    isNewProperty: true,
-    nation: comp.nation,
   };
   const nextTx = [tx, ...txList].slice(0, 250);
   await setExtrasArray('transactions', nextTx);
@@ -18822,10 +18743,6 @@ export async function fsCompanyManageProperty(
     description: `Cobrança periódica de aluguel (${listing.propertyName}) creditada no caixa de ${comp.name}`,
     claimed: true,
     createdAt: now,
-    gdpComponent: 'I',
-    gdpAmountGBP: listing.rentPriceGBP,
-    isRentPayment: true,
-    nation: listing.nation,
   };
   const nextTx = [tx, ...txList];
   await setExtrasArray('transactions', nextTx);
