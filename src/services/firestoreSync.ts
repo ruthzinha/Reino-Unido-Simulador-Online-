@@ -48,6 +48,7 @@ import type {
   SessionMinutes,
   WorldState,
 } from '../types/game';
+import { DEFAULT_GDP_SERIES_START_TS } from '../utils/gdpCalculator';
 import { normalizeGender } from '../utils/gender';
 import { DEFAULT_MANDATE_DURATIONS, getMandateDurations } from '../utils/mandates';
 import { ensurePublicUniversitiesInList } from '../utils/universityHelpers';
@@ -1085,6 +1086,9 @@ export function defaultWorldState(): WorldState {
     treasuryBalance: 850_000_000,
     bankRate: 4.75,
     gdpGrowth: 1.8,
+    gdpSeriesStartedAt: DEFAULT_GDP_SERIES_START_TS,
+    gdpSeriesStartDay: 1,
+    gdpSeriesCycle: 1,
     inflation: 2.3,
     unemployment: 4.1,
     publicDebtPct: 96.4,
@@ -1659,6 +1663,14 @@ function assembleSnapshotFromSlices(
     treasuryBalance: typeof m.treasuryBalance === 'number' ? m.treasuryBalance : baseWorld.treasuryBalance,
     bankRate: typeof m.bankRate === 'number' ? m.bankRate : baseWorld.bankRate,
     gdpGrowth: typeof m.gdpGrowth === 'number' ? m.gdpGrowth : baseWorld.gdpGrowth,
+    gdpSeriesStartedAt:
+      typeof m.gdpSeriesStartedAt === 'number' && m.gdpSeriesStartedAt > 0
+        ? m.gdpSeriesStartedAt
+        : DEFAULT_GDP_SERIES_START_TS,
+    gdpSeriesStartDay:
+      typeof m.gdpSeriesStartDay === 'number' ? m.gdpSeriesStartDay : baseWorld.gdpSeriesStartDay,
+    gdpSeriesCycle:
+      typeof m.gdpSeriesCycle === 'number' ? m.gdpSeriesCycle : (typeof m.cycle === 'number' ? m.cycle : baseWorld.cycle),
     inflation: typeof m.inflation === 'number' ? m.inflation : baseWorld.inflation,
     unemployment: typeof m.unemployment === 'number' ? m.unemployment : baseWorld.unemployment,
     publicDebtPct: typeof m.publicDebtPct === 'number' ? m.publicDebtPct : baseWorld.publicDebtPct,

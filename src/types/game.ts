@@ -420,6 +420,10 @@ export interface WorldState {
   treasuryBalance: number;
   bankRate: number;
   gdpGrowth: number;
+  gdpSeriesStartedAt?: number;
+  gdpSeriesStartDay?: number;
+  gdpSeriesCycle?: number;
+  gdpHistoricalMode?: 'new_series' | 'legacy_preview';
   inflation: number;
   unemployment: number;
   publicDebtPct: number;
@@ -1639,6 +1643,16 @@ export interface BankTransaction {
   description: string;
   claimed: boolean;
   createdAt?: number;
+  gdpComponent?: 'S' | 'L' | 'B' | 'I' | 'E' | 'excluded';
+  gdpAmountGBP?: number;
+  interestPaidGBP?: number;
+  principalPaidGBP?: number;
+  isNewProperty?: boolean;
+  isRentPayment?: boolean;
+  isBankFee?: boolean;
+  isEducationFee?: boolean;
+  mandateCycle?: number;
+  nation?: NationId;
 }
 
 export interface BirthCertificateParentRecord {
