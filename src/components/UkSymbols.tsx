@@ -46,6 +46,106 @@ export function UnionJackSvg({
   );
 }
 
+/**
+ * Dimensional UK National Emblem medallion:
+ * Union Jack set inside an antique metallic gold rim flanked by discreet golden laurels.
+ * Strictly national flag emblem (no Royal Family coat of arms, lion, or unicorn).
+ */
+export function UkNationalEmblemSvg({ className = 'w-11 h-11' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 88 80"
+      className={`${className} shrink-0 block drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]`}
+      aria-label="Emblema Nacional do Reino Unido"
+    >
+      <defs>
+        <linearGradient id="ukEmblemGoldRim" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#F8E39A" />
+          <stop offset="28%" stopColor="#D4AF37" />
+          <stop offset="62%" stopColor="#9E761F" />
+          <stop offset="86%" stopColor="#E6C567" />
+          <stop offset="100%" stopColor="#7C5A12" />
+        </linearGradient>
+        <linearGradient id="ukEmblemGoldLeaf" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#F5DC8B" />
+          <stop offset="55%" stopColor="#CFA538" />
+          <stop offset="100%" stopColor="#8E6A1C" />
+        </linearGradient>
+        <radialGradient id="ukEmblemGlass" cx="35%" cy="24%" r="68%">
+          <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.34" />
+          <stop offset="38%" stopColor="#FFFFFF" stopOpacity="0.06" />
+          <stop offset="78%" stopColor="#081433" stopOpacity="0.14" />
+          <stop offset="100%" stopColor="#060D24" stopOpacity="0.42" />
+        </radialGradient>
+        <clipPath id="ukEmblemShieldClip">
+          <circle cx="44" cy="39" r="22.5" />
+        </clipPath>
+      </defs>
+
+      {/* Discreet golden laurel wreath — left branch */}
+      <g fill="url(#ukEmblemGoldLeaf)" stroke="#6B4D0F" strokeWidth="0.45" opacity="0.95">
+        <path
+          d="M41 68 C25 65, 13 52, 13 36 C13 28, 16 20, 21 15"
+          fill="none"
+          stroke="url(#ukEmblemGoldRim)"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
+        <ellipse cx="19" cy="18" rx="4.2" ry="1.8" transform="rotate(-68 19 18)" />
+        <ellipse cx="15" cy="26" rx="4.6" ry="1.9" transform="rotate(-55 15 26)" />
+        <ellipse cx="12.8" cy="35" rx="4.8" ry="2" transform="rotate(-38 12.8 35)" />
+        <ellipse cx="13.5" cy="44" rx="4.8" ry="2" transform="rotate(-18 13.5 44)" />
+        <ellipse cx="17" cy="53" rx="4.7" ry="1.9" transform="rotate(8 17 53)" />
+        <ellipse cx="23.5" cy="60.5" rx="4.6" ry="1.9" transform="rotate(30 23.5 60.5)" />
+        <ellipse cx="32" cy="66" rx="4.4" ry="1.8" transform="rotate(44 32 66)" />
+      </g>
+
+      {/* Discreet golden laurel wreath — right branch */}
+      <g fill="url(#ukEmblemGoldLeaf)" stroke="#6B4D0F" strokeWidth="0.45" opacity="0.95">
+        <path
+          d="M47 68 C63 65, 75 52, 75 36 C75 28, 72 20, 67 15"
+          fill="none"
+          stroke="url(#ukEmblemGoldRim)"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
+        <ellipse cx="69" cy="18" rx="4.2" ry="1.8" transform="rotate(68 69 18)" />
+        <ellipse cx="73" cy="26" rx="4.6" ry="1.9" transform="rotate(55 73 26)" />
+        <ellipse cx="75.2" cy="35" rx="4.8" ry="2" transform="rotate(38 75.2 35)" />
+        <ellipse cx="74.5" cy="44" rx="4.8" ry="2" transform="rotate(18 74.5 44)" />
+        <ellipse cx="71" cy="53" rx="4.7" ry="1.9" transform="rotate(-8 71 53)" />
+        <ellipse cx="64.5" cy="60.5" rx="4.6" ry="1.9" transform="rotate(-30 64.5 60.5)" />
+        <ellipse cx="56" cy="66" rx="4.4" ry="1.8" transform="rotate(-44 56 66)" />
+      </g>
+
+      {/* Bottom antique gold tie clasp */}
+      <path d="M39 67.5 L44 64.8 L49 67.5 L44 70.6 Z" fill="url(#ukEmblemGoldRim)" stroke="#6B4D0F" strokeWidth="0.6" />
+
+      {/* Outer dimensional antique gold bezel */}
+      <circle cx="44" cy="39" r="26.5" fill="url(#ukEmblemGoldRim)" stroke="#5E430D" strokeWidth="0.9" />
+      <circle cx="44" cy="39" r="24.2" fill="#0B1B46" stroke="#F8E39A" strokeWidth="0.7" strokeOpacity="0.65" />
+
+      {/* Crisp Union Jack flag clipped inside the circular medallion */}
+      <g clipPath="url(#ukEmblemShieldClip)">
+        <rect x="19" y="16" width="50" height="46" fill="#012169" />
+        {/* St Andrew's white saltire */}
+        <path d="M18,13 L70,65 M70,13 L18,65" stroke="#FFFFFF" strokeWidth="7.4" />
+        {/* St Patrick's red saltire (counterchanged) */}
+        <path d="M18,13 L44,39 M70,65 L44,39 M70,13 L44,39 M18,65 L44,39" stroke="#C8102E" strokeWidth="3.2" />
+        {/* St George's white cross */}
+        <path d="M44,14 V64 M19,39 H69" stroke="#FFFFFF" strokeWidth="10.4" />
+        {/* St George's red cross */}
+        <path d="M44,14 V64 M19,39 H69" stroke="#C8102E" strokeWidth="6.1" />
+        {/* Dimensional convex medallion highlight & subtle inner rim shadow */}
+        <circle cx="44" cy="39" r="22.5" fill="url(#ukEmblemGlass)" />
+      </g>
+
+      {/* Fine specular inner ring */}
+      <circle cx="44" cy="39" r="22.5" fill="none" stroke="#F5DC8B" strokeWidth="0.9" strokeOpacity="0.75" />
+    </svg>
+  );
+}
+
 export function CrownSvg({ className = 'w-5 h-5' }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
@@ -126,7 +226,7 @@ export function InstitutionBanner({
 
   return (
     <div
-      className={`relative w-full ${heightClass} rounded-2xl overflow-hidden border border-[#d4af37]/40 bg-[#172554] flex flex-col justify-end shadow-md`}
+      className={`relative w-full ${heightClass} rounded-2xl overflow-hidden border border-[#d4af37]/40 bg-[#182C61]/85 flex flex-col justify-end shadow-md`}
     >
       {!imgError ? (
         <img
@@ -137,11 +237,11 @@ export function InstitutionBanner({
           className="absolute inset-0 w-full h-full object-cover"
         />
       ) : (
-        <div className="absolute inset-0 w-full h-full bg-gradient-to-br from-[#172554] via-[#1e3a8a] to-[#6b1426] flex items-center justify-center">
+        <div className="absolute inset-0 w-full h-full bg-gradient-to-br from-[#182C61] via-[#1e3a8a] to-[#6b1426] flex items-center justify-center">
           <CrownSvg className="w-12 h-12 opacity-40" />
         </div>
       )}
-      <div className="absolute inset-0 bg-gradient-to-t from-[#121F46]/95 via-[#172554]/55 to-transparent" />
+      <div className="absolute inset-0 bg-gradient-to-t from-[#122354]/95 via-[#182C61]/55 to-transparent" />
       <div className="relative z-10 p-4 sm:p-5 flex flex-wrap sm:flex-nowrap items-end justify-between gap-3 sm:gap-4">
         <div className="min-w-0 flex-1 space-y-0.5">
           {topLabel && (
@@ -227,7 +327,7 @@ export function CitizenAvatar({
         alt={name || 'Foto de perfil'}
         referrerPolicy="no-referrer"
         onError={() => setImgErr(true)}
-        className={`${sizeClass} ${roundedClass} object-cover ${imgPositionClass} shrink-0 ${hideBorder ? '' : 'border-2'} shadow-xs bg-[#121F46]`}
+        className={`${sizeClass} ${roundedClass} object-cover ${imgPositionClass} shrink-0 ${hideBorder ? '' : 'border-2'} shadow-xs bg-[#122354]`}
         style={hideBorder ? undefined : { borderColor: partyColor }}
       />
     );
@@ -235,7 +335,7 @@ export function CitizenAvatar({
 
   return (
     <div
-      className={`${sizeClass} ${roundedClass} ${textClass} flex items-center justify-center shrink-0 ${hideBorder ? '' : 'border-2'} bg-gradient-to-br from-[#172554] to-[#172554] text-[#D4AF37] select-none shadow-xs`}
+      className={`${sizeClass} ${roundedClass} ${textClass} flex items-center justify-center shrink-0 ${hideBorder ? '' : 'border-2'} bg-gradient-to-br from-[#182C61] to-[#182C61] text-[#D4AF37] select-none shadow-xs`}
       style={hideBorder ? undefined : { borderColor: partyColor }}
     >
       <VectorAvatarIcon code={avatar} className="w-[52%] h-[52%] text-[#D4AF37]" />
@@ -1107,7 +1207,7 @@ export function QueenOfficialSignature({
     <div
       className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
         dark
-          ? 'bg-[#050C1A] border-[#D4AF37]/35 text-[#F5E6B3]'
+          ? 'bg-[#122354] border-[#D4AF37]/35 text-[#F5E6B3]'
           : 'bg-[#FDF8EB] border-[#D4AF37]/40 text-[#4A3805]'
       } ${className}`}
     >
@@ -1115,7 +1215,7 @@ export function QueenOfficialSignature({
         <div
           className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 border ${
             dark
-              ? 'bg-[#0B1E40] border-[#D4AF37]/50 text-[#D4AF37]'
+              ? 'bg-[#182C61]/85 border-[#D4AF37]/50 text-[#D4AF37]'
               : 'bg-[#D4AF37]/20 border-[#D4AF37]/60 text-[#7C5808]'
           }`}
         >

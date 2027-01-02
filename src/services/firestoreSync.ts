@@ -1487,6 +1487,9 @@ function splitWorldAndCargos(world: WorldState, adminMeta?: { adminClaimed: bool
     christmasMode: world.christmasMode !== undefined ? Boolean(world.christmasMode) : true,
     mandateDurations: getMandateDurations(world.mandateDurations),
     officeMandates: world.officeMandates || {},
+    ministerialAppointments: Array.isArray(world.ministerialAppointments)
+      ? world.ministerialAppointments
+      : [],
     fictionalPeople: Array.isArray(world.fictionalPeople) ? world.fictionalPeople : [],
     adminClaimed: adminMeta?.adminClaimed ?? true,
     adminUserId: adminMeta?.adminUserId || '',
@@ -1751,6 +1754,9 @@ function assembleSnapshotFromSlices(
       m.officeMandates && typeof m.officeMandates === 'object'
         ? (m.officeMandates as WorldState['officeMandates'])
         : {},
+    ministerialAppointments: Array.isArray(m.ministerialAppointments)
+      ? (m.ministerialAppointments as WorldState['ministerialAppointments'])
+      : [],
     fictionalPeople: Array.isArray(m.fictionalPeople) ? (m.fictionalPeople as WorldState['fictionalPeople']) : [],
     pmUserId: (cg.pmUserId as string | null) ?? null,
     pmName: (cg.pmName as string | null) ?? null,

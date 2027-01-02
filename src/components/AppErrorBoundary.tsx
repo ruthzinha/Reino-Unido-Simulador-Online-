@@ -75,7 +75,7 @@ export class AppErrorBoundary extends React.Component<
     return (
       <div className="min-h-screen w-full bg-gradient-to-b from-[#0B132B] via-[#091024] to-[#070B18] text-white flex items-center justify-center p-6">
         <div className="max-w-md w-full rounded-3xl bg-[#111c38]/95 border border-[#D4AF37]/45 p-6 sm:p-7 text-center space-y-4 shadow-2xl">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#172554] border border-[#D4AF37]/45 flex items-center justify-center">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#182C61]/85 border border-[#D4AF37]/45 flex items-center justify-center">
             <CrownSvg className="w-8 h-8" />
           </div>
           <div className="space-y-1.5">

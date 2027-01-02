@@ -157,7 +157,21 @@ import type {
   TaxRatesConfig,
   UniversityDiploma,
   WorldState,
+  MinisterialAppointment,
+  ConstitutionalInstrumentType,
 } from '../types/game';
+import {
+  buildMinisterialGazetteCopy,
+  calculateNiDhondtQuotas,
+  formatConstitutionalInstrument,
+  formatCurrentGameDateLabel,
+  getConstitutionalInstrument,
+  getGovernmentScopeLabel,
+  getMonarchForms,
+  getSelectableMinistries,
+  resolveMonarchCitizen,
+  resolveMonarchGender,
+} from '../utils/royalAppointments';
 import { cleanPdfDataUrl, sanitizeExternalDocUrl } from '../utils/attachments';
 import {
   buildVerificationCode,
@@ -21671,5 +21685,455 @@ export async function fsCheckAutoResolvePmSuccession(): Promise<GameSnapshot | n
 
   return changed ? current : null;
 }
+
+// ---------------------------------------------------------------------------
+// Sistema Constitucional de Nomeações Ministeriais, Sanção da Coroa e Gazeta Real
+// ---------------------------------------------------------------------------
+
+async function persistMinisterialAppointments(
+  world: WorldState,
+  nextAppointments: MinisterialAppointment[]
+): Promise<WorldState> {
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  const nextWorld: WorldState = {
+    ...world,
+    ministerialAppointments: nextAppointments,
+  };
+  await firestoreMod.setDoc(
+    firestoreMod.doc(db, 'mundo_estado', 'reino_unido'),
+    {
+      ministerialAppointments: nextAppointments,
+      officeMandates: nextWorld.officeMandates || {},
+      updatedAt: firestoreMod.serverTimestamp(),
+    },
+    { merge: true }
+  );
+  return nextWorld;
+}
+
+export async function fsSubmitMinisterialAppointment(payload: {
+  scope: 'uk' | NationId;
+  ministryId: string;
+  nomineeUserId: string;
+  holyroodConsent?: boolean;
+  dhondtParty?: string;
+}): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  if (me.isRoyalty) {
+    throw new Error('A Coroa não submete recomendações ministeriais; cabe ao Chefe de Governo recomendá-las.');
+  }
+
+  const scope: 'uk' | NationId = payload.scope === 'england' ? 'uk' : payload.scope;
+  const ministries = getSelectableMinistries(scope);
+  const meta = ministries.find((m) => m.id === payload.ministryId);
+  if (!meta) {
+    throw new Error('Secretaria de Estado ou Ministério inválido para este governo.');
+  }
+
+  const target = (snap.citizens || []).find((c) => c.userId === payload.nomineeUserId);
+  if (!target || target.isRoyalty) {
+    throw new Error('Cidadão indicado inválido.');
+  }
+
+  const now = Date.now();
+  const gameDateLabel = formatCurrentGameDateLabel(snap.world);
+  const instrumentType: ConstitutionalInstrumentType = getConstitutionalInstrument(meta.id, scope);
+  const instMeta = formatConstitutionalInstrument(instrumentType);
+  const monarchForms = getMonarchForms(resolveMonarchGender(snap.citizens || [], snap.world));
+  const monarch = resolveMonarchCitizen(snap.citizens || [], snap.world);
+  const scopeMeta = getGovernmentScopeLabel(scope);
+
+  let recommenderRole = scopeMeta.pmTitle;
+  let status: MinisterialAppointment['status'] = 'awaiting_royal_assent';
+  let fmSignedByUserId: string | null = null;
+  let fmSignedByName: string | null = null;
+  let fmSignedAt: number | null = null;
+  let dfmSignedByUserId: string | null = null;
+  let dfmSignedByName: string | null = null;
+  let dfmSignedAt: number | null = null;
+  let dhondtParty: string | undefined;
+  let dhondtQuota: number | undefined;
+  let holyroodConsent: boolean | undefined;
+
+  if (scope === 'uk') {
+    if (snap.world.pmUserId !== me.userId) {
+      throw new Error('Somente o(a) Primeiro-Ministro(a) do Reino Unido pode submeter recomendações de Gabinete em Westminster.');
+    }
+    recommenderRole = 'Primeiro-Ministro';
+  } else if (scope === 'scotland') {
+    const natState = getOrInitDevolvedNation(snap.world, 'scotland');
+    if (natState.firstMinisterId !== me.userId) {
+      throw new Error('Somente o(a) Primeiro-Ministro(a) da Escócia pode submeter nomeações de Edimburgo.');
+    }
+    if (target.nation !== 'scotland') {
+      throw new Error('O cidadão indicado precisa residir na Escócia.');
+    }
+    if (!payload.holyroodConsent) {
+      throw new Error('Registre a concordância do Parlamento Escocês (Holyrood) antes de enviar para Sanção Real.');
+    }
+    holyroodConsent = true;
+    recommenderRole = 'Primeiro-Ministro da Escócia';
+  } else if (scope === 'wales') {
+    const natState = getOrInitDevolvedNation(snap.world, 'wales');
+    if (natState.firstMinisterId !== me.userId) {
+      throw new Error('Somente o(a) Primeiro-Ministro(a) do País de Gales pode submeter nomeações de Cardiff.');
+    }
+    if (target.nation !== 'wales') {
+      throw new Error('O cidadão indicado precisa residir no País de Gales.');
+    }
+    recommenderRole = 'Primeiro-Ministro do País de Gales';
+  } else if (scope === 'northern_ireland') {
+    const natState = getOrInitDevolvedNation(snap.world, 'northern_ireland');
+    if (target.nation !== 'northern_ireland') {
+      throw new Error('O cidadão indicado precisa residir na Irlanda do Norte.');
+    }
+    const isFm = natState.firstMinisterId === me.userId;
+    const isDfm = natState.deputyFirstMinisterId === me.userId;
+    const quotas = calculateNiDhondtQuotas(snap.world);
+    const partyKey = payload.dhondtParty || target.party || me.party;
+    const partyQuotaRow = quotas.find((q) => q.partyCode === partyKey);
+    const partyRec = snap.world.parties?.[partyKey];
+    const isPartyLeader = Boolean(
+      partyRec &&
+        (partyRec.presidentId === me.userId || partyRec.vicePresidentId === me.userId) &&
+        (partyQuotaRow?.quotas || 0) > 0
+    );
+
+    if (!isFm && !isDfm && !isPartyLeader) {
+      throw new Error(
+        'Somente o Primeiro-Ministro, o Vice-Primeiro-Ministro ou líderes de partidos com cota D\'Hondt em Stormont podem indicar ministros da Irlanda do Norte.'
+      );
+    }
+
+    dhondtParty = partyKey;
+    dhondtQuota = partyQuotaRow?.quotas || 0;
+    status = 'awaiting_deputy_signature';
+
+    if (isFm) {
+      fmSignedByUserId = me.userId;
+      fmSignedByName = me.politicalName;
+      fmSignedAt = now;
+      recommenderRole = 'Primeiro-Ministro da Irlanda do Norte';
+    } else if (isDfm) {
+      dfmSignedByUserId = me.userId;
+      dfmSignedByName = me.politicalName;
+      dfmSignedAt = now;
+      recommenderRole = 'Vice-Primeiro-Ministro da Irlanda do Norte';
+    } else {
+      recommenderRole = `Líder Partidário (Cota D'Hondt · ${getParty(partyKey).shortName})`;
+    }
+
+    // If only one office (FM or DFM) is currently filled and it matches the signer, still require dual signature
+    if (fmSignedByUserId && dfmSignedByUserId) {
+      status = 'awaiting_royal_assent';
+    }
+  }
+
+  const appointment: MinisterialAppointment = {
+    id: genId('appt'),
+    scope,
+    ministryId: meta.id,
+    ministryTitle: meta.title,
+    ministryDepartment: meta.department,
+    nomineeUserId: target.userId,
+    nomineeName: target.politicalName,
+    nomineeParty: target.party,
+    recommenderUserId: me.userId,
+    recommenderName: me.politicalName,
+    recommenderRole,
+    ...(holyroodConsent !== undefined ? { holyroodConsent } : {}),
+    ...(dhondtParty ? { dhondtParty } : {}),
+    ...(dhondtQuota !== undefined ? { dhondtQuota } : {}),
+    fmSignedByUserId,
+    fmSignedByName,
+    fmSignedAt,
+    dfmSignedByUserId,
+    dfmSignedByName,
+    dfmSignedAt,
+    instrumentType,
+    status,
+    gameDateLabel,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const prevList = Array.isArray(snap.world.ministerialAppointments)
+    ? snap.world.ministerialAppointments
+    : [];
+  const nextList = [appointment, ...prevList];
+  const nextWorld = await persistMinisterialAppointments(snap.world, nextList);
+
+  if (status === 'awaiting_royal_assent' && monarch) {
+    await pushNotificationDoc(
+      monarch.userId,
+      `Despacho da Coroa: ${scopeMeta.short}`,
+      `${me.politicalName} submeteu a recomendação de ${target.politicalName} para ${meta.title} (${instMeta.label}) à apreciação de ${monarchForms.majesty}.`,
+      'powers:crown'
+    ).catch(() => {});
+  } else if (status === 'awaiting_deputy_signature' && scope === 'northern_ireland') {
+    const natState = getOrInitDevolvedNation(snap.world, 'northern_ireland');
+    const pendingRecipients = [
+      !fmSignedByUserId ? natState.firstMinisterId : null,
+      !dfmSignedByUserId ? natState.deputyFirstMinisterId : null,
+    ].filter((uid): uid is string => Boolean(uid && uid !== me.userId));
+    for (const uid of pendingRecipients) {
+      await pushNotificationDoc(
+        uid,
+        'Assinatura Dupla Obrigatória — Stormont',
+        `A nomeação de ${target.politicalName} para ${meta.title} (D'Hondt) aguarda sua co-assinatura conjunta para seguir à Coroa.`,
+        'nations'
+      ).catch(() => {});
+    }
+  }
+
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+export async function fsCosignNiMinisterialAppointment(
+  appointmentId: string
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  assertNotImprisoned(me);
+  if (me.isRoyalty) {
+    throw new Error('A assinatura conjunta de Stormont compete exclusivamente ao Primeiro-Ministro e ao Vice-Primeiro-Ministro da Irlanda do Norte.');
+  }
+
+  const prevList = Array.isArray(snap.world.ministerialAppointments)
+    ? snap.world.ministerialAppointments
+    : [];
+  const idx = prevList.findIndex((a) => a.id === appointmentId);
+  if (idx === -1) throw new Error('Nomeação não encontrada.');
+  const appt = prevList[idx];
+  if (appt.scope !== 'northern_ireland') {
+    throw new Error('Assinatura dupla aplica-se somente ao Executivo da Irlanda do Norte.');
+  }
+  if (appt.status !== 'awaiting_deputy_signature') {
+    throw new Error('Esta nomeação não está mais aguardando assinatura dupla.');
+  }
+
+  const natState = getOrInitDevolvedNation(snap.world, 'northern_ireland');
+  const isFm = natState.firstMinisterId === me.userId;
+  const isDfm = natState.deputyFirstMinisterId === me.userId;
+  if (!isFm && !isDfm) {
+    throw new Error('Somente o Primeiro-Ministro ou o Vice-Primeiro-Ministro da Irlanda do Norte pode assinar este despacho conjunto.');
+  }
+
+  const now = Date.now();
+  const updated: MinisterialAppointment = {
+    ...appt,
+    fmSignedByUserId: isFm ? me.userId : appt.fmSignedByUserId ?? null,
+    fmSignedByName: isFm ? me.politicalName : appt.fmSignedByName ?? null,
+    fmSignedAt: isFm ? now : appt.fmSignedAt ?? null,
+    dfmSignedByUserId: isDfm ? me.userId : appt.dfmSignedByUserId ?? null,
+    dfmSignedByName: isDfm ? me.politicalName : appt.dfmSignedByName ?? null,
+    dfmSignedAt: isDfm ? now : appt.dfmSignedAt ?? null,
+    updatedAt: now,
+  };
+
+  if (updated.fmSignedByUserId && updated.dfmSignedByUserId) {
+    updated.status = 'awaiting_royal_assent';
+  }
+
+  const nextList = [...prevList];
+  nextList[idx] = updated;
+  const nextWorld = await persistMinisterialAppointments(snap.world, nextList);
+
+  if (updated.status === 'awaiting_royal_assent') {
+    const monarch = resolveMonarchCitizen(snap.citizens || [], snap.world);
+    const monarchForms = getMonarchForms(resolveMonarchGender(snap.citizens || [], snap.world));
+    if (monarch) {
+      await pushNotificationDoc(
+        monarch.userId,
+        'Despacho da Coroa: Irlanda do Norte (Stormont)',
+        `Assinatura dupla concluída (${updated.fmSignedByName} e ${updated.dfmSignedByName}) para nomear ${updated.nomineeName} como ${updated.ministryTitle}. Aguardando registro de ${monarchForms.majesty}.`,
+        'powers:crown'
+      ).catch(() => {});
+    }
+  }
+
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+export async function fsSanctionMinisterialAppointment(
+  appointmentId: string
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const isMonarchOrRoyal = Boolean(me.isRoyalty || isMonarchCitizen(me));
+  if (!isMonarchOrRoyal) {
+    throw new Error('Somente o Monarca (Rei ou Rainha) pode conceder a Sanção Real e entregar os Selos de Ofício.');
+  }
+
+  const prevList = Array.isArray(snap.world.ministerialAppointments)
+    ? snap.world.ministerialAppointments
+    : [];
+  const idx = prevList.findIndex((a) => a.id === appointmentId);
+  if (idx === -1) throw new Error('Despacho de nomeação não encontrado.');
+  const appt = prevList[idx];
+  if (appt.status !== 'awaiting_royal_assent') {
+    throw new Error('Este despacho não está aguardando Sanção Real.');
+  }
+
+  const target = (snap.citizens || []).find((c) => c.userId === appt.nomineeUserId);
+  if (!target || target.isRoyalty) {
+    throw new Error('Cidadão nomeado não localizado ou inelegível.');
+  }
+
+  const monarchGender = normalizeGender(me.gender || resolveMonarchGender(snap.citizens || [], snap.world));
+  const monarchForms = getMonarchForms(monarchGender);
+  const now = Date.now();
+  const { firestoreMod, db } = getActiveBundleOrThrow();
+  let world: WorldState = { ...snap.world };
+
+  // 1. Atribuir cargo imediatamente ao jogador nomeado
+  if (appt.scope === 'uk' || appt.scope === 'england') {
+    world = {
+      ...world,
+      cabinet: {
+        ...(world.cabinet || {}),
+        [appt.ministryId]: {
+          userId: target.userId,
+          nome: target.politicalName,
+          party: target.party,
+          appointedDay: world.day,
+        },
+      },
+    };
+    world = withRecordedMandate(
+      world,
+      `cabinet:${appt.ministryId}`,
+      target.userId,
+      target.politicalName,
+      'unionExecutiveDays'
+    );
+    await firestoreMod.setDoc(
+      firestoreMod.doc(db, 'cargos', 'westminster'),
+      { ...buildCargosDocFromWorld(world), updatedAt: firestoreMod.serverTimestamp() },
+      { merge: true }
+    );
+  } else {
+    const devId = requireDevolvedNation(appt.scope);
+    const natState = getOrInitDevolvedNation(world, devId);
+    const prevEntry = natState.cabinet?.[appt.ministryId as RegionalMinistryId];
+    const nextCabinet: Partial<Record<RegionalMinistryId, RegionalCabinetEntry>> = {
+      ...(natState.cabinet || {}),
+      [appt.ministryId as RegionalMinistryId]: {
+        userId: target.userId,
+        nome: target.politicalName,
+        party: target.party,
+        appointedDay: world.day,
+        budgetGBP: prevEntry?.budgetGBP || 0,
+      },
+    };
+    world = withRecordedMandate(
+      world,
+      `regionalCab:${devId}:${appt.ministryId}`,
+      target.userId,
+      target.politicalName,
+      'regionalExecutiveDays'
+    );
+    world = await saveDevolvedNation(world, devId, { ...natState, cabinet: nextCabinet });
+  }
+
+  // 2. Publicar automaticamente na Gazeta Real (aba "Nomeações")
+  const gazCopy = buildMinisterialGazetteCopy(appt, monarchGender);
+  const gazId = genId('gaz');
+  await pushGazetteDoc({
+    id: gazId,
+    type: appt.scope === 'uk' || appt.scope === 'england' ? 'royal_proclamation' : 'regional_gazette',
+    nationScope: appt.scope,
+    appointmentScope: appt.scope,
+    appointmentId: appt.id,
+    isMinisterialAppointment: true,
+    instrumentType: appt.instrumentType,
+    title: gazCopy.title,
+    body: gazCopy.body,
+    authorId: me.userId,
+    authorName: `${monarchForms.majesty} (${me.politicalName})`,
+    createdAt: now,
+  });
+
+  // 3. Arquivar despacho como sancionado
+  const sanctionedAppt: MinisterialAppointment = {
+    ...appt,
+    status: 'sanctioned',
+    sanctionedByUserId: me.userId,
+    sanctionedByName: me.politicalName,
+    sanctionedByGender: monarchGender,
+    sanctionedAt: now,
+    gazetteEntryId: gazId,
+    updatedAt: now,
+  };
+  const nextList = [...prevList];
+  nextList[idx] = sanctionedAppt;
+  const nextWorld = await persistMinisterialAppointments(world, nextList);
+
+  // 4. Notificações imediatas ao nomeado e ao Primeiro-Ministro proponente
+  const instLabel = formatConstitutionalInstrument(appt.instrumentType).short;
+  await pushNotificationDoc(
+    target.userId,
+    `Selos de Ofício Entregues — ${getGovernmentScopeLabel(appt.scope).short}`,
+    `${monarchForms.majestyShort} concedeu-lhe os Selos de Ofício de ${appt.ministryTitle} (${instLabel}). Confira na Gazeta Real.`,
+    'gazette'
+  ).catch(() => {});
+
+  if (appt.recommenderUserId && appt.recommenderUserId !== target.userId) {
+    await pushNotificationDoc(
+      appt.recommenderUserId,
+      `Sanção Real Concedida — ${getGovernmentScopeLabel(appt.scope).short}`,
+      `${monarchForms.majestyShort} sancionou sua recomendação de ${target.politicalName} para ${appt.ministryTitle}. A publicação oficial já está na Gazeta Real.`,
+      'gazette'
+    ).catch(() => {});
+  }
+
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
+export async function fsRequestMinisterialAppointmentRevision(
+  appointmentId: string,
+  note: string
+): Promise<GameSnapshot> {
+  const { snap, me } = requireSnapshotAndMe();
+  const isMonarchOrRoyal = Boolean(me.isRoyalty || isMonarchCitizen(me));
+  if (!isMonarchOrRoyal) {
+    throw new Error('Somente o Monarca (Rei ou Rainha) pode solicitar revisão ao Primeiro-Ministro.');
+  }
+
+  const prevList = Array.isArray(snap.world.ministerialAppointments)
+    ? snap.world.ministerialAppointments
+    : [];
+  const idx = prevList.findIndex((a) => a.id === appointmentId);
+  if (idx === -1) throw new Error('Despacho não encontrado.');
+  const appt = prevList[idx];
+  if (appt.status !== 'awaiting_royal_assent') {
+    throw new Error('Apenas despachos pendentes de Sanção Real podem retornar para revisão.');
+  }
+
+  const monarchGender = normalizeGender(me.gender || resolveMonarchGender(snap.citizens || [], snap.world));
+  const monarchForms = getMonarchForms(monarchGender);
+  const cleanNote = note.trim() || `${monarchForms.majestyShort} solicita revisão e reconfirmação da recomendação apresentada.`;
+  const now = Date.now();
+
+  const nextList = [...prevList];
+  nextList[idx] = {
+    ...appt,
+    status: 'revision_requested',
+    revisionNote: cleanNote,
+    updatedAt: now,
+  };
+  const nextWorld = await persistMinisterialAppointments(snap.world, nextList);
+
+  if (appt.recommenderUserId) {
+    await pushNotificationDoc(
+      appt.recommenderUserId,
+      `Revisão Solicitada ${monarchForms.byMonarch}`,
+      `${monarchForms.majestyShort} devolveu a recomendação de ${appt.nomineeName} (${appt.ministryTitle}) para revisão: "${cleanNote}"`,
+      appt.scope === 'uk' || appt.scope === 'england' ? 'powers:executive' : 'nations'
+    ).catch(() => {});
+  }
+
+  return buildUpdatedSnapshot({ world: nextWorld });
+}
+
 
 

@@ -131,6 +131,9 @@ import { DevolvedExecutivePanel } from './DevolvedExecutivePanel';
 import { DevolvedLegislaturePanel } from './DevolvedLegislaturePanel';
 import { JudiciaryOrgansPanel, type OrganSubTab } from './JudiciaryOrgansPanel';
 import { MoreView, type NotaryServiceId } from './MoreView';
+import { CabinetNominationsPanel } from '../CabinetNominationsPanel';
+import { CrownDispatchBoxPanel } from '../CrownDispatchBoxPanel';
+import { getMonarchFormsFromWorld } from '../../utils/royalAppointments';
 
 interface PowersViewProps {
   initialSub?: string;
@@ -299,8 +302,12 @@ export function PowersView({
   );
   const initialOrganTab = extractOrganTab(initialSub);
 
-  const [crownSub, setCrownSub] = useState<'casa_real' | 'leis' | 'decretos' | 'titulos'>('casa_real');
-  const [execSub, setExecSub] = useState<'chefia' | 'secretarias' | 'cartorio' | 'decretos' | 'orcamento' | 'receita' | 'pib' | 'banco'>(
+  const [crownSub, setCrownSub] = useState<'casa_real' | 'despachos' | 'leis' | 'decretos' | 'titulos'>(() =>
+    (world.ministerialAppointments || []).some((a) => a.status === 'awaiting_royal_assent')
+      ? 'despachos'
+      : 'casa_real'
+  );
+  const [execSub, setExecSub] = useState<'chefia' | 'nomeacoes' | 'secretarias' | 'cartorio' | 'decretos' | 'orcamento' | 'receita' | 'pib' | 'banco'>(
     isBankInitialSub(initialSub)
       ? 'banco'
       : isTaxInitialSub(initialSub)
@@ -1538,7 +1545,7 @@ export function PowersView({
     <div className="space-y-5">
       {/* Sub-Navigation: Seletor superior horizontal compacto com ícones temáticos coloridos */}
       {!onlyDevolved && (
-        <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar p-1.5 rounded-2xl bg-[#172554]/95 border border-blue-400/25 shadow-md">
+        <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar p-1.5 rounded-2xl bg-[#182C61]/85 border border-blue-400/25 shadow-md">
           {[
             {
               id: 'crown' as const,
@@ -1660,7 +1667,7 @@ export function PowersView({
             }
           />
 
-          <div className="grid grid-cols-4 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
             {[
               {
                 id: 'casa_real' as const,
@@ -1669,6 +1676,16 @@ export function PowersView({
                 iconBg: 'bg-gradient-to-br from-amber-400 to-yellow-600 shadow-amber-900/40',
                 activeBorder: 'border-amber-400/80 bg-amber-500/15',
                 badge: royalHouseMembers.length,
+              },
+              {
+                id: 'despachos' as const,
+                label: 'Despachos da Coroa',
+                icon: ShieldCheck,
+                iconBg: 'bg-gradient-to-br from-[#D4AF37] to-amber-700 shadow-amber-900/40',
+                activeBorder: 'border-[#D4AF37] bg-[#D4AF37]/20',
+                badge: (world.ministerialAppointments || []).filter(
+                  (a) => a.status === 'awaiting_royal_assent'
+                ).length,
               },
               {
                 id: 'leis' as const,
@@ -1704,11 +1721,11 @@ export function PowersView({
                   className={`relative flex flex-col items-center gap-1.5 p-2.5 rounded-2xl border transition-all active:scale-95 ${
                     active
                       ? `${item.activeBorder} shadow-md`
-                      : 'bg-[#172554] border-blue-400/20 hover:bg-[#1e3a8a]/65'
+                      : 'bg-[#182C61]/85 border-blue-400/20 hover:bg-[#1e3a8a]/65'
                   }`}
                 >
                   {typeof item.badge === 'number' && (
-                    <span className="absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#172554] border border-[#d4af37]/50 text-[#f3d479] text-[9px] font-bold flex items-center justify-center font-mono-num">
+                    <span className="absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#182C61]/85 border border-[#d4af37]/50 text-[#f3d479] text-[9px] font-bold flex items-center justify-center font-mono-num">
                       {item.badge}
                     </span>
                   )}
@@ -1729,10 +1746,28 @@ export function PowersView({
             })}
           </div>
 
+          {crownSub === 'despachos' && (
+            <CrownDispatchBoxPanel
+              world={world}
+              me={me}
+              citizens={citizens}
+              isRoyalAdmin={isRoyalAdmin}
+              onSnapshot={onSnapshot}
+              onNotify={onNotify}
+            />
+          )}
+
           {crownSub === 'casa_real' && (
             <>
-          <div className="p-4 rounded-2xl bg-[#172554] border border-[#D4AF37]/30 text-xs leading-relaxed text-slate-200">
-            <strong className="text-[#D4AF37]">Separação de Poderes Multijogador:</strong> A Família Real não vota na Câmara dos Comuns nem nos Lordes, não nomeia Ministros de Downing Street e não julga processos judiciais. Seu papel constitucional é o Discurso do Trono, o <strong>Convite Real ao Primeiro-Ministro</strong> indicado pela maioria parlamentar, a <strong>Sanção Real / Veto Real</strong> após a aprovação das duas Casas e a concessão de <strong>Títulos de Nobreza</strong>.
+          <div className="p-4 rounded-2xl bg-[#182C61]/85 border border-[#D4AF37]/40 text-xs leading-relaxed text-slate-200">
+            {(() => {
+              const mf = getMonarchFormsFromWorld(citizens, world);
+              return (
+                <>
+                  <strong className="text-[#D4AF37]">Separação de Poderes Monárquica:</strong> A Família Real não vota na Câmara dos Comuns nem nos Lordes e não julga processos judiciais. Cabe a <strong>{mf.majesty}</strong> o Discurso do Trono, o <strong>Convite Real ao Primeiro-Ministro</strong>, a <strong>Entrega dos Selos de Ofício</strong> nas nomeações ministeriais recomendadas pelos governos (na aba <em>Despachos da Coroa</em>), a <strong>Sanção Real</strong> das leis e a concessão de <strong>Títulos de Nobreza</strong>.
+                </>
+              );
+            })()}
           </div>
 
           {/* Convite Real Parlamentar ao Primeiro-Ministro */}
@@ -1752,7 +1787,7 @@ export function PowersView({
                         Convite Real para Formação de Governo (Primeiro-Ministro)
                       </h3>
                       <p className="text-xs text-[var(--ink-soft)]">
-                        No sistema parlamentarista britânico, o líder da maioria ou coalizão na Câmara dos Comuns é convidado pela Monarca e aceita o convite para assumir 10 Downing Street.
+                        No sistema parlamentarista britânico, o líder da maioria ou coalizão na Câmara dos Comuns é convidado {getMonarchFormsFromWorld(citizens, world).byMonarch} ({getMonarchFormsFromWorld(citizens, world).majestyShort}) e aceita o convite para assumir 10 Downing Street.
                       </p>
                     </div>
                   </div>
@@ -2225,10 +2260,11 @@ export function PowersView({
                 title={`Primeiro-Ministro: ${world.pmName || 'Aguardando Eleição'}`}
               />
 
-              {/* Grade Compacta 4 colunas × 2 linhas de ícones coloridos temáticos */}
-              <div className="grid grid-cols-4 gap-2">
+              {/* Grade Compacta de ícones coloridos temáticos */}
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
                 {[
                   { id: 'chefia' as const, label: 'Chefia', icon: Building2, iconColor: 'text-sky-400', bgTint: 'bg-sky-500/15' },
+                  { id: 'nomeacoes' as const, label: 'Nomeações de Gabinete', icon: Crown, iconColor: 'text-[#F5D77A]', bgTint: 'bg-[#D4AF37]/20' },
                   { id: 'secretarias' as const, label: 'Secretarias', icon: Briefcase, iconColor: 'text-indigo-400', bgTint: 'bg-indigo-500/15' },
                   { id: 'cartorio' as const, label: 'Cartório', icon: ShieldCheck, iconColor: 'text-amber-400', bgTint: 'bg-amber-500/15' },
                   { id: 'decretos' as const, label: 'Decretos', icon: FileCheck2, iconColor: 'text-blue-400', bgTint: 'bg-blue-500/15' },
@@ -2246,8 +2282,8 @@ export function PowersView({
                       onClick={() => setExecSub(tile.id)}
                       className={`rounded-xl px-1.5 py-2.5 flex flex-col items-center justify-center gap-1.5 border transition-all text-center ${
                         active
-                          ? 'bg-[#172554] border-[#d4af37] ring-1 ring-[#d4af37]/45 shadow-md'
-                          : 'bg-[#172554]/80 border-blue-400/20 hover:border-blue-300/45 hover:bg-[#1e3a8a]/55'
+                          ? 'bg-[#182C61]/85 border-[#d4af37] ring-1 ring-[#d4af37]/45 shadow-md'
+                          : 'bg-[#182C61]/85/80 border-blue-400/20 hover:border-blue-300/45 hover:bg-[#1e3a8a]/55'
                       }`}
                     >
                       <div className={`w-8 h-8 rounded-lg ${tile.bgTint} flex items-center justify-center shrink-0`}>
@@ -2332,7 +2368,7 @@ export function PowersView({
                   Chefia do Executivo Nacional · 10 Downing Street
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                  <div className="p-3.5 rounded-xl bg-[#172554] border border-[#d4af37]/50 flex items-center gap-3.5">
+                  <div className="p-3.5 rounded-xl bg-[#182C61]/85 border border-[#d4af37]/50 flex items-center gap-3.5">
                     <div className="relative shrink-0">
                       {world.pmUserId && world.pmName ? (
                         <div className="p-0.5 rounded-xl bg-gradient-to-br from-[#f3d479] via-[#d4af37] to-[#8a6a12] shadow-md">
@@ -2347,7 +2383,7 @@ export function PowersView({
                           />
                         </div>
                       ) : (
-                        <div className="w-13 h-13 rounded-xl border border-dashed border-[#d4af37]/60 bg-[#172554] flex items-center justify-center text-sm font-bold text-[#d4af37] shrink-0">
+                        <div className="w-13 h-13 rounded-xl border border-dashed border-[#d4af37]/60 bg-[#182C61]/85 flex items-center justify-center text-sm font-bold text-[#d4af37] shrink-0">
                           1º
                         </div>
                       )}
@@ -2386,7 +2422,7 @@ export function PowersView({
                     </div>
                   </div>
 
-                  <div className="p-3.5 rounded-xl bg-[#172554] border border-blue-400/25 space-y-2.5">
+                  <div className="p-3.5 rounded-xl bg-[#182C61]/85 border border-blue-400/25 space-y-2.5">
                     <div className="flex items-center gap-3.5">
                       <div className="relative shrink-0">
                         {world.deputyPmUserId && world.deputyPmName ? (
@@ -2402,7 +2438,7 @@ export function PowersView({
                             />
                           </div>
                         ) : (
-                          <div className="w-13 h-13 rounded-xl border border-dashed border-[#d4af37]/45 bg-[#172554] flex items-center justify-center text-sm font-bold text-[#d4af37] shrink-0">
+                          <div className="w-13 h-13 rounded-xl border border-dashed border-[#d4af37]/45 bg-[#182C61]/85 flex items-center justify-center text-sm font-bold text-[#d4af37] shrink-0">
                             2º
                           </div>
                         )}
@@ -2514,54 +2550,25 @@ export function PowersView({
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                 {/* PM Cabinet Appointment Panel */}
                 <div className="lg:col-span-4 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3 h-fit">
-                  <h3 className="font-display text-lg font-bold">Nomear Secretários de Estado</h3>
+                  <h3 className="font-display text-lg font-bold">Recomendar Secretários de Estado</h3>
                   <p className="text-xs text-[var(--ink-soft)]">
-                    Somente o <strong>Primeiro-Ministro eleito</strong> em 10 Downing Street nomeia titulares das Secretarias de Estado. A Coroa não altera o Gabinete.
+                    No rito monárquico britânico, o <strong>Primeiro-Ministro</strong> recomenda os nomes {getMonarchFormsFromWorld(citizens, world).toMonarch} para <strong>Sanção Real e Entrega dos Selos de Ofício</strong> na aba <em>Nomeações de Gabinete</em>.
                   </p>
-                  {isPM ? (
-                    <form onSubmit={handleAppointMinister} className="space-y-3">
-                      <label className="block">
-                        <span className="text-xs text-[var(--ink-soft)]">Secretaria de Estado</span>
-                        <select
-                          value={selectedMinistry}
-                          onChange={(e) => setSelectedMinistry(e.target.value)}
-                          className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                        >
-                          {UK_MINISTRIES.map((m) => (
-                            <option key={m.id} value={m.id}>{m.department}</option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="block">
-                        <span className="text-xs text-[var(--ink-soft)]">Jogador Nomeado</span>
-                        <select
-                          value={appointeeUid}
-                          onChange={(e) => setAppointeeUid(e.target.value)}
-                          className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper)] text-xs"
-                        >
-                          <option value="">Selecionar cidadão...</option>
-                          {nonRoyaltyCitizens.map((c) => (
-                            <option key={c.userId} value={c.userId}>
-                              {c.politicalName} ({getPartyCodeOrLabel(c.party)})
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <button
-                        type="submit"
-                        disabled={busy || !appointeeUid}
-                        className="w-full py-2.5 px-4 rounded-xl bg-[#012169] text-white text-xs font-bold disabled:opacity-50"
-                      >
-                        Nomear Secretário(a) de Estado
-                      </button>
-                    </form>
-                  ) : (
-                    <div className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs text-[var(--ink-soft)]">
-                      {world.pmName
-                        ? `Apenas ${world.pmName} (Primeiro-Ministro) altera o Gabinete.`
-                        : 'Aguarde o Convite Real à liderança da maioria na Câmara dos Comuns para habilitar nomeações.'}
-                    </div>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => setExecSub('nomeacoes')}
+                    className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-[#D4AF37] via-[#E8C966] to-[#C69C2E] text-[#0B192C] text-xs font-extrabold flex items-center justify-center gap-2 shadow-sm hover:brightness-105 transition-all"
+                  >
+                    <Crown className="w-3.5 h-3.5" />
+                    <span>Abrir Nomeações de Gabinete</span>
+                  </button>
+                  <div className="p-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] text-xs text-[var(--ink-soft)] leading-relaxed">
+                    {isPM
+                      ? 'Selecione o cidadão e a pasta desejada na aba Nomeações de Gabinete para submeter a recomendação oficial à Sanção Real. O cargo só entra em vigor após a entrega dos Selos de Ofício.'
+                      : world.pmName
+                      ? `Apenas ${world.pmName} (Primeiro-Ministro) recomenda alterações no Gabinete.`
+                      : 'Aguarde o Convite Real à liderança da maioria na Câmara dos Comuns para habilitar recomendações.'}
+                  </div>
                 </div>
 
                 {/* 5 Official Ministries Grid */}
@@ -2634,7 +2641,7 @@ export function PowersView({
                               <strong className="text-[#d4af37]">{formatGBP(limitGBP)}</strong>
                             </span>
                           </div>
-                          <div className="h-1.5 w-full rounded-full bg-[#172554] overflow-hidden border border-white/10">
+                          <div className="h-1.5 w-full rounded-full bg-[#182C61]/85 overflow-hidden border border-[#D4AF37]/40">
                             <div
                               className={`h-full rounded-full transition-all ${
                                 quotaPct >= 90
@@ -2679,6 +2686,18 @@ export function PowersView({
               sessionToken={sessionToken}
               onSnapshot={onSnapshot}
               onNavigate={onNavigate}
+              onNotify={onNotify}
+            />
+          )}
+
+          {execSub === 'nomeacoes' && (
+            <CabinetNominationsPanel
+              scope="uk"
+              world={world}
+              me={me}
+              citizens={citizens}
+              isRoyalAdmin={isRoyalAdmin}
+              onSnapshot={onSnapshot}
               onNotify={onNotify}
             />
           )}
@@ -3409,7 +3428,7 @@ export function PowersView({
                 <button
                   type="button"
                   onClick={() => setExecSub('chefia')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#172554] hover:bg-[#1e3a8a]/70 border border-[#d4af37]/45 text-xs font-bold text-[#F5D77A] transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#182C61]/85 hover:bg-[#1e3a8a]/70 border border-[#d4af37]/45 text-xs font-bold text-[#F5D77A] transition-colors"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   <span>Voltar</span>
@@ -3423,13 +3442,13 @@ export function PowersView({
                 />
 
                 <div className="grid grid-cols-2 gap-3">
-                  <div className="p-3.5 rounded-2xl bg-[#172554] border border-amber-400/40 text-xs shadow-sm">
+                  <div className="p-3.5 rounded-2xl bg-[#182C61]/85 border border-amber-400/40 text-xs shadow-sm">
                     <div className="text-slate-300">Taxa Básica de Juros</div>
                     <div className="font-display text-lg sm:text-xl font-bold text-[#d4af37] font-mono-num mt-0.5">
                       {world.bankRate}%
                     </div>
                   </div>
-                  <div className="p-3.5 rounded-2xl bg-[#172554] border border-blue-400/25 text-xs shadow-sm">
+                  <div className="p-3.5 rounded-2xl bg-[#182C61]/85 border border-blue-400/25 text-xs shadow-sm">
                     <div className="text-slate-300">Inflação Anual</div>
                     <div className="font-display text-lg sm:text-xl font-bold text-rose-300 font-mono-num mt-0.5">
                       {world.inflation}%
@@ -3440,7 +3459,7 @@ export function PowersView({
                 {isActiveCentralBankMember && (
                   <form
                     onSubmit={handleUpdateBankRate}
-                    className="p-4 rounded-2xl bg-[#172554] border border-[#d4af37]/40 flex flex-wrap items-center justify-between gap-3"
+                    className="p-4 rounded-2xl bg-[#182C61]/85 border border-[#d4af37]/40 flex flex-wrap items-center justify-between gap-3"
                   >
                     <div className="space-y-0.5">
                       <div className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
@@ -3459,7 +3478,7 @@ export function PowersView({
                         value={bankRateDraft}
                         onChange={(e) => setBankRateDraft(e.target.value)}
                         placeholder="4,75"
-                        className="w-24 px-3 py-2 rounded-xl border border-white/15 bg-[#121F46] text-xs font-mono-num font-bold text-white"
+                        className="w-24 px-3 py-2 rounded-xl border border-white/15 bg-[#122354] text-xs font-mono-num font-bold text-white"
                       />
                       <button
                         type="submit"
@@ -3488,7 +3507,7 @@ export function PowersView({
 
                   return (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                      <div className="p-3.5 rounded-xl bg-[#172554] border border-[#d4af37]/50 space-y-2.5">
+                      <div className="p-3.5 rounded-xl bg-[#182C61]/85 border border-[#d4af37]/50 space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-3 min-w-0">
                             <div className="relative shrink-0">
@@ -3505,7 +3524,7 @@ export function PowersView({
                                   />
                                 </div>
                               ) : (
-                                <div className="w-12 h-12 rounded-xl border border-dashed border-[#d4af37]/55 bg-[#172554] flex items-center justify-center text-xs font-bold text-[#d4af37] shrink-0">
+                                <div className="w-12 h-12 rounded-xl border border-dashed border-[#d4af37]/55 bg-[#182C61]/85 flex items-center justify-center text-xs font-bold text-[#d4af37] shrink-0">
                                   1º
                                 </div>
                               )}
@@ -3562,7 +3581,7 @@ export function PowersView({
                         )}
                       </div>
 
-                      <div className="p-3.5 rounded-xl bg-[#172554] border border-blue-400/25 space-y-2.5">
+                      <div className="p-3.5 rounded-xl bg-[#182C61]/85 border border-blue-400/25 space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-3 min-w-0">
                             <div className="relative shrink-0">
@@ -3579,7 +3598,7 @@ export function PowersView({
                                   />
                                 </div>
                               ) : (
-                                <div className="w-12 h-12 rounded-xl border border-dashed border-[#d4af37]/45 bg-[#172554] flex items-center justify-center text-xs font-bold text-[#d4af37] shrink-0">
+                                <div className="w-12 h-12 rounded-xl border border-dashed border-[#d4af37]/45 bg-[#182C61]/85 flex items-center justify-center text-xs font-bold text-[#d4af37] shrink-0">
                                   2º
                                 </div>
                               )}
@@ -3763,7 +3782,7 @@ export function PowersView({
                   : undefined;
                 const currentNsiRate = nsiCompany?.savingsInterestRatePct ?? 4.25;
                 return (
-                  <div className="bg-[#172554] border border-[#d4af37]/50 rounded-2xl p-5 space-y-4 shadow-md">
+                  <div className="bg-[#182C61]/85 border border-[#d4af37]/50 rounded-2xl p-5 space-y-4 shadow-md">
                     <div className="flex flex-col sm:flex-row sm:items-center gap-4">
                       <img
                         src={nsiCompany?.logoUrl || NSI_OFFICIAL_LOGO_URL}
@@ -3842,7 +3861,7 @@ export function PowersView({
                 if (!canInspectBankClients) {
                   return (
                     <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 flex items-center gap-3 text-xs">
-                      <div className="w-10 h-10 rounded-xl bg-[#121F46] border border-[#d4af37]/40 flex items-center justify-center shrink-0">
+                      <div className="w-10 h-10 rounded-xl bg-[#122354] border border-[#d4af37]/40 flex items-center justify-center shrink-0">
                         <Lock className="w-4 h-4 text-[#d4af37]" />
                       </div>
                       <div className="space-y-0.5">
@@ -3881,7 +3900,7 @@ export function PowersView({
                       {institutionsWithHolders.map(({ inst, isNsi, holders }) => (
                         <div
                           key={inst.id}
-                          className="p-3.5 rounded-xl bg-[#172554] border border-blue-400/25 flex items-center justify-between gap-3 text-xs"
+                          className="p-3.5 rounded-xl bg-[#182C61]/85 border border-blue-400/25 flex items-center justify-between gap-3 text-xs"
                         >
                           <div className="flex items-center gap-3 min-w-0">
                             <InstitutionLogo
@@ -3915,7 +3934,7 @@ export function PowersView({
                         {institutionsWithHolders.map(({ inst, holders }) => (
                           <div
                             key={`audit_${inst.id}`}
-                            className="p-3 rounded-xl bg-[#172554]/75 border border-[#d4af37]/25 space-y-2 text-xs"
+                            className="p-3 rounded-xl bg-[#182C61]/85/75 border border-[#d4af37]/25 space-y-2 text-xs"
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span className="font-bold text-white leading-snug break-words">{inst.name}</span>
@@ -3932,7 +3951,7 @@ export function PowersView({
                                 {holders.map(({ cit, checkingAcc, hasSavingsHere }) => (
                                   <div
                                     key={`${inst.id}_${cit.userId}`}
-                                    className="p-2 rounded-lg bg-[#121F46] border border-white/10 flex items-center justify-between gap-2"
+                                    className="p-2 rounded-lg bg-[#122354] border border-white/10 flex items-center justify-between gap-2"
                                   >
                                     <div className="flex items-center gap-2 min-w-0">
                                       <CitizenAvatar
@@ -4159,7 +4178,7 @@ export function PowersView({
             title="Câmara dos Comuns"
           />
 
-          <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar p-1.5 rounded-2xl bg-[#172554]/90 border border-blue-400/20">
+          <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar p-1.5 rounded-2xl bg-[#182C61]/85 border border-blue-400/20">
             {[
               { id: 'plenario' as const, label: 'Plenário ao Vivo', icon: Landmark, iconColor: 'text-sky-400' },
               { id: 'bancadas' as const, label: `Bancadas & Mesa (${(world.commonsSeats || []).length}/${COMMONS_SEATS_CAPACITY})`, icon: Users, iconColor: 'text-sky-300' },
@@ -4640,7 +4659,7 @@ export function PowersView({
             title="Casa dos Lordes"
           />
 
-          <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar p-1.5 rounded-2xl bg-[#172554]/90 border border-blue-400/20">
+          <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar p-1.5 rounded-2xl bg-[#182C61]/85 border border-blue-400/20">
             {[
               { id: 'plenario' as const, label: 'Plenário ao Vivo', icon: ScrollText, iconColor: 'text-rose-400' },
               { id: 'bancadas' as const, label: `Bancadas & Mesa (${(world.lordsSeats || []).length}/${LORDS_SEATS_CAPACITY})`, icon: Users, iconColor: 'text-rose-300' },
@@ -4914,7 +4933,7 @@ export function PowersView({
             <button
               type="button"
               onClick={() => (onNavigate ? onNavigate('powers', 'commons') : setSub('commons'))}
-              className="px-4 py-2 rounded-xl bg-[#012169] hover:bg-[#172554] text-white text-xs font-bold whitespace-nowrap"
+              className="px-4 py-2 rounded-xl bg-[#012169] hover:bg-[#1E3779] text-white text-xs font-bold whitespace-nowrap"
             >
               Ver Governo da União (Westminster)
             </button>
@@ -4925,7 +4944,7 @@ export function PowersView({
       {sub === 'devolved' && !isEnglandResident && (
         <div className="space-y-4">
           {/* Sub-abas: Legislativo Regional & Executivo Regional + Seletor Exclusivo de Região */}
-          <div className="flex flex-wrap items-center justify-between gap-3 p-2 rounded-2xl bg-[#172554] border border-blue-400/25 shadow-md">
+          <div className="flex flex-wrap items-center justify-between gap-3 p-2 rounded-2xl bg-[#182C61]/85 border border-blue-400/25 shadow-md">
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
               <button
                 type="button"
@@ -4970,7 +4989,7 @@ export function PowersView({
                       className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 border ${
                         isActive
                           ? 'bg-[#D4AF37] text-[#0f172a] border-[#D4AF37] shadow-xs'
-                          : 'bg-[#172554] border-blue-400/25 text-slate-300 hover:text-white'
+                          : 'bg-[#182C61]/85 border-blue-400/25 text-slate-300 hover:text-white'
                       }`}
                     >
                       {nObj.name}

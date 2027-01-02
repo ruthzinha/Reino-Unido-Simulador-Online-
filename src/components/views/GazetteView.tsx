@@ -36,6 +36,10 @@ import {
 } from '../../utils/plenaryHelpers';
 import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
 import { RoyalCoatOfArmsSvg } from '../UkSymbols';
+import {
+  formatConstitutionalInstrument,
+  getGovernmentScopeLabel,
+} from '../../utils/royalAppointments';
 
 export type GazetteFilterId =
   | 'all'
@@ -50,6 +54,7 @@ export type GazetteFilterId =
 interface GazetteViewProps {
   world: WorldState;
   me: Citizen;
+  citizens?: Citizen[];
   gazette: GazetteEntry[];
   isRoyalAdmin: boolean;
   sessionToken: string | null;
@@ -132,10 +137,11 @@ export function matchesGazetteFilter(entry: GazetteEntry, filter: GazetteFilterI
   }
 
   if (filter === 'nomeacoes') {
+    if (entry.isMinisterialAppointment) return true;
     if (isElectoralCommissionGazetteItem(entry) || isBarAssociationGazetteItem(entry)) {
       return false;
     }
-    return /(nomea|posse|empossad|eleit[oa]|eleição interna|sabatina|gabinete|ministro|secretári[oa]|chanceler|tabeli[ãa]|juiz|primeiro-ministro|vice-primeiro-ministro|lorde presidente|vice-presidente|presidente d[ao]|mandato)/i.test(
+    return /(nomea|posse|empossad|eleit[oa]|eleição interna|sabatina|gabinete|ministro|secretári[oa]|chanceler|tabeli[ãa]|juiz|primeiro-ministro|vice-primeiro-ministro|lorde presidente|vice-presidente|presidente d[ao]|mandato|selos de ofício|whitehall|edimburgo|cardiff|belfast)/i.test(
       text
     );
   }
@@ -159,6 +165,7 @@ export function GazetteView({
   onNotify,
 }: GazetteViewProps) {
   const [filter, setFilter] = useState<GazetteFilterId>('all');
+  const [appointmentGovFilter, setAppointmentGovFilter] = useState<'all' | 'uk' | 'scotland' | 'wales' | 'northern_ireland'>('all');
   const [selectedInstitution, setSelectedInstitution] = useState<PlenaryInstitutionId>('commons');
   const [searchTerm, setSearchTerm] = useState('');
   const [gazTitle, setGazTitle] = useState('');
@@ -233,6 +240,19 @@ export function GazetteView({
     const q = searchTerm.trim().toLowerCase();
     return gazette.filter((entry) => {
       if (!matchesGazetteFilter(entry, filter)) return false;
+      if (filter === 'nomeacoes' && appointmentGovFilter !== 'all') {
+        const rawScope = entry.appointmentScope || entry.nationScope;
+        let inferred: 'uk' | 'scotland' | 'wales' | 'northern_ireland' = 'uk';
+        if (rawScope === 'scotland' || rawScope === 'wales' || rawScope === 'northern_ireland') {
+          inferred = rawScope;
+        } else {
+          const hay = `${entry.title || ''} ${entry.body || ''}`.toLowerCase();
+          if (/edimburgo|escoc[êe]s|escócia|holyrood/.test(hay)) inferred = 'scotland';
+          else if (/cardiff|gal[êe]s|país de gales|senedd/.test(hay)) inferred = 'wales';
+          else if (/belfast|irlanda do norte|stormont/.test(hay)) inferred = 'northern_ireland';
+        }
+        if (inferred !== appointmentGovFilter) return false;
+      }
       if (!q) return true;
       return (
         entry.title.toLowerCase().includes(q) ||
@@ -240,7 +260,7 @@ export function GazetteView({
         entry.authorName.toLowerCase().includes(q)
       );
     });
-  }, [gazette, filter, searchTerm]);
+  }, [gazette, filter, appointmentGovFilter, searchTerm]);
 
   const allSessionMinutes = useMemo(() => {
     return (world.sessionMinutes || [])
@@ -334,7 +354,7 @@ export function GazetteView({
   return (
     <div className="space-y-5">
       {/* Banner Institucional da Gazeta Oficial */}
-      <section className="relative rounded-3xl overflow-hidden bg-gradient-to-br from-[#172554] via-[#10295B] to-[#3B1022] border border-amber-300/30 text-white shadow-lg">
+      <section className="relative rounded-3xl overflow-hidden bg-gradient-to-br from-[#182C61] via-[#10295B] to-[#3B1022] border border-amber-300/30 text-white shadow-lg">
         <img
           src={UK_ASSETS.westminster}
           alt=""
@@ -344,7 +364,7 @@ export function GazetteView({
         />
         <div className="relative p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="flex items-start gap-3.5 min-w-0">
-            <div className="w-12 h-12 rounded-2xl bg-[#121F46]/55 border border-amber-300/35 flex items-center justify-center shrink-0">
+            <div className="w-12 h-12 rounded-2xl bg-[#122354]/55 border border-amber-300/35 flex items-center justify-center shrink-0">
               <RoyalCoatOfArmsSvg className="w-9 h-9" />
             </div>
             <div className="min-w-0">
@@ -360,7 +380,7 @@ export function GazetteView({
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0 bg-[#121F46]/50 border border-white/15 rounded-2xl px-4 py-2.5">
+          <div className="flex items-center gap-3 shrink-0 bg-[#122354]/50 border border-white/15 rounded-2xl px-4 py-2.5">
             <FileText className="w-5 h-5 text-amber-300 shrink-0" />
             <div>
               <div className="text-[10px] uppercase tracking-wider text-blue-100/75">Publicações</div>
@@ -396,7 +416,7 @@ export function GazetteView({
                     <span>{item.label}</span>
                     <span
                       className={`font-mono-num text-[10px] px-1.5 py-0.5 rounded-md ${
-                        active ? 'bg-[#121F46]/15 text-slate-950' : 'bg-[#121F46]/45 text-blue-100/80'
+                        active ? 'bg-[#122354]/15 text-slate-950' : 'bg-[#122354]/45 text-blue-100/80'
                       }`}
                     >
                       {filterCounts[item.id]}
@@ -405,6 +425,39 @@ export function GazetteView({
                 );
               })}
             </div>
+
+            {filter === 'nomeacoes' && (
+              <div className="pt-2 border-t border-[var(--line)] space-y-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                  Filtrar Nomeações por Governo
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { id: 'all' as const, label: 'Todos os Governos' },
+                    { id: 'uk' as const, label: 'Reino Unido (Westminster)' },
+                    { id: 'scotland' as const, label: 'Escócia (Edimburgo)' },
+                    { id: 'wales' as const, label: 'País de Gales (Cardiff)' },
+                    { id: 'northern_ireland' as const, label: 'Irlanda do Norte (Belfast)' },
+                  ].map((gf) => {
+                    const active = appointmentGovFilter === gf.id;
+                    return (
+                      <button
+                        key={gf.id}
+                        type="button"
+                        onClick={() => setAppointmentGovFilter(gf.id)}
+                        className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-colors ${
+                          active
+                            ? 'bg-[#FAF8F5] text-[#0B192C] border-[#D4AF37] shadow-xs'
+                            : 'bg-[var(--paper-2)] text-[var(--ink-soft)] border-[var(--line)] hover:text-white'
+                        }`}
+                      >
+                        {gf.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {filter === 'atas' && (
               <div className="pt-2 border-t border-[var(--line)] space-y-2">
@@ -422,7 +475,7 @@ export function GazetteView({
                         onClick={() => setSelectedInstitution(inst.id)}
                         className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border inline-flex items-center gap-1.5 transition-colors ${
                           active
-                            ? 'bg-[#172554] text-amber-300 border-amber-400/70 shadow-xs'
+                            ? 'bg-[#182C61]/85 text-amber-300 border-amber-400/70 shadow-xs'
                             : 'bg-[var(--paper-2)] text-[var(--ink-soft)] border-[var(--line)] hover:text-white'
                         }`}
                       >
@@ -434,7 +487,7 @@ export function GazetteView({
                         <span>{inst.shortLabel}</span>
                         <span
                           className={`font-mono-num text-[10px] px-1.5 py-0.5 rounded ${
-                            active ? 'bg-amber-400/20 text-amber-200' : 'bg-[#121F46]/45 text-blue-100/75'
+                            active ? 'bg-amber-400/20 text-amber-200' : 'bg-[#122354]/45 text-blue-100/75'
                           }`}
                         >
                           {count}
@@ -499,7 +552,7 @@ export function GazetteView({
                       className="bg-[var(--card)] border border-amber-400/25 rounded-2xl overflow-hidden shadow-xs"
                     >
                       {/* Cabeçalho Oficial */}
-                      <div className="bg-gradient-to-r from-[#172554] to-[#10295B] px-4 sm:px-5 py-3.5 border-b border-amber-400/25 space-y-1">
+                      <div className="bg-gradient-to-r from-[#182C61] to-[#10295B] px-4 sm:px-5 py-3.5 border-b border-amber-400/25 space-y-1">
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                           <span className="font-bold uppercase tracking-wider text-amber-300 inline-flex items-center gap-1.5">
                             {instMeta.mode === 'judicial' ? (
@@ -615,7 +668,7 @@ export function GazetteView({
                                       {d.nominalVotes.map((v) => (
                                         <span
                                           key={v.userId}
-                                          className="px-2 py-0.5 rounded bg-[#121F46]/45 border border-white/10 text-[10px] text-slate-200"
+                                          className="px-2 py-0.5 rounded bg-[#122354]/45 border border-white/10 text-[10px] text-slate-200"
                                         >
                                           <strong className="text-white">{v.name}:</strong>{' '}
                                           {formatVoteChoiceLabel(v.choice, d.mode)}
@@ -664,6 +717,57 @@ export function GazetteView({
               </div>
             ) : (
               filteredEntries.map((g) => {
+                if (g.isMinisterialAppointment) {
+                  const scopeMeta = getGovernmentScopeLabel(g.appointmentScope || g.nationScope || 'uk');
+                  const instLabel = g.instrumentType
+                    ? formatConstitutionalInstrument(g.instrumentType).label
+                    : 'Entrega dos Selos de Ofício';
+                  return (
+                    <article
+                      key={g.id}
+                      className="rounded-2xl overflow-hidden border-2 border-[#D4AF37] bg-[#FAF8F5] text-[#0B192C] shadow-lg"
+                    >
+                      <div className="px-4 sm:px-5 py-2.5 bg-[#0B192C] border-b border-[#D4AF37] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <div className="flex items-center gap-2">
+                          <RoyalCoatOfArmsSvg className="w-6 h-6 shrink-0" />
+                          <span className="font-bold uppercase tracking-[0.14em] text-[#F5D77A]">
+                            Gazeta Real · Nomeações · {scopeMeta.short}
+                          </span>
+                        </div>
+                        <span className="font-mono-num text-[#F5D77A]/90 shrink-0">
+                          {g.createdAt ? new Date(g.createdAt).toLocaleDateString('pt-BR') : '—'}
+                        </span>
+                      </div>
+
+                      <div className="p-4 sm:p-5 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h2 className="font-display text-base sm:text-lg font-bold text-[#0B192C] leading-snug">
+                            {g.title}
+                          </h2>
+                          <span className="px-2.5 py-0.5 rounded-full bg-[#0B192C]/10 border border-[#D4AF37] text-[#6B4E0D] text-[10px] font-bold uppercase tracking-wider shrink-0">
+                            {instLabel}
+                          </span>
+                        </div>
+
+                        <p className="font-serif text-xs sm:text-sm text-[#1A2940] leading-relaxed whitespace-pre-line">
+                          {g.body}
+                        </p>
+
+                        <div className="pt-2 border-t border-[#D4AF37]/40 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#5C4B20]">
+                          <span className="font-semibold">Chancelaria Real · {g.authorName}</span>
+                          <span>{formatRelativeTime(g.createdAt)}</span>
+                        </div>
+
+                        <AttachmentBadges
+                          docUrl={g.docUrl}
+                          pdfName={g.pdfName}
+                          pdfDataUrl={g.pdfDataUrl}
+                        />
+                      </div>
+                    </article>
+                  );
+                }
+
                 const matched = OFFICIAL_JOURNAL_POWERS.find((oj) => oj.id === g.type);
                 const badgeLabel =
                   g.type === 'royal_assent'

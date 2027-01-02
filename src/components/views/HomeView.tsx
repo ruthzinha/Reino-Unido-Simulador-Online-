@@ -17,7 +17,6 @@ import {
   PartyPopper,
   Radio,
   ScrollText,
-  Sparkles,
   ThumbsUp,
   Ticket,
   Vote,
@@ -26,11 +25,11 @@ import {
 import {
   formatGBP,
   getNation,
-  getNewYearCountdown,
   getParty,
   isMonarchCitizen,
   type SeasonalPreviewMode,
 } from '../../data/ukData';
+import ukProfileBg from '../../assets/images/uk_profile_london_thames_jan_1798896784559.jpg';
 import type {
   ApprovalRating,
   Bill,
@@ -404,73 +403,21 @@ export function HomeView({
   const approvePct = totalApprovals ? Math.round((approveCount / totalApprovals) * 100) : 0;
   const reprovePct = totalApprovals ? Math.round((reproveCount / totalApprovals) * 100) : 0;
 
-  const nyCountdown = getNewYearCountdown(currentTime, 2027);
-
   return (
-    <div className="space-y-5">
-      {/* BANNER COMPACTO DE ANO NOVO 2027 (1-2 LINHAS HORIZONTAIS) */}
-      <section className="relative overflow-hidden rounded-2xl border border-[#D4AF37]/45 bg-gradient-to-r from-[#121F46] via-[#0F244F] to-[#121F46] shadow-md px-4 py-2.5">
-        <div
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(212,175,55,0.16),transparent_70%)]"
-          aria-hidden="true"
-        />
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 sm:gap-4">
-          <div className="flex items-center gap-2 text-xs sm:text-sm font-bold whitespace-nowrap">
-            <Sparkles className="w-4 h-4 text-[#D4AF37] shrink-0" strokeWidth={1.85} />
-            <span className="bg-gradient-to-r from-[#FFF3C4] via-[#F5D77A] to-[#D4AF37] bg-clip-text text-transparent">
-              Feliz 2027
-            </span>
-            <span className="text-white/35 font-normal">•</span>
-            <span className="text-slate-100 font-semibold">Contagem Regressiva:</span>
-          </div>
-
-          {nyCountdown.isPast ? (
-            <span className="text-xs sm:text-sm font-bold text-[#F5D77A]">
-              Um próspero 2027 ao Reino Unido!
-            </span>
-          ) : (
-            <div className="inline-flex items-center gap-1.5 sm:gap-2 font-mono-num tabular-nums text-xs sm:text-sm font-bold">
-              <span className="px-2 py-1 rounded-lg bg-[#121F46]/85 border border-[#D4AF37]/35 text-[#F5D77A]">
-                {nyCountdown.days}
-                <span className="text-[10px] font-sans font-medium text-slate-300 ml-0.5">d</span>
-              </span>
-              <span className="text-[#D4AF37]/60">:</span>
-              <span className="px-2 py-1 rounded-lg bg-[#121F46]/85 border border-[#D4AF37]/35 text-[#F5D77A]">
-                {String(nyCountdown.hours).padStart(2, '0')}
-                <span className="text-[10px] font-sans font-medium text-slate-300 ml-0.5">h</span>
-              </span>
-              <span className="text-[#D4AF37]/60">:</span>
-              <span className="px-2 py-1 rounded-lg bg-[#121F46]/85 border border-[#D4AF37]/35 text-[#F5D77A]">
-                {String(nyCountdown.minutes).padStart(2, '0')}
-                <span className="text-[10px] font-sans font-medium text-slate-300 ml-0.5">m</span>
-              </span>
-              <span className="text-[#D4AF37]/60">:</span>
-              <span className="px-2 py-1 rounded-lg bg-[#121F46]/85 border border-[#D4AF37]/35 text-[#F5D77A]">
-                {String(nyCountdown.seconds).padStart(2, '0')}
-                <span className="text-[10px] font-sans font-medium text-slate-300 ml-0.5">s</span>
-              </span>
-            </div>
-          )}
-        </div>
-      </section>
-
+    <div className="space-y-4">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* LEFT COLUMN: PLAYER IDENTITY HEADER + QUICK ACCESS APP GRID + SUA VEZ */}
         <div className="lg:col-span-6 space-y-5">
-          {/* 1. COMPACT IDENTITY & CARGOS HEADER */}
-          <section className="relative rounded-3xl overflow-hidden bg-[#172554] text-white shadow-xl border border-[#D4AF37]/40">
+          {/* 1. COMPACT UNIVERSAL UK PROFILE CARD */}
+          <section className="relative rounded-3xl overflow-hidden bg-[#182C61]/85 backdrop-blur-sm text-white shadow-xl border border-[#D4AF37]/40">
             <img
-              src="/assets/aistudio/image_57f72b53_6c79dedf.jpg"
+              src={ukProfileBg}
               alt=""
               aria-hidden="true"
-              className="absolute inset-0 w-full h-full object-cover object-[center_36%] opacity-48 brightness-95 saturate-110"
+              className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-center blur-[2px] scale-105 opacity-[0.18]"
             />
             <div
-              className="absolute inset-0 bg-gradient-to-br from-[#172554]/80 via-[#172554]/62 to-[#121F46]/92 pointer-events-none"
-              aria-hidden="true"
-            />
-            <div
-              className="absolute inset-0 bg-gradient-to-tr from-[#D4AF37]/12 via-transparent to-[#FBBF24]/12 pointer-events-none"
+              className="absolute inset-0 bg-gradient-to-br from-[#182C61]/55 via-[#182C61]/35 to-[#122354]/65 pointer-events-none"
               aria-hidden="true"
             />
             <ArtDecoGoldFrame compact />
@@ -569,7 +516,7 @@ export function HomeView({
                       Renunciar ao Cargo
                     </button>
                   ) : (
-                    <div className="p-2.5 rounded-xl bg-[#121F46]/55 border border-amber-300/40 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <div className="p-2.5 rounded-xl bg-[#122354]/55 border border-amber-300/40 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                       <span className="text-amber-100">
                         Confirmar renúncia de <strong>{resignableOffices.join(', ')}</strong>? A vaga será liberada imediatamente.
                       </span>
@@ -600,9 +547,9 @@ export function HomeView({
                 <button
                   type="button"
                   onClick={() => onNavigate('more', 'bank')}
-                  className="text-left rounded-2xl bg-[#121F46]/45 hover:bg-[#121F46]/55 px-3 py-2.5 transition-colors min-w-0"
+                  className="text-left rounded-2xl bg-[#122354]/55 hover:bg-[#122354]/75 border border-[#D4AF37]/25 px-3 py-2.5 transition-colors min-w-0"
                 >
-                  <div className="text-[10px] text-blue-100/75">Patrimônio</div>
+                  <div className="text-[10px] text-blue-100/80">Patrimônio</div>
                   <div className="font-mono-num text-sm sm:text-base font-bold text-white truncate">
                     {formatGBP(totalWealth)}
                   </div>
@@ -612,9 +559,9 @@ export function HomeView({
                 <button
                   type="button"
                   onClick={() => onNavigate('more', 'rankings')}
-                  className="text-left rounded-2xl bg-[#121F46]/45 hover:bg-[#121F46]/55 px-3 py-2.5 transition-colors min-w-0"
+                  className="text-left rounded-2xl bg-[#122354]/55 hover:bg-[#122354]/75 border border-[#D4AF37]/25 px-3 py-2.5 transition-colors min-w-0"
                 >
-                  <div className="text-[10px] text-blue-100/75">Pontos</div>
+                  <div className="text-[10px] text-blue-100/80">Pontos</div>
                   <div className="font-mono-num text-sm sm:text-base font-bold text-white truncate">
                     {me.popularity}
                   </div>
@@ -624,9 +571,9 @@ export function HomeView({
                 <button
                   type="button"
                   onClick={() => onNavigate('powers', 'commons')}
-                  className="text-left rounded-2xl bg-[#121F46]/45 hover:bg-[#121F46]/55 px-3 py-2.5 transition-colors min-w-0"
+                  className="text-left rounded-2xl bg-[#122354]/55 hover:bg-[#122354]/75 border border-[#D4AF37]/25 px-3 py-2.5 transition-colors min-w-0"
                 >
-                  <div className="text-[10px] text-blue-100/75">Projetos</div>
+                  <div className="text-[10px] text-blue-100/80">Projetos</div>
                   <div className="font-mono-num text-sm sm:text-base font-bold text-white truncate">
                     {myBillsCount}
                   </div>
@@ -636,12 +583,12 @@ export function HomeView({
             </div>
           </section>
 
-          {/* 2. APP-STYLE QUICK ACCESS ICON GRID (NOBLE NAVY + ROYAL GOLD ART DÉCO 2027) */}
-          <section className="relative overflow-hidden bg-[var(--card)] border border-[#D4AF37]/35 rounded-2xl p-4 space-y-3 shadow-sm">
+          {/* 2. APP-STYLE QUICK ACCESS ICON GRID (BRITISH ROYAL BLUE + CLASSIC GOLD) */}
+          <section className="relative overflow-hidden bg-[#182C61]/85 backdrop-blur-sm border border-[#D4AF37]/40 rounded-2xl p-4 space-y-3 shadow-sm">
             <ArtDecoGoldFrame compact />
             <div className="relative z-20 flex items-center justify-between">
               <h2 className="font-display text-base font-bold text-white">Acesso Rápido</h2>
-              <span className="text-[11px] text-slate-400">Serviços do Reino Unido</span>
+              <span className="text-[11px] text-blue-100/70">Serviços do Reino Unido</span>
             </div>
             <div className="relative z-20 grid grid-cols-4 gap-2.5">
               {quickIcons.map((act) => {
@@ -651,7 +598,7 @@ export function HomeView({
                     key={act.label}
                     type="button"
                     onClick={act.onClick}
-                    className="flex flex-col items-center gap-1.5 p-2 rounded-2xl hover:bg-[#172554] active:scale-95 transition-all group"
+                    className="flex flex-col items-center gap-1.5 p-2 rounded-2xl hover:bg-[#122354]/55 active:scale-95 transition-all group"
                   >
                     <div
                       className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${act.colorClass} text-white flex items-center justify-center shadow-md ring-1 ring-white/20 group-hover:scale-105 transition-transform`}
@@ -671,7 +618,7 @@ export function HomeView({
         {/* RIGHT COLUMN: SESSÕES AO VIVO & RENDA DIÁRIA */}
         <div className="lg:col-span-6 space-y-5">
           {/* 2B. SESSÕES AO VIVO (Card dinâmico lido do snapshot sem leituras extras no Firebase) */}
-          <section className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-4 space-y-3 shadow-sm">
+          <section className="bg-[#182C61]/85 backdrop-blur-sm border border-[#D4AF37]/40 rounded-2xl p-4 space-y-3 shadow-sm">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="relative flex h-2.5 w-2.5 shrink-0">
@@ -680,7 +627,7 @@ export function HomeView({
                   )}
                   <span
                     className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
-                      openPlenarySessions.length > 0 ? 'bg-rose-500' : 'bg-slate-600'
+                      openPlenarySessions.length > 0 ? 'bg-rose-500' : 'bg-slate-400/70'
                     }`}
                   />
                 </span>
@@ -690,7 +637,7 @@ export function HomeView({
                 className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                   openPlenarySessions.length > 0
                     ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-                    : 'bg-slate-800 text-slate-400 border-slate-700'
+                    : 'bg-[#122354]/60 text-blue-100/80 border-[#D4AF37]/30'
                 }`}
               >
                 {openPlenarySessions.length > 0
@@ -700,8 +647,8 @@ export function HomeView({
             </div>
 
             {openPlenarySessions.length === 0 ? (
-              <div className="p-3.5 rounded-xl bg-[var(--paper-2)] border border-[var(--line)] flex items-center gap-2.5 text-xs text-[var(--ink-soft)]">
-                <Radio className="w-4 h-4 text-slate-500 shrink-0" />
+              <div className="p-3.5 rounded-xl bg-[#122354]/55 border border-[#D4AF37]/25 flex items-center gap-2.5 text-xs text-blue-100/85">
+                <Radio className="w-4 h-4 text-[#D4AF37]/80 shrink-0" />
                 <span>Nenhuma sessão ao vivo no momento</span>
               </div>
             ) : (
@@ -711,7 +658,7 @@ export function HomeView({
                     key={id}
                     type="button"
                     onClick={() => onNavigate('powers', navSub)}
-                    className="w-full text-left p-3 rounded-xl bg-gradient-to-r from-rose-950/45 via-[var(--paper-2)] to-[var(--paper-2)] hover:from-rose-900/50 border border-rose-500/35 hover:border-rose-400/60 transition-all flex items-center justify-between gap-2.5 group"
+                    className="w-full text-left p-3 rounded-xl bg-gradient-to-r from-rose-950/45 via-[#122354]/70 to-[#122354]/70 hover:from-rose-900/50 border border-rose-500/35 hover:border-rose-400/60 transition-all flex items-center justify-between gap-2.5 group"
                   >
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex items-center gap-1.5">
@@ -720,7 +667,7 @@ export function HomeView({
                           {name}
                         </span>
                       </div>
-                      <div className="text-[11px] text-[var(--ink-soft)] truncate">
+                      <div className="text-[11px] text-blue-100/80 truncate">
                         {session.activeTopic || 'Sessão plenária em andamento'}
                       </div>
                     </div>
@@ -737,7 +684,7 @@ export function HomeView({
           </section>
 
           {/* 2C. RENDA DIÁRIA (£500 via Conta Comercial para saldo < £10.000) */}
-          <section className="bg-[var(--card)] border border-emerald-500/30 rounded-2xl p-4 space-y-2.5 shadow-sm">
+          <section className="bg-[#182C61]/85 backdrop-blur-sm border border-[#D4AF37]/40 rounded-2xl p-4 space-y-2.5 shadow-sm">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-400/35 flex items-center justify-center text-emerald-300 shrink-0">

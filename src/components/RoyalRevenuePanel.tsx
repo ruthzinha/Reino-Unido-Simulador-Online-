@@ -369,7 +369,7 @@ export function RoyalRevenuePanel({
   return (
     <div className="space-y-4">
       {/* 1. CABEÇALHO DA RECEITA REAL */}
-      <div className="rounded-2xl bg-[#172554] border border-amber-400/35 p-4 sm:p-5 space-y-4 shadow-md">
+      <div className="rounded-2xl bg-[#182C61]/85 border border-amber-400/35 p-4 sm:p-5 space-y-4 shadow-md">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1 min-w-0">
             <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-amber-300">
@@ -385,7 +385,7 @@ export function RoyalRevenuePanel({
           </div>
 
           {/* Gestão: Chanceler do Erário */}
-          <div className="rounded-xl bg-[#172554] border border-amber-400/35 px-3.5 py-2.5 flex items-center gap-3 shrink-0">
+          <div className="rounded-xl bg-[#182C61]/85 border border-amber-400/35 px-3.5 py-2.5 flex items-center gap-3 shrink-0">
             {treasuryEntry?.userId ? (
               <div className="p-0.5 rounded-xl bg-gradient-to-br from-[#f3d479] via-[#d4af37] to-[#8a6a12] shrink-0">
                 <CitizenAvatar
@@ -399,7 +399,7 @@ export function RoyalRevenuePanel({
                 />
               </div>
             ) : (
-              <div className="w-10 h-10 rounded-xl border border-dashed border-amber-400/50 bg-[#172554] flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl border border-dashed border-amber-400/50 bg-[#182C61]/85 flex items-center justify-center shrink-0">
                 <Landmark className="w-4 h-4 text-amber-400" />
               </div>
             )}
@@ -427,7 +427,7 @@ export function RoyalRevenuePanel({
 
         {/* 3 Indicadores Lado a Lado (compactos em 3 colunas inclusive no mobile) */}
         <div className="grid grid-cols-3 gap-2 sm:gap-3">
-          <div className="rounded-xl bg-[#172554] border border-sky-400/30 p-2.5 sm:p-3.5 flex items-center justify-between gap-1.5 min-w-0">
+          <div className="rounded-xl bg-[#182C61]/85 border border-sky-400/30 p-2.5 sm:p-3.5 flex items-center justify-between gap-1.5 min-w-0">
             <div className="min-w-0">
               <div className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-sky-300 leading-tight">
                 Tributos Ativos
@@ -441,7 +441,7 @@ export function RoyalRevenuePanel({
             </div>
           </div>
 
-          <div className="rounded-xl bg-[#172554] border border-emerald-400/30 p-2.5 sm:p-3.5 flex items-center justify-between gap-1.5 min-w-0">
+          <div className="rounded-xl bg-[#182C61]/85 border border-emerald-400/30 p-2.5 sm:p-3.5 flex items-center justify-between gap-1.5 min-w-0">
             <div className="min-w-0">
               <div className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-emerald-300 leading-tight">
                 Arrecadado (£)
@@ -455,7 +455,7 @@ export function RoyalRevenuePanel({
             </div>
           </div>
 
-          <div className="rounded-xl bg-[#172554] border border-amber-400/30 p-2.5 sm:p-3.5 flex items-center justify-between gap-1.5 min-w-0">
+          <div className="rounded-xl bg-[#182C61]/85 border border-amber-400/30 p-2.5 sm:p-3.5 flex items-center justify-between gap-1.5 min-w-0">
             <div className="min-w-0">
               <div className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-amber-300 leading-tight">
                 Guias em Aberto
@@ -474,7 +474,7 @@ export function RoyalRevenuePanel({
       {/* 2. LISTA DE TRIBUTOS BRITÂNICOS */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
         {/* a) Imposto de Renda */}
-        <div className="rounded-2xl bg-[#172554] border border-sky-400/25 p-4 flex flex-col justify-between gap-3 shadow-sm">
+        <div className="rounded-2xl bg-[#182C61]/85 border border-sky-400/25 p-4 flex flex-col justify-between gap-3 shadow-sm">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-2.5 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center shrink-0">
@@ -515,7 +515,7 @@ export function RoyalRevenuePanel({
         </div>
 
         {/* b) Imposto Corporativo */}
-        <div className="rounded-2xl bg-[#172554] border border-blue-400/25 p-4 flex flex-col justify-between gap-3 shadow-sm">
+        <div className="rounded-2xl bg-[#182C61]/85 border border-blue-400/25 p-4 flex flex-col justify-between gap-3 shadow-sm">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-2.5 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-blue-500/20 border border-blue-400/35 flex items-center justify-center shrink-0">
@@ -562,7 +562,7 @@ export function RoyalRevenuePanel({
         </div>
 
         {/* c) Imposto sobre Consumo — IVA */}
-        <div className="rounded-2xl bg-[#172554] border border-emerald-400/25 p-4 flex flex-col justify-between gap-3 shadow-sm">
+        <div className="rounded-2xl bg-[#182C61]/85 border border-emerald-400/25 p-4 flex flex-col justify-between gap-3 shadow-sm">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-2.5 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-400/35 flex items-center justify-center shrink-0">
@@ -603,7 +603,7 @@ export function RoyalRevenuePanel({
         </div>
 
         {/* d) Seguro Nacional */}
-        <div className="rounded-2xl bg-[#172554] border border-teal-400/25 p-4 flex flex-col justify-between gap-3 shadow-sm">
+        <div className="rounded-2xl bg-[#182C61]/85 border border-teal-400/25 p-4 flex flex-col justify-between gap-3 shadow-sm">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-2.5 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-teal-500/15 border border-teal-400/35 flex items-center justify-center shrink-0">
@@ -650,7 +650,7 @@ export function RoyalRevenuePanel({
         </div>
 
         {/* e) Imposto Residencial */}
-        <div className="rounded-2xl bg-[#172554] border border-indigo-400/25 p-4 flex flex-col justify-between gap-3 shadow-sm">
+        <div className="rounded-2xl bg-[#182C61]/85 border border-indigo-400/25 p-4 flex flex-col justify-between gap-3 shadow-sm">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-2.5 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-indigo-500/20 border border-indigo-400/35 flex items-center justify-center shrink-0">
@@ -693,7 +693,7 @@ export function RoyalRevenuePanel({
               {UK_NATIONS.map((n) => (
                 <span
                   key={n.id}
-                  className="px-2 py-0.5 rounded-md bg-[#172554] border border-blue-400/20 text-[10px] text-slate-300 font-mono-num"
+                  className="px-2 py-0.5 rounded-md bg-[#182C61]/85 border border-blue-400/20 text-[10px] text-slate-300 font-mono-num"
                 >
                   {n.name}: {metrics.byNation[n.id]}
                 </span>
@@ -703,7 +703,7 @@ export function RoyalRevenuePanel({
         </div>
 
         {/* f) Taxas de Cartório & Empresas */}
-        <div className="rounded-2xl bg-[#172554] border border-amber-400/35 p-4 flex flex-col justify-between gap-3 shadow-sm">
+        <div className="rounded-2xl bg-[#182C61]/85 border border-amber-400/35 p-4 flex flex-col justify-between gap-3 shadow-sm">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-2.5 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center shrink-0">
@@ -735,7 +735,7 @@ export function RoyalRevenuePanel({
             {NOTARY_FEE_LABELS.map((item) => (
               <div
                 key={item.key}
-                className="px-2 py-1.5 rounded-lg bg-[#172554] border border-blue-400/20 flex items-center justify-between gap-1"
+                className="px-2 py-1.5 rounded-lg bg-[#182C61]/85 border border-blue-400/20 flex items-center justify-between gap-1"
               >
                 <span className="text-slate-300 font-sans truncate">{item.label}</span>
                 <strong className="text-amber-300 shrink-0">{formatGBP(notaryFees[item.key])}</strong>
@@ -763,7 +763,7 @@ export function RoyalRevenuePanel({
       </div>
 
       {/* 3. CONTROLE DE ALÍQUOTAS (EXCLUSIVO CHANCELER DO ERÁRIO / PM / ADMIN) */}
-      <div className="rounded-2xl bg-[#172554] border border-amber-400/35 p-4 sm:p-5 space-y-4 shadow-md">
+      <div className="rounded-2xl bg-[#182C61]/85 border border-amber-400/35 p-4 sm:p-5 space-y-4 shadow-md">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center shrink-0">
@@ -785,7 +785,7 @@ export function RoyalRevenuePanel({
             </div>
           </div>
           {!canEditRates && (
-            <span className="px-2.5 py-1 rounded-lg bg-[#172554] border border-amber-400/30 text-[11px] text-amber-200 inline-flex items-center gap-1.5">
+            <span className="px-2.5 py-1 rounded-lg bg-[#182C61]/85 border border-amber-400/30 text-[11px] text-amber-200 inline-flex items-center gap-1.5">
               <Lock className="w-3.5 h-3.5 text-amber-400" />
               Somente Leitura
             </span>
@@ -806,7 +806,7 @@ export function RoyalRevenuePanel({
               ].map((field) => (
                 <div
                   key={field.label}
-                  className="rounded-xl bg-[#172554] border border-blue-400/20 p-3 space-y-2"
+                  className="rounded-xl bg-[#182C61]/85 border border-blue-400/20 p-3 space-y-2"
                 >
                   <label className="text-[11px] font-semibold text-slate-300 block">
                     {field.label}
@@ -827,7 +827,7 @@ export function RoyalRevenuePanel({
                       disabled={busy}
                       value={field.value}
                       onChange={(e) => field.setter(e.target.value)}
-                      className="w-full min-w-0 px-2.5 py-1.5 rounded-lg bg-[#172554] border border-blue-400/25 text-center font-mono-num font-bold text-white text-sm disabled:opacity-60 outline-none focus:border-amber-400/70"
+                      className="w-full min-w-0 px-2.5 py-1.5 rounded-lg bg-[#182C61]/85 border border-blue-400/25 text-center font-mono-num font-bold text-white text-sm disabled:opacity-60 outline-none focus:border-amber-400/70"
                     />
                     <button
                       type="button"
@@ -849,7 +849,7 @@ export function RoyalRevenuePanel({
                 value={reasonNote}
                 onChange={(e) => setReasonNote(e.target.value)}
                 placeholder="Justificativa fiscal (ex.: equilíbrio das contas públicas, estímulo às empresas...)"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#172554] border border-blue-400/25 text-xs text-white placeholder:text-slate-400 outline-none focus:border-amber-400/70"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#182C61]/85 border border-blue-400/25 text-xs text-white placeholder:text-slate-400 outline-none focus:border-amber-400/70"
               />
               <div className="flex flex-wrap gap-2">
                 <button
@@ -883,7 +883,7 @@ export function RoyalRevenuePanel({
             </div>
           </>
         ) : (
-          <div className="rounded-xl bg-[#172554] border border-amber-400/25 p-4 flex items-start gap-3">
+          <div className="rounded-xl bg-[#182C61]/85 border border-amber-400/25 p-4 flex items-start gap-3">
             <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center shrink-0 mt-0.5">
               <ShieldCheck className="w-4.5 h-4.5 text-amber-400" />
             </div>
@@ -902,7 +902,7 @@ export function RoyalRevenuePanel({
       </div>
 
       {/* 4. ÚLTIMAS ARRECADAÇÕES DA RECEITA REAL */}
-      <div className="rounded-2xl bg-[#172554] border border-blue-400/25 p-4 sm:p-5 space-y-3 shadow-md">
+      <div className="rounded-2xl bg-[#182C61]/85 border border-blue-400/25 p-4 sm:p-5 space-y-3 shadow-md">
         <div className="flex items-center justify-between gap-2">
           <div className="text-xs font-bold uppercase tracking-wider text-amber-300">
             Últimas Arrecadações da Receita Real
@@ -913,7 +913,7 @@ export function RoyalRevenuePanel({
         </div>
 
         {metrics.taxInflows.length === 0 ? (
-          <div className="p-4 rounded-xl bg-[#172554] border border-blue-400/20 text-xs text-slate-300">
+          <div className="p-4 rounded-xl bg-[#182C61]/85 border border-blue-400/20 text-xs text-slate-300">
             Nenhuma arrecadação registrada ainda. Emolumentos do Cartório, taxas de incorporação de empresas e retenções da folha aparecerão aqui automaticamente.
           </div>
         ) : (

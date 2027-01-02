@@ -520,7 +520,7 @@ export function ElectionsView({
   return (
     <div className="space-y-5">
       {/* Cabeçalho Público do Portal do Eleitor */}
-      <div className="rounded-3xl bg-[#121F46] border border-[#d4af37]/35 text-white p-5 sm:p-6 shadow-md flex flex-wrap items-center justify-between gap-4">
+      <div className="rounded-3xl bg-[#122354] border border-[#d4af37]/35 text-white p-5 sm:p-6 shadow-md flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
           <div className="w-11 h-11 rounded-2xl bg-[#d4af37]/15 border border-[#d4af37]/40 flex items-center justify-center shrink-0">
             <Vote className="w-5 h-5 text-[#f5d77a]" />
@@ -540,14 +540,14 @@ export function ElectionsView({
             </p>
           </div>
         </div>
-        <div className="px-3 py-1.5 rounded-xl bg-[#121F46]/55 border border-[#d4af37]/30 text-[11px] text-slate-200 flex items-center gap-1.5 shrink-0">
+        <div className="px-3 py-1.5 rounded-xl bg-[#122354]/55 border border-[#d4af37]/30 text-[11px] text-slate-200 flex items-center gap-1.5 shrink-0">
           <Clock className="w-3.5 h-3.5 text-[#d4af37]" />
           <span className="font-mono-num">Brasília: {getBrasiliaClockFormatted(brasiliaNow)}</span>
         </div>
       </div>
 
       {/* 3 Sub-abas principais do Portal do Eleitor */}
-      <div className="grid grid-cols-3 gap-2 p-1.5 rounded-2xl bg-[#121F46] border border-[#d4af37]/35">
+      <div className="grid grid-cols-3 gap-2 p-1.5 rounded-2xl bg-[#122354] border border-[#d4af37]/35">
         <button
           type="button"
           onClick={() => setElecTab('urna')}
@@ -562,7 +562,7 @@ export function ElectionsView({
           <span
             className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num shrink-0 ${
               elecTab === 'urna'
-                ? 'bg-[#121F46]/20 text-[#0b1120]'
+                ? 'bg-[#122354]/20 text-[#0b1120]'
                 : 'bg-white/10 text-slate-200'
             }`}
           >
@@ -597,7 +597,7 @@ export function ElectionsView({
           <span
             className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num shrink-0 ${
               elecTab === 'calendario'
-                ? 'bg-[#121F46]/20 text-[#0b1120]'
+                ? 'bg-[#122354]/20 text-[#0b1120]'
                 : 'bg-white/10 text-slate-200'
             }`}
           >
@@ -613,7 +613,7 @@ export function ElectionsView({
             <button
               type="button"
               onClick={() => setElecTab('urna')}
-              className="px-3.5 py-2 rounded-xl bg-[#121F46] border border-[#d4af37]/35 text-xs font-bold text-[#f5d77a] hover:bg-white/5"
+              className="px-3.5 py-2 rounded-xl bg-[#122354] border border-[#d4af37]/35 text-xs font-bold text-[#f5d77a] hover:bg-white/5"
             >
               Voltar para a Urna Oficial
             </button>
@@ -637,7 +637,7 @@ export function ElectionsView({
         <>
           {/* Negociação de Coalizão (48h) quando houver Parlamento sem Maioria Absoluta */}
           {hp && (
-            <div className="rounded-3xl bg-gradient-to-r from-[#581C87]/50 via-[#1E3A8A]/60 to-[#172554] border border-amber-400/50 p-5 space-y-3 text-white shadow-sm">
+            <div className="rounded-3xl bg-gradient-to-r from-[#581C87]/50 via-[#1E3A8A]/60 to-[#182C61] border border-amber-400/50 p-5 space-y-3 text-white shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Handshake className="w-5 h-5 text-amber-300" />
@@ -660,7 +660,7 @@ export function ElectionsView({
                   <select
                     value={coalitionTarget}
                     onChange={(e) => setCoalitionTarget(e.target.value)}
-                    className="px-3 py-2 rounded-xl border border-white/20 bg-[#121F46]/55 text-xs text-white"
+                    className="px-3 py-2 rounded-xl border border-white/20 bg-[#122354]/55 text-xs text-white"
                   >
                     {UK_PARTIES.filter((p) => p.code !== 'IND' && p.code !== hp.leadingParty).map((p) => (
                       <option key={p.code} value={p.code}>
@@ -688,7 +688,7 @@ export function ElectionsView({
                     return (
                       <div
                         key={prop.id}
-                        className="p-3 rounded-xl bg-[#121F46]/50 border border-white/15 flex flex-wrap items-center justify-between gap-2 text-xs"
+                        className="p-3 rounded-xl bg-[#122354]/50 border border-white/15 flex flex-wrap items-center justify-between gap-2 text-xs"
                       >
                         <div>
                           <strong>{getParty(prop.fromParty).shortName}</strong> propôs apoio de governo ao{' '}
@@ -932,13 +932,13 @@ export function ElectionsView({
                               className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-2 transition-all ${
                                 selected
                                   ? 'bg-[#d4af37] text-[#0b1120] border-[#d4af37] shadow-xs'
-                                  : 'bg-[#121F46] text-slate-200 border-white/15 hover:border-[#d4af37]/50'
+                                  : 'bg-[#122354] text-slate-200 border-white/15 hover:border-[#d4af37]/50'
                               }`}
                             >
                               <span>{getContestedHouseLabel(hId)}</span>
                               <span
                                 className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num ${
-                                  selected ? 'bg-[#121F46]/20 text-[#0b1120]' : 'bg-white/10 text-slate-300'
+                                  selected ? 'bg-[#122354]/20 text-[#0b1120]' : 'bg-white/10 text-slate-300'
                                 }`}
                               >
                                 {activeElection.status === 'voting'
@@ -975,7 +975,7 @@ export function ElectionsView({
                         {stages.map((st) => (
                           <div
                             key={st.key}
-                            className="p-2.5 rounded-xl bg-[#121F46] border border-[#d4af37]/25 space-y-1"
+                            className="p-2.5 rounded-xl bg-[#122354] border border-[#d4af37]/25 space-y-1"
                           >
                             <div className="flex items-center justify-between gap-1">
                               <span className="font-bold text-[#f5d77a] truncate">
@@ -1108,7 +1108,7 @@ export function ElectionsView({
                                 </div>
                               )}
                               <div className="text-[11px] text-amber-100/85 flex items-center gap-1.5">
-                                <span className="px-2 py-0.5 rounded bg-[#121F46]/60 border border-amber-300/30 font-mono-num font-semibold">
+                                <span className="px-2 py-0.5 rounded bg-[#122354]/60 border border-amber-300/30 font-mono-num font-semibold">
                                   Votos em Branco: {blankCount}
                                 </span>
                                 <span className="text-amber-100/65">
@@ -1124,7 +1124,7 @@ export function ElectionsView({
                   {/* Registro de Candidatura pelo Cidadão (obedece Horário de Brasília + Elegibilidade) */}
                   {activeElection.status === 'candidacy' && !isMonarchOrCrown && !alreadyCandidate && (
                     !activeStageGate.candidacy.allowed ? (
-                      <div className="p-4 rounded-2xl bg-[#121F46] border border-[#d4af37]/35 text-xs space-y-2.5">
+                      <div className="p-4 rounded-2xl bg-[#122354] border border-[#d4af37]/35 text-xs space-y-2.5">
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-start gap-2.5 min-w-0 flex-1">
                             <Clock className="w-4 h-4 text-[#d4af37] shrink-0 mt-0.5" />
@@ -1203,7 +1203,7 @@ export function ElectionsView({
                     const withdrawKey = `box_${activeElection.id}_${effectiveHouseId}`;
                     const confirming = confirmWithdrawKey === withdrawKey;
                     return (
-                      <div className="p-4 rounded-2xl bg-[#121F46] border border-[#d4af37]/40 text-xs flex flex-wrap items-center justify-between gap-3">
+                      <div className="p-4 rounded-2xl bg-[#122354] border border-[#d4af37]/40 text-xs flex flex-wrap items-center justify-between gap-3">
                         <div className="space-y-1 min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-bold text-white">
@@ -1267,7 +1267,7 @@ export function ElectionsView({
                             ? 'bg-rose-500/15 border-rose-400/50 text-rose-100'
                             : activeStageGate.stages[3]?.status === 'EM ANDAMENTO'
                             ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-100'
-                            : 'bg-[#121F46] border-[#d4af37]/35 text-slate-200'
+                            : 'bg-[#122354] border-[#d4af37]/35 text-slate-200'
                         }`}
                       >
                         <div className="flex items-start gap-2.5 min-w-0 flex-1">
@@ -1342,7 +1342,7 @@ export function ElectionsView({
                   {/* Votação Unificada — Cédula Oficial Britânica (voto secreto + trava de horário Brasília) */}
                   {activeElection.status === 'voting' && (
                     <div className="space-y-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#121F46] border border-[#d4af37]/35 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#122354] border border-[#d4af37]/35 text-xs">
                         <span className="flex items-center gap-2 font-bold text-[#f5d77a]">
                           <Lock className="w-3.5 h-3.5" />
                           <span>Voto secreto — apuração oculta até o encerramento oficial</span>
@@ -1372,7 +1372,7 @@ export function ElectionsView({
                             className={`p-5 rounded-2xl border text-xs space-y-3 ${
                               activeStageGate.voting.status === 'ENCERRADO'
                                 ? 'bg-rose-500/15 border-rose-400/50'
-                                : 'bg-[#121F46] border-[#d4af37]/40'
+                                : 'bg-[#122354] border-[#d4af37]/40'
                             }`}
                           >
                             <div className="flex items-start justify-between gap-2">
@@ -1666,7 +1666,7 @@ export function ElectionsView({
             <button
               type="button"
               onClick={() => setElecTab('apuracao')}
-              className="px-3.5 py-2 rounded-xl bg-[#172554] hover:bg-[#17305F] border border-[#D4AF37]/40 text-xs font-bold text-[#F5D77A] flex items-center gap-1.5"
+              className="px-3.5 py-2 rounded-xl bg-[#182C61]/85 hover:bg-[#1E3779] border border-[#D4AF37]/40 text-xs font-bold text-[#F5D77A] flex items-center gap-1.5"
             >
               <BarChart3 className="w-3.5 h-3.5" />
               <span>Ver Apuração ao Vivo &amp; Mapa Eleitoral</span>
@@ -1679,12 +1679,12 @@ export function ElectionsView({
       {elecTab === 'apuracao' && (
         <div className="space-y-5">
           {effectiveElections.length > 0 && (
-            <div className="bg-[#121F46] border border-[#D4AF37]/30 rounded-2xl p-3.5 flex flex-wrap items-center gap-2">
+            <div className="bg-[#122354] border border-[#D4AF37]/30 rounded-2xl p-3.5 flex flex-wrap items-center gap-2">
               <span className="text-xs font-bold text-[#F5D77A] mr-1">Pleito em exibição:</span>
               <select
                 value={activeElection?.id || ''}
                 onChange={(e) => setSelectedElectionId(e.target.value)}
-                className="px-3 py-1.5 rounded-xl bg-[#172554] border border-white/15 text-xs text-white font-semibold"
+                className="px-3 py-1.5 rounded-xl bg-[#182C61]/85 border border-[#D4AF37]/40 text-xs text-white font-semibold"
               >
                 {effectiveElections.map((el) => (
                   <option key={el.id} value={el.id}>
@@ -1698,7 +1698,7 @@ export function ElectionsView({
 
           {/* Controle direto para Administradora / Comissão Eleitoral na aba Apuração */}
           {canManageElections && activeElection && activeElection.status !== 'finished' && (
-            <div className="bg-[#121F46] border border-rose-400/45 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="bg-[#122354] border border-rose-400/45 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="space-y-0.5 min-w-0 flex-1">
                 <div className="font-bold text-white">
                   {activeStageGate.stages[3]?.status === 'ENCERRADO'
@@ -1753,7 +1753,7 @@ export function ElectionsView({
                   return (
                     <div
                       key={hId}
-                      className="p-3 rounded-xl bg-[#121F46] border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs"
+                      className="p-3 rounded-xl bg-[#122354] border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs"
                     >
                       <div className="space-y-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
@@ -1838,7 +1838,7 @@ export function ElectionsView({
               }
             />
           ) : (
-            <div className="bg-[#121F46] border border-[#d4af37]/25 rounded-2xl p-8 text-center space-y-2">
+            <div className="bg-[#122354] border border-[#d4af37]/25 rounded-2xl p-8 text-center space-y-2">
               <BarChart3 className="w-8 h-8 text-[#d4af37]/60 mx-auto" />
               <p className="text-sm font-bold text-white">Nenhuma apuração registrada ainda</p>
               <p className="text-xs text-slate-400">
@@ -1849,7 +1849,7 @@ export function ElectionsView({
 
           <div id="election-map-section" ref={mapSectionRef}>
             {activeElection?.status === 'finished' && !activeHouseTallyRelease.released ? (
-              <div className="bg-[#121F46] border border-sky-400/35 rounded-2xl p-6 text-center space-y-2">
+              <div className="bg-[#122354] border border-sky-400/35 rounded-2xl p-6 text-center space-y-2">
                 <Lock className="w-6 h-6 text-sky-300 mx-auto" />
                 <p className="text-sm font-bold text-white">
                   Mapa de Resultados Bloqueado — {getContestedHouseLabel(effectiveHouseId)}
@@ -1877,7 +1877,7 @@ export function ElectionsView({
       {/* SUB-ABA 3: CALENDÁRIO */}
       {elecTab === 'calendario' && (
         <div className="space-y-5">
-          <div className="bg-[#121F46] border border-[#d4af37]/35 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="bg-[#122354] border border-[#d4af37]/35 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-[#d4af37]/15 border border-[#d4af37]/40 flex items-center justify-center shrink-0">
                 <CalendarDays className="w-5 h-5 text-[#d4af37]" />
@@ -1891,14 +1891,14 @@ export function ElectionsView({
                 </p>
               </div>
             </div>
-            <div className="px-3 py-1.5 rounded-xl bg-[#121F46]/55 border border-[#d4af37]/30 text-xs text-[#f5d77a] font-mono-num flex items-center gap-1.5">
+            <div className="px-3 py-1.5 rounded-xl bg-[#122354]/55 border border-[#d4af37]/30 text-xs text-[#f5d77a] font-mono-num flex items-center gap-1.5">
               <Clock className="w-3.5 h-3.5" />
               <span>Horário de Brasília: {getBrasiliaClockFormatted(brasiliaNow)}</span>
             </div>
           </div>
 
           {calendarEligibleElections.length > 1 && (
-            <div className="bg-[#121F46] border border-[#d4af37]/30 rounded-2xl p-3 flex flex-wrap items-center gap-2">
+            <div className="bg-[#122354] border border-[#d4af37]/30 rounded-2xl p-3 flex flex-wrap items-center gap-2">
               <span className="text-xs font-bold text-[#f5d77a] mr-1">Selecionar Pleito:</span>
               {calendarEligibleElections.map((elOpt) => {
                 const selected = calendarElection?.id === elOpt.id;
@@ -1910,7 +1910,7 @@ export function ElectionsView({
                     className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition-colors ${
                       selected
                         ? 'bg-[#d4af37] text-[#0b1120] border-[#d4af37]'
-                        : 'bg-[#172554] text-slate-200 border-white/15 hover:border-[#d4af37]/50'
+                        : 'bg-[#182C61]/85 text-slate-200 border-white/15 hover:border-[#d4af37]/50'
                     }`}
                   >
                     {sanitizeElectionTitlePt(elOpt.title)}
@@ -1921,7 +1921,7 @@ export function ElectionsView({
           )}
 
           {!calendarElection ? (
-            <div className="bg-[#121F46] border border-[#d4af37]/25 rounded-2xl p-8 text-center space-y-2">
+            <div className="bg-[#122354] border border-[#d4af37]/25 rounded-2xl p-8 text-center space-y-2">
               <CalendarDays className="w-8 h-8 text-[#d4af37]/60 mx-auto" />
               <p className="text-sm font-bold text-white">Nenhum calendário eleitoral publicado</p>
               <p className="text-xs text-slate-400">
@@ -1940,7 +1940,7 @@ export function ElectionsView({
             return (
               <article
                 key={el.id}
-                className="bg-[#121F46] border border-[#d4af37]/40 rounded-3xl p-5 sm:p-6 shadow-xl space-y-5"
+                className="bg-[#122354] border border-[#d4af37]/40 rounded-3xl p-5 sm:p-6 shadow-xl space-y-5"
               >
                 <div className="space-y-3 border-b border-[#d4af37]/25 pb-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
@@ -2014,7 +2014,7 @@ export function ElectionsView({
                               return (
                                 <div
                                   key={hId}
-                                  className="rounded-xl bg-[#121F46]/90 border border-white/10 p-3 space-y-2"
+                                  className="rounded-xl bg-[#122354]/90 border border-white/10 p-3 space-y-2"
                                 >
                                   <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-1.5">
                                     <span className="text-[11px] font-bold text-amber-200">
@@ -2176,7 +2176,7 @@ export function ElectionsView({
           })()}
 
           {/* Boletim Oficial somente leitura */}
-          <div className="bg-[#121F46] border border-[#d4af37]/25 rounded-2xl p-5 space-y-3">
+          <div className="bg-[#122354] border border-[#d4af37]/25 rounded-2xl p-5 space-y-3">
             <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
               <div className="flex items-center gap-2">
                 <FileText className="w-4 h-4 text-[#d4af37]" />

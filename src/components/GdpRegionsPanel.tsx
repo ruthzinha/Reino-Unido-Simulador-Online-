@@ -424,7 +424,7 @@ export function GdpRegionsPanel({
   return (
     <div className="space-y-4">
       {/* 1. PAINEL PRINCIPAL: PIB do Reino Unido · Últimos 30 Dias */}
-      <div className="rounded-2xl bg-[#172554] border border-amber-400/35 p-4 sm:p-5 space-y-4 shadow-md">
+      <div className="rounded-2xl bg-[#182C61]/85 border border-amber-400/35 p-4 sm:p-5 space-y-4 shadow-md">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1 min-w-0">
             <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-amber-300">
@@ -458,13 +458,13 @@ export function GdpRegionsPanel({
             </p>
           </div>
           <div className="grid grid-cols-2 gap-2.5 w-full sm:w-auto sm:min-w-[260px] shrink-0">
-            <div className="rounded-xl bg-[#172554] border border-sky-400/25 px-3.5 py-2.5 font-mono-num flex flex-col justify-between">
+            <div className="rounded-xl bg-[#182C61]/85 border border-sky-400/25 px-3.5 py-2.5 font-mono-num flex flex-col justify-between">
               <div className="text-[10px] uppercase tracking-wider text-sky-300 font-semibold leading-tight">
                 Empresas Ativas
               </div>
               <div className="text-xl font-bold text-white mt-0.5">{companies.length}</div>
             </div>
-            <div className="rounded-xl bg-[#172554] border border-amber-400/25 px-3.5 py-2.5 font-mono-num flex flex-col justify-between">
+            <div className="rounded-xl bg-[#182C61]/85 border border-amber-400/25 px-3.5 py-2.5 font-mono-num flex flex-col justify-between">
               <div className="text-[10px] uppercase tracking-wider text-amber-300 font-semibold leading-tight">
                 Empregos &amp; Registros
               </div>
@@ -479,7 +479,7 @@ export function GdpRegionsPanel({
             <span>Divisão do PIB por Setor</span>
             <span className="font-mono-num text-amber-300">100%</span>
           </div>
-          <div className="h-3.5 w-full rounded-full overflow-hidden flex bg-[#172554] border border-white/10">
+          <div className="h-3.5 w-full rounded-full overflow-hidden flex bg-[#182C61]/85 border border-[#D4AF37]/40">
             {sectorData.total > 0 ? (
               sectorData.sectors.map((sec) => {
                 const pct = (sec.value / sectorData.total) * 100;
@@ -504,7 +504,7 @@ export function GdpRegionsPanel({
               return (
                 <div
                   key={sec.id}
-                  className="p-2.5 rounded-xl bg-[#172554] border border-blue-400/20 flex items-center justify-between gap-2"
+                  className="p-2.5 rounded-xl bg-[#182C61]/85 border border-blue-400/20 flex items-center justify-between gap-2"
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <span
@@ -527,7 +527,7 @@ export function GdpRegionsPanel({
         </div>
 
         {/* Gráfico de Barras Profissional Recharts (30 Dias) */}
-        <div className="rounded-xl bg-[#172554] border border-blue-400/20 p-3.5 space-y-2">
+        <div className="rounded-xl bg-[#182C61]/85 border border-blue-400/20 p-3.5 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="text-xs font-bold text-white">Evolução Diária do PIB (30 dias)</div>
@@ -604,7 +604,7 @@ export function GdpRegionsPanel({
                     const isUp = pt.deltaPct > 0;
                     const isDown = pt.deltaPct < 0;
                     return (
-                      <div className="rounded-xl bg-[#172554]/95 border border-[#d4af37]/80 px-3 py-2.5 shadow-2xl text-xs space-y-1.5">
+                      <div className="rounded-xl bg-[#182C61]/85 border border-[#d4af37]/80 px-3 py-2.5 shadow-2xl text-xs space-y-1.5">
                         <div className="text-[10px] font-semibold text-amber-300">{pt.fullDate}</div>
                         <div className="flex items-baseline justify-between gap-3">
                           <span className="font-mono-num font-bold text-white text-sm">
@@ -671,7 +671,7 @@ export function GdpRegionsPanel({
             <button
               type="button"
               onClick={() => setShowTable((prev) => !prev)}
-              className="px-3 py-1.5 rounded-lg bg-[#172554] hover:bg-[#1e3a8a]/70 border border-blue-400/25 text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1.5 transition-colors"
+              className="px-3 py-1.5 rounded-lg bg-[#182C61]/85 hover:bg-[#1e3a8a]/70 border border-blue-400/25 text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1.5 transition-colors"
             >
               <Table2 className="w-3.5 h-3.5 text-amber-400" />
               <span>{showTable ? 'Ocultar tabela detalhada' : 'Ver tabela detalhada'}</span>
@@ -682,7 +682,7 @@ export function GdpRegionsPanel({
           {showTable && (
             <div className="pt-2 border-t border-white/10 overflow-x-auto max-h-64 overflow-y-auto">
               <table className="w-full text-[11px] font-mono-num">
-                <thead className="sticky top-0 bg-[#172554] text-slate-300">
+                <thead className="sticky top-0 bg-[#182C61]/85 text-slate-300">
                   <tr>
                     <th className="text-left px-2.5 py-2 font-sans font-semibold">Data</th>
                     <th className="text-right px-2.5 py-2 font-sans font-semibold">Privado</th>
@@ -709,7 +709,7 @@ export function GdpRegionsPanel({
       </div>
 
       {/* 2. RANKING DO PIB POR NAÇÕES & REGIÕES (1º AO 4º LUGAR) */}
-      <div className="rounded-2xl bg-[#172554] border border-blue-400/25 p-4 sm:p-5 space-y-4 shadow-md">
+      <div className="rounded-2xl bg-[#182C61]/85 border border-blue-400/25 p-4 sm:p-5 space-y-4 shadow-md">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Award className="w-5 h-5 text-amber-400 shrink-0" />
@@ -722,7 +722,7 @@ export function GdpRegionsPanel({
               </p>
             </div>
           </div>
-          <div className="px-3 py-1 rounded-xl bg-[#172554] border border-blue-400/20 text-[11px] font-mono-num text-amber-300">
+          <div className="px-3 py-1 rounded-xl bg-[#182C61]/85 border border-blue-400/20 text-[11px] font-mono-num text-amber-300">
             Total Regional: <strong>{formatGBP(nationRanking.totalRegionalGdp)}</strong>
           </div>
         </div>
@@ -734,7 +734,7 @@ export function GdpRegionsPanel({
             return (
               <div
                 key={item.id}
-                className="rounded-2xl bg-[#172554] border border-blue-400/25 p-4 space-y-3 hover:border-amber-400/45 transition-colors"
+                className="rounded-2xl bg-[#182C61]/85 border border-blue-400/25 p-4 space-y-3 hover:border-amber-400/45 transition-colors"
               >
                 {/* Topo: Medalha + Nome + Valor £ */}
                 <div className="flex items-center justify-between gap-3">
@@ -764,7 +764,7 @@ export function GdpRegionsPanel({
                 </div>
 
                 {/* Barra de Progresso de Participação no PIB */}
-                <div className="h-2.5 w-full rounded-full bg-[#172554] overflow-hidden border border-white/10">
+                <div className="h-2.5 w-full rounded-full bg-[#182C61]/85 overflow-hidden border border-[#D4AF37]/40">
                   <div
                     style={{
                       width: `${Math.min(100, Math.max(0, item.sharePct))}%`,

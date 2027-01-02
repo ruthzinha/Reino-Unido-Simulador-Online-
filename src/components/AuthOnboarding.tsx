@@ -540,7 +540,7 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated, o
   const selectedParty = getParty(party);
 
   return (
-    <div className="min-h-screen bg-[#121F46] text-[var(--ink)] relative overflow-hidden flex items-center justify-center px-4 py-8">
+    <div className="min-h-screen bg-[#122354] text-[var(--ink)] relative overflow-hidden flex items-center justify-center px-4 py-8">
       {/* Rich Royal Ambient Backdrop */}
       <img
         src={UK_ASSETS.westminster}
@@ -556,7 +556,7 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated, o
 
       <div className="relative z-10 w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 rounded-3xl overflow-hidden border border-amber-300/25 shadow-2xl">
         {/* Left Royal Editorial Showcase */}
-        <div className="lg:col-span-5 bg-gradient-to-br from-[#172554] via-[#172554] to-[#560D20] text-white p-6 sm:p-8 flex flex-col justify-between gap-6">
+        <div className="lg:col-span-5 bg-gradient-to-br from-[#182C61] via-[#182C61] to-[#560D20] text-white p-6 sm:p-8 flex flex-col justify-between gap-6">
           <div className="space-y-5">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
@@ -586,7 +586,7 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated, o
                   className={`text-left p-3 rounded-2xl border transition-all ${
                     nation === n.id
                       ? 'bg-white/15 border-amber-300/70 shadow-sm'
-                      : 'bg-[#121F46]/40 border-white/10 hover:bg-white/10'
+                      : 'bg-[#122354]/40 border-white/10 hover:bg-white/10'
                   }`}
                 >
                   <div className="flex items-center gap-1.5">
@@ -829,7 +829,7 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated, o
                     <button
                       type="submit"
                       disabled={lookupLoading}
-                      className="px-4 py-2.5 rounded-xl bg-[#012169] hover:bg-[#172554] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                      className="px-4 py-2.5 rounded-xl bg-[#012169] hover:bg-[#1E3779] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                     >
                       <Search className="w-3.5 h-3.5" />
                       <span>{lookupLoading ? 'Buscando...' : 'Buscar'}</span>
@@ -1105,7 +1105,7 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated, o
                           className={`w-9 h-9 rounded-lg border flex items-center justify-center transition-colors ${
                             avatar === av
                               ? 'border-[#D4AF37] bg-[#D4AF37]/15 text-[#D4AF37]'
-                              : 'border-[#1E3560] bg-[#172554] text-slate-400 hover:text-slate-200'
+                              : 'border-[#1E3560] bg-[#182C61]/85 text-slate-400 hover:text-slate-200'
                           }`}
                         >
                           <VectorAvatarIcon
@@ -1133,7 +1133,7 @@ export function AuthOnboarding({ adminClaimed: _adminClaimed, onAuthenticated, o
                     handleRegisterSubmit(e);
                   }}
                   disabled={loading}
-                  className="flex-1 py-3 px-4 rounded-xl bg-[#012169] hover:bg-[#172554] text-white font-bold text-sm transition-all shadow-sm cursor-pointer"
+                  className="flex-1 py-3 px-4 rounded-xl bg-[#012169] hover:bg-[#1E3779] text-white font-bold text-sm transition-all shadow-sm cursor-pointer"
                 >
                   {loading ? 'Criando Cidadania...' : 'Criar Conta de Cidadão e Entrar'}
                 </button>

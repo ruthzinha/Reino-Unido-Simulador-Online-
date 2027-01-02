@@ -71,6 +71,8 @@ import { AttachmentBadges, AttachmentPicker } from '../AttachmentControls';
 import { InstitutionInternalElectionBanner } from '../InternalElectionPanel';
 import { LegalDocumentEditor, LegalDocumentView } from '../LegalDocumentEditor';
 import { CitizenAvatar, InstitutionBanner } from '../UkSymbols';
+import { CabinetNominationsPanel } from '../CabinetNominationsPanel';
+import { Crown } from 'lucide-react';
 
 interface DevolvedExecutivePanelProps {
   nationId: DevolvedNationId;
@@ -140,7 +142,7 @@ export function DevolvedExecutivePanel({
     (c) => !c.isRoyalty && c.approvalStatus === 'approved' && !c.suspended && c.nation === nationId
   );
 
-  const [execTab, setExecTab] = useState<'chefia' | 'secretarias' | 'tesouro' | 'impostos' | 'decretos'>('chefia');
+  const [execTab, setExecTab] = useState<'chefia' | 'nomeacoes' | 'secretarias' | 'tesouro' | 'impostos' | 'decretos'>('chefia');
   const [busy, setBusy] = useState(false);
 
   // Regional tax controls (strictly restricted to active First Minister / Regional Finance Secretary)
@@ -608,7 +610,7 @@ export function DevolvedExecutivePanel({
         title={nat.executiveName}
         heightClass="h-48 sm:h-56"
         badge={
-          <span className="px-3 py-1.5 rounded-xl bg-[#172554]/80 border border-[#d4af37]/50 text-[#f3d479] text-xs font-bold whitespace-nowrap backdrop-blur-sm">
+          <span className="px-3 py-1.5 rounded-xl bg-[#182C61]/85/80 border border-[#d4af37]/50 text-[#f3d479] text-xs font-bold whitespace-nowrap backdrop-blur-sm">
             1º PM: {natState.firstMinisterName || 'Vago'}
           </span>
         }
@@ -626,10 +628,11 @@ export function DevolvedExecutivePanel({
         onNotify={onNotify}
       />
 
-      {/* Grade compacta de 5 ícones coloridos (padrão 10 Downing Street) */}
-      <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
+      {/* Grade compacta de ícones coloridos (padrão 10 Downing Street) */}
+      <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 sm:gap-2">
         {[
           { id: 'chefia' as const, label: 'Chefia', icon: Building2, iconColor: 'text-sky-400', bgTint: 'bg-sky-500/15' },
+          { id: 'nomeacoes' as const, label: 'Nomeações de Gabinete', icon: Crown, iconColor: 'text-[#F5D77A]', bgTint: 'bg-[#D4AF37]/20' },
           { id: 'secretarias' as const, label: 'Secretarias', icon: Briefcase, iconColor: 'text-indigo-400', bgTint: 'bg-indigo-500/15' },
           { id: 'tesouro' as const, label: 'Tesouro', icon: Wallet, iconColor: 'text-emerald-400', bgTint: 'bg-emerald-500/15' },
           { id: 'impostos' as const, label: 'Impostos', icon: Receipt, iconColor: 'text-amber-400', bgTint: 'bg-amber-500/15' },
@@ -644,8 +647,8 @@ export function DevolvedExecutivePanel({
               onClick={() => setExecTab(tile.id)}
               className={`rounded-xl px-1 py-2 sm:py-2.5 flex flex-col items-center justify-center gap-1 border transition-all text-center ${
                 active
-                  ? 'bg-[#172554] border-[#d4af37] ring-1 ring-[#d4af37]/45 shadow-md'
-                  : 'bg-[#172554]/80 border-blue-400/20 hover:border-blue-300/45 hover:bg-[#1e3a8a]/55'
+                  ? 'bg-[#182C61]/85 border-[#d4af37] ring-1 ring-[#d4af37]/45 shadow-md'
+                  : 'bg-[#182C61]/85/80 border-blue-400/20 hover:border-blue-300/45 hover:bg-[#1e3a8a]/55'
               }`}
             >
               <span className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg ${tile.bgTint} flex items-center justify-center shrink-0`}>
@@ -658,6 +661,19 @@ export function DevolvedExecutivePanel({
           );
         })}
       </div>
+
+      {/* ABA: Nomeações de Gabinete (Rito Constitucional Monárquico / D'Hondt) */}
+      {execTab === 'nomeacoes' && (
+        <CabinetNominationsPanel
+          scope={nationId}
+          world={world}
+          me={me}
+          citizens={citizens}
+          isRoyalAdmin={isRoyalAdmin}
+          onSnapshot={onSnapshot}
+          onNotify={onNotify}
+        />
+      )}
 
       {/* ABA 1: Chefia (Exclusivamente 1º PM Regional e 2º Vice-PM Regional) */}
       {execTab === 'chefia' && (
@@ -1210,7 +1226,7 @@ export function DevolvedExecutivePanel({
         <div className="space-y-5">
           {/* 3 indicadores lado a lado em 3 colunas compactas */}
           <div className="grid grid-cols-3 gap-2 sm:gap-3 text-xs">
-            <div className="rounded-xl bg-[#172554] border border-emerald-400/35 p-2.5 sm:p-3.5 min-w-0">
+            <div className="rounded-xl bg-[#182C61]/85 border border-emerald-400/35 p-2.5 sm:p-3.5 min-w-0">
               <div className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-emerald-300 leading-tight">
                 Tesouro Regional
               </div>
@@ -1218,7 +1234,7 @@ export function DevolvedExecutivePanel({
                 {formatGBP(natState.treasuryBalance)}
               </div>
             </div>
-            <div className="rounded-xl bg-[#172554] border border-amber-400/35 p-2.5 sm:p-3.5 min-w-0">
+            <div className="rounded-xl bg-[#182C61]/85 border border-amber-400/35 p-2.5 sm:p-3.5 min-w-0">
               <div className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-amber-300 leading-tight">
                 Alíquota Regional
               </div>
@@ -1226,7 +1242,7 @@ export function DevolvedExecutivePanel({
                 {natState.taxRate ?? 20}%
               </div>
             </div>
-            <div className="rounded-xl bg-[#172554] border border-sky-400/35 p-2.5 sm:p-3.5 min-w-0">
+            <div className="rounded-xl bg-[#182C61]/85 border border-sky-400/35 p-2.5 sm:p-3.5 min-w-0">
               <div className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-sky-300 leading-tight">
                 Secretarias Ocupadas
               </div>
@@ -1237,7 +1253,7 @@ export function DevolvedExecutivePanel({
           </div>
 
           {/* Extrato & Fluxo Financeiro Regional */}
-          <div className="rounded-2xl bg-[#172554] border border-blue-400/25 p-4 sm:p-5 space-y-3 shadow-md text-xs">
+          <div className="rounded-2xl bg-[#182C61]/85 border border-blue-400/25 p-4 sm:p-5 space-y-3 shadow-md text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-bold uppercase tracking-wider text-[#d4af37]">
                 Extrato &amp; Fluxo Financeiro Regional · {nat.name}
@@ -1247,7 +1263,7 @@ export function DevolvedExecutivePanel({
               </span>
             </div>
             {regionalFlowEntries.length === 0 ? (
-              <div className="p-3.5 rounded-xl bg-[#172554] border border-blue-400/20 text-slate-300">
+              <div className="p-3.5 rounded-xl bg-[#182C61]/85 border border-blue-400/20 text-slate-300">
                 Nenhuma movimentação financeira regional registrada ainda. Repasses, folhas salariais e execuções das secretarias aparecerão aqui automaticamente.
               </div>
             ) : (
@@ -1255,7 +1271,7 @@ export function DevolvedExecutivePanel({
                 {regionalFlowEntries.slice(0, 12).map((row) => (
                   <div
                     key={row.id}
-                    className="p-2.5 rounded-xl bg-[#172554] border border-blue-400/20 flex items-center justify-between gap-3"
+                    className="p-2.5 rounded-xl bg-[#182C61]/85 border border-blue-400/20 flex items-center justify-between gap-3"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div
@@ -1635,7 +1651,7 @@ export function DevolvedExecutivePanel({
       {/* ABA 4: Impostos / Receita Regional (com trava de permissão) */}
       {execTab === 'impostos' && (
         <div className="space-y-4 text-xs">
-          <div className="rounded-2xl bg-[#172554] border border-amber-400/35 p-4 sm:p-5 space-y-4 shadow-md">
+          <div className="rounded-2xl bg-[#182C61]/85 border border-amber-400/35 p-4 sm:p-5 space-y-4 shadow-md">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="space-y-1">
                 <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-[#d4af37]">
@@ -1649,7 +1665,7 @@ export function DevolvedExecutivePanel({
                   Conectada às empresas sediadas e imóveis registrados em {nat.name}.
                 </p>
               </div>
-              <div className="rounded-xl bg-[#172554] border border-amber-400/30 px-3 py-2 shrink-0">
+              <div className="rounded-xl bg-[#182C61]/85 border border-amber-400/30 px-3 py-2 shrink-0">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
                   Secretaria de Finanças
                 </div>
@@ -1660,7 +1676,7 @@ export function DevolvedExecutivePanel({
             </div>
 
             <div className="grid grid-cols-3 gap-2 sm:gap-3">
-              <div className="rounded-xl bg-[#172554] border border-amber-400/25 p-2.5 sm:p-3.5 min-w-0">
+              <div className="rounded-xl bg-[#182C61]/85 border border-amber-400/25 p-2.5 sm:p-3.5 min-w-0">
                 <div className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-amber-300 leading-tight">
                   Alíquota Regional
                 </div>
@@ -1668,7 +1684,7 @@ export function DevolvedExecutivePanel({
                   {natState.taxRate ?? 20}%
                 </div>
               </div>
-              <div className="rounded-xl bg-[#172554] border border-indigo-400/25 p-2.5 sm:p-3.5 min-w-0">
+              <div className="rounded-xl bg-[#182C61]/85 border border-indigo-400/25 p-2.5 sm:p-3.5 min-w-0">
                 <div className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-indigo-300 leading-tight">
                   Imóveis ({nat.name})
                 </div>
@@ -1676,7 +1692,7 @@ export function DevolvedExecutivePanel({
                   {regionalProperties.length}
                 </div>
               </div>
-              <div className="rounded-xl bg-[#172554] border border-emerald-400/25 p-2.5 sm:p-3.5 min-w-0">
+              <div className="rounded-xl bg-[#182C61]/85 border border-emerald-400/25 p-2.5 sm:p-3.5 min-w-0">
                 <div className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-emerald-300 leading-tight">
                   Receita Est./Mês
                 </div>
@@ -1688,7 +1704,7 @@ export function DevolvedExecutivePanel({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="rounded-2xl bg-[#172554] border border-indigo-400/25 p-4 space-y-2">
+            <div className="rounded-2xl bg-[#182C61]/85 border border-indigo-400/25 p-4 space-y-2">
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="w-8 h-8 rounded-lg bg-indigo-500/20 border border-indigo-400/35 flex items-center justify-center">
@@ -1708,7 +1724,7 @@ export function DevolvedExecutivePanel({
               </div>
             </div>
 
-            <div className="rounded-2xl bg-[#172554] border border-sky-400/25 p-4 space-y-2">
+            <div className="rounded-2xl bg-[#182C61]/85 border border-sky-400/25 p-4 space-y-2">
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="w-8 h-8 rounded-lg bg-sky-500/20 border border-sky-400/35 flex items-center justify-center">
@@ -1731,7 +1747,7 @@ export function DevolvedExecutivePanel({
               </div>
             </div>
 
-            <div className="rounded-2xl bg-[#172554] border border-emerald-400/25 p-4 space-y-2">
+            <div className="rounded-2xl bg-[#182C61]/85 border border-emerald-400/25 p-4 space-y-2">
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-400/35 flex items-center justify-center">
@@ -1753,7 +1769,7 @@ export function DevolvedExecutivePanel({
           </div>
 
           {/* Controle de Alíquotas Regionais com Trava Estrita de Permissão */}
-          <div className="rounded-2xl bg-[#172554] border border-amber-400/35 p-4 sm:p-5 space-y-4 shadow-md">
+          <div className="rounded-2xl bg-[#182C61]/85 border border-amber-400/35 p-4 sm:p-5 space-y-4 shadow-md">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center shrink-0">
@@ -1775,7 +1791,7 @@ export function DevolvedExecutivePanel({
                 </div>
               </div>
               {!canEditRegionalTax && (
-                <span className="px-2.5 py-1 rounded-lg bg-[#172554] border border-amber-400/30 text-[11px] text-amber-200 inline-flex items-center gap-1.5">
+                <span className="px-2.5 py-1 rounded-lg bg-[#182C61]/85 border border-amber-400/30 text-[11px] text-amber-200 inline-flex items-center gap-1.5">
                   <Lock className="w-3.5 h-3.5 text-amber-400" />
                   Somente Leitura
                 </span>
@@ -1790,7 +1806,7 @@ export function DevolvedExecutivePanel({
                     { label: 'Imposto Residencial (£/mês)', value: regPropTaxInput, setter: setRegPropTaxInput, step: 10, max: 5000, min: 0 },
                     { label: 'Taxas de Serviços (£)', value: regServiceFeeInput, setter: setRegServiceFeeInput, step: 25, max: 10000, min: 0 },
                   ].map((field) => (
-                    <div key={field.label} className="rounded-xl bg-[#172554] border border-blue-400/20 p-3 space-y-2">
+                    <div key={field.label} className="rounded-xl bg-[#182C61]/85 border border-blue-400/20 p-3 space-y-2">
                       <label className="text-[11px] font-semibold text-slate-300 block">{field.label}</label>
                       <div className="flex items-center gap-1.5">
                         <button
@@ -1807,7 +1823,7 @@ export function DevolvedExecutivePanel({
                           disabled={busy}
                           value={field.value}
                           onChange={(e) => field.setter(e.target.value)}
-                          className="w-full min-w-0 px-2.5 py-1.5 rounded-lg bg-[#172554] border border-blue-400/25 text-center font-mono-num font-bold text-white text-sm outline-none focus:border-amber-400/70"
+                          className="w-full min-w-0 px-2.5 py-1.5 rounded-lg bg-[#182C61]/85 border border-blue-400/25 text-center font-mono-num font-bold text-white text-sm outline-none focus:border-amber-400/70"
                         />
                         <button
                           type="button"
@@ -1826,7 +1842,7 @@ export function DevolvedExecutivePanel({
                   value={regTaxReason}
                   onChange={(e) => setRegTaxReason(e.target.value)}
                   placeholder={`Justificativa fiscal para ${nat.name}...`}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#172554] border border-blue-400/25 text-xs text-white placeholder:text-slate-400 outline-none focus:border-amber-400/70"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#182C61]/85 border border-blue-400/25 text-xs text-white placeholder:text-slate-400 outline-none focus:border-amber-400/70"
                 />
                 <button
                   type="button"
@@ -1839,7 +1855,7 @@ export function DevolvedExecutivePanel({
                 </button>
               </div>
             ) : (
-              <div className="rounded-xl bg-[#172554] border border-amber-400/25 p-4 flex items-start gap-3">
+              <div className="rounded-xl bg-[#182C61]/85 border border-amber-400/25 p-4 flex items-start gap-3">
                 <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center shrink-0 mt-0.5">
                   <ShieldCheck className="w-4 h-4 text-amber-400" />
                 </div>

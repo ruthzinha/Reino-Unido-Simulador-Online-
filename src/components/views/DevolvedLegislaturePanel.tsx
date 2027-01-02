@@ -439,7 +439,7 @@ export function DevolvedLegislaturePanel({
 
       {/* Indicadores compactos em 3 colunas (sem empilhar no mobile) */}
       <div className="grid grid-cols-3 gap-2 sm:gap-3 text-xs">
-        <div className="p-2.5 sm:p-3.5 rounded-2xl bg-[#172554] border border-amber-400/25 min-w-0">
+        <div className="p-2.5 sm:p-3.5 rounded-2xl bg-[#182C61]/85 border border-amber-400/25 min-w-0">
           <div className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-amber-300 leading-tight">
             Presidência
           </div>
@@ -447,7 +447,7 @@ export function DevolvedLegislaturePanel({
             {natState.presidingOfficerName || 'Cargo Vago'}
           </div>
         </div>
-        <div className="p-2.5 sm:p-3.5 rounded-2xl bg-[#172554] border border-sky-400/25 min-w-0">
+        <div className="p-2.5 sm:p-3.5 rounded-2xl bg-[#182C61]/85 border border-sky-400/25 min-w-0">
           <div className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-sky-300 leading-tight">
             Vice-Presidência
           </div>
@@ -455,7 +455,7 @@ export function DevolvedLegislaturePanel({
             {natState.vicePresidingOfficerName || 'Cargo Vago'}
           </div>
         </div>
-        <div className="p-2.5 sm:p-3.5 rounded-2xl bg-[#172554] border border-blue-400/25 min-w-0">
+        <div className="p-2.5 sm:p-3.5 rounded-2xl bg-[#182C61]/85 border border-blue-400/25 min-w-0">
           <div className="text-[9.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-slate-300 leading-tight">
             Bancada &amp; Sede
           </div>
@@ -493,8 +493,8 @@ export function DevolvedLegislaturePanel({
               onClick={() => setLegTab(item.id)}
               className={`rounded-xl px-2 py-2.5 flex items-center justify-center gap-1.5 border transition-all text-center ${
                 active
-                  ? 'bg-[#172554] border-[#d4af37] ring-1 ring-[#d4af37]/45 shadow-md text-[#f3d479]'
-                  : 'bg-[#172554]/80 border-blue-400/20 hover:border-blue-300/45 text-slate-200'
+                  ? 'bg-[#182C61]/85 border-[#d4af37] ring-1 ring-[#d4af37]/45 shadow-md text-[#f3d479]'
+                  : 'bg-[#182C61]/85/80 border-blue-400/20 hover:border-blue-300/45 text-slate-200'
               }`}
             >
               <span className={`w-6 h-6 rounded-lg ${item.bgTint} flex items-center justify-center shrink-0`}>

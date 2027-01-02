@@ -101,14 +101,14 @@ export function DirectoryModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#0F1A3B]/75 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-[#122354]/85 backdrop-blur-xs flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div
         className="bg-[var(--card)] border border-[var(--line)] rounded-3xl max-w-lg w-full max-h-[82vh] flex flex-col overflow-hidden shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-5 py-4 border-b border-[var(--line)] bg-[#172554] space-y-3">
+        <div className="px-5 py-4 border-b border-[var(--line)] bg-[#182C61]/85 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-display text-lg font-bold text-white">
               Buscar & Diretório
@@ -293,7 +293,7 @@ export function DirectoryModal({
         </div>
 
         {(onNavigateService || onOpenTutorial) && (
-          <div className="px-4 py-3 border-t border-[#d4af37]/25 bg-[#172554] shrink-0">
+          <div className="px-4 py-3 border-t border-[#d4af37]/25 bg-[#182C61]/85 shrink-0">
             <div className="text-[10px] font-bold uppercase tracking-wider text-[#d4af37] mb-2">
               Serviços & Central
             </div>
@@ -305,7 +305,7 @@ export function DirectoryModal({
                     onClose();
                     onNavigateService('notary');
                   }}
-                  className="p-2 rounded-xl bg-[#172554] hover:bg-[#1e3a8a] border border-blue-400/20 flex flex-col items-center gap-1 text-[10px] font-semibold text-slate-100 transition-colors"
+                  className="p-2 rounded-xl bg-[#182C61]/85 hover:bg-[#1e3a8a] border border-blue-400/20 flex flex-col items-center gap-1 text-[10px] font-semibold text-slate-100 transition-colors"
                 >
                   <FileText className="w-4 h-4 text-teal-400" />
                   <span className="text-center leading-tight">Cartório</span>
@@ -318,7 +318,7 @@ export function DirectoryModal({
                     onClose();
                     onNavigateService('rankings');
                   }}
-                  className="p-2 rounded-xl bg-[#172554] hover:bg-[#1e3a8a] border border-blue-400/20 flex flex-col items-center gap-1 text-[10px] font-semibold text-slate-100 transition-colors"
+                  className="p-2 rounded-xl bg-[#182C61]/85 hover:bg-[#1e3a8a] border border-blue-400/20 flex flex-col items-center gap-1 text-[10px] font-semibold text-slate-100 transition-colors"
                 >
                   <Award className="w-4 h-4 text-amber-400" />
                   <span className="text-center leading-tight">Rankings</span>
@@ -331,7 +331,7 @@ export function DirectoryModal({
                     onClose();
                     onOpenTutorial();
                   }}
-                  className="p-2 rounded-xl bg-[#172554] hover:bg-[#1e3a8a] border border-blue-400/20 flex flex-col items-center gap-1 text-[10px] font-semibold text-slate-100 transition-colors"
+                  className="p-2 rounded-xl bg-[#182C61]/85 hover:bg-[#1e3a8a] border border-blue-400/20 flex flex-col items-center gap-1 text-[10px] font-semibold text-slate-100 transition-colors"
                 >
                   <BookOpen className="w-4 h-4 text-sky-400" />
                   <span className="text-center leading-tight">Como Jogar</span>
@@ -344,7 +344,7 @@ export function DirectoryModal({
                     onClose();
                     onNavigateService('hub');
                   }}
-                  className="p-2 rounded-xl bg-[#172554] hover:bg-[#1e3a8a] border border-blue-400/20 flex flex-col items-center gap-1 text-[10px] font-semibold text-slate-100 transition-colors"
+                  className="p-2 rounded-xl bg-[#182C61]/85 hover:bg-[#1e3a8a] border border-blue-400/20 flex flex-col items-center gap-1 text-[10px] font-semibold text-slate-100 transition-colors"
                 >
                   <Settings className="w-4 h-4 text-slate-300" />
                   <span className="text-center leading-tight">Config.</span>

@@ -518,6 +518,7 @@ export interface WorldState {
   cpsComplaints?: CpsComplaint[];
   electoralComplaints?: ElectoralComplaint[];
   policeInquiries?: PoliceInquiry[];
+  ministerialAppointments?: MinisterialAppointment[];
   mandateDurationDays?: number;
   mandateStartedDay?: number;
   mandateDurations?: MandateDurationsConfig;
@@ -1311,6 +1312,51 @@ export interface Election {
   updatedAt?: number;
 }
 
+export type ConstitutionalInstrumentType =
+  | 'seals_of_office'
+  | 'letters_patent'
+  | 'royal_warrant';
+
+export type MinisterialAppointmentStatus =
+  | 'awaiting_deputy_signature'
+  | 'awaiting_royal_assent'
+  | 'sanctioned'
+  | 'revision_requested';
+
+export interface MinisterialAppointment {
+  id: string;
+  scope: 'uk' | NationId;
+  ministryId: string;
+  ministryTitle: string;
+  ministryDepartment: string;
+  nomineeUserId: string;
+  nomineeName: string;
+  nomineeParty: string;
+  recommenderUserId: string;
+  recommenderName: string;
+  recommenderRole: string;
+  holyroodConsent?: boolean;
+  dhondtParty?: string;
+  dhondtQuota?: number;
+  fmSignedByUserId?: string | null;
+  fmSignedByName?: string | null;
+  fmSignedAt?: number | null;
+  dfmSignedByUserId?: string | null;
+  dfmSignedByName?: string | null;
+  dfmSignedAt?: number | null;
+  instrumentType: ConstitutionalInstrumentType;
+  status: MinisterialAppointmentStatus;
+  revisionNote?: string;
+  sanctionedByUserId?: string | null;
+  sanctionedByName?: string | null;
+  sanctionedByGender?: 'masculino' | 'feminino' | 'nao_binario';
+  sanctionedAt?: number | null;
+  gazetteEntryId?: string | null;
+  gameDateLabel: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface GazetteEntry {
   id: string;
   type:
@@ -1327,6 +1373,10 @@ export interface GazetteEntry {
   authorId: string;
   authorName: string;
   nationScope?: 'uk' | NationId;
+  isMinisterialAppointment?: boolean;
+  appointmentId?: string;
+  appointmentScope?: 'uk' | NationId;
+  instrumentType?: ConstitutionalInstrumentType;
   docUrl?: string;
   pdfName?: string;
   pdfDataUrl?: string;

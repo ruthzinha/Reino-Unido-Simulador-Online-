@@ -131,7 +131,7 @@ export function PartyRebellionPanel({
   }
 
   return (
-    <div className="rounded-2xl border border-amber-400/35 bg-gradient-to-br from-[#1b1530] via-[#121F46] to-[#172554] p-5 space-y-4">
+    <div className="rounded-2xl border border-amber-400/35 bg-gradient-to-br from-[#1b1530] via-[#122354] to-[#182C61] p-5 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
           <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
@@ -305,7 +305,7 @@ export function PartyRebellionPanel({
                     className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
                       votedMe
                         ? 'bg-emerald-500/15 border-emerald-400/50'
-                        : 'bg-[#172554]/80 border-white/10'
+                        : 'bg-[#182C61]/85/80 border-white/10'
                     }`}
                   >
                     <div className="min-w-0">
@@ -346,7 +346,7 @@ export function PartyRebellionPanel({
       {motion?.status !== 'open' && leadershipEl?.status !== 'open' && (
         <div className="pt-2 border-t border-white/10 space-y-2.5">
           {!hasActivePmInParty && (
-            <div className="p-3 rounded-xl bg-[#172554] border border-blue-400/20 text-xs text-slate-300">
+            <div className="p-3 rounded-xl bg-[#182C61]/85 border border-blue-400/20 text-xs text-slate-300">
               O Primeiro-Ministro atual não pertence a esta legenda. A Moção de Desconfiança Interna Partidária aplica-se exclusivamente à bancada do partido governista na Câmara dos Comuns.
             </div>
           )}
@@ -358,7 +358,7 @@ export function PartyRebellionPanel({
           )}
 
           {hasActivePmInParty && cooldownLeftMs === 0 && !myIsCommonsMp && (
-            <div className="p-3 rounded-xl bg-[#172554] border border-blue-400/20 text-xs text-slate-300">
+            <div className="p-3 rounded-xl bg-[#182C61]/85 border border-blue-400/20 text-xs text-slate-300">
               Apenas deputados eleitos com assento na Câmara dos Comuns pertencentes a esta bancada podem protocolar e votar uma Moção de Desconfiança Interna contra o Líder.
             </div>
           )}

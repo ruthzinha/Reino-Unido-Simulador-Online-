@@ -225,15 +225,15 @@ export function PartyVoteSplitModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#0F1A3B]/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
+      className="fixed inset-0 z-50 bg-[#122354]/85 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-3xl bg-[#121F46] border border-[#d4af37]/45 text-white shadow-2xl overflow-hidden"
+        className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-3xl bg-[#122354] border border-[#d4af37]/45 text-white shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Cabeçalho */}
-        <div className="px-5 py-4 bg-gradient-to-r from-[#172554] to-[#172554] border-b border-[#d4af37]/30 flex items-center justify-between gap-3 shrink-0">
+        <div className="px-5 py-4 bg-gradient-to-r from-[#182C61] to-[#182C61] border-b border-[#d4af37]/30 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-[#d4af37]/15 border border-[#d4af37]/40 flex items-center justify-center text-[#d4af37] shrink-0">
               <Split className="w-5 h-5" />
@@ -260,7 +260,7 @@ export function PartyVoteSplitModal({
         {/* Corpo */}
         <div className="p-5 overflow-y-auto space-y-4 text-xs flex-1">
           {!activeOpt ? (
-            <div className="p-6 rounded-2xl bg-[#172554] border border-white/10 text-center space-y-2">
+            <div className="p-6 rounded-2xl bg-[#182C61]/85 border border-[#D4AF37]/40 text-center space-y-2">
               <Users className="w-8 h-8 text-[#d4af37]/60 mx-auto" />
               <div className="font-display text-base font-bold text-white">
                 Nenhuma disputa exige divisão estratégica agora
@@ -285,7 +285,7 @@ export function PartyVoteSplitModal({
                     const found = options.find((o) => o.key === nextKey);
                     setSelectedCandidateId(found?.ownCandidates[0]?.userId || '');
                   }}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#172554] border border-[#d4af37]/35 text-xs text-white font-semibold"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#182C61]/85 border border-[#d4af37]/35 text-xs text-white font-semibold"
                 >
                   {options.map((opt) => (
                     <option key={opt.key} value={opt.key}>
@@ -314,7 +314,7 @@ export function PartyVoteSplitModal({
                         className={`p-3 rounded-xl border text-left transition-all flex items-center justify-between gap-2 ${
                           selected
                             ? 'bg-[#d4af37]/20 border-[#d4af37] text-white shadow-xs'
-                            : 'bg-[#172554] border-white/10 text-slate-200 hover:border-[#d4af37]/40'
+                            : 'bg-[#182C61]/85 border-white/10 text-slate-200 hover:border-[#d4af37]/40'
                         }`}
                       >
                         <div className="min-w-0">
@@ -335,7 +335,7 @@ export function PartyVoteSplitModal({
                     className={`p-3 rounded-xl border text-left transition-all ${
                       selectedCandidateId === '__CLEAR__'
                         ? 'bg-rose-500/20 border-rose-400 text-rose-100'
-                        : 'bg-[#172554] border-white/10 text-slate-300 hover:border-white/25'
+                        : 'bg-[#182C61]/85 border-white/10 text-slate-300 hover:border-white/25'
                     }`}
                   >
                     <div className="font-bold">Remover designação (Livre)</div>
@@ -359,7 +359,7 @@ export function PartyVoteSplitModal({
                       className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border ${
                         memberFilter === 'all'
                           ? 'bg-[#d4af37] text-[#0b1120] border-[#d4af37]'
-                          : 'bg-[#172554] text-slate-300 border-white/15'
+                          : 'bg-[#182C61]/85 text-slate-300 border-white/15'
                       }`}
                     >
                       Todos ({eligibleVoters.length})
@@ -370,7 +370,7 @@ export function PartyVoteSplitModal({
                       className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border ${
                         memberFilter === 'unassigned'
                           ? 'bg-[#d4af37] text-[#0b1120] border-[#d4af37]'
-                          : 'bg-[#172554] text-slate-300 border-white/15'
+                          : 'bg-[#182C61]/85 text-slate-300 border-white/15'
                       }`}
                     >
                       Não atribuídos ({eligibleVoters.filter((m) => !splitsForHouse[m.userId]).length})
@@ -386,13 +386,13 @@ export function PartyVoteSplitModal({
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
                       placeholder="Filtrar filiado por nome ou cargo..."
-                      className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-[#172554] border border-white/15 text-xs text-white placeholder:text-slate-500"
+                      className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-[#182C61]/85 border border-[#D4AF37]/40 text-xs text-white placeholder:text-slate-500"
                     />
                   </div>
                   <button
                     type="button"
                     onClick={handleSelectAllVisible}
-                    className="px-2.5 py-1.5 rounded-lg bg-[#172554] hover:bg-white/10 border border-[#d4af37]/35 text-[#f5d77a] text-[11px] font-bold"
+                    className="px-2.5 py-1.5 rounded-lg bg-[#182C61]/85 hover:bg-white/10 border border-[#d4af37]/35 text-[#f5d77a] text-[11px] font-bold"
                   >
                     Selecionar Todos
                   </button>
@@ -407,7 +407,7 @@ export function PartyVoteSplitModal({
 
                 <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
                   {visibleVoters.length === 0 ? (
-                    <div className="p-4 rounded-xl bg-[#172554]/60 border border-white/10 text-center text-slate-400">
+                    <div className="p-4 rounded-xl bg-[#182C61]/85/60 border border-[#D4AF37]/40 text-center text-slate-400">
                       Nenhum filiado apto corresponde a este filtro.
                     </div>
                   ) : (
@@ -431,7 +431,7 @@ export function PartyVoteSplitModal({
                               ? 'bg-[#d4af37]/10 border-[#d4af37]/30 opacity-90 cursor-default'
                               : checked
                               ? 'bg-[#d4af37]/15 border-[#d4af37]/60'
-                              : 'bg-[#172554]/80 border-white/10 hover:border-white/25'
+                              : 'bg-[#182C61]/85/80 border-white/10 hover:border-white/25'
                           }`}
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
@@ -490,7 +490,7 @@ export function PartyVoteSplitModal({
         </div>
 
         {/* Rodapé */}
-        <div className="px-5 py-3.5 bg-[#172554] border-t border-white/10 flex flex-wrap items-center justify-end gap-2 shrink-0">
+        <div className="px-5 py-3.5 bg-[#182C61]/85 border-t border-white/10 flex flex-wrap items-center justify-end gap-2 shrink-0">
           <button
             type="button"
             onClick={onClose}

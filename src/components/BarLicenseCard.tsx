@@ -760,7 +760,7 @@ export function ExpandedBarLicenseModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[660px] my-auto rounded-2xl bg-[#172554] border border-[#C9A227]/55 shadow-[0_28px_80px_rgba(0,0,0,0.65)] p-4 sm:p-5 space-y-4"
+        className="w-full max-w-[660px] my-auto rounded-2xl bg-[#182C61]/85 border border-[#C9A227]/55 shadow-[0_28px_80px_rgba(0,0,0,0.65)] p-4 sm:p-5 space-y-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3 border-b border-[#C9A227]/30 pb-3">
@@ -783,7 +783,7 @@ export function ExpandedBarLicenseModal({
         {/* Alternador Frente / Verso + Assinatura Presidencial */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div
-            className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#121F46] border border-[#C9A227]/35"
+            className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#122354] border border-[#C9A227]/35"
             role="tablist"
             aria-label="Lado da Carteira Profissional"
           >
@@ -794,7 +794,7 @@ export function ExpandedBarLicenseModal({
               onClick={() => setSide('front')}
               className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
                 side === 'front'
-                  ? 'bg-[#D4AF37] text-[#101B3D]'
+                  ? 'bg-[#D4AF37] text-[#122354]'
                   : 'text-slate-300 hover:text-white hover:bg-white/5'
               }`}
             >
@@ -807,7 +807,7 @@ export function ExpandedBarLicenseModal({
               onClick={() => setSide('back')}
               className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
                 side === 'back'
-                  ? 'bg-[#D4AF37] text-[#101B3D]'
+                  ? 'bg-[#D4AF37] text-[#122354]'
                   : 'text-slate-300 hover:text-white hover:bg-white/5'
               }`}
             >
@@ -823,7 +823,7 @@ export function ExpandedBarLicenseModal({
                 onClick={() => {
                   void onSign?.();
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#D4AF37] hover:bg-[#E8C966] disabled:opacity-50 text-[#101B3D] text-xs font-bold transition-colors whitespace-nowrap shadow-sm"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#D4AF37] hover:bg-[#E8C966] disabled:opacity-50 text-[#122354] text-xs font-bold transition-colors whitespace-nowrap shadow-sm"
               >
                 <PenLine className="w-3.5 h-3.5" />
                 <span>{signing ? 'Assinando...' : 'Assinar Carteira'}</span>
@@ -921,7 +921,7 @@ export function BarLicenseCard({
               onClick={() => {
                 void onSign?.();
               }}
-              className="px-3.5 py-1.5 rounded-xl bg-[#D4AF37] hover:bg-[#E8C966] disabled:opacity-50 text-[#101B3D] text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-colors"
+              className="px-3.5 py-1.5 rounded-xl bg-[#D4AF37] hover:bg-[#E8C966] disabled:opacity-50 text-[#122354] text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-colors"
             >
               <PenLine className="w-3.5 h-3.5" />
               <span>{signing ? 'Assinando...' : 'Assinar Carteira'}</span>

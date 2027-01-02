@@ -49,6 +49,10 @@ import {
   fsAppointNotaryStaff,
   fsAppointRegionalDeputyFM,
   fsAppointRegionalMinister,
+  fsSubmitMinisterialAppointment,
+  fsCosignNiMinisterialAppointment,
+  fsSanctionMinisterialAppointment,
+  fsRequestMinisterialAppointmentRevision,
   fsApplySavingsYield,
   fsAppointUniversityStaff,
   fsAuthorizeCompany,
@@ -2769,4 +2773,29 @@ export function declareGovernmentSupport(leaderUserId: string): Promise<GameSnap
 
 export function checkAutoResolvePmSuccession(): Promise<GameSnapshot | null> {
   return fsCheckAutoResolvePmSuccession();
+}
+
+export function submitMinisterialAppointment(payload: {
+  scope: 'uk' | NationId;
+  ministryId: string;
+  nomineeUserId: string;
+  holyroodConsent?: boolean;
+  dhondtParty?: string;
+}): Promise<GameSnapshot> {
+  return fsSubmitMinisterialAppointment(payload);
+}
+
+export function cosignNiMinisterialAppointment(appointmentId: string): Promise<GameSnapshot> {
+  return fsCosignNiMinisterialAppointment(appointmentId);
+}
+
+export function sanctionMinisterialAppointment(appointmentId: string): Promise<GameSnapshot> {
+  return fsSanctionMinisterialAppointment(appointmentId);
+}
+
+export function requestMinisterialAppointmentRevision(
+  appointmentId: string,
+  note: string
+): Promise<GameSnapshot> {
+  return fsRequestMinisterialAppointmentRevision(appointmentId, note);
 }

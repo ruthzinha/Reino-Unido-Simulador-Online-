@@ -368,7 +368,7 @@ export function ProfileDocumentsSection({
             className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors border ${
               activeTab === 'docs'
                 ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-xs'
-                : 'bg-[#121F46]/45 text-blue-100/85 border-white/15 hover:bg-white/10 hover:text-white'
+                : 'bg-[#122354]/45 text-blue-100/85 border-white/15 hover:bg-white/10 hover:text-white'
             }`}
           >
             <FileCheck2 className="w-3.5 h-3.5" />
@@ -384,7 +384,7 @@ export function ProfileDocumentsSection({
             className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors border ${
               activeTab === 'diplomas'
                 ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-xs'
-                : 'bg-[#121F46]/45 text-blue-100/85 border-white/15 hover:bg-white/10 hover:text-white'
+                : 'bg-[#122354]/45 text-blue-100/85 border-white/15 hover:bg-white/10 hover:text-white'
             }`}
           >
             <GraduationCap className="w-3.5 h-3.5" />
@@ -408,7 +408,7 @@ export function ProfileDocumentsSection({
           </div>
 
           {!identityDoc && (
-            <div className="px-4 py-3 rounded-2xl bg-[#121F46]/55 border border-[#D4AF37]/30 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+            <div className="px-4 py-3 rounded-2xl bg-[#122354]/55 border border-[#D4AF37]/30 flex flex-wrap items-center justify-between gap-2.5 text-xs">
               <div className="flex items-center gap-2 min-w-0 text-amber-100/90">
                 <ShieldCheck className="w-4 h-4 text-[#F2D388] shrink-0" />
                 <span className="font-semibold">
@@ -428,7 +428,7 @@ export function ProfileDocumentsSection({
           )}
 
           {linkedNotaryDocs.length === 0 ? (
-            <div className="p-5 rounded-2xl bg-[#121F46]/45 border border-amber-300/20 text-xs text-blue-100/85 space-y-1.5">
+            <div className="p-5 rounded-2xl bg-[#122354]/45 border border-amber-300/20 text-xs text-blue-100/85 space-y-1.5">
               <div className="font-display font-bold text-sm text-amber-200">
                 Nenhum documento emitido no Cartório Real
               </div>
@@ -471,7 +471,7 @@ export function ProfileDocumentsSection({
                 return (
                   <div
                     key={doc.id}
-                    className="rounded-xl bg-gradient-to-br from-[#121F46] via-[#172554] to-[#122E6B] border border-[#D4AF37]/45 hover:border-[#D4AF37]/80 p-3.5 space-y-2.5 text-white shadow-md transition-colors flex flex-col justify-between"
+                    className="rounded-xl bg-gradient-to-br from-[#122354] via-[#182C61] to-[#122E6B] border border-[#D4AF37]/45 hover:border-[#D4AF37]/80 p-3.5 space-y-2.5 text-white shadow-md transition-colors flex flex-col justify-between"
                   >
                     <div className="space-y-2">
                       <div className="flex items-start justify-between gap-2 pb-2 border-b border-white/15">
@@ -604,7 +604,7 @@ export function ProfileDocumentsSection({
             </h4>
 
             {!isBarApproved && legacyCourses.length === 0 ? (
-              <div className="p-4 rounded-2xl bg-[#121F46]/40 border border-white/10 text-xs text-blue-100/75">
+              <div className="p-4 rounded-2xl bg-[#122354]/40 border border-white/10 text-xs text-blue-100/75">
                 Nenhuma carteirinha ou ordem registrada até o momento.
               </div>
             ) : (
@@ -658,7 +658,7 @@ export function ProfileDocumentsSection({
                           )}, devidamente averbada nos assentos educacionais do Reino Unido.`,
                         })
                       }
-                      className="group text-left rounded-xl bg-gradient-to-br from-[#121F46] via-[#172554] to-[#122E6B] hover:border-[#D4AF37]/80 border border-[#D4AF37]/45 p-3.5 flex flex-col gap-2.5 transition-colors shadow-md"
+                      className="group text-left rounded-xl bg-gradient-to-br from-[#122354] via-[#182C61] to-[#122E6B] hover:border-[#D4AF37]/80 border border-[#D4AF37]/45 p-3.5 flex flex-col gap-2.5 transition-colors shadow-md"
                     >
                       <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/15">
                         <div className="flex items-center gap-2 min-w-0">
@@ -699,7 +699,7 @@ export function ProfileDocumentsSection({
             </h4>
 
             {diplomas.length === 0 ? (
-              <div className="p-4 rounded-2xl bg-[#121F46]/40 border border-white/10 text-xs text-blue-100/75">
+              <div className="p-4 rounded-2xl bg-[#122354]/40 border border-white/10 text-xs text-blue-100/75">
                 Nenhum diploma universitário oficial emitido até o momento.
               </div>
             ) : (
@@ -709,7 +709,7 @@ export function ProfileDocumentsSection({
                     key={dip.id}
                     type="button"
                     onClick={() => setDiplomaModal(dip)}
-                    className="group text-left rounded-xl bg-gradient-to-br from-[#121F46] via-[#172554] to-[#122E6B] hover:border-[#D4AF37]/80 border border-[#D4AF37]/45 p-3.5 flex flex-col gap-2.5 transition-colors shadow-md"
+                    className="group text-left rounded-xl bg-gradient-to-br from-[#122354] via-[#182C61] to-[#122E6B] hover:border-[#D4AF37]/80 border border-[#D4AF37]/45 p-3.5 flex flex-col gap-2.5 transition-colors shadow-md"
                   >
                     <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/15">
                       <div className="flex items-center gap-2 min-w-0">
@@ -834,11 +834,11 @@ export function ProfileDocumentsSection({
       {/* Modal de Confirmação de Exclusão de Certidão */}
       {confirmDeleteDoc && onDeleteCertificate && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1A3B]/75 backdrop-blur-xs p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#122354]/85 backdrop-blur-xs p-4"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-md rounded-2xl bg-[#121F46] border border-[#d4af37]/45 p-5 space-y-4 text-white shadow-2xl">
+          <div className="w-full max-w-md rounded-2xl bg-[#122354] border border-[#d4af37]/45 p-5 space-y-4 text-white shadow-2xl">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-rose-500/20 border border-rose-400/40 flex items-center justify-center shrink-0">
                 <Trash2 className="w-5 h-5 text-rose-300" />

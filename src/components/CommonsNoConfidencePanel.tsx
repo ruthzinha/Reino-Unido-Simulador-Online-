@@ -98,7 +98,7 @@ export function CommonsNoConfidencePanel({
   }
 
   return (
-    <div className="rounded-2xl border border-sky-400/30 bg-gradient-to-br from-[#0f1d42] via-[#121F46] to-[#172554] p-5 space-y-4">
+    <div className="rounded-2xl border border-sky-400/30 bg-gradient-to-br from-[#0f1d42] via-[#122354] to-[#182C61] p-5 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
           <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-300">
@@ -395,7 +395,7 @@ export function CommonsNoConfidencePanel({
       {motion?.status !== 'open' && formation?.status !== 'open' && (
         <div className="pt-2 border-t border-white/10 space-y-2.5">
           {!world.pmUserId && (
-            <div className="p-3 rounded-xl bg-[#172554] border border-blue-400/20 text-xs text-slate-300">
+            <div className="p-3 rounded-xl bg-[#182C61]/85 border border-blue-400/20 text-xs text-slate-300">
               Não há Primeiro-Ministro ativo no momento (cargo vago). Moções de desconfiança contra o Governo só podem ser abertas quando há um Primeiro-Ministro empossado.
             </div>
           )}
@@ -413,7 +413,7 @@ export function CommonsNoConfidencePanel({
           )}
 
           {Boolean(world.pmUserId) && !world.parliamentDissolved && cooldownLeftMs === 0 && !myIsCommonsMp && !isRoyalAdmin && (
-            <div className="p-3 rounded-xl bg-[#172554] border border-blue-400/20 text-xs text-slate-300">
+            <div className="p-3 rounded-xl bg-[#182C61]/85 border border-blue-400/20 text-xs text-slate-300">
               Apenas os <strong>7 deputados (MPs) eleitos</strong> com assento na Câmara dos Comuns têm a prerrogativa constitucional de protocolar e votar moções de desconfiança contra o Governo.
             </div>
           )}

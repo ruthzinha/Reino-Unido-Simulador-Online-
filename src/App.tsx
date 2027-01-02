@@ -86,8 +86,9 @@ import { FloatingVoiceBar, VoiceProvider } from './contexts/VoiceContext';
 import {
   CrownSvg,
   NewYear2027SideMarginsOverlay,
-  UnionJackSvg,
+  UkNationalEmblemSvg,
 } from './components/UkSymbols';
+import ukTopbarBg from './assets/images/uk_topbar_london_jan_1798896784399.jpg';
 import { HomeView } from './components/views/HomeView';
 import { PowersView } from './components/views/PowersView';
 import { ElectionsView } from './components/views/ElectionsView';
@@ -1192,7 +1193,7 @@ function ReinoUnidoApp() {
 
   if (bannedRecord) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-6 bg-[#121F46]">
+      <div className="min-h-screen flex items-center justify-center p-6 bg-[#122354]">
         <div className="max-w-md w-full bg-[#111b31] border border-rose-500/50 rounded-3xl p-6 sm:p-7 space-y-4 text-center shadow-2xl">
           <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-500/15 border border-rose-400/40 flex items-center justify-center">
             <Ban className="w-7 h-7 text-rose-400" />
@@ -1203,7 +1204,7 @@ function ReinoUnidoApp() {
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
             O endereço <strong className="text-rose-200 break-all">{bannedRecord.email}</strong> foi banido permanentemente do Reino Unido e não pode acessar nem criar novas contas.
           </p>
-          <div className="rounded-2xl bg-[#121F46]/50 border border-rose-500/30 p-3.5 text-left space-y-1.5 text-xs">
+          <div className="rounded-2xl bg-[#122354]/50 border border-rose-500/30 p-3.5 text-left space-y-1.5 text-xs">
             <div>
               <span className="text-slate-400">Motivo: </span>
               <span className="text-white font-medium">{bannedRecord.motivo || 'Violação grave das diretrizes da Coroa'}</span>
@@ -1302,7 +1303,7 @@ function ReinoUnidoApp() {
     const suspensionReason = getSuspensionReasonText(me);
     const releaseDateText = formatDateTimePtBR(me.suspensoAte);
     return (
-      <div className="min-h-screen flex items-center justify-center p-6 bg-[#121F46]">
+      <div className="min-h-screen flex items-center justify-center p-6 bg-[#122354]">
         <div className="max-w-md w-full bg-[#111b31] border border-amber-400/50 rounded-3xl p-6 sm:p-7 space-y-4 text-center shadow-2xl">
           <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center">
             <ShieldAlert className="w-7 h-7 text-amber-300" />
@@ -1310,7 +1311,7 @@ function ReinoUnidoApp() {
           <h2 className="font-display text-xl sm:text-2xl font-bold text-white">
             Conta Suspensa Temporariamente
           </h2>
-          <p className="text-xs sm:text-sm text-amber-100 leading-relaxed bg-[#121F46]/45 border border-amber-400/25 rounded-2xl p-4">
+          <p className="text-xs sm:text-sm text-amber-100 leading-relaxed bg-[#122354]/45 border border-amber-400/25 rounded-2xl p-4">
             Sua conta está suspensa por {suspensionDays} dias. Motivo: {suspensionReason}. Seu acesso será liberado em: {releaseDateText}
           </p>
           {me.suspensoAte && me.suspensoAte > 0 && (
@@ -1385,8 +1386,18 @@ function ReinoUnidoApp() {
       {/* Lateral New Year 2027 decoration ONLY on general app shell/social screens (never inside State Institutions) */}
       {tab !== 'powers' && <NewYear2027SideMarginsOverlay />}
 
-      {/* Governa-style Deep Royal Navy Topbar with Gold Bottom Border */}
-      <header className="sticky top-0 z-30 bg-[#172554]/96 backdrop-blur-md border-b-[3px] border-[#E0AE49] shadow-md overflow-hidden">
+      {/* Official British Royal Blue Top Bar with Full-Width Continuous January London Photo & Thin Gold Line */}
+      <header className="sticky top-0 z-30 bg-[#122354] border-b border-[#D4AF37]/60 shadow-md overflow-hidden">
+        <img
+          src={ukTopbarBg}
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-[center_42%] opacity-[0.17]"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[#122354]/30"
+        />
         <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-4 relative z-20">
           {/* Esquerda: Metade dos ícones e ações */}
           <div className="flex items-center justify-start gap-1.5 sm:gap-2 min-w-0">
@@ -1437,20 +1448,18 @@ function ReinoUnidoApp() {
             )}
           </div>
 
-          {/* Centro Exato: Bandeira Circular + Título "Reino Unido" + Data/Hora de Londres */}
+          {/* Centro Exato: Emblema Nacional do Reino Unido (Union Jack + Ouro + Louros) + Título + Data/Hora */}
           <button
             type="button"
             onClick={() => navigateToRoot('home')}
-            className="flex items-center justify-center gap-2 sm:gap-2.5 text-left whitespace-nowrap shrink-0 px-1 group"
+            className="flex items-center justify-center gap-1.5 sm:gap-2 text-left whitespace-nowrap shrink-0 px-1 group"
           >
-            <div className="w-9 h-9 rounded-full border-2 border-[#E0AE49]/85 overflow-hidden shadow-sm shrink-0 bg-[#012169]">
-              <UnionJackSvg circular className="w-full h-full object-cover" />
-            </div>
+            <UkNationalEmblemSvg className="w-11 h-10 sm:w-12 sm:h-11" />
             <div className="flex flex-col items-start leading-none">
-              <span className="font-display text-sm sm:text-lg font-bold tracking-tight text-white group-hover:text-amber-200 transition-colors leading-none">
+              <span className="font-display text-sm sm:text-lg font-bold tracking-tight text-white group-hover:text-amber-200 transition-colors leading-none drop-shadow-sm">
                 Reino Unido
               </span>
-              <span className="text-[9px] sm:text-[10px] font-mono-num text-amber-200/85 mt-0.5 leading-none">
+              <span className="text-[9px] sm:text-[10px] font-mono-num text-amber-200/90 mt-0.5 leading-none">
                 {clock}
               </span>
             </div>
@@ -1508,7 +1517,7 @@ function ReinoUnidoApp() {
               <button
                 type="button"
                 onClick={() => navigateTo('more', 'profile')}
-                className="px-2.5 sm:px-3 py-1.5 rounded-full bg-[#172554] hover:bg-[#17336B] border border-[#D4AF37]/45 text-[#E8C966] text-[11px] sm:text-xs font-bold whitespace-nowrap shrink-0 transition-colors"
+                className="px-2.5 sm:px-3 py-1.5 rounded-full bg-[#182C61]/85 hover:bg-[#1E3779] border border-[#D4AF37]/45 text-[#E8C966] text-[11px] sm:text-xs font-bold whitespace-nowrap shrink-0 transition-colors"
               >
                 <span className="sm:hidden">Perfil</span>
                 <span className="hidden sm:inline">Meu Perfil</span>
@@ -1518,7 +1527,7 @@ function ReinoUnidoApp() {
         </div>
 
         {/* Barra de Navegação Desktop Centralizada */}
-        <nav className="hidden md:flex items-center justify-center gap-5 lg:gap-7 border-t border-white/10 bg-[#121F46]/90 h-10 px-6 text-xs font-medium relative z-20">
+        <nav className="hidden md:flex items-center justify-center gap-5 lg:gap-7 border-t border-[#D4AF37]/25 bg-[#122354]/92 h-10 px-6 text-xs font-medium relative z-20">
           {[
             { id: 'home', label: 'Início' },
             { id: 'powers', label: 'Poderes' },
@@ -1546,7 +1555,7 @@ function ReinoUnidoApp() {
 
       {/* Persistent Banner if player temporarily dismissed the Royal PM Invitation */}
       {hasPendingPmInvite && !showPmInviteModal && (
-        <div className="bg-gradient-to-r from-amber-600/30 via-amber-500/25 to-[#172554] border-b border-amber-400/60 px-4 py-2.5 text-xs text-amber-100">
+        <div className="bg-gradient-to-r from-amber-600/30 via-amber-500/25 to-[#182C61] border-b border-amber-400/60 px-4 py-2.5 text-xs text-amber-100">
           <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-2 font-semibold">
               <CrownSvg className="w-4 h-4 shrink-0" />
@@ -1627,7 +1636,7 @@ function ReinoUnidoApp() {
               <CrownSvg className="w-4 h-4 shrink-0" />
               <span>
                 <strong>Código Real da Administração:</strong>{' '}
-                <code className="font-mono-num px-2 py-0.5 rounded bg-[#121F46]/55 text-amber-300 font-bold select-all">
+                <code className="font-mono-num px-2 py-0.5 rounded bg-[#122354]/55 text-amber-300 font-bold select-all">
                   {recoveryCode}
                 </code>{' '}
                 — Guarde este código caso queira entrar como Família Real em outro dispositivo.
@@ -1645,7 +1654,11 @@ function ReinoUnidoApp() {
       )}
 
       {/* Main Content */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 lg:py-6 pb-28 md:pb-12">
+      <main
+        className={`flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pb-28 md:pb-12 ${
+          tab === 'home' ? 'pt-[10px]' : 'pt-4 lg:pt-5'
+        }`}
+      >
         {tab === 'more' &&
           Boolean(subTarget) &&
           subTarget !== 'hub' &&
@@ -1656,7 +1669,7 @@ function ReinoUnidoApp() {
             <button
               type="button"
               onClick={navigateBack}
-              className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-[#172554] hover:bg-[#132248] border border-[#d4af37]/60 text-[#d4af37] hover:text-[#f5d77a] text-xs font-bold shadow-sm transition-all"
+              className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-[#182C61]/85 hover:bg-[#1E3779] border border-[#D4AF37]/50 text-[#D4AF37] hover:text-[#f5d77a] text-xs font-bold shadow-sm transition-all"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Voltar</span>
@@ -1770,6 +1783,7 @@ function ReinoUnidoApp() {
           <GazetteView
             world={world}
             me={me}
+            citizens={visibleCitizens}
             gazette={gazette}
             isRoyalAdmin={isRoyalAdmin}
             sessionToken={sessionToken}
@@ -1823,7 +1837,7 @@ function ReinoUnidoApp() {
       {/* Mobile Bottom Navigation — Exact Order: [Início] | [Poderes] | [Rede] | [+] | [Eleições] | [Gazeta] | [Nações & Regiões] */}
       <nav
         aria-label="Navegação principal"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#172554]/98 backdrop-blur-lg border-t border-[#D4AF37]/30 grid grid-cols-7 items-end shadow-[0_-6px_24px_rgba(16,27,61,0.55)] pb-[env(safe-area-inset-bottom)]"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#122354]/96 backdrop-blur-lg border-t border-[#D4AF37]/40 grid grid-cols-7 items-end shadow-[0_-6px_24px_rgba(8,18,52,0.5)] pb-[env(safe-area-inset-bottom)]"
       >
         {[
           { id: 'home', label: 'Início', icon: Home },
@@ -1875,7 +1889,7 @@ function ReinoUnidoApp() {
             onClick={() => setCreateOpen(true)}
             aria-label="Nova publicação"
             title="Nova publicação"
-            className="w-11 h-11 -mt-4 rounded-full bg-gradient-to-br from-[#F2D16B] via-[#D4AF37] to-[#B89225] text-[#101B3D] border-2 border-[#172554] shadow-[0_6px_18px_rgba(212,175,55,0.45)] flex items-center justify-center active:scale-95 transition-transform"
+            className="w-11 h-11 -mt-4 rounded-full bg-gradient-to-br from-[#F2D16B] via-[#D4AF37] to-[#B89225] text-[#122354] border-2 border-[#122354] shadow-[0_6px_18px_rgba(212,175,55,0.45)] flex items-center justify-center active:scale-95 transition-transform"
           >
             <Plus className="w-6 h-6" strokeWidth={2.75} />
           </button>
@@ -1964,14 +1978,14 @@ function ReinoUnidoApp() {
       {/* Notifications Drawer Modal */}
       {notificationsOpen && (
         <div
-          className="fixed inset-0 z-50 bg-[#0F1A3B]/75 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#122354]/85 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setNotificationsOpen(false)}
         >
           <div
-            className="bg-[var(--card)] border border-[var(--line)] rounded-3xl max-w-md w-full max-h-[80vh] flex flex-col overflow-hidden shadow-2xl"
+            className="bg-[#182C61]/95 backdrop-blur-md border border-[#D4AF37]/40 rounded-3xl max-w-md w-full max-h-[80vh] flex flex-col overflow-hidden shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-4 bg-[#172554] border-b border-[var(--line)] flex items-center justify-between">
+            <div className="px-5 py-4 bg-[#122354] border-b border-[#D4AF37]/35 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Bell className="w-4 h-4 text-amber-300" />
                 <h3 className="font-display text-lg font-bold text-white">Notificações do Reino</h3>
@@ -2005,7 +2019,7 @@ function ReinoUnidoApp() {
                         className={`w-full text-left p-2.5 rounded-xl border transition-colors flex items-start justify-between gap-2 ${
                           isUnread
                             ? 'bg-[#D4AF37]/15 border-[#D4AF37]/50 hover:bg-[#D4AF37]/25'
-                            : 'bg-[#172554]/60 border-white/10 hover:bg-white/10'
+                            : 'bg-[#182C61]/85/60 border-white/10 hover:bg-white/10'
                         }`}
                       >
                         <div className="min-w-0">
@@ -2153,7 +2167,7 @@ function ReinoUnidoApp() {
 
       {/* Toast Notification */}
       {toastMsg && (
-        <div className="fixed bottom-16 md:bottom-6 right-4 z-50 px-4 py-2.5 rounded-xl bg-[#172554] text-white text-xs font-medium shadow-lg border border-amber-400/40">
+        <div className="fixed bottom-16 md:bottom-6 right-4 z-50 px-4 py-2.5 rounded-xl bg-[#182C61]/95 backdrop-blur-md text-white text-xs font-medium shadow-lg border border-[#D4AF37]/45">
           {toastMsg}
         </div>
       )}

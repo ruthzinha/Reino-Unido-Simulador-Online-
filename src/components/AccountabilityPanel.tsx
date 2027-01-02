@@ -344,7 +344,7 @@ export function AccountabilityPanel({
                     setSubmitModalJurisdiction(j.id);
                     setJustification('');
                   }}
-                  className="px-4 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#E8C966] text-[#101B3D] text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-colors whitespace-nowrap"
+                  className="px-4 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#E8C966] text-[#122354] text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-colors whitespace-nowrap"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>{j.buttonLabel}</span>
@@ -368,7 +368,7 @@ export function AccountabilityPanel({
                 onClick={() => setFilterJurisdiction(tab.id)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors border whitespace-nowrap ${
                   active
-                    ? 'bg-[#121F46] border-[#D4AF37] text-[#F5D77A]'
+                    ? 'bg-[#122354] border-[#D4AF37] text-[#F5D77A]'
                     : 'bg-transparent border-white/10 text-slate-300 hover:text-white hover:bg-white/5'
                 }`}
               >
@@ -388,25 +388,25 @@ export function AccountabilityPanel({
             </span>
           </div>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-            <div className="p-3 rounded-xl bg-[#121F46] border border-emerald-400/30">
+            <div className="p-3 rounded-xl bg-[#122354] border border-emerald-400/30">
               <div className="text-[10.5px] text-slate-300">Receitas</div>
               <div className="font-mono-num text-sm sm:text-base font-bold text-emerald-300 mt-0.5">
                 {formatGBP(overviewFigures.revenueGBP)}
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-[#121F46] border border-rose-400/30">
+            <div className="p-3 rounded-xl bg-[#122354] border border-rose-400/30">
               <div className="text-[10.5px] text-slate-300">Despesas Executadas</div>
               <div className="font-mono-num text-sm sm:text-base font-bold text-rose-300 mt-0.5">
                 {formatGBP(overviewFigures.executedExpensesGBP)}
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-[#121F46] border border-sky-400/30">
+            <div className="p-3 rounded-xl bg-[#122354] border border-sky-400/30">
               <div className="text-[10.5px] text-slate-300">Repasses</div>
               <div className="font-mono-num text-sm sm:text-base font-bold text-sky-300 mt-0.5">
                 {formatGBP(overviewFigures.transfersGBP)}
               </div>
             </div>
-            <div className="p-3 rounded-xl bg-[#121F46] border border-[#D4AF37]/35">
+            <div className="p-3 rounded-xl bg-[#122354] border border-[#D4AF37]/35">
               <div className="text-[10.5px] text-slate-300">Saldo Atual</div>
               <div className="font-mono-num text-sm sm:text-base font-bold text-[#F5D77A] mt-0.5">
                 {formatGBP(overviewFigures.netBalanceGBP)}
@@ -425,7 +425,7 @@ export function AccountabilityPanel({
         </div>
 
         {filteredReports.length === 0 ? (
-          <div className="p-4 rounded-xl bg-[#121F46] border border-white/10 text-xs text-slate-300">
+          <div className="p-4 rounded-xl bg-[#122354] border border-white/10 text-xs text-slate-300">
             Nenhuma prestação de contas enviada para esta jurisdição até o momento.
           </div>
         ) : (
@@ -436,7 +436,7 @@ export function AccountabilityPanel({
               return (
                 <div
                   key={rep.id}
-                  className="p-4 rounded-xl bg-[#121F46] border border-white/10 space-y-2.5 text-xs"
+                  className="p-4 rounded-xl bg-[#122354] border border-white/10 space-y-2.5 text-xs"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-0">
@@ -458,25 +458,25 @@ export function AccountabilityPanel({
                   </div>
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-                    <div className="p-2 rounded-lg bg-[#172554]/85 border border-white/10">
+                    <div className="p-2 rounded-lg bg-[#182C61]/85/85 border border-[#D4AF37]/40">
                       <span className="text-slate-400 block">Receitas</span>
                       <span className="font-mono-num font-bold text-emerald-300">
                         {formatGBP(rep.revenueGBP)}
                       </span>
                     </div>
-                    <div className="p-2 rounded-lg bg-[#172554]/85 border border-white/10">
+                    <div className="p-2 rounded-lg bg-[#182C61]/85/85 border border-[#D4AF37]/40">
                       <span className="text-slate-400 block">Despesas</span>
                       <span className="font-mono-num font-bold text-rose-300">
                         {formatGBP(rep.executedExpensesGBP)}
                       </span>
                     </div>
-                    <div className="p-2 rounded-lg bg-[#172554]/85 border border-white/10">
+                    <div className="p-2 rounded-lg bg-[#182C61]/85/85 border border-[#D4AF37]/40">
                       <span className="text-slate-400 block">Repasses</span>
                       <span className="font-mono-num font-bold text-sky-300">
                         {formatGBP(rep.transfersGBP)}
                       </span>
                     </div>
-                    <div className="p-2 rounded-lg bg-[#172554]/85 border border-white/10">
+                    <div className="p-2 rounded-lg bg-[#182C61]/85/85 border border-[#D4AF37]/40">
                       <span className="text-slate-400 block">Saldo</span>
                       <span className="font-mono-num font-bold text-[#F5D77A]">
                         {formatGBP(rep.netBalanceGBP)}
@@ -490,7 +490,7 @@ export function AccountabilityPanel({
                   </div>
 
                   {rep.rulingNote ? (
-                    <div className="p-3 rounded-lg bg-[#172554] border border-[#D4AF37]/30 text-[11.5px] space-y-1">
+                    <div className="p-3 rounded-lg bg-[#182C61]/85 border border-[#D4AF37]/40 text-[11.5px] space-y-1">
                       <div className="font-bold text-[#F5D77A]">
                         Parecer do Tribunal de Contas Nacional · {rep.auditorName}
                       </div>
@@ -524,11 +524,11 @@ export function AccountabilityPanel({
       {/* Modal: Enviar Prestação de Contas */}
       {submitModalJurisdiction && activeSubmitMeta && submitFigures && (
         <div
-          className="fixed inset-0 z-50 bg-[#0F1A3B]/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+          className="fixed inset-0 z-50 bg-[#122354]/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
           onClick={() => setSubmitModalJurisdiction(null)}
         >
           <div
-            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-[#172554] border border-[#D4AF37]/50 shadow-2xl p-5 space-y-4 text-xs text-white"
+            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-[#182C61]/85 border border-[#D4AF37]/50 shadow-2xl p-5 space-y-4 text-xs text-white"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
@@ -551,25 +551,25 @@ export function AccountabilityPanel({
               </p>
 
               <div className="grid grid-cols-2 gap-2.5">
-                <div className="p-3 rounded-xl bg-[#121F46] border border-emerald-400/30">
+                <div className="p-3 rounded-xl bg-[#122354] border border-emerald-400/30">
                   <div className="text-[10.5px] text-slate-400">Receitas Apuradas</div>
                   <div className="font-mono-num text-sm font-bold text-emerald-300 mt-0.5">
                     {formatGBP(submitFigures.revenueGBP)}
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-[#121F46] border border-rose-400/30">
+                <div className="p-3 rounded-xl bg-[#122354] border border-rose-400/30">
                   <div className="text-[10.5px] text-slate-400">Despesas Executadas</div>
                   <div className="font-mono-num text-sm font-bold text-rose-300 mt-0.5">
                     {formatGBP(submitFigures.executedExpensesGBP)}
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-[#121F46] border border-sky-400/30">
+                <div className="p-3 rounded-xl bg-[#122354] border border-sky-400/30">
                   <div className="text-[10.5px] text-slate-400">Repasses</div>
                   <div className="font-mono-num text-sm font-bold text-sky-300 mt-0.5">
                     {formatGBP(submitFigures.transfersGBP)}
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-[#121F46] border border-[#D4AF37]/35">
+                <div className="p-3 rounded-xl bg-[#122354] border border-[#D4AF37]/35">
                   <div className="text-[10.5px] text-slate-400">Saldo Atual</div>
                   <div className="font-mono-num text-sm font-bold text-[#F5D77A] mt-0.5">
                     {formatGBP(submitFigures.netBalanceGBP)}
@@ -587,7 +587,7 @@ export function AccountabilityPanel({
                   value={justification}
                   onChange={(e) => setJustification(e.target.value)}
                   placeholder="Explique as principais despesas executadas, prioridades atendidas e justificativas fiscais..."
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#121F46] border border-white/15 text-white focus:outline-none focus:border-[#D4AF37]"
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#122354] border border-white/15 text-white focus:outline-none focus:border-[#D4AF37]"
                 />
               </label>
 
@@ -602,7 +602,7 @@ export function AccountabilityPanel({
                 <button
                   type="submit"
                   disabled={busy}
-                  className="px-4 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#E8C966] text-[#101B3D] font-bold disabled:opacity-50"
+                  className="px-4 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#E8C966] text-[#122354] font-bold disabled:opacity-50"
                 >
                   {busy ? 'Enviando...' : 'Enviar ao Tribunal de Contas'}
                 </button>
@@ -615,11 +615,11 @@ export function AccountabilityPanel({
       {/* Modal: Julgar Prestação de Contas (Controlador e Auditor-Geral) */}
       {judgeTarget && (
         <div
-          className="fixed inset-0 z-50 bg-[#0F1A3B]/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+          className="fixed inset-0 z-50 bg-[#122354]/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
           onClick={() => setJudgeTarget(null)}
         >
           <div
-            className="w-full max-w-lg rounded-2xl bg-[#172554] border border-[#D4AF37]/50 shadow-2xl p-5 space-y-4 text-xs text-white"
+            className="w-full max-w-lg rounded-2xl bg-[#182C61]/85 border border-[#D4AF37]/50 shadow-2xl p-5 space-y-4 text-xs text-white"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
@@ -643,7 +643,7 @@ export function AccountabilityPanel({
                   onChange={(e) =>
                     setJudgeVerdict(e.target.value as Exclude<AccountabilityVerdict, 'pending'>)
                   }
-                  className="w-full px-3 py-2 rounded-xl bg-[#121F46] border border-white/15 text-white"
+                  className="w-full px-3 py-2 rounded-xl bg-[#122354] border border-white/15 text-white"
                 >
                   <option value="approved">Aprovada / Contas Regulares</option>
                   <option value="reservations">Aprovada com Ressalvas</option>
@@ -659,7 +659,7 @@ export function AccountabilityPanel({
                   value={judgeNote}
                   onChange={(e) => setJudgeNote(e.target.value)}
                   placeholder="Parecer conclusivo do Controlador e Auditor-Geral..."
-                  className="w-full px-3 py-2 rounded-xl bg-[#121F46] border border-white/15 text-white"
+                  className="w-full px-3 py-2 rounded-xl bg-[#122354] border border-white/15 text-white"
                 />
               </label>
 

@@ -303,7 +303,7 @@ export function UnifiedProfileView({
   return (
     <div className="w-full min-h-screen bg-[#090f1d] text-white">
       {/* FOTO DE CAPA ESTENDIDA: cobre toda a faixa superior, descendo por trás do Avatar e dos botões, parando logo acima do Nome */}
-      <div className="relative w-full overflow-hidden bg-gradient-to-br from-[#172554] via-[#132B5E] to-[#2B0F22]">
+      <div className="relative w-full overflow-hidden bg-gradient-to-br from-[#182C61] via-[#132B5E] to-[#2B0F22]">
         {citizen.coverUrl ? (
           <img
             src={citizen.coverUrl}

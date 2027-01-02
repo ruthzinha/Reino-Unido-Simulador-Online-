@@ -85,7 +85,7 @@ export function RoyalPmInviteModal({
       aria-modal="true"
       aria-labelledby="royal-pm-invite-title"
     >
-      <div className="relative w-full max-w-2xl rounded-3xl bg-gradient-to-b from-[#172554] via-[#101B3D] to-[#0B132B] border-2 border-[#D4AF37] shadow-[0_28px_80px_rgba(0,0,0,0.65)] overflow-hidden my-auto">
+      <div className="relative w-full max-w-2xl rounded-3xl bg-gradient-to-b from-[#182C61] via-[#122354] to-[#0B132B] border-2 border-[#D4AF37] shadow-[0_28px_80px_rgba(0,0,0,0.65)] overflow-hidden my-auto">
         {/* Top Royal Accent Bar */}
         <div className="h-1.5 bg-gradient-to-r from-[#7F1D1D] via-[#D4AF37] to-[#7F1D1D]" />
 
@@ -172,7 +172,7 @@ export function RoyalPmInviteModal({
           </div>
 
           {/* What happens upon accepting */}
-          <div className="rounded-2xl bg-[#121F46]/90 border border-white/10 p-3.5 sm:p-4 text-xs text-slate-200 space-y-1.5">
+          <div className="rounded-2xl bg-[#122354]/90 border border-white/10 p-3.5 sm:p-4 text-xs text-slate-200 space-y-1.5">
             <div className="flex items-center gap-1.5 font-bold text-[#F5D77A]">
               <Landmark className="w-4 h-4 shrink-0" />
               <span>Como funciona no sistema parlamentarista britânico:</span>

@@ -3,33 +3,35 @@
 
 @layer base {
   :root {
-    /* Padronização Azul-Marinho Profundo (referência: cartão Acesso Rápido #172554) */
-    --paper: #101B3D;
-    --paper-2: #121F46;
-    --card: #172554;
-    --ink: #F4F7FD;
-    --ink-soft: #B6C5DE;
-    --royal-navy: #172554;
-    --union-blue: #1e3a8a;
+    /* Paleta Oficial Azul-Real Britânico (#122354) + Cards Translúcidos (#182C61/85) + Ouro Clássico (#D4AF37/40) */
+    --paper: #122354;
+    --paper-2: #15285C;
+    --card: rgba(24, 44, 97, 0.85);
+    --card-solid: #182C61;
+    --ink: #F5F7FD;
+    --ink-soft: #C4D2EC;
+    --royal-navy: #122354;
+    --union-blue: #182C61;
     --union-red: #9E1B32;
     --crown-gold: #D4AF37;
     --crown-gold-light: #E8C966;
     --emerald: #10B981;
     --indigo: #3B82F6;
-    --line: #28427D;
+    --line: rgba(212, 175, 55, 0.40);
     --font-display: 'Fraunces', Georgia, serif;
     --font-body: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'IBM Plex Mono', monospace;
   }
 
   .dark {
-    /* Modo Azul-Marinho Profundo */
-    --paper: #101B3D;
-    --paper-2: #121F46;
-    --card: #172554;
-    --ink: #F1F5FD;
-    --ink-soft: #B6C5DE;
-    --line: #28427D;
+    /* Mantém a paleta institucional Azul-Real Britânico viva */
+    --paper: #122354;
+    --paper-2: #15285C;
+    --card: rgba(24, 44, 97, 0.85);
+    --card-solid: #182C61;
+    --ink: #F5F7FD;
+    --ink-soft: #C4D2EC;
+    --line: rgba(212, 175, 55, 0.40);
   }
 
   html, body {
@@ -40,9 +42,9 @@
     padding-bottom: env(safe-area-inset-bottom);
     background-color: var(--paper);
     background-image:
-      radial-gradient(95% 58% at 10% 4%, rgba(30, 64, 175, 0.34) 0px, transparent 60%),
-      radial-gradient(75% 48% at 92% 10%, rgba(212, 175, 55, 0.14) 0px, transparent 55%),
-      radial-gradient(75% 55% at 50% 96%, rgba(29, 78, 216, 0.18) 0px, transparent 62%);
+      radial-gradient(92% 56% at 12% 4%, rgba(36, 70, 158, 0.42) 0px, transparent 62%),
+      radial-gradient(72% 46% at 90% 8%, rgba(212, 175, 55, 0.14) 0px, transparent 56%),
+      radial-gradient(78% 58% at 50% 96%, rgba(30, 58, 138, 0.36) 0px, transparent 64%);
     background-attachment: fixed;
     color: var(--ink);
     font-family: var(--font-body);
@@ -60,30 +62,30 @@
   @media (min-width: 768px) {
     * {
       scrollbar-width: thin;
-      scrollbar-color: rgba(212, 175, 55, 0.35) rgba(16, 27, 61, 0.65);
+      scrollbar-color: rgba(212, 175, 55, 0.45) rgba(18, 35, 84, 0.72);
     }
     ::-webkit-scrollbar {
       width: 9px;
       height: 9px;
     }
     ::-webkit-scrollbar-track {
-      background: rgba(16, 27, 61, 0.75);
+      background: rgba(18, 35, 84, 0.85);
     }
     ::-webkit-scrollbar-thumb {
-      background: rgba(212, 175, 55, 0.35);
+      background: rgba(212, 175, 55, 0.42);
       border-radius: 999px;
-      border: 2px solid rgba(16, 27, 61, 0.75);
+      border: 2px solid rgba(18, 35, 84, 0.85);
     }
     ::-webkit-scrollbar-thumb:hover {
-      background: rgba(212, 175, 55, 0.6);
+      background: rgba(212, 175, 55, 0.68);
     }
   }
 
   .dark body {
     background-image:
-      radial-gradient(95% 58% at 12% 8%, rgba(30, 64, 175, 0.32) 0px, transparent 60%),
-      radial-gradient(75% 48% at 88% 14%, rgba(212, 175, 55, 0.12) 0px, transparent 54%),
-      radial-gradient(75% 55% at 50% 94%, rgba(29, 78, 216, 0.16) 0px, transparent 60%);
+      radial-gradient(92% 56% at 12% 4%, rgba(36, 70, 158, 0.42) 0px, transparent 62%),
+      radial-gradient(72% 46% at 90% 8%, rgba(212, 175, 55, 0.14) 0px, transparent 56%),
+      radial-gradient(78% 58% at 50% 96%, rgba(30, 58, 138, 0.36) 0px, transparent 64%);
   }
 
   h1, h2, h3, .font-display {

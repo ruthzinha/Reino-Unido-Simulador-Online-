@@ -745,7 +745,7 @@ export function LotteryView({
         <button
           type="button"
           onClick={() => onBack?.()}
-          className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-[#172554] hover:bg-[#132248] border border-[#d4af37]/60 text-[#d4af37] hover:text-[#f5d77a] text-xs font-bold shadow-sm transition-all"
+          className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-[#182C61]/85 hover:bg-[#1E3779] border border-[#d4af37]/60 text-[#d4af37] hover:text-[#f5d77a] text-xs font-bold shadow-sm transition-all"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           <span>Voltar</span>
@@ -760,7 +760,7 @@ export function LotteryView({
       </div>
 
       {/* Cartão Principal */}
-      <div className="rounded-2xl bg-[#14203b]/95 border border-white/10 p-4 sm:p-5 shadow-lg space-y-2">
+      <div className="rounded-2xl bg-[#182C61]/85 border border-[#D4AF37]/40 p-4 sm:p-5 shadow-lg space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <h2 className="font-display text-lg sm:text-2xl font-bold text-white tracking-tight">
             Loteria Real do Reino Unido
@@ -786,7 +786,7 @@ export function LotteryView({
             <button
               type="button"
               onClick={() => setZoomOpen(true)}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0d162c] hover:bg-[#172554] border border-white/15 text-[#f5d77a] text-xs font-semibold shadow-sm transition-colors"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#182C61]/85 hover:bg-[#1E3779] border border-[#D4AF37]/40 text-[#f5d77a] text-xs font-semibold shadow-sm transition-colors"
             >
               <Scan className="w-3.5 h-3.5" />
               <span>Ampliar bilhete</span>
@@ -796,7 +796,7 @@ export function LotteryView({
       ) : lotState.status === 'open' ? (
         <form
           onSubmit={handleClaimRegularTicket}
-          className="rounded-2xl bg-[#14203b]/95 border border-[#d4af37]/35 p-5 space-y-4 shadow-lg"
+          className="rounded-2xl bg-[#182C61]/85 border border-[#d4af37]/35 p-5 space-y-4 shadow-lg"
         >
           <div className="flex items-start justify-between gap-3">
             <div>
@@ -830,7 +830,7 @@ export function LotteryView({
                       next[idx] = Math.min(59, Math.max(1, Number(e.target.value) || 1));
                       setCustomNumbers(next);
                     }}
-                    className="w-full py-2 rounded-lg bg-[#0c1428] border border-[#d4af37]/40 text-center text-white font-display font-bold text-sm"
+                    className="w-full py-2 rounded-lg bg-[#122354]/85 border border-[#d4af37]/40 text-center text-white font-display font-bold text-sm"
                   />
                 ))}
               </div>
@@ -854,7 +854,7 @@ export function LotteryView({
 
       {/* Resultado Oficial Auditável (Exibido somente após o sorteio realizado) */}
       {lotState.status === 'drawn' && lastDraw && (
-        <div className="rounded-2xl bg-[#14203b]/95 border border-emerald-400/35 p-4 sm:p-5 space-y-4 shadow-lg">
+        <div className="rounded-2xl bg-[#182C61]/85 border border-emerald-400/35 p-4 sm:p-5 space-y-4 shadow-lg">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -884,7 +884,7 @@ export function LotteryView({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            <div className="rounded-xl bg-[#0c1428]/90 border border-[#d4af37]/30 p-3 space-y-1.5">
+            <div className="rounded-xl bg-[#122354]/85 border border-[#d4af37]/30 p-3 space-y-1.5">
               <div className="font-bold text-[#f5d77a] flex items-center gap-1.5">
                 <Award className="w-3.5 h-3.5" />
                 <span>1º Prêmio ({formatLotteryGBP(lastDraw.firstPrizeGBP)})</span>
@@ -905,7 +905,7 @@ export function LotteryView({
               )}
             </div>
 
-            <div className="rounded-xl bg-[#0c1428]/90 border border-white/15 p-3 space-y-1.5">
+            <div className="rounded-xl bg-[#122354]/85 border border-[#D4AF37]/30 p-3 space-y-1.5">
               <div className="font-bold text-sky-300 flex items-center gap-1.5">
                 <Award className="w-3.5 h-3.5" />
                 <span>2º Prêmio ({formatLotteryGBP(lastDraw.secondPrizeGBP)})</span>
@@ -935,7 +935,7 @@ export function LotteryView({
 
       {/* Painel de Gestão (Restrito a Diretor da Loteria / Chefe de Governo / Admin) */}
       {canShowManagementPanel && (
-        <div className="rounded-2xl bg-[#14203b]/95 border border-white/10 p-4 sm:p-5 space-y-3 shadow-lg">
+        <div className="rounded-2xl bg-[#182C61]/85 border border-[#D4AF37]/40 p-4 sm:p-5 space-y-3 shadow-lg">
           <div className="flex items-center gap-2">
             <KeyRound className="w-4 h-4 text-[#eab308] shrink-0" />
             <h3 className="font-display text-sm sm:text-base font-bold text-white">
@@ -962,7 +962,7 @@ export function LotteryView({
               type="button"
               disabled={busy}
               onClick={() => setManageModalOpen(true)}
-              className="w-full py-2.5 px-4 rounded-lg bg-[#0c1428] hover:bg-[#152242] disabled:opacity-55 text-[#f5d77a] text-xs sm:text-sm font-bold flex items-center justify-center gap-2 border border-[#d4af37]/50 transition-colors"
+              className="w-full py-2.5 px-4 rounded-lg bg-[#122354]/85 hover:bg-[#152242] disabled:opacity-55 text-[#f5d77a] text-xs sm:text-sm font-bold flex items-center justify-center gap-2 border border-[#d4af37]/50 transition-colors"
             >
               <span>Gerenciar Diretoria &amp; Lacre</span>
             </button>
@@ -983,7 +983,7 @@ export function LotteryView({
       )}
 
       {/* Linha de Status do Jogador Logado */}
-      <div className="rounded-xl bg-[#14203b]/95 border border-white/10 px-4 py-3 text-xs sm:text-sm font-bold text-white shadow-md">
+      <div className="rounded-xl bg-[#182C61]/85 border border-[#D4AF37]/40 px-4 py-3 text-xs sm:text-sm font-bold text-white shadow-md">
         Bilhete de {me.politicalName} (@{myHandle}) •{' '}
         {myEditionTicket ? '1 Bilhete Registrado' : '0 Bilhetes Registrados'}
       </div>
@@ -1037,7 +1037,7 @@ export function LotteryView({
           onClick={() => !busy && setDrawModalOpen(false)}
         >
           <div
-            className="w-full max-w-md rounded-2xl bg-[#14203b] border border-[#d4af37]/40 p-5 space-y-4 shadow-2xl text-white"
+            className="w-full max-w-md rounded-2xl bg-[#182C61]/85 border border-[#d4af37]/40 p-5 space-y-4 shadow-2xl text-white"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -1055,7 +1055,7 @@ export function LotteryView({
               </button>
             </div>
 
-            <div className="rounded-xl bg-[#0c1428] border border-white/10 p-3.5 text-xs space-y-1.5 text-slate-300">
+            <div className="rounded-xl bg-[#122354]/85 border border-[#D4AF37]/30 p-3.5 text-xs space-y-1.5 text-slate-300">
               <div>
                 <strong className="text-white">Edição:</strong> {lotState.editionTitle}
               </div>
@@ -1069,7 +1069,7 @@ export function LotteryView({
             </div>
 
             <div className="space-y-2 text-xs">
-              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[#0c1428] border border-white/10 cursor-pointer">
+              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[#122354]/85 border border-[#D4AF37]/30 cursor-pointer">
                 <input
                   type="radio"
                   name="drawRule"
@@ -1085,7 +1085,7 @@ export function LotteryView({
                 </span>
               </label>
 
-              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[#0c1428] border border-white/10 cursor-pointer">
+              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[#122354]/85 border border-[#D4AF37]/30 cursor-pointer">
                 <input
                   type="radio"
                   name="drawRule"
@@ -1132,7 +1132,7 @@ export function LotteryView({
           onClick={() => !busy && setManageModalOpen(false)}
         >
           <div
-            className="w-full max-w-lg max-h-[88vh] overflow-y-auto rounded-2xl bg-[#14203b] border border-[#d4af37]/45 p-5 space-y-5 shadow-2xl text-white my-auto"
+            className="w-full max-w-lg max-h-[88vh] overflow-y-auto rounded-2xl bg-[#182C61]/85 border border-[#d4af37]/45 p-5 space-y-5 shadow-2xl text-white my-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
@@ -1153,7 +1153,7 @@ export function LotteryView({
             </div>
 
             {/* 1. Diretoria da Loteria Real */}
-            <div className="rounded-xl bg-[#0c1428] border border-white/10 p-4 space-y-3">
+            <div className="rounded-xl bg-[#122354]/85 border border-[#D4AF37]/30 p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="text-xs font-bold uppercase tracking-wider text-[#f5d77a] flex items-center gap-1.5">
                   <Crown className="w-3.5 h-3.5" />
@@ -1191,7 +1191,7 @@ export function LotteryView({
                   <select
                     value={directorTargetUid}
                     onChange={(e) => setDirectorTargetUid(e.target.value)}
-                    className="sm:col-span-7 px-3 py-2 rounded-lg bg-[#14203b] border border-white/15 text-xs text-white"
+                    className="sm:col-span-7 px-3 py-2 rounded-lg bg-[#182C61]/85 border border-[#D4AF37]/40 text-xs text-white"
                   >
                     <option value="">Selecionar cidadão para nomear...</option>
                     {eligibleDirectorCandidates.map((c) => (
@@ -1207,7 +1207,7 @@ export function LotteryView({
                     value={directorSalary}
                     onChange={(e) => setDirectorSalary(e.target.value)}
                     placeholder="Salário (£)"
-                    className="sm:col-span-3 px-2.5 py-2 rounded-lg bg-[#14203b] border border-white/15 text-xs text-white font-mono"
+                    className="sm:col-span-3 px-2.5 py-2 rounded-lg bg-[#182C61]/85 border border-[#D4AF37]/40 text-xs text-white font-mono"
                   />
                   <button
                     type="submit"
@@ -1222,7 +1222,7 @@ export function LotteryView({
             </div>
 
             {/* 2. Lacre & Emissão Automática para Todos os Jogadores */}
-            <div className="rounded-xl bg-[#0c1428] border border-white/10 p-4 space-y-2.5">
+            <div className="rounded-xl bg-[#122354]/85 border border-[#D4AF37]/30 p-4 space-y-2.5">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-bold uppercase tracking-wider text-sky-300 flex items-center gap-1.5">
                   <Lock className="w-3.5 h-3.5" />
@@ -1239,7 +1239,7 @@ export function LotteryView({
                 type="button"
                 disabled={busy || lotState.status !== 'open'}
                 onClick={handleIssueAllFreeTickets}
-                className="w-full py-2 px-3 rounded-lg bg-[#172554] hover:bg-[#1e3a8a] disabled:opacity-50 border border-sky-400/35 text-xs font-bold text-sky-100 flex items-center justify-center gap-2"
+                className="w-full py-2 px-3 rounded-lg bg-[#182C61]/85 hover:bg-[#1e3a8a] disabled:opacity-50 border border-sky-400/35 text-xs font-bold text-sky-100 flex items-center justify-center gap-2"
               >
                 <Ticket className="w-3.5 h-3.5" />
                 <span>Emitir / Verificar Bilhetes Gratuitos para Todos</span>
@@ -1249,7 +1249,7 @@ export function LotteryView({
             {/* 3. Configurar Futuros Sorteios Regulares (1x por Mandato) */}
             <form
               onSubmit={handleConfigureRegularDraw}
-              className="rounded-xl bg-[#0c1428] border border-white/10 p-4 space-y-3"
+              className="rounded-xl bg-[#122354]/85 border border-[#D4AF37]/30 p-4 space-y-3"
             >
               <div className="text-xs font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5" />
@@ -1263,7 +1263,7 @@ export function LotteryView({
                     type="text"
                     value={regTitle}
                     onChange={(e) => setRegTitle(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-[#14203b] border border-white/15 text-white"
+                    className="w-full px-3 py-2 rounded-lg bg-[#182C61]/85 border border-[#D4AF37]/40 text-white"
                   />
                 </div>
                 <div>
@@ -1274,7 +1274,7 @@ export function LotteryView({
                     step={5000}
                     value={regFirstPrize}
                     onChange={(e) => setRegFirstPrize(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-[#14203b] border border-white/15 text-white font-mono"
+                    className="w-full px-3 py-2 rounded-lg bg-[#182C61]/85 border border-[#D4AF37]/40 text-white font-mono"
                   />
                 </div>
                 <div>
@@ -1285,7 +1285,7 @@ export function LotteryView({
                     step={5000}
                     value={regSecondPrize}
                     onChange={(e) => setRegSecondPrize(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-[#14203b] border border-white/15 text-white font-mono"
+                    className="w-full px-3 py-2 rounded-lg bg-[#182C61]/85 border border-[#D4AF37]/40 text-white font-mono"
                   />
                 </div>
                 <div>
@@ -1298,7 +1298,7 @@ export function LotteryView({
                     step={5}
                     value={regTicketPrice}
                     onChange={(e) => setRegTicketPrice(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-[#14203b] border border-white/15 text-white font-mono"
+                    className="w-full px-3 py-2 rounded-lg bg-[#182C61]/85 border border-[#D4AF37]/40 text-white font-mono"
                   />
                 </div>
                 <div>
@@ -1307,7 +1307,7 @@ export function LotteryView({
                     type="text"
                     value={regDrawDate}
                     onChange={(e) => setRegDrawDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-[#14203b] border border-white/15 text-white"
+                    className="w-full px-3 py-2 rounded-lg bg-[#182C61]/85 border border-[#D4AF37]/40 text-white"
                   />
                 </div>
               </div>
