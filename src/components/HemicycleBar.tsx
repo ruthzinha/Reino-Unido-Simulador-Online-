@@ -28,6 +28,7 @@ interface HemicycleBarProps {
   canRemoveLeadership?: boolean;
   removeLabel?: string;
   accentColor?: string;
+  mandateBadge?: string;
   onSeatClick?: (seat: SeatHolder) => void;
 }
 
@@ -48,6 +49,7 @@ export function HemicycleBar({
   canRemoveLeadership = false,
   removeLabel = 'Voltar à Bancada',
   accentColor = '#012169',
+  mandateBadge,
   onSeatClick,
 }: HemicycleBarProps) {
   const majority = Math.floor(capacity / 2) + 1;
@@ -210,7 +212,7 @@ export function HemicycleBar({
           <h4 className="font-display text-base sm:text-lg font-bold text-[var(--ink)]">{title}</h4>
           {subtitle && <p className="text-xs text-[var(--ink-soft)]">{subtitle}</p>}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span
             className="px-2.5 py-1 rounded-lg text-xs font-bold font-mono-num text-white shadow-xs"
             style={{ backgroundColor: accentColor }}
@@ -220,6 +222,11 @@ export function HemicycleBar({
           <span className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-[var(--paper-2)] text-[var(--ink-soft)] font-mono-num border border-[var(--line)]">
             Maioria: {majority}
           </span>
+          {mandateBadge && (
+            <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#D4AF37]/15 text-[#F5D77A] font-mono-num border border-[#D4AF37]/40">
+              {mandateBadge}
+            </span>
+          )}
         </div>
       </div>
 

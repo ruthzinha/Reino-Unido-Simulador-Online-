@@ -84,6 +84,8 @@ export function formatShortPtDate(ms: number): string {
   }
 }
 
+export const MANDATE_EPOCH_START_MS = Date.UTC(2027, 0, 2, 12, 0, 0); // 02/01/2027 (timezone-safe noon UTC)
+
 export function getOfficeMandateInfo(
   world: WorldState,
   officeKey: string,
@@ -93,23 +95,37 @@ export function getOfficeMandateInfo(
   startedAt: number;
   endsAt: number;
   durationDays: number;
+  elapsedDays: number;
+  remainingDays: number;
   startedAtLabel: string;
   endsAtLabel: string;
+  shortCountLabel: string;
   summaryLabel: string;
 } {
   const durations = getMandateDurations(world);
   const durationDays = durations[category] || 30;
   const rec = world.officeMandates?.[officeKey];
-  const startedAt = rec?.startedAt || fallbackStartedAt || world.updatedAt || Date.now();
+  const rawStartedAt = rec?.startedAt || fallbackStartedAt || MANDATE_EPOCH_START_MS;
+  const startedAt = Math.max(rawStartedAt, MANDATE_EPOCH_START_MS);
   const endsAt = startedAt + durationDays * 86_400_000;
+  const nowRef = Math.max(Date.now(), startedAt);
+  const elapsedDays = Math.min(
+    durationDays,
+    Math.max(1, Math.floor((nowRef - startedAt) / 86_400_000) + 1)
+  );
+  const remainingDays = Math.max(0, Math.ceil((endsAt - nowRef) / 86_400_000));
   const startedAtLabel = formatShortPtDate(startedAt);
   const endsAtLabel = formatShortPtDate(endsAt);
+  const shortCountLabel = `Dia ${elapsedDays}/${durationDays} · Restam ${remainingDays}d`;
   return {
     startedAt,
     endsAt,
     durationDays,
+    elapsedDays,
+    remainingDays,
     startedAtLabel,
     endsAtLabel,
-    summaryLabel: `Posse: ${startedAtLabel} · Término previsto: ${endsAtLabel} (${durationDays}d)`,
+    shortCountLabel,
+    summaryLabel: `${shortCountLabel} · Início: ${startedAtLabel} · Término: ${endsAtLabel}`,
   };
 }

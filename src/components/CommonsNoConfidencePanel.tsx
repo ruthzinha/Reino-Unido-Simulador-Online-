@@ -27,6 +27,7 @@ import {
   isLordsOnlyMember,
 } from '../utils/pmSuccession';
 import { getPartyCodeOrLabel } from '../data/ukData';
+import { getOfficeMandateInfo } from '../utils/mandates';
 
 interface CommonsNoConfidencePanelProps {
   world: WorldState;
@@ -115,12 +116,18 @@ export function CommonsNoConfidencePanel({
           </p>
         </div>
 
-        {cooldownLeftMs > 0 && (
-          <div className="px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-200 text-[11px] font-semibold inline-flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="px-3 py-1.5 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/45 text-[#F5D77A] text-[11px] font-bold font-mono-num inline-flex items-center gap-1.5">
             <Clock className="w-3.5 h-3.5 shrink-0" />
-            <span>Cooldown de 7d: {formatSuccessionDuration(cooldownLeftMs)}</span>
+            <span>Mandato: {getOfficeMandateInfo(world, 'commons', 'unionLegislativeDays').shortCountLabel}</span>
           </div>
-        )}
+          {cooldownLeftMs > 0 && (
+            <div className="px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-200 text-[11px] font-semibold inline-flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 shrink-0" />
+              <span>Cooldown de 7d: {formatSuccessionDuration(cooldownLeftMs)}</span>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Moção de Desconfiança ABERTA (24h) */}

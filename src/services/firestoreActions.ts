@@ -399,7 +399,27 @@ function isElectoralCommissioner(world: WorldState, uid: string): boolean {
 }
 
 function isCommonsMember(world: WorldState, uid: string): boolean {
+  if (world.pmUserId && world.pmUserId === uid) return false;
   return (world.commonsSeats || []).some((s) => s.userId === uid);
+}
+
+function removeUserFromCommons(world: WorldState, userId?: string | null): WorldState {
+  if (!userId) return world;
+  const nextSeats = (world.commonsSeats || []).filter((s) => s.userId !== userId);
+  const clearSpeaker = world.speakerCommonsUserId === userId;
+  const clearVice = world.viceSpeakerCommonsUserId === userId;
+  const nextMandates = clearSpeaker || clearVice ? { ...(world.officeMandates || {}) } : world.officeMandates;
+  if (nextMandates) {
+    if (clearSpeaker) delete nextMandates.speakerCommons;
+    if (clearVice) delete nextMandates.viceSpeakerCommons;
+  }
+  return {
+    ...world,
+    commonsSeats: nextSeats,
+    ...(clearSpeaker ? { speakerCommonsUserId: null, speakerCommonsName: null } : {}),
+    ...(clearVice ? { viceSpeakerCommonsUserId: null, viceSpeakerCommonsName: null } : {}),
+    ...(clearSpeaker || clearVice ? { officeMandates: nextMandates } : {}),
+  };
 }
 
 function isLordsMember(world: WorldState, me: Citizen): boolean {
@@ -16465,16 +16485,19 @@ export async function fsAcceptPrimeMinisterInvite(): Promise<GameSnapshot> {
   const now = Date.now();
   const oldPmId = snap.world.pmUserId;
   const nextWorld = withRecordedMandate(
-    {
-      ...snap.world,
-      pmUserId: me.userId,
-      pmName: me.politicalName,
-      pmNomination: {
-        ...nom,
-        status: 'accepted',
-        acceptedAt: now,
+    removeUserFromCommons(
+      {
+        ...snap.world,
+        pmUserId: me.userId,
+        pmName: me.politicalName,
+        pmNomination: {
+          ...nom,
+          status: 'accepted',
+          acceptedAt: now,
+        },
       },
-    },
+      me.userId
+    ),
     'pm',
     me.userId,
     me.politicalName,
@@ -17110,6 +17133,7 @@ export async function fsCloseInternalElection(electionId: string): Promise<GameS
     }
   } else if (key === 'union_pm') {
     if (winners.pm) {
+      nextWorld = removeUserFromCommons(nextWorld, winners.pm.userId);
       nextWorld.pmUserId = winners.pm.userId;
       nextWorld.pmName = winners.pm.politicalName;
       nextWorld.pmNomination = {
@@ -20418,13 +20442,16 @@ async function installNewPrimeMinisterWithTransition(params: {
     );
   }
   const nextWorld = withRecordedMandate(
-    {
-      ...params.world,
-      pmUserId: newPmUserId,
-      pmName: newPmName,
-      pmNomination: null,
-      parliamentDissolved: false,
-    },
+    removeUserFromCommons(
+      {
+        ...params.world,
+        pmUserId: newPmUserId,
+        pmName: newPmName,
+        pmNomination: null,
+        parliamentDissolved: false,
+      },
+      newPmUserId
+    ),
     'pm',
     newPmUserId,
     newPmName,

@@ -1766,10 +1766,22 @@ function assembleSnapshotFromSlices(
       'pmNomination' in cg
         ? ((cg.pmNomination as WorldState['pmNomination']) ?? null)
         : ((m.pmNomination as WorldState['pmNomination']) ?? null),
-    speakerCommonsUserId: (cg.speakerCommonsUserId as string | null) ?? null,
-    speakerCommonsName: (cg.speakerCommonsName as string | null) ?? null,
-    viceSpeakerCommonsUserId: (cg.viceSpeakerCommonsUserId as string | null) ?? null,
-    viceSpeakerCommonsName: (cg.viceSpeakerCommonsName as string | null) ?? null,
+    speakerCommonsUserId:
+      cg.pmUserId && cg.speakerCommonsUserId === cg.pmUserId
+        ? null
+        : ((cg.speakerCommonsUserId as string | null) ?? null),
+    speakerCommonsName:
+      cg.pmUserId && cg.speakerCommonsUserId === cg.pmUserId
+        ? null
+        : ((cg.speakerCommonsName as string | null) ?? null),
+    viceSpeakerCommonsUserId:
+      cg.pmUserId && cg.viceSpeakerCommonsUserId === cg.pmUserId
+        ? null
+        : ((cg.viceSpeakerCommonsUserId as string | null) ?? null),
+    viceSpeakerCommonsName:
+      cg.pmUserId && cg.viceSpeakerCommonsUserId === cg.pmUserId
+        ? null
+        : ((cg.viceSpeakerCommonsName as string | null) ?? null),
     lordSpeakerUserId: (cg.lordSpeakerUserId as string | null) ?? null,
     lordSpeakerName: (cg.lordSpeakerName as string | null) ?? null,
     viceLordSpeakerUserId: (cg.viceLordSpeakerUserId as string | null) ?? null,
@@ -1807,7 +1819,11 @@ function assembleSnapshotFromSlices(
     lotteryDirectorSalaryGBP:
       typeof cg.lotteryDirectorSalaryGBP === 'number' ? cg.lotteryDirectorSalaryGBP : 3500,
     cabinet: sanitizeCabinet(cg.cabinet as WorldState['cabinet']),
-    commonsSeats: Array.isArray(cg.commonsSeats) ? (cg.commonsSeats as WorldState['commonsSeats']) : [],
+    commonsSeats: Array.isArray(cg.commonsSeats)
+      ? (cg.commonsSeats as WorldState['commonsSeats']).filter(
+          (s) => !cg.pmUserId || s.userId !== cg.pmUserId
+        )
+      : [],
     lordsSeats: Array.isArray(cg.lordsSeats) ? (cg.lordsSeats as WorldState['lordsSeats']) : [],
     devolvedSeats: (cg.devolvedSeats as WorldState['devolvedSeats']) || baseWorld.devolvedSeats,
     supremeCourt: Array.isArray(cg.supremeCourt) ? (cg.supremeCourt as WorldState['supremeCourt']) : [],

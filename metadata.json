@@ -1,7 +1,7 @@
 {
   "name": "Reino Unido Simulador Online",
   "description": "Simulador político e econômico multijogador do Reino Unido em tempo real.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["microphone"],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ]

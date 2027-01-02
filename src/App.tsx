@@ -86,7 +86,7 @@ import { FloatingVoiceBar, VoiceProvider } from './contexts/VoiceContext';
 import {
   CrownSvg,
   NewYear2027SideMarginsOverlay,
-  UkNationalEmblemSvg,
+  RoyalCoatOfArmsSvg,
 } from './components/UkSymbols';
 import ukTopbarBg from './assets/images/uk_topbar_london_jan_1798896784399.jpg';
 import { HomeView } from './components/views/HomeView';
@@ -1448,13 +1448,13 @@ function ReinoUnidoApp() {
             )}
           </div>
 
-          {/* Centro Exato: Emblema Nacional do Reino Unido (Union Jack + Ouro + Louros) + Título + Data/Hora */}
+          {/* Centro Exato: Brasão Real Oficial (mesmo da Gazeta Oficial) + Título + Data/Hora */}
           <button
             type="button"
             onClick={() => navigateToRoot('home')}
             className="flex items-center justify-center gap-1.5 sm:gap-2 text-left whitespace-nowrap shrink-0 px-1 group"
           >
-            <UkNationalEmblemSvg className="w-11 h-10 sm:w-12 sm:h-11" />
+            <RoyalCoatOfArmsSvg className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 drop-shadow-sm" />
             <div className="flex flex-col items-start leading-none">
               <span className="font-display text-sm sm:text-lg font-bold tracking-tight text-white group-hover:text-amber-200 transition-colors leading-none drop-shadow-sm">
                 Reino Unido

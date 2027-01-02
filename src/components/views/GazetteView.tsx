@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Briefcase,
+  ChevronDown,
   ClipboardList,
   Clock,
   Crown,
@@ -15,7 +16,8 @@ import {
   Users,
   Vote,
 } from 'lucide-react';
-import { OFFICIAL_JOURNAL_POWERS, UK_ASSETS } from '../../data/ukData';
+import { OFFICIAL_JOURNAL_POWERS } from '../../data/ukData';
+import westminsterBg from '../../assets/images/uk_palace_westminster_1797039866374.jpg';
 import type {
   Citizen,
   GameSnapshot,
@@ -352,38 +354,42 @@ export function GazetteView({
   }
 
   return (
-    <div className="space-y-5">
-      {/* Banner Institucional da Gazeta Oficial */}
-      <section className="relative rounded-3xl overflow-hidden bg-gradient-to-br from-[#182C61] via-[#10295B] to-[#3B1022] border border-amber-300/30 text-white shadow-lg">
+    <div className="relative">
+      {/* Plano de fundo nítido de Londres (Palácio de Westminster / Big Ben) sem sobreposição azul opaca */}
+      <div className="pointer-events-none fixed inset-0 z-0" aria-hidden="true">
         <img
-          src={UK_ASSETS.westminster}
+          src={westminsterBg}
           alt=""
-          aria-hidden="true"
-          referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover opacity-15 mix-blend-luminosity"
+          className="w-full h-full object-cover object-center"
         />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#0B192C]/15 via-transparent to-[#0B192C]/30" />
+      </div>
+
+      <div className="relative z-10 space-y-5">
+      {/* Banner Institucional da Gazeta Oficial */}
+      <section className="relative rounded-3xl overflow-hidden bg-[#0B192C]/72 backdrop-blur-md border border-[#D4AF37]/45 text-white shadow-xl">
         <div className="relative p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="flex items-start gap-3.5 min-w-0">
-            <div className="w-12 h-12 rounded-2xl bg-[#122354]/55 border border-amber-300/35 flex items-center justify-center shrink-0">
+            <div className="w-12 h-12 rounded-2xl bg-[#0B192C]/75 border border-[#D4AF37]/50 flex items-center justify-center shrink-0">
               <RoyalCoatOfArmsSvg className="w-9 h-9" />
             </div>
             <div className="min-w-0">
-              <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-amber-300">
+              <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#D4AF37]">
                 Diário Oficial do Estado · The London Gazette
               </div>
               <h1 className="font-display text-2xl sm:text-3xl font-bold text-white leading-tight mt-0.5">
                 Gazeta Oficial do Reino Unido
               </h1>
-              <p className="text-xs sm:text-sm text-blue-100/85 mt-1 max-w-2xl">
+              <p className="text-xs sm:text-sm text-slate-200 mt-1 max-w-2xl">
                 Registro público oficial de atos da Coroa, leis sancionadas, nomeações de Estado e registros civis de cidadania.
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0 bg-[#122354]/50 border border-white/15 rounded-2xl px-4 py-2.5">
-            <FileText className="w-5 h-5 text-amber-300 shrink-0" />
+          <div className="flex items-center gap-3 shrink-0 bg-[#0B192C]/75 border border-[#D4AF37]/35 rounded-2xl px-4 py-2.5">
+            <FileText className="w-5 h-5 text-[#D4AF37] shrink-0" />
             <div>
-              <div className="text-[10px] uppercase tracking-wider text-blue-100/75">Publicações</div>
+              <div className="text-[10px] uppercase tracking-wider text-slate-300">Publicações</div>
               <div className="font-mono-num text-lg font-bold text-white leading-tight">
                 {gazette.length}
               </div>
@@ -396,7 +402,7 @@ export function GazetteView({
         {/* Lista + Filtros (principal no mobile) */}
         <div className="lg:col-span-8 space-y-4">
           {/* Barra de Filtros + Busca */}
-          <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-4 space-y-3 shadow-xs">
+          <div className="bg-[#0B192C]/75 backdrop-blur-md border border-[#D4AF37]/40 rounded-2xl p-4 space-y-3 shadow-lg">
             <div className="flex items-center gap-2 overflow-x-auto pb-1">
               {GAZETTE_FILTERS.map((item) => {
                 const Icon = item.icon;
@@ -408,15 +414,15 @@ export function GazetteView({
                     onClick={() => setFilter(item.id)}
                     className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                       active
-                        ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-xs'
-                        : 'bg-[var(--paper-2)] border-[var(--line)] text-[var(--ink-soft)] hover:text-white'
+                        ? 'bg-[#D4AF37] text-[#0B192C] border-[#D4AF37] shadow-sm'
+                        : 'bg-[#0B192C]/75 border-[#D4AF37]/30 text-slate-200 hover:border-[#D4AF37]/60 hover:text-white'
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5 shrink-0" />
                     <span>{item.label}</span>
                     <span
                       className={`font-mono-num text-[10px] px-1.5 py-0.5 rounded-md ${
-                        active ? 'bg-[#122354]/15 text-slate-950' : 'bg-[#122354]/45 text-blue-100/80'
+                        active ? 'bg-[#0B192C]/15 text-[#0B192C]' : 'bg-[#0B192C]/80 text-slate-300 border border-[#D4AF37]/20'
                       }`}
                     >
                       {filterCounts[item.id]}
@@ -426,42 +432,9 @@ export function GazetteView({
               })}
             </div>
 
-            {filter === 'nomeacoes' && (
-              <div className="pt-2 border-t border-[var(--line)] space-y-2">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                  Filtrar Nomeações por Governo
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {[
-                    { id: 'all' as const, label: 'Todos os Governos' },
-                    { id: 'uk' as const, label: 'Reino Unido (Westminster)' },
-                    { id: 'scotland' as const, label: 'Escócia (Edimburgo)' },
-                    { id: 'wales' as const, label: 'País de Gales (Cardiff)' },
-                    { id: 'northern_ireland' as const, label: 'Irlanda do Norte (Belfast)' },
-                  ].map((gf) => {
-                    const active = appointmentGovFilter === gf.id;
-                    return (
-                      <button
-                        key={gf.id}
-                        type="button"
-                        onClick={() => setAppointmentGovFilter(gf.id)}
-                        className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-colors ${
-                          active
-                            ? 'bg-[#FAF8F5] text-[#0B192C] border-[#D4AF37] shadow-xs'
-                            : 'bg-[var(--paper-2)] text-[var(--ink-soft)] border-[var(--line)] hover:text-white'
-                        }`}
-                      >
-                        {gf.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
             {filter === 'atas' && (
-              <div className="pt-2 border-t border-[var(--line)] space-y-2">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+              <div className="pt-2 border-t border-[#D4AF37]/25 space-y-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[#D4AF37]">
                   Selecione a Instituição (Atas separadas por órgão)
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -475,8 +448,8 @@ export function GazetteView({
                         onClick={() => setSelectedInstitution(inst.id)}
                         className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border inline-flex items-center gap-1.5 transition-colors ${
                           active
-                            ? 'bg-[#182C61]/85 text-amber-300 border-amber-400/70 shadow-xs'
-                            : 'bg-[var(--paper-2)] text-[var(--ink-soft)] border-[var(--line)] hover:text-white'
+                            ? 'bg-[#D4AF37] text-[#0B192C] border-[#D4AF37] shadow-sm'
+                            : 'bg-[#0B192C]/75 text-slate-200 border-[#D4AF37]/30 hover:border-[#D4AF37]/60 hover:text-white'
                         }`}
                       >
                         {inst.mode === 'judicial' ? (
@@ -487,7 +460,7 @@ export function GazetteView({
                         <span>{inst.shortLabel}</span>
                         <span
                           className={`font-mono-num text-[10px] px-1.5 py-0.5 rounded ${
-                            active ? 'bg-amber-400/20 text-amber-200' : 'bg-[#122354]/45 text-blue-100/75'
+                            active ? 'bg-[#0B192C]/15 text-[#0B192C]' : 'bg-[#0B192C]/80 text-slate-300 border border-[#D4AF37]/20'
                           }`}
                         >
                           {count}
@@ -499,19 +472,53 @@ export function GazetteView({
               </div>
             )}
 
-            <div className="relative">
-              <Search className="w-4 h-4 text-[var(--ink-soft)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="search"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder={
-                  filter === 'atas'
-                    ? `Buscar nas atas de ${getPlenaryInstitutionMeta(selectedInstitution).label}...`
-                    : 'Buscar atos, leis, nomeações ou cidadãos na Gazeta Oficial...'
-                }
-                className="w-full min-h-[42px] pl-9 pr-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper-2)] text-xs text-white placeholder:text-blue-100/45"
-              />
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              {filter === 'nomeacoes' && (
+                <div className="relative sm:w-64 shrink-0">
+                  <select
+                    aria-label="Filtrar nomeações por governo"
+                    value={appointmentGovFilter}
+                    onChange={(e) =>
+                      setAppointmentGovFilter(
+                        e.target.value as 'all' | 'uk' | 'scotland' | 'wales' | 'northern_ireland'
+                      )
+                    }
+                    className="w-full min-h-[42px] appearance-none pl-3.5 pr-9 py-2 rounded-xl border border-[#D4AF37]/50 bg-[#0B192C]/85 text-xs font-semibold text-[#F5D77A] focus:outline-none focus:border-[#D4AF37] cursor-pointer"
+                  >
+                    <option value="all" className="bg-[#0B192C] text-slate-100">
+                      Filtro: Todos os Governos
+                    </option>
+                    <option value="uk" className="bg-[#0B192C] text-slate-100">
+                      Reino Unido (Westminster)
+                    </option>
+                    <option value="scotland" className="bg-[#0B192C] text-slate-100">
+                      Escócia (Edimburgo)
+                    </option>
+                    <option value="wales" className="bg-[#0B192C] text-slate-100">
+                      País de Gales (Cardiff)
+                    </option>
+                    <option value="northern_ireland" className="bg-[#0B192C] text-slate-100">
+                      Irlanda do Norte (Belfast)
+                    </option>
+                  </select>
+                  <ChevronDown className="w-4 h-4 text-[#D4AF37] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
+              )}
+
+              <div className="relative flex-1 min-w-0">
+                <Search className="w-4 h-4 text-[#D4AF37]/75 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder={
+                    filter === 'atas'
+                      ? `Buscar nas atas de ${getPlenaryInstitutionMeta(selectedInstitution).label}...`
+                      : 'Buscar atos, leis, nomeações ou cidadãos na Gazeta Oficial...'
+                  }
+                  className="w-full min-h-[42px] pl-9 pr-3 py-2 rounded-xl border border-[#D4AF37]/30 bg-[#0B192C]/75 text-xs text-white placeholder:text-slate-300/60 focus:outline-none focus:border-[#D4AF37]/70"
+                />
+              </div>
             </div>
           </div>
 
@@ -519,12 +526,12 @@ export function GazetteView({
           {filter === 'atas' ? (
             <div className="space-y-3">
               {filteredMinutes.length === 0 ? (
-                <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-8 text-center space-y-2">
-                  <ClipboardList className="w-8 h-8 text-amber-300/70 mx-auto" />
+                <div className="bg-[#0B192C]/75 backdrop-blur-md border border-[#D4AF37]/40 rounded-2xl p-8 text-center space-y-2 shadow-lg">
+                  <ClipboardList className="w-8 h-8 text-[#D4AF37]/80 mx-auto" />
                   <div className="font-display text-base font-bold text-white">
                     Nenhuma ata registrada para {getPlenaryInstitutionMeta(selectedInstitution).label}
                   </div>
-                  <p className="text-xs text-[var(--ink-soft)] max-w-md mx-auto">
+                  <p className="text-xs text-slate-200/85 max-w-md mx-auto">
                     As atas são geradas e publicadas automaticamente apenas quando uma sessão plenária desta instituição é encerrada com presença registrada e quórum mínimo atingido.
                   </p>
                 </div>
@@ -549,10 +556,10 @@ export function GazetteView({
                   return (
                     <article
                       key={m.id}
-                      className="bg-[var(--card)] border border-amber-400/25 rounded-2xl overflow-hidden shadow-xs"
+                      className="bg-[#0B192C]/75 backdrop-blur-md border border-[#D4AF37]/40 rounded-2xl overflow-hidden shadow-lg"
                     >
                       {/* Cabeçalho Oficial */}
-                      <div className="bg-gradient-to-r from-[#182C61] to-[#10295B] px-4 sm:px-5 py-3.5 border-b border-amber-400/25 space-y-1">
+                      <div className="bg-[#0B192C]/85 px-4 sm:px-5 py-3.5 border-b border-[#D4AF37]/35 space-y-1">
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                           <span className="font-bold uppercase tracking-wider text-amber-300 inline-flex items-center gap-1.5">
                             {instMeta.mode === 'judicial' ? (
@@ -706,12 +713,12 @@ export function GazetteView({
           ) : (
           <div className="space-y-3">
             {filteredEntries.length === 0 ? (
-              <div className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-8 text-center space-y-2">
-                <Newspaper className="w-8 h-8 text-amber-300/70 mx-auto" />
+              <div className="bg-[#0B192C]/75 backdrop-blur-md border border-[#D4AF37]/40 rounded-2xl p-8 text-center space-y-2 shadow-lg">
+                <Newspaper className="w-8 h-8 text-[#D4AF37]/80 mx-auto" />
                 <div className="font-display text-base font-bold text-white">
                   Nenhuma publicação encontrada nesta seção
                 </div>
-                <p className="text-xs text-[var(--ink-soft)]">
+                <p className="text-xs text-slate-200/85">
                   Tente selecionar o filtro "Todos" ou limpar a busca para ver os atos oficiais mais recentes.
                 </p>
               </div>
@@ -780,16 +787,16 @@ export function GazetteView({
                 return (
                   <article
                     key={g.id}
-                    className="bg-[var(--card)] border border-[var(--line)] rounded-2xl p-4 sm:p-5 space-y-2.5 shadow-xs hover:border-amber-300/35 transition-colors"
+                    className="bg-[#0B192C]/75 backdrop-blur-md border border-[#D4AF37]/35 rounded-2xl p-4 sm:p-5 space-y-2.5 shadow-lg hover:border-[#D4AF37]/65 transition-colors"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                       <div className="flex flex-wrap items-center gap-2 min-w-0">
-                        <span className="font-bold uppercase tracking-wide text-amber-300">
+                        <span className="font-bold uppercase tracking-wide text-[#D4AF37]">
                           {badgeLabel}
                         </span>
-                        <span className="text-[var(--ink-soft)]">· {g.authorName}</span>
+                        <span className="text-slate-300">· {g.authorName}</span>
                       </div>
-                      <span className="font-mono-num text-[11px] text-[var(--ink-soft)] shrink-0">
+                      <span className="font-mono-num text-[11px] text-slate-300 shrink-0">
                         {formatRelativeTime(g.createdAt)}
                         {g.createdAt ? ` · ${new Date(g.createdAt).toLocaleDateString('pt-BR')}` : ''}
                       </span>
@@ -817,12 +824,12 @@ export function GazetteView({
         </div>
 
         {/* Painel de Publicação Oficial (somente autoridades autorizadas) */}
-        <aside className="lg:col-span-4 bg-[var(--card)] border border-[var(--line)] rounded-2xl p-5 space-y-3.5 h-fit shadow-xs">
+        <aside className="lg:col-span-4 bg-[#0B192C]/75 backdrop-blur-md border border-[#D4AF37]/40 rounded-2xl p-5 space-y-3.5 h-fit shadow-lg">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-amber-300 shrink-0" />
+            <ShieldCheck className="w-5 h-5 text-[#D4AF37] shrink-0" />
             <h2 className="font-display text-lg font-bold text-white">Publicar na Gazeta Oficial</h2>
           </div>
-          <p className="text-xs text-[var(--ink-soft)] leading-relaxed">
+          <p className="text-xs text-slate-200/85 leading-relaxed">
             Atos oficiais publicados pelas autoridades competentes dos Poderes do Reino Unido e Regiões Devolvidas.
           </p>
 
@@ -831,7 +838,7 @@ export function GazetteView({
               Você está cumprindo pena no Sistema Penitenciário e não pode publicar atos oficiais.
             </div>
           ) : allowedJournalTypes.length === 0 ? (
-            <div className="p-3.5 rounded-xl bg-[var(--paper-2)] border border-[var(--line)] text-xs text-[var(--ink-soft)] space-y-2">
+            <div className="p-3.5 rounded-xl bg-[#0B192C]/70 border border-[#D4AF37]/25 text-xs text-slate-200/85 space-y-2">
               <p className="text-white font-semibold">Acesso exclusivo de autoridades oficiais</p>
               <p>
                 Apenas integrantes da Família Real, Primeiro-Ministro/Ministros, Parlamento Nacional, Parlamentos e Executivos Regionais, Suprema Corte, Ordem dos Advogados ou Comissão Eleitoral podem publicar diretamente na Gazeta Oficial.
@@ -840,16 +847,16 @@ export function GazetteView({
           ) : (
             <form onSubmit={handlePublishGazette} className="space-y-3">
               <label className="block">
-                <span className="text-xs font-semibold text-[var(--ink-soft)]">Seção Oficial</span>
+                <span className="text-xs font-semibold text-slate-200">Seção Oficial</span>
                 <select
                   value={effectiveGazType}
                   onChange={(e) => setGazType(e.target.value as GazetteEntry['type'])}
-                  className="mt-1 w-full min-h-[42px] px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper-2)] text-xs text-white"
+                  className="mt-1 w-full min-h-[42px] px-3 py-2 rounded-xl border border-[#D4AF37]/30 bg-[#0B192C]/85 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
                 >
                   {OFFICIAL_JOURNAL_POWERS.filter((oj) =>
                     allowedJournalTypes.includes(oj.id as GazetteEntry['type'])
                   ).map((oj) => (
-                    <option key={oj.id} value={oj.id}>
+                    <option key={oj.id} value={oj.id} className="bg-[#0B192C] text-white">
                       {oj.label}
                     </option>
                   ))}
@@ -857,7 +864,7 @@ export function GazetteView({
               </label>
 
               <label className="block">
-                <span className="text-xs font-semibold text-[var(--ink-soft)]">Título / Ementa</span>
+                <span className="text-xs font-semibold text-slate-200">Título / Ementa</span>
                 <input
                   type="text"
                   required
@@ -865,12 +872,12 @@ export function GazetteView({
                   value={gazTitle}
                   onChange={(e) => setGazTitle(e.target.value)}
                   placeholder="Ex: Nomeação Ministerial, Decreto ou Lei..."
-                  className="mt-1 w-full min-h-[42px] px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper-2)] text-xs text-white"
+                  className="mt-1 w-full min-h-[42px] px-3 py-2 rounded-xl border border-[#D4AF37]/30 bg-[#0B192C]/85 text-xs text-white placeholder:text-slate-300/60 focus:outline-none focus:border-[#D4AF37]"
                 />
               </label>
 
               <label className="block">
-                <span className="text-xs font-semibold text-[var(--ink-soft)]">Texto Oficial</span>
+                <span className="text-xs font-semibold text-slate-200">Texto Oficial</span>
                 <textarea
                   rows={5}
                   required
@@ -878,7 +885,7 @@ export function GazetteView({
                   value={gazBody}
                   onChange={(e) => setGazBody(e.target.value)}
                   placeholder="Redija o teor oficial do ato para publicação na Gazeta..."
-                  className="mt-1 w-full px-3 py-2 rounded-xl border border-[var(--line)] bg-[var(--paper-2)] text-xs text-white"
+                  className="mt-1 w-full px-3 py-2 rounded-xl border border-[#D4AF37]/30 bg-[#0B192C]/85 text-xs text-white placeholder:text-slate-300/60 focus:outline-none focus:border-[#D4AF37]"
                 />
               </label>
 
@@ -898,13 +905,14 @@ export function GazetteView({
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold transition-colors disabled:opacity-50"
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-[#D4AF37] hover:bg-[#E5C255] text-[#0B192C] text-xs font-bold transition-colors disabled:opacity-50"
               >
                 {busy ? 'Publicando...' : 'Publicar na Gazeta Oficial'}
               </button>
             </form>
           )}
         </aside>
+      </div>
       </div>
     </div>
   );

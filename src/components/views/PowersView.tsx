@@ -483,7 +483,10 @@ export function PowersView({
   const isTreasurySecretary = world.cabinet?.treasury?.userId === me.userId && !isRoyalAdmin;
   const isAnyMinister = Boolean(myCabinetMinistryId) && !isRoyalAdmin;
   const canProposeBudget = isPM || isTreasurySecretary;
-  const isCommonsMP = (world.commonsSeats || []).some((s) => s.userId === me.userId);
+  const commonsSeatsWithoutPm = (world.commonsSeats || []).filter(
+    (s) => !world.pmUserId || s.userId !== world.pmUserId
+  );
+  const isCommonsMP = commonsSeatsWithoutPm.some((s) => s.userId === me.userId);
   const isLordsPeer =
     (world.lordsSeats || []).some((s) => s.userId === me.userId) || isPeerageTitle(me.royalTitle);
   const isActiveCentralBankMember =
@@ -2414,8 +2417,12 @@ export function PowersView({
                               <span className="text-[10px] text-[var(--ink-soft)]">Sem partido</span>
                             )}
                           </div>
-                          <div className="text-[10px] text-[#d4af37]/90 font-mono-num">
-                            {getOfficeMandateInfo(world, 'pm', 'unionExecutiveDays').summaryLabel}
+                          <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-[#D4AF37]/15 border border-[#D4AF37]/45 text-[10px] font-bold text-[#F5D77A] font-mono-num">
+                            <CalendarClock className="w-3 h-3 shrink-0" />
+                            <span>Mandato: {getOfficeMandateInfo(world, 'pm', 'unionExecutiveDays').shortCountLabel}</span>
+                          </div>
+                          <div className="text-[10px] text-[#d4af37]/85 font-mono-num">
+                            Início: {getOfficeMandateInfo(world, 'pm', 'unionExecutiveDays').startedAtLabel} · Término: {getOfficeMandateInfo(world, 'pm', 'unionExecutiveDays').endsAtLabel}
                           </div>
                         </div>
                       )}
@@ -4178,10 +4185,30 @@ export function PowersView({
             title="Câmara dos Comuns"
           />
 
+          {(() => {
+            const commonsMandate = getOfficeMandateInfo(world, 'commons', 'unionLegislativeDays');
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl bg-[#0B192C]/80 border border-[#D4AF37]/40 text-xs">
+                <div className="flex items-center gap-2 text-[#F5D77A] font-bold">
+                  <CalendarClock className="w-4 h-4 shrink-0 text-[#D4AF37]" />
+                  <span>Mandato da Câmara dos Comuns</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 font-mono-num text-[11px]">
+                  <span className="px-2 py-0.5 rounded-md bg-[#D4AF37] text-[#0B192C] font-bold">
+                    {commonsMandate.shortCountLabel}
+                  </span>
+                  <span className="text-slate-200">
+                    Início: {commonsMandate.startedAtLabel} · Término: {commonsMandate.endsAtLabel}
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
+
           <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar p-1.5 rounded-2xl bg-[#182C61]/85 border border-blue-400/20">
             {[
               { id: 'plenario' as const, label: 'Plenário ao Vivo', icon: Landmark, iconColor: 'text-sky-400' },
-              { id: 'bancadas' as const, label: `Bancadas & Mesa (${(world.commonsSeats || []).length}/${COMMONS_SEATS_CAPACITY})`, icon: Users, iconColor: 'text-sky-300' },
+              { id: 'bancadas' as const, label: `Bancadas & Mesa (${commonsSeatsWithoutPm.length}/${COMMONS_SEATS_CAPACITY})`, icon: Users, iconColor: 'text-sky-300' },
               {
                 id: 'mocoes' as const,
                 label: `Moção de Desconfiança${world.commonsNoConfidence?.status === 'open' || world.governmentFormation?.status === 'open' ? ' (Ativa)' : ''}`,
@@ -4332,18 +4359,19 @@ export function PowersView({
                 title="Bancadas da Câmara dos Comuns"
                 subtitle={`Presidência: ${world.speakerCommonsName || 'Vaga'} · Vice-Presidência: ${world.viceSpeakerCommonsName || 'Vaga'}`}
                 capacity={COMMONS_SEATS_CAPACITY}
-                seats={world.commonsSeats || []}
+                seats={commonsSeatsWithoutPm}
                 citizens={citizens}
                 seatRoleLabel="Deputado(a) dos Comuns"
+                mandateBadge={`Mandato: ${getOfficeMandateInfo(world, 'commons', 'unionLegislativeDays').shortCountLabel}`}
                 president={{
-                  userId: world.speakerCommonsUserId,
-                  nome: world.speakerCommonsName,
+                  userId: world.speakerCommonsUserId === world.pmUserId ? null : world.speakerCommonsUserId,
+                  nome: world.speakerCommonsUserId === world.pmUserId ? null : world.speakerCommonsName,
                   titleLabel: 'Presidente da Câmara dos Comuns',
                   emptyLabel: 'Vago — Eleição Interna obrigatória',
                 }}
                 vicePresident={{
-                  userId: world.viceSpeakerCommonsUserId,
-                  nome: world.viceSpeakerCommonsName,
+                  userId: world.viceSpeakerCommonsUserId === world.pmUserId ? null : world.viceSpeakerCommonsUserId,
+                  nome: world.viceSpeakerCommonsUserId === world.pmUserId ? null : world.viceSpeakerCommonsName,
                   titleLabel: 'Vice-Presidente da Câmara dos Comuns',
                   emptyLabel: 'Vago — Eleição Interna obrigatória',
                 }}
@@ -4659,6 +4687,26 @@ export function PowersView({
             title="Casa dos Lordes"
           />
 
+          {(() => {
+            const lordsMandate = getOfficeMandateInfo(world, 'lords', 'unionLegislativeDays');
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl bg-[#0B192C]/80 border border-[#D4AF37]/40 text-xs">
+                <div className="flex items-center gap-2 text-[#F5D77A] font-bold">
+                  <CalendarClock className="w-4 h-4 shrink-0 text-[#D4AF37]" />
+                  <span>Mandato da Casa dos Lordes</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 font-mono-num text-[11px]">
+                  <span className="px-2 py-0.5 rounded-md bg-[#D4AF37] text-[#0B192C] font-bold">
+                    {lordsMandate.shortCountLabel}
+                  </span>
+                  <span className="text-slate-200">
+                    Início: {lordsMandate.startedAtLabel} · Término: {lordsMandate.endsAtLabel}
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
+
           <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar p-1.5 rounded-2xl bg-[#182C61]/85 border border-blue-400/20">
             {[
               { id: 'plenario' as const, label: 'Plenário ao Vivo', icon: ScrollText, iconColor: 'text-rose-400' },
@@ -4717,6 +4765,7 @@ export function PowersView({
             seats={world.lordsSeats || []}
             citizens={citizens}
             seatRoleLabel="Par dos Lordes"
+            mandateBadge={`Mandato: ${getOfficeMandateInfo(world, 'lords', 'unionLegislativeDays').shortCountLabel}`}
             president={{
               userId: world.lordSpeakerUserId,
               nome: world.lordSpeakerName,
